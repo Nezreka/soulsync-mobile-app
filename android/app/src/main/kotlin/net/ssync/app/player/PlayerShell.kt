@@ -524,6 +524,7 @@ fun PlayerShell(
                     current is PlayerDestination.AlbumDetail ||
                     current is PlayerDestination.Playlists ||
                     current is PlayerDestination.YouTube ||
+                    current is PlayerDestination.VideoPlaylists ||
                     current is PlayerDestination.Podcasts ||
                     current is PlayerDestination.Audiobooks ||
                     current is PlayerDestination.Watchlist ||
@@ -1827,6 +1828,7 @@ private fun PlayerSidebar(
         current is PlayerDestination.EpisodeDetail ||
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType != "movie")
     val isYouTubeSel = current is PlayerDestination.YouTube || current is PlayerDestination.YouTubeChannel
+    val isVideoPlaylistsSel = current is PlayerDestination.VideoPlaylists
     val isMusicSel = current is PlayerDestination.Music || current is PlayerDestination.AlbumDetail || current is PlayerDestination.ArtistDetail
     val isPlaylistsSel = current is PlayerDestination.Playlists || current is PlayerDestination.PlaylistDetail ||
         current is PlayerDestination.DiscoverPlaylistDetail
@@ -1839,7 +1841,7 @@ private fun PlayerSidebar(
     }
     val isSettingsSel = current is PlayerDestination.Settings
     val anySidebarSelected = isHomeSel || isSearchSel || isGuideSel || isCalendarSel || isWatchlistSel ||
-        isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isMusicSel ||
+        isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
         isPlaylistsSel || isPodcastsSel || isAudiobooksSel || isAdminOrDownloadsSel || isSettingsSel ||
         current is PlayerDestination.Library || current is PlayerDestination.HomeVideos || current is PlayerDestination.HomeVideoAlbum
 
@@ -2033,7 +2035,10 @@ private fun PlayerSidebar(
                 libraryPlaces("movie") +
                 listOf(SidebarPlace("/player/tv", Icons.Default.Tv, "TV Shows", isTvSel) { onNavigate(PlayerDestination.Tv) }) +
                 libraryPlaces("show") +
-                listOf(SidebarPlace("/player/youtube", Icons.Default.SmartDisplay, "YouTube", isYouTubeSel) { onNavigate(PlayerDestination.YouTube) }) +
+                listOf(
+                    SidebarPlace("/player/youtube", Icons.Default.SmartDisplay, "YouTube", isYouTubeSel) { onNavigate(PlayerDestination.YouTube) },
+                    SidebarPlace("/player/video-playlists", Icons.AutoMirrored.Filled.QueueMusic, "Video playlists", isVideoPlaylistsSel) { onNavigate(PlayerDestination.VideoPlaylists) },
+                ) +
                 libraryPlaces("home")
             val listenPlaces = listOf(
                 SidebarPlace("/player/music", Icons.Default.MusicNote, "Music", isMusicSel) { onNavigate(PlayerDestination.Music) },
@@ -2310,6 +2315,7 @@ private fun PlayerContent(
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked)
         is PlayerDestination.YouTubeChannel -> YouTubeChannelScreen(current.channelId, current.title, api, coordinator, onDeviceRevoked)
+        PlayerDestination.VideoPlaylists -> VideoPlaylistsScreen(api, coordinator, onDeviceRevoked)
         PlayerDestination.Podcasts -> PodcastsScreen(api, { onNavigate(PlayerDestination.PodcastDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.PodcastDetail -> PodcastDetailScreen(current.sub, api, coordinator, onDeviceRevoked)
         PlayerDestination.Audiobooks -> AudiobooksScreen(api, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)

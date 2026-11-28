@@ -43,6 +43,7 @@ sealed interface PlayerDestination {
     data class DiscoverPlaylistDetail(val key: String, val title: String = "") : PlayerDestination
     data object YouTube : PlayerDestination
     data class YouTubeChannel(val channelId: String, val title: String) : PlayerDestination
+    data object VideoPlaylists : PlayerDestination
     data object Podcasts : PlayerDestination
     data class PodcastDetail(val sub: PodcastSub) : PlayerDestination
     data object Audiobooks : PlayerDestination

@@ -1821,6 +1821,72 @@ class PlayerApiClient(
             )
         }
 
+    // ── Up Next & Video Playlists ────────────────────────────────────────────
+
+    suspend fun fetchUpNext(itemType: String, itemId: String, limit: Int = 20): MusicApiResult<UpNextResponse> =
+        getJson("$base/api/player/up-next/$itemType/$itemId?limit=$limit") { body ->
+            json.decodeFromString<UpNextResponse>(body)
+        }
+
+    suspend fun fetchVideoPlaylists(): MusicApiResult<List<VideoPlaylistSummary>> =
+        getJson("$base/api/player/video-playlists") { body ->
+            json.decodeFromString<VideoPlaylistsEnvelope>(body).playlists
+        }
+
+    suspend fun fetchVideoPlaylist(playlistId: Int): MusicApiResult<VideoPlaylistDetail?> =
+        getJson("$base/api/player/video-playlists/$playlistId") { body ->
+            json.decodeFromString<VideoPlaylistEnvelope>(body).playlist
+        }
+
+    suspend fun createVideoPlaylist(
+        name: String,
+        description: String = "",
+        items: List<VideoPlaylistEntry> = emptyList(),
+    ): MusicApiResult<VideoPlaylistDetail?> = withContext(Dispatchers.IO) {
+        val bodyStr = json.encodeToString(
+            CreateVideoPlaylistRequest.serializer(),
+            CreateVideoPlaylistRequest(name = name, description = description, items = items),
+        )
+        val req = Request.Builder()
+            .url("$base/api/player/video-playlists")
+            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { body ->
+            json.decodeFromString<VideoPlaylistEnvelope>(body).playlist
+        }
+    }
+
+    suspend fun addVideoPlaylistItem(
+        playlistId: Int,
+        item: VideoPlaylistEntry,
+    ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val bodyStr = json.encodeToString(VideoPlaylistEntry.serializer(), item)
+        val req = Request.Builder()
+            .url("$base/api/player/video-playlists/$playlistId/items")
+            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { Unit }
+    }
+
+    suspend fun removeVideoPlaylistItem(
+        playlistId: Int,
+        entryId: Int,
+    ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/player/video-playlists/$playlistId/items/$entryId")
+            .delete()
+            .build()
+        execute(req) { Unit }
+    }
+
+    suspend fun deleteVideoPlaylist(playlistId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/player/video-playlists/$playlistId")
+            .delete()
+            .build()
+        execute(req) { Unit }
+    }
+
     private suspend fun <T> getJson(url: String, parser: (String) -> T): MusicApiResult<T> =
         withContext(Dispatchers.IO) {
             execute(Request.Builder().url(url).get().build(), parser)
