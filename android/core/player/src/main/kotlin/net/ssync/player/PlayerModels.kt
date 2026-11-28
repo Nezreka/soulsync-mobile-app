@@ -2248,3 +2248,80 @@ data class ResolvedTrackInfo(
 
 /** where a converted stream really starts (a copied picture begins on a keyframe) */
 data class TranscodeStart(val start: Double, val seek: Double)
+
+// ── Up Next & Video Playlists ────────────────────────────────────────────────
+
+@Serializable
+data class VideoPlaylistEntry(
+    val id: Int? = null,
+    val position: Int? = null,
+    @SerialName("item_type")
+    val itemType: String,
+    @SerialName("item_id")
+    val itemId: String,
+    val title: String = "",
+    val subtitle: String = "",
+    val artwork: String? = null,
+    @SerialName("duration_s")
+    val durationS: Double = 0.0,
+    @SerialName("parent_id")
+    val parentId: String? = null,
+)
+
+@Serializable
+data class UpNextResponse(
+    val success: Boolean = false,
+    val reason: String = "none",
+    val label: String? = null,
+    val items: List<VideoPlaylistEntry> = emptyList(),
+)
+
+@Serializable
+data class VideoPlaylistSummary(
+    val id: Int,
+    val name: String,
+    val description: String = "",
+    @SerialName("item_count")
+    val itemCount: Int = 0,
+    @SerialName("total_duration_s")
+    val totalDurationS: Double = 0.0,
+    @SerialName("cover_artwork")
+    val coverArtwork: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: Double = 0.0,
+)
+
+@Serializable
+data class VideoPlaylistDetail(
+    val id: Int,
+    val name: String,
+    val description: String = "",
+    @SerialName("item_count")
+    val itemCount: Int = 0,
+    @SerialName("total_duration_s")
+    val totalDurationS: Double = 0.0,
+    @SerialName("cover_artwork")
+    val coverArtwork: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: Double = 0.0,
+    val items: List<VideoPlaylistEntry> = emptyList(),
+)
+
+@Serializable
+internal data class VideoPlaylistsEnvelope(
+    val success: Boolean = false,
+    val playlists: List<VideoPlaylistSummary> = emptyList(),
+)
+
+@Serializable
+internal data class VideoPlaylistEnvelope(
+    val success: Boolean = false,
+    val playlist: VideoPlaylistDetail? = null,
+)
+
+@Serializable
+internal data class CreateVideoPlaylistRequest(
+    val name: String,
+    val description: String = "",
+    val items: List<VideoPlaylistEntry> = emptyList(),
+)

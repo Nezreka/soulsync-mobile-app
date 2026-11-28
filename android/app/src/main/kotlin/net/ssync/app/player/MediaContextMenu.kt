@@ -152,6 +152,7 @@ fun MediaContextMenuSheet(
     var dlSheet by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    var showVideoPlaylistSheet by remember { mutableStateOf(false) }
     var infoSheet by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
     val canReport = item.onReport != null || item.itemType in PLAIN_REPORT_TYPES
@@ -174,7 +175,7 @@ fun MediaContextMenuSheet(
     val canDownload = item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
-    if (!dlSheet && !infoSheet && !reportOpen) AdaptiveTvSheet(
+    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF131520),
         contentColor = Color.White,
@@ -359,6 +360,15 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // 4b. Add to Video Playlist (owned movies, episodes, YouTube, home videos)
+            if (item.owned && item.itemType in setOf("movie", "episode", "youtube", "home")) {
+                ContextMenuRow(
+                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    label = "Add to video playlist",
+                    onClick = { showVideoPlaylistSheet = true },
+                )
+            }
+
             // 5. Watchlist (Movies & Shows)
             if (!item.actionsOnly && item.owned && (item.itemType == "movie" || item.itemType == "show")) {
                 ContextMenuRow(
@@ -537,6 +547,24 @@ fun MediaContextMenuSheet(
             api = api,
             onDismiss = {
                 showPlaylistSheet = false
+                onDismiss()
+            },
+        )
+    }
+
+    if (showVideoPlaylistSheet) {
+        AddToVideoPlaylistSheet(
+            item = net.ssync.player.VideoPlaylistEntry(
+                itemType = item.itemType,
+                itemId = item.itemId,
+                title = item.title,
+                subtitle = item.subtitle,
+                artwork = relativeArt(item.artworkUrl),
+                parentId = item.parentId,
+            ),
+            api = api,
+            onDismiss = {
+                showVideoPlaylistSheet = false
                 onDismiss()
             },
         )

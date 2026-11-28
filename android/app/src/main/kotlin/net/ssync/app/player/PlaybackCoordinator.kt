@@ -223,6 +223,47 @@ class PlaybackCoordinator(
         positionMs = videoItem.resumePositionMs.coerceAtLeast(0L)
         durationMs = videoItem.durationMs.coerceAtLeast(0L)
         val caster = castHandler
+        // Manual episode / movie playback: automatically queue next episode(s)
+        // or next movie(s) in the same collection. Live Guide keeps its own flow.
+        if (!videoItem.isLiveGuide &&
+            resolvedUpcoming.isEmpty() &&
+            (videoItem.itemType == "episode" || videoItem.itemType == "movie")
+        ) {
+            val expectedType = videoItem.itemType
+            val expectedId = videoItem.itemId
+            scope.launch {
+                val res = api.fetchUpNext(expectedType, expectedId)
+                if (res is MusicApiResult.Success && res.data.items.isNotEmpty()) {
+                    val cur = activeItem
+                    if (cur != null &&
+                        cur.itemType == expectedType &&
+                        cur.itemId == expectedId &&
+                        videoQueue.size == 1
+                    ) {
+                        val baseUrl = api.baseUrl.trimEnd('/')
+                        val nextPlayables = res.data.items.map { entry ->
+                            val art = entry.artwork?.let { raw ->
+                                if (raw.startsWith("/")) "$baseUrl$raw" else raw
+                            }
+                            resolveOffline(
+                                ActivePlayable(
+                                    itemType = entry.itemType,
+                                    itemId = entry.itemId,
+                                    title = entry.title.ifBlank { "Untitled" },
+                                    subtitle = entry.subtitle,
+                                    artworkUrl = art,
+                                    streamUrl = api.streamUrl(entry.itemType, entry.itemId),
+                                    isVideo = true,
+                                    durationMs = (entry.durationS * 1000.0).toLong().coerceAtLeast(0L),
+                                    parentId = entry.parentId,
+                                ),
+                            ).copy(isVideo = true)
+                        }
+                        videoQueue = listOf(cur) + nextPlayables
+                    }
+                }
+            }
+        }
         if (caster != null) {
             scope.launch {
                 val handledByCast = caster(videoItem, resolvedUpcoming)
