@@ -1607,16 +1607,20 @@ data class HomeLayout(
         /** core/player/home_layout.py's default, row for row: what a profile sees before it arranges anything */
         fun defaultRows(): List<LayoutRow> = listOf(
             LayoutRow("continue", "wide", true),
+            LayoutRow("recent-movies", "standard", true),
+            LayoutRow("new-episodes", "wide", true),
+            LayoutRow("recent-music", "standard", true),
+            LayoutRow("youtube", "wide", true),
             LayoutRow("live-guide", "wide", true),
             LayoutRow("premieres", "wide", true),
-            LayoutRow("new-episodes", "wide", true),
-            LayoutRow("collections", "standard", true),
-            LayoutRow("top-movies", "ranked", true),
-            LayoutRow("recent-movies", "standard", true),
             LayoutRow("discovery-playlists", "standard", true),
-            LayoutRow("seasonal", "standard", true),
+            LayoutRow("top-movies", "ranked", true),
+            LayoutRow("top-shows", "ranked", true),
+            LayoutRow("collections", "standard", true),
             LayoutRow("because", "standard", true),
-            LayoutRow("recent-music", "standard", true),
+            LayoutRow("seasonal", "standard", true),
+            LayoutRow("audiobooks", "standard", true),
+            LayoutRow("podcasts", "standard", true),
         )
     }
 }

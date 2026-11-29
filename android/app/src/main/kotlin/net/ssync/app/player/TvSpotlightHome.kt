@@ -449,7 +449,7 @@ internal fun TvSpotlightHome(
                             onClick = { onNavigate(PlayerDestination.EpisodeDetail(ep.showId, ep.id)) },
                         )
                     }
-                    out += TvSpotlightShelf("new-episodes", "New Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
+                    out += TvSpotlightShelf("new-episodes", "Recently Added Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
                 }
 
                 row.id == "live-guide" && liveGuideHighlights.isNotEmpty() -> {
@@ -559,7 +559,7 @@ internal fun TvSpotlightHome(
                             },
                         )
                     }
-                    out += TvSpotlightShelf("youtube", "YouTube", cardStyle = TvCardStyle.WIDESCREEN, items = cards)
+                    out += TvSpotlightShelf("youtube", "Recently Added YouTube", cardStyle = TvCardStyle.WIDESCREEN, items = cards)
                 }
 
                 row.id == "recent-music" && albums.isNotEmpty() -> {

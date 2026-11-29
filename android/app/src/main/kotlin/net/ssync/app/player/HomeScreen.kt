@@ -1305,7 +1305,7 @@ fun HomeScreen(
                 }
                 row.id == "new-episodes" && catalog.recentEpisodes.isNotEmpty() -> {
                     item(key = "row-new-episodes") {
-                        MediaRail("New Episodes", actionLabel = "TV", onAction = { onNavigate(PlayerDestination.Tv) }) {
+                        MediaRail("Recently Added Episodes", actionLabel = "TV", onAction = { onNavigate(PlayerDestination.Tv) }) {
                             items(catalog.recentEpisodes.take(18), key = { it.id }) { ep ->
                                 val showBackdrop = api.artwork.showBackdrop(ep.showId)
                                 val showPoster = api.artwork.showPoster(ep.showId)
@@ -1499,7 +1499,7 @@ fun HomeScreen(
                 }
                 row.id == "youtube" && catalog.youtube.isNotEmpty() -> {
                     item(key = "row-yt") {
-                        MediaRail("YouTube", actionLabel = "All", onAction = { onNavigate(PlayerDestination.YouTube) }) {
+                        MediaRail("Recently Added YouTube", actionLabel = "All", onAction = { onNavigate(PlayerDestination.YouTube) }) {
                             items(catalog.youtube.take(15), key = { it.id }) { yt ->
                                 val ytArt = api.artwork.resolve(yt.thumbnailUrl)
                                     ?: api.artwork.forItem("youtube", yt.id)
