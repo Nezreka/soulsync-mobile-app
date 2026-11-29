@@ -1421,6 +1421,8 @@ private fun TvDetailEpisodeCard(
     stillUrl: String?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    /** the episode whose page this is (the episode page's season row) */
+    isCurrent: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -1428,6 +1430,8 @@ private fun TvDetailEpisodeCard(
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "tvEpScale",
     )
+    // have it / aired but missing / not aired yet: each reads differently at a glance
+    val state = remember(ep.owned, ep.airDate) { episodeState(ep) }
     val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = Modifier
@@ -1437,7 +1441,13 @@ private fun TvDetailEpisodeCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            // the rim on the picture shows focus; the default highlight greyed the whole card
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
@@ -1451,8 +1461,11 @@ private fun TvDetailEpisodeCard(
                 .clip(shape)
                 .background(Color(0xFF141622))
                 .then(
-                    if (focused) Modifier.border(2.5.dp, Color.White, shape)
-                    else Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+                    when {
+                        focused -> Modifier.border(2.5.dp, Color.White, shape)
+                        isCurrent -> Modifier.border(2.dp, SoulSyncColors.AccentLight.copy(alpha = 0.85f), shape)
+                        else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                    },
                 ),
         ) {
             SoulSyncArtwork(
@@ -1462,7 +1475,13 @@ private fun TvDetailEpisodeCard(
                 maxPx = 640,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(if (ep.owned) 1f else 0.45f),
+                    .alpha(
+                        when (state) {
+                            EpisodeState.OWNED -> 1f
+                            EpisodeState.MISSING -> 0.45f
+                            EpisodeState.UPCOMING -> 0.28f
+                        },
+                    ),
             )
             Box(
                 modifier = Modifier
@@ -1529,27 +1548,82 @@ private fun TvDetailEpisodeCard(
                     Text(subBadge, color = Color.White.copy(alpha = 0.92f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            // what you have: nothing on an owned one, a tag on the rest
+            val tag: Pair<String, Color>? = when {
+                state == EpisodeState.UPCOMING ->
+                    (prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet") to Color(0xFF60A5FA)
+                state == EpisodeState.MISSING -> "Missing" to Color(0xFFF59E0B)
+                isCurrent -> "Viewing" to SoulSyncColors.AccentLight
+                else -> null
+            }
+            if (tag != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(1.dp, tag.second.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(tag.first, color = tag.second, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
         }
         Text(
             text = ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.episodeNumber}",
-            color = Color.White,
+            color = if (state == EpisodeState.OWNED) Color.White else Color.White.copy(alpha = 0.72f),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!ep.overview.isNullOrBlank()) {
-            Text(
-                text = ep.overview!!,
-                color = Color.White.copy(alpha = 0.68f),
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // the date on every card: aired, or when it airs
+        val day = prettyEpisodeDay(ep.airDate)
+        Text(
+            text = when (state) {
+                EpisodeState.UPCOMING -> day?.let { "Airs $it" } ?: "Air date not announced"
+                EpisodeState.MISSING -> listOfNotNull(day, "not in your library").joinToString(" · ")
+                EpisodeState.OWNED -> day ?: "Air date unknown"
+            },
+            color = when (state) {
+                EpisodeState.UPCOMING -> Color(0xFF93C5FD)
+                EpisodeState.MISSING -> Color(0xFFFCD34D)
+                EpisodeState.OWNED -> Color.White.copy(alpha = 0.6f)
+            },
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // two lines kept even without a synopsis, so a row of cards lines up
+        Text(
+            text = ep.overview?.takeIf { it.isNotBlank() } ?: "",
+            color = Color.White.copy(alpha = 0.68f),
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
+
+private enum class EpisodeState { OWNED, MISSING, UPCOMING }
+
+/** owned; aired and missing; or not aired yet (no date and not owned counts as not aired) */
+private fun episodeState(ep: DetailEpisode): EpisodeState {
+    if (ep.owned) return EpisodeState.OWNED
+    val aired = episodeDate(ep.airDate) ?: return EpisodeState.UPCOMING
+    return if (aired.isAfter(java.time.LocalDate.now())) EpisodeState.UPCOMING else EpisodeState.MISSING
+}
+
+private fun episodeDate(raw: String?): java.time.LocalDate? =
+    raw?.trim()?.take(10)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+
+/** "2026-11-22" reads "Nov 22, 2026" */
+private fun prettyEpisodeDay(raw: String?): String? =
+    episodeDate(raw)?.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2067,7 +2141,7 @@ internal fun TvCinemaEpisodeDetail(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             ep.airDate?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(prettyEpisodeDay(it) ?: it, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                             ep.runtimeMinutes?.takeIf { it > 0 }?.let {
                                 Text("${it}m", color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -2244,71 +2318,20 @@ internal fun TvCinemaEpisodeDetail(
                         ) {
                             items(season.episodes.sortedBy { it.episodeNumber }, key = { it.id }) { other ->
                                 val isCurrent = other.id == ep.id
-                                var cardFocused by remember { mutableStateOf(false) }
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .width(196.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            when {
-                                                cardFocused -> Color.White.copy(alpha = 0.16f)
-                                                isCurrent -> SoulSyncColors.Accent.copy(alpha = 0.22f)
-                                                else -> Color.White.copy(alpha = 0.06f)
-                                            },
-                                        )
-                                        .border(
-                                            width = if (cardFocused) 2.dp else 1.dp,
-                                            color = when {
-                                                cardFocused -> Color.White
-                                                isCurrent -> SoulSyncColors.AccentLight.copy(alpha = 0.7f)
-                                                else -> Color.White.copy(alpha = 0.12f)
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                        )
-                                        .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
-                                        .clickable {
-                                            if (isCurrent && other.owned) {
-                                                onPlayEpisode(season.seasonNumber, other)
-                                            } else {
-                                                onNavigate(PlayerDestination.EpisodeDetail(show.id, other.id))
-                                            }
+                                // the same card as the show page: have it, missing, or not aired, with its date
+                                TvDetailEpisodeCard(
+                                    ep = other,
+                                    seasonNum = season.seasonNumber,
+                                    stillUrl = if (other.hasStill) api.artwork.episodeStill(other.id, width = 780) else seasonPosterUrl,
+                                    isCurrent = isCurrent,
+                                    onClick = {
+                                        if (isCurrent && other.owned) {
+                                            onPlayEpisode(season.seasonNumber, other)
+                                        } else {
+                                            onNavigate(PlayerDestination.EpisodeDetail(show.id, other.id))
                                         }
-                                        .padding(10.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(124.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.35f)),
-                                    ) {
-                                        SoulSyncArtwork(
-                                            url = if (other.hasStill) api.artwork.episodeStill(other.id) else seasonPosterUrl,
-                                            contentDescription = other.title ?: "Episode ${other.episodeNumber}",
-                                            fallbackIcon = Icons.Default.Tv,
-                                            maxPx = 500,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                    Text(
-                                        text = "E${other.episodeNumber} · ${other.title?.takeIf { it.isNotBlank() } ?: "Episode ${other.episodeNumber}"}",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!other.overview.isNullOrBlank()) {
-                                        Text(
-                                            text = other.overview!!,
-                                            color = Color.White.copy(alpha = 0.65f),
-                                            fontSize = 11.5.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                                    },
+                                )
                             }
                         }
                     }
