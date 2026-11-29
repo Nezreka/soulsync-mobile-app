@@ -1471,6 +1471,21 @@ private fun ProfileMenuSheet(
                 val authTarget = pendingAuthProfile
                 if (authTarget != null) {
                     val isPassword = authTarget.needs == "password"
+                    // tv: a text field keeps the remote's arrows for its cursor, so
+                    // Down never reached the switch button. Down (or the keyboard's
+                    // done key) leaves the field; done also switches right away
+                    val switchButtonFocus = remember { FocusRequester() }
+                    val credentialField = remember { FocusRequester() }
+                    LaunchedEffect(authTarget.id) {
+                        delay(120L)
+                        runCatching { credentialField.requestFocus() }
+                    }
+                    val submitCredential = {
+                        if (credentialInput.isNotBlank() && !switching) {
+                            if (isPassword) submitSwitch(authTarget, password = credentialInput)
+                            else submitSwitch(authTarget, pin = credentialInput)
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1492,16 +1507,37 @@ private fun ProfileMenuSheet(
                             placeholder = { Text(if (isPassword) "Password" else "PIN") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = if (isPassword) androidx.compose.ui.text.input.KeyboardType.Password
+                                else androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submitCredential() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(credentialField)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown &&
+                                        ev.key == androidx.compose.ui.input.key.Key.DirectionDown &&
+                                        credentialInput.isNotBlank()
+                                    ) {
+                                        runCatching { switchButtonFocus.requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                         )
                         Button(
-                            onClick = {
-                                if (isPassword) submitSwitch(authTarget, password = credentialInput)
-                                else submitSwitch(authTarget, pin = credentialInput)
-                            },
+                            onClick = { submitCredential() },
                             enabled = !switching && credentialInput.isNotBlank(),
                             shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .focusRequester(switchButtonFocus)
+                                .dpadFocusable(CircleShape, onLightSurface = true),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
                                 contentColor = Color(0xFF0A0C14),
