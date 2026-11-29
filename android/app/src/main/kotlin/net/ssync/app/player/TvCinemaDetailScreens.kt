@@ -693,6 +693,8 @@ internal fun TvCinemaShowDetail(
     val backdropUrl = if (show.hasBackdrop) api.artwork.showBackdrop(show.id, width = 1920) else posterUrl
 
     var logoUrl by remember(show.id) { mutableStateOf(api.artwork.resolve(show.logo)) }
+    val showScope = rememberCoroutineScope()
+    val epWatchedOverrides = remember(show.id) { mutableStateMapOf<Int, Boolean>() }
     var infoEpisode by remember(show.id) { mutableStateOf<Pair<DetailEpisode, Int>?>(null) }
     infoEpisode?.let { (ep, seasonNum) ->
         ItemInfoSheet(
@@ -702,6 +704,8 @@ internal fun TvCinemaShowDetail(
             fallbackTitle = ep.title ?: "Episode ${ep.episodeNumber}",
             fallbackSubtitle = "${show.title} · S${seasonNum}E${ep.episodeNumber}",
             fallbackArtwork = if (ep.hasStill) api.artwork.episodeStill(ep.id) else null,
+            initialWatched = epWatchedOverrides[ep.id] ?: (ep.watched == true),
+            onWatchedChanged = { epWatchedOverrides[ep.id] = it },
             onDismiss = { infoEpisode = null },
         )
     }
@@ -710,8 +714,6 @@ internal fun TvCinemaShowDetail(
     val orderedSeasons = remember(show.seasons) {
         show.seasons.sortedBy { if (it.seasonNumber == 0) 9999 else it.seasonNumber }
     }
-    val showScope = rememberCoroutineScope()
-    val epWatchedOverrides = remember(show.id) { mutableStateMapOf<Int, Boolean>() }
     fun isEpWatched(ep: DetailEpisode): Boolean = epWatchedOverrides[ep.id] ?: (ep.watched == true)
     val allShowEps = remember(orderedSeasons) { orderedSeasons.flatMap { it.episodes } }
     val showWatched = allShowEps.isNotEmpty() && allShowEps.all { isEpWatched(it) }
@@ -1176,11 +1178,8 @@ internal fun TvCinemaShowDetail(
                                             ep = ep.copy(watched = isEpWatched(ep)),
                                             seasonNum = activeSeason?.seasonNumber ?: 1,
                                             stillUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 780) else backdropUrl,
-                                            onClick = {
-                                                if (ep.owned) onPlayEpisode(ep, activeSeason?.seasonNumber ?: 1)
-                                                else onOpenEpisodeDetail(ep.id)
-                                            },
-                                            // hold select for the episode's info
+                                            onClick = { onOpenEpisodeDetail(ep.id) },
+                                            // hold select for the episode's info & quick Mark Watched
                                             onLongClick = { infoEpisode = ep to (activeSeason?.seasonNumber ?: 1) },
                                         )
                                     }

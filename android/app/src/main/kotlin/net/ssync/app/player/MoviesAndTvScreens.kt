@@ -1898,7 +1898,7 @@ fun ShowDetailScreen(
                     ep.episodeNumber == highlightEpisode &&
                     (initialSeason == null || activeSeason.seasonNumber == initialSeason)
                 ShowEpisodeCard(
-                    episode = ep,
+                    episode = ep.copy(watched = isEpWatched(ep)),
                     showId = show.id,
                     showTitle = show.title,
                     seasonNumber = activeSeason.seasonNumber,
@@ -1910,6 +1910,13 @@ fun ShowDetailScreen(
                     initialExpanded = isHighlightedEp,
                     headerFocusRequester = if (isHighlightedEp) highlightedEpFocus else null,
                     onPlay = { playEpisode(activeSeason.seasonNumber, ep) },
+                    onToggleWatched = {
+                        val next = !isEpWatched(ep)
+                        epWatchedOverrides[ep.id] = next
+                        showWatchedScope.launch {
+                            api.markWatched("episode", ep.id.toString(), watched = next)
+                        }
+                    },
                     onStartWatchParty = {
                         scope.launch {
                             api.createWatchParty(
@@ -2078,6 +2085,7 @@ private fun ShowEpisodeCard(
     initialExpanded: Boolean = false,
     headerFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     onPlay: () -> Unit,
+    onToggleWatched: () -> Unit = {},
     onStartWatchParty: () -> Unit = {},
     onReportIssue: () -> Unit = {},
     onPersonClick: (Int, String) -> Unit = { _, _ -> },
@@ -2477,6 +2485,26 @@ private fun ShowEpisodeCard(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(reqLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onToggleWatched,
+                        shape = CircleShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (episode.watched == true) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (episode.watched == true) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(38.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                    ) {
+                        Text(
+                            if (episode.watched == true) "✓ Watched" else "Watched",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                     MoreActionsButton(item = menuItem, size = 38.dp, outlined = true)
                 }

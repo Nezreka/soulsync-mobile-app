@@ -24,8 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,7 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,9 +88,14 @@ fun ItemInfoSheet(
     fallbackTitle: String = "",
     fallbackSubtitle: String = "",
     fallbackArtwork: String? = null,
+    initialWatched: Boolean? = null,
+    onWatchedChanged: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
+    val canWatchToggle = itemType in setOf("movie", "show", "season", "episode", "youtube", "podcast_episode", "audiobook")
+    var watchedState by remember(itemType, itemId, initialWatched) { mutableStateOf(initialWatched == true) }
     val client = remember(api) { ItemInfoApiClient(api.baseUrl, api.pinnedAuthenticatedClient) }
     var attempt by remember { mutableIntStateOf(0) }
     var load by remember(itemType, itemId) { mutableStateOf<InfoLoad>(InfoLoad.Loading) }
@@ -117,6 +127,46 @@ fun ItemInfoSheet(
                 .padding(horizontal = 18.dp, vertical = if (isTv) 4.dp else 14.dp),
         ) {
             InfoHeader(title = title, subtitle = subtitle, artwork = artwork)
+            if (canWatchToggle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val next = !watchedState
+                            watchedState = next
+                            onWatchedChanged?.invoke(next)
+                            scope.launch {
+                                api.markWatched(itemType, itemId, watched = next)
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (watchedState) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (watchedState) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
+                    ) {
+                        Icon(
+                            imageVector = if (watchedState) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (watchedState) "Watched" else "Mark Watched",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Spacer(Modifier.height(8.dp))
             Column(
