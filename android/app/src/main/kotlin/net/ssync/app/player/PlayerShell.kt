@@ -503,6 +503,18 @@ fun PlayerShell(
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
         LocalMediaContextMenu provides { contextMenuItem = it },
+        LocalTrailerPlayer provides { key, title ->
+            coordinator.playVideo(
+                ActivePlayable(
+                    itemType = "trailer",
+                    itemId = key,
+                    title = if (!title.isNullOrBlank()) "$title · Trailer" else "Trailer",
+                    subtitle = "Trailer",
+                    streamUrl = "${api.baseUrl.trimEnd('/')}/api/player/trailer/$key/stream",
+                    isVideo = true,
+                ),
+            )
+        },
     ) {
         BoxWithConstraints(
             modifier = Modifier

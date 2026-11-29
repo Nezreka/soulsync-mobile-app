@@ -121,6 +121,7 @@ class PlaybackCoordinator(
         finished: Boolean,
         markWatched: Boolean,
     ) {
+        if (item.itemType == "trailer") return
         val pos = positionMs / 1000.0
         val dur = durationMs.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0
         OfflineSync.noteLocal(item.itemType, item.itemId, pos, dur, markWatched || finished)
@@ -701,6 +702,7 @@ class PlaybackCoordinator(
         overridePositionMs: Long? = null,
         overrideDurationMs: Long? = null,
     ) {
+        if (item.itemType == "trailer") return
         val posMs = (overridePositionMs ?: positionMs.takeIf { it > 0L } ?: item.resumePositionMs).coerceAtLeast(0L)
         val durMs = (overrideDurationMs ?: durationMs.takeIf { it > 0L } ?: item.durationMs).coerceAtLeast(0L)
         val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->

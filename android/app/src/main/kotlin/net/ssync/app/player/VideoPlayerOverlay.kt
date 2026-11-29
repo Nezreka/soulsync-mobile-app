@@ -360,13 +360,22 @@ fun VideoPlayerOverlay(
                 if (!usingTranscode && exoPlayer.duration > 0L) {
                     durationMs = exoPlayer.duration
                 }
-                if (playbackState == Player.STATE_ENDED && latestItem.isLiveGuide) {
-                    latestOnVideoEnded?.invoke()
+                if (playbackState == Player.STATE_ENDED) {
+                    if (latestItem.itemType == "trailer") {
+                        latestOnClose(0L, 0L)
+                    } else {
+                        latestOnVideoEnded?.invoke()
+                    }
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val cur = latestItem
+                if (cur.itemType == "trailer") {
+                    latestOnClose(0L, 0L)
+                    openTrailer(context, cur.itemId, isTv)
+                    return
+                }
                 val curCanTranscode = cur.itemType == "movie" || cur.itemType == "episode" || cur.itemType == "youtube" || cur.itemType == "home"
                 // If a Live Guide commercial clip fails to decode (e.g. broken audio/mpeg frame),
                 // skip seamlessly into the next scheduled item instead of interrupting playback.
@@ -450,7 +459,7 @@ fun VideoPlayerOverlay(
                     durationMs = exoPlayer.duration
                 }
                 val now = System.currentTimeMillis()
-                if (now - lastPresenceBeatMs >= 8_000L) {
+                if (item.itemType != "trailer" && now - lastPresenceBeatMs >= 8_000L) {
                     lastPresenceBeatMs = now
                     val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
                         net.ssync.player.PresenceChannelRef(

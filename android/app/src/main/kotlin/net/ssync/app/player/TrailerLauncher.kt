@@ -5,7 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.runtime.staticCompositionLocalOf
 import net.ssync.pairing.ui.LocalIsTv
+
+/**
+ * In-app trailer player hook provided by [PlayerShell]. Plays trailers through
+ * the SoulSync server proxy (`/api/player/trailer/<key>/stream`) inside the
+ * native VideoPlayerOverlay instead of kicking out to the YouTube app.
+ */
+val LocalTrailerPlayer = staticCompositionLocalOf<((key: String, title: String?) -> Unit)?> { null }
 
 /**
  * the Trailer button: plays a title's whole trailer with sound, full screen, in
@@ -55,9 +63,17 @@ fun openTrailer(context: Context, key: String?, isTv: Boolean): Boolean {
 
 /** the Trailer button's action for a title, or null when it has no trailer (no button) */
 @androidx.compose.runtime.Composable
-fun rememberTrailerAction(key: String?): (() -> Unit)? {
+fun rememberTrailerAction(key: String?, title: String? = null): (() -> Unit)? {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isTv = LocalIsTv.current
-    if (TrailerLaunch.watchUrl(key) == null) return null
-    return { openTrailer(context, key, isTv) }
+    val inAppPlayer = LocalTrailerPlayer.current
+    val clean = key?.trim().orEmpty()
+    if (TrailerLaunch.watchUrl(clean) == null) return null
+    return {
+        if (inAppPlayer != null) {
+            inAppPlayer(clean, title)
+        } else {
+            openTrailer(context, clean, isTv)
+        }
+    }
 }
