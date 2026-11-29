@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -1018,6 +1019,10 @@ internal fun TvSpotlightHome(
     }
     val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
     val firstCardFocus = remember { FocusRequester() }
+    // up from the top shelf goes to the bell, never the sidebar rail: the rail
+    // sits above the first cards, so plain focus search picked it. left at the
+    // start of a row and back still open the sidebar.
+    val bellFocus = remember { FocusRequester() }
     LaunchedEffect(shelves.isNotEmpty(), targetShelfIdx, targetCardIdx) {
         if (shelves.isNotEmpty()) {
             if (targetShelfIdx > 0 && shelfListState.firstVisibleItemIndex != targetShelfIdx) {
@@ -1333,11 +1338,15 @@ internal fun TvSpotlightHome(
                                         TvCinemaPosterTile(
                                             card = card,
                                             style = shelf.cardStyle,
-                                            modifier = if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) {
-                                                Modifier.focusRequester(firstCardFocus)
-                                            } else {
-                                                Modifier
-                                            },
+                                            modifier = Modifier
+                                                .then(if (shelfIdx == 0) Modifier.focusProperties { up = bellFocus } else Modifier)
+                                                .then(
+                                                    if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) {
+                                                        Modifier.focusRequester(firstCardFocus)
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
                                             onFocused = {
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
                                                 settleFocus(card)
@@ -1369,7 +1378,12 @@ internal fun TvSpotlightHome(
             }
             // the bell: a tv shows notifications here and in its list, never in a system tray
             val unread by NotificationCenter.unread.collectAsState()
-            NotificationBellButton(count = unread, size = 32.dp, onClick = { onNavigate(PlayerDestination.Notifications) })
+            NotificationBellButton(
+                count = unread,
+                size = 32.dp,
+                onClick = { onNavigate(PlayerDestination.Notifications) },
+                modifier = Modifier.focusRequester(bellFocus),
+            )
             if (clockText.isNotBlank()) {
                 Box(
                     modifier = Modifier
