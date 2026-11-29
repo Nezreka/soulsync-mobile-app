@@ -699,6 +699,88 @@ internal fun TvSpotlightHome(
                     out += TvSpotlightShelf("podcasts", "Podcasts", cardStyle = TvCardStyle.SQUARE, items = cards)
                 }
 
+                row.id == "seasonal" && (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) -> {
+                    val cal = java.util.Calendar.getInstance()
+                    val month = cal.get(java.util.Calendar.MONTH) // 0..11
+                    val dayOfMonth = cal.get(java.util.Calendar.DAY_OF_MONTH)
+                    val isHolidayWindow = (month == 10 && dayOfMonth >= 15) || month == 11
+                    val (seasonTitle, keywords, genres) = when {
+                        isHolidayWindow -> Triple(
+                            "Holiday & Christmas Cinema",
+                            listOf("christmas", "holiday", "santa", "elf", "grinch", "scrooge", "nutcracker", "north pole", "home alone", "polar express", "krampus", "snow", "winter", "reindeer", "miracle on 34"),
+                            setOf("family", "fantasy", "animation"),
+                        )
+                        month == 9 -> Triple(
+                            "October Chills & Halloween",
+                            listOf("halloween", "haunted", "ghost", "vampire", "zombie", "witch", "monster", "scream", "nightmare", "conjuring", "exorcist", "dracula", "frankenstein", "pumpkin"),
+                            setOf("horror", "thriller", "mystery"),
+                        )
+                        month == 1 && dayOfMonth <= 16 -> Triple(
+                            "Valentine's & Date Night",
+                            listOf("valentine", "love", "romance", "wedding", "heart", "kiss"),
+                            setOf("romance", "drama", "comedy"),
+                        )
+                        month in 5..7 -> Triple(
+                            "Summer Blockbusters",
+                            listOf("summer", "beach", "island", "vacation", "shark", "camp"),
+                            setOf("action", "adventure", "sci-fi", "science fiction"),
+                        )
+                        else -> Triple(
+                            when (month) {
+                                0 -> "Winter Escape"
+                                1 -> "Date Night & Romance"
+                                2 -> "Spring Awakening"
+                                3 -> "Mind-Bending Thrillers"
+                                4 -> "Action Blockbuster Season"
+                                8 -> "Back-to-School & Drama"
+                                else -> "Cozy Autumn Nights"
+                            },
+                            emptyList(),
+                            when (month) {
+                                0 -> setOf("adventure", "sci-fi", "science fiction", "fantasy")
+                                1 -> setOf("romance", "drama", "comedy")
+                                2 -> setOf("comedy", "adventure", "family")
+                                3 -> setOf("thriller", "mystery", "sci-fi", "science fiction")
+                                4 -> setOf("action", "adventure", "sci-fi", "science fiction")
+                                8 -> setOf("drama", "documentary", "biography", "history")
+                                else -> setOf("drama", "family", "comedy", "fantasy")
+                            },
+                        )
+                    }
+                    fun kwMatch(title: String, col: String?): Boolean {
+                        if (keywords.isEmpty()) return false
+                        val hay = "${title.lowercase(Locale.US)} ${(col ?: "").lowercase(Locale.US)}"
+                        return keywords.any { hay.contains(it) }
+                    }
+                    val seasonalMovies = copies.movies(catalog.movies)
+                        .mapNotNull { m ->
+                            val kw = kwMatch(m.title, m.collection)
+                            val gm = m.genres.any { it.lowercase(Locale.US) in genres }
+                            if (!kw && !gm) null
+                            else {
+                                val score = (if (kw) 100.0 else 0.0) + (m.rating ?: 0.0) * 2.0
+                                score to movieCard("season-m", m).copy(badge = movie4k(m.id))
+                            }
+                        }
+                    val seasonalShows = copies.shows(catalog.shows)
+                        .mapNotNull { s ->
+                            val kw = kwMatch(s.title, null)
+                            val gm = s.genres.any { it.lowercase(Locale.US) in genres }
+                            if (!kw && !gm) null
+                            else {
+                                val score = (if (kw) 100.0 else 0.0) + (s.rating ?: 0.0) * 2.0
+                                score to showCard("season-s", s, badge = show4k(s.id))
+                            }
+                        }
+                    val cards = (seasonalMovies + seasonalShows)
+                        .sortedByDescending { it.first }
+                        .take(50)
+                        .map { it.second }
+                    if (cards.size >= 4) {
+                        out += TvSpotlightShelf("seasonal", seasonTitle, cardStyle = TvCardStyle.POSTER, items = cards)
+                    }
+                }
+
                 row.id == "audiobooks" && books.isNotEmpty() -> {
                     val cards = books.take(50).map { book ->
                         val art = api.artwork.resolve(book.coverUrl) ?: api.artwork.audiobookCover(book.asin)
