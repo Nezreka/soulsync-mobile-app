@@ -157,6 +157,8 @@ fun VideoPlayerOverlay(
     nextVideoTitle: String? = null,
     onVideoEnded: (() -> Unit)? = null,
     onSurfChannel: ((delta: Int) -> Unit)? = null,
+    /** a position saved while it plays (every 30s and on pause) */
+    onSaveProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -607,6 +609,10 @@ fun VideoPlayerOverlay(
 
     var watchedMarked by remember(item.itemType, item.itemId) { mutableStateOf(false) }
     var lastPresenceBeatMs by remember(item.itemType, item.itemId) { mutableLongStateOf(0L) }
+    // the position is saved while it plays, not only when the player closes: a
+    // crash, a power cut or the app being killed lost everything since play
+    var lastProgressSaveMs by remember(item.itemType, item.itemId) { mutableLongStateOf(System.currentTimeMillis()) }
+    var wasPlayingForSave by remember(item.itemType, item.itemId) { mutableStateOf(false) }
 
     LaunchedEffect(exoPlayer) {
         while (true) {
@@ -640,6 +646,14 @@ fun VideoPlayerOverlay(
                             channel = channelRef,
                         )
                     }
+                }
+                val pausedJustNow = wasPlayingForSave && !isPlaying
+                wasPlayingForSave = isPlaying
+                if (item.itemType != "trailer" && !item.isLiveGuide && positionMs > 10_000L &&
+                    ((isPlaying && now - lastProgressSaveMs >= 30_000L) || pausedJustNow)
+                ) {
+                    lastProgressSaveMs = now
+                    onSaveProgress?.invoke(positionMs, durationMs)
                 }
                 if (
                     !watchedMarked &&

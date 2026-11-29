@@ -279,8 +279,13 @@ fun SearchScreen(
     initialQuery: String = "",
 ) {
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl
-    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
-    var filter by remember { mutableStateOf("all") }
+    // back from a result lands on the same search, not an empty one
+    var query by remember(initialQuery) { mutableStateOf(initialQuery.ifBlank { SearchSession.query }) }
+    var filter by remember { mutableStateOf(if (initialQuery.isBlank()) SearchSession.filter else "all") }
+    LaunchedEffect(query, filter) {
+        SearchSession.query = query
+        SearchSession.filter = filter
+    }
     var catalog by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.catalog else VideoCatalog()) }
     var podcasts by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.podcasts else emptyList()) }
     var books by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.books else emptyList()) }
@@ -411,8 +416,11 @@ fun SearchScreen(
         if (bookHits.isNotEmpty()) add("audiobooks" to "Audiobooks ${bookHits.size}")
     }
 
-    val topResult = remember(q, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
+    val topResult = remember(q, searchingMusic, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
         if (q.isEmpty()) return@remember null
+        // wait for the music results: picked before they land, the card changed
+        // under the cursor and ok played a song instead of the show (Nov 29)
+        if (searchingMusic) return@remember null
         // Pick the single strongest match across all categories (exact or prefix match first)
         data class TopCandidate(
             val kindLabel: String,
@@ -424,7 +432,8 @@ fun SearchScreen(
             val onActivate: () -> Unit,
         )
         fun scoreOf(t: String): Int {
-            val low = t.lowercase()
+            // "The Floor (US)", "Dune (2021)": the bracket is not part of what you type
+            val low = t.lowercase().replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim()
             return when {
                 low == q -> 100
                 low.startsWith(q) -> 85
@@ -477,7 +486,7 @@ fun SearchScreen(
                 subtitle = listOfNotNull(m.year?.toString(), m.contentRating, m.rating?.let { "★ %.1f".format(it) }).joinToString(" · "),
                 artworkUrl = api.artwork.moviePoster(m.id),
                 isPoster = true,
-                score = scoreOf(m.title),
+                score = scoreOf(m.title) + 3,
                 onActivate = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
             )
         }
@@ -488,7 +497,7 @@ fun SearchScreen(
                 subtitle = listOfNotNull(s.year?.toString(), "${s.episodeCount} episodes", s.network).joinToString(" · "),
                 artworkUrl = api.artwork.showPoster(s.id),
                 isPoster = true,
-                score = scoreOf(s.title),
+                score = scoreOf(s.title) + 3,
                 onActivate = { onNavigate(PlayerDestination.ShowDetail(s.id)) },
             )
         }
@@ -521,7 +530,7 @@ fun SearchScreen(
                 subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
                 artworkUrl = api.artwork.albumArtwork(song.albumId),
                 isPoster = false,
-                score = scoreOf(song.title),
+                score = scoreOf(song.title) - 3,
                 onActivate = {
                     coordinator.playAudio(
                         ActivePlayable(

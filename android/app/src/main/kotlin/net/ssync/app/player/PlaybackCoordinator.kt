@@ -213,7 +213,29 @@ class PlaybackCoordinator(
         reportPresence(item, paused = false)
     }
 
+    /**
+     * play a video, from where it was left when nothing says otherwise: the
+     * saved position is looked up first (briefly; a slow server just starts at
+     * the top), the way the web player does. pressing play on an episode card
+     * always started at 0:00.
+     */
     fun playVideo(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
+        if (item.resumePositionMs > 0L || item.isLiveGuide ||
+            item.itemType !in setOf("movie", "episode", "youtube", "home")
+        ) {
+            startVideo(item, upcoming)
+            return
+        }
+        scope.launch {
+            val saved = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                (api.fetchProgress(item.itemType, item.itemId) as? MusicApiResult.Success)?.data
+            }
+            val resumeMs = saved?.takeIf { !it.second && it.first > 10.0 }?.let { (it.first * 1000).toLong() } ?: 0L
+            startVideo(if (resumeMs > 0L) item.copy(resumePositionMs = resumeMs) else item, upcoming)
+        }
+    }
+
+    private fun startVideo(item: ActivePlayable, upcoming: List<ActivePlayable>) {
         // Pause background audio when starting video
         controllerProvider()?.pause()
         showAudioSheet = false
@@ -449,6 +471,14 @@ class PlaybackCoordinator(
      * the player only shuts when [closed] is still what's active (the person
      * closed it), and never on a hand-off to cast.
      */
+    /** a video's position while it plays: saved like a close (offline it waits), never marked finished here */
+    fun saveVideoProgress(item: ActivePlayable, positionMs: Long, durationMs: Long) {
+        if (item.isLiveGuide || item.itemType == "trailer") return
+        scope.launch {
+            saveOrQueue(item, positionMs, durationMs, finished = false, markWatched = false)
+        }
+    }
+
     fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {
         val current = closed
         val stillActive = activeItem?.let { it.itemId == closed.itemId && it.streamUrl == closed.streamUrl } == true

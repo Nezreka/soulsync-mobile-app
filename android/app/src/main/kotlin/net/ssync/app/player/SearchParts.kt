@@ -426,3 +426,9 @@ private fun BrowseTile(target: BrowseTarget, modifier: Modifier, onClick: () -> 
         Text(target.label, color = SoulSyncColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
+
+/** the search in progress, kept while the app runs so back from a result returns to it */
+internal object SearchSession {
+    @Volatile var query: String = ""
+    @Volatile var filter: String = "all"
+}

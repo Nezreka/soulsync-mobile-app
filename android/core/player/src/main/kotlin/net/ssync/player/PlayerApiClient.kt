@@ -719,6 +719,16 @@ class PlayerApiClient(
         execute(req) { }
     }
 
+    /** the saved position for one item: (seconds, finished), or null when there is none */
+    suspend fun fetchProgress(itemType: String, itemId: String): MusicApiResult<Pair<Double, Boolean>?> =
+        getJson("$base/api/player/progress?item_type=${encodeSeg(itemType)}&item_id=${encodeSeg(itemId)}") { body ->
+            val row = json.parseToJsonElement(body).jsonObject["progress"] as? kotlinx.serialization.json.JsonObject
+                ?: return@getJson null
+            val pos = (row["position_seconds"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+            val done = (row["finished"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            pos to done
+        }
+
     suspend fun fetchWatchedIds(itemType: String): MusicApiResult<Set<String>> =
         getJson("$base/api/player/watched?item_type=${encodeSeg(itemType)}") { body ->
             val root = json.parseToJsonElement(body).jsonObject

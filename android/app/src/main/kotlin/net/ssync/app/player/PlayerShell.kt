@@ -951,6 +951,7 @@ fun PlayerShell(
                         VideoPlayerOverlay(
                             item = videoItem,
                             api = api,
+                            onSaveProgress = { pos, dur -> coordinator.saveVideoProgress(videoItem, pos, dur) },
                             pinnedHttpClient = pinnedClient,
                             minimized = coordinator.isVideoMinimized,
                             castConnected = castController.isConnected,
