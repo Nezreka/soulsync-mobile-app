@@ -65,6 +65,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -276,10 +281,15 @@ internal fun TvCinemaMovieDetail(
 
         val listState = rememberLazyListState()
         var heroHasFocus by remember { mutableStateOf(false) }
-        LaunchedEffect(heroHasFocus) {
-            if (heroHasFocus) {
-                delay(24L)
-                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+        var heroFocusTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(heroFocusTick) {
+            if (heroFocusTick > 0) {
+                delay(60L)
+                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                    listState.animateScrollToItem(0, 0)
+                }
+                delay(140L)
+                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
                     listState.animateScrollToItem(0, 0)
                 }
             }
@@ -296,7 +306,16 @@ internal fun TvCinemaMovieDetail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { heroHasFocus = it.hasFocus }
+                        .onFocusChanged {
+                            heroHasFocus = it.hasFocus
+                            if (it.hasFocus) heroFocusTick++
+                        }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                heroFocusTick++
+                            }
+                            false
+                        }
                         .padding(start = 78.dp, end = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.Bottom,
@@ -823,10 +842,15 @@ internal fun TvCinemaShowDetail(
 
         val listState = rememberLazyListState()
         var heroHasFocus by remember { mutableStateOf(false) }
-        LaunchedEffect(heroHasFocus) {
-            if (heroHasFocus) {
-                delay(24L)
-                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+        var heroFocusTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(heroFocusTick) {
+            if (heroFocusTick > 0) {
+                delay(60L)
+                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                    listState.animateScrollToItem(0, 0)
+                }
+                delay(140L)
+                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
                     listState.animateScrollToItem(0, 0)
                 }
             }
@@ -843,7 +867,16 @@ internal fun TvCinemaShowDetail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { heroHasFocus = it.hasFocus }
+                        .onFocusChanged {
+                            heroHasFocus = it.hasFocus
+                            if (it.hasFocus) heroFocusTick++
+                        }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                heroFocusTick++
+                            }
+                            false
+                        }
                         .padding(start = 78.dp, end = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.Bottom,

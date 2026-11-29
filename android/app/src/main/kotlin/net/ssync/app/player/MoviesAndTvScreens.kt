@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -2580,24 +2581,49 @@ fun EpisodeDetailScreen(
         )
     }
 
+    val epListState = rememberLazyListState()
+    var epHeroHasFocus by remember { mutableStateOf(false) }
+    var epHeroTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(epHeroTick) {
+        if (epHeroTick > 0) {
+            delay(60L)
+            if (epHeroHasFocus && (epListState.firstVisibleItemIndex > 0 || epListState.firstVisibleItemScrollOffset > 0)) {
+                epListState.animateScrollToItem(0, 0)
+            }
+            delay(140L)
+            if (epHeroHasFocus && (epListState.firstVisibleItemIndex > 0 || epListState.firstVisibleItemScrollOffset > 0)) {
+                epListState.animateScrollToItem(0, 0)
+            }
+        }
+    }
     LazyColumn(
+        state = epListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         item {
-            HeroSpotlight(
-                title = ep.title ?: "Episode ${ep.episodeNumber}",
-                subtitle = listOfNotNull(
-                    show.title,
-                    code,
-                    ep.airDate,
-                    ep.runtimeMinutes?.let { "${it}m" },
-                    if (!ep.owned) "Not in library" else null,
-                ).joinToString("  •  "),
-                backdropUrl = api.artwork.episodeStill(ep.id),
-                eyebrow = "$seasonLabel • $code",
-                onPlay = { playEpisode(season.seasonNumber, ep) },
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged {
+                        epHeroHasFocus = it.hasFocus
+                        if (it.hasFocus) epHeroTick++
+                    },
+            ) {
+                HeroSpotlight(
+                    title = ep.title ?: "Episode ${ep.episodeNumber}",
+                    subtitle = listOfNotNull(
+                        show.title,
+                        code,
+                        ep.airDate,
+                        ep.runtimeMinutes?.let { "${it}m" },
+                        if (!ep.owned) "Not in library" else null,
+                    ).joinToString("  •  "),
+                    backdropUrl = api.artwork.episodeStill(ep.id),
+                    eyebrow = "$seasonLabel • $code",
+                    onPlay = { playEpisode(season.seasonNumber, ep) },
+                )
+            }
         }
 
         // Quick episode navigation strip: Prev / Next / Show Page

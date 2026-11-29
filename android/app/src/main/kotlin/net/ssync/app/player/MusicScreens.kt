@@ -168,18 +168,27 @@ fun MusicScreen(
         when (tab) {
             MusicSubTab.FOR_YOU -> {
                 if (albums.isEmpty() && stats30d.topAlbums.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
-                // Stream every music shelf independently in parallel so UI paints immediately!
+                // Stream primary music tabs in parallel with compact page sizes so switching tabs is instant.
                 coroutineScope {
                     launch {
-                        when (val r = api.fetchAlbums(limit = 80, page = 1)) {
+                        when (val r = api.fetchAlbums(limit = 40, page = 1)) {
                             is MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                             is MusicApiResult.Success -> {
                                 albums = r.data
                                 HomeWarmCache.albums = r.data
-                                hasMoreAlbums = r.data.size >= 80
+                                hasMoreAlbums = r.data.size >= 40
                                 isLoading = false
                             }
                             is MusicApiResult.Error -> Unit
+                        }
+                    }
+                    launch {
+                        if (artists.isEmpty()) {
+                            (api.fetchArtists(limit = 40, page = 1) as? MusicApiResult.Success)?.let {
+                                artists = it.data
+                                HomeWarmCache.musicArtists = it.data
+                                hasMoreArtists = it.data.size >= 40
+                            }
                         }
                     }
                     launch {
@@ -193,21 +202,23 @@ fun MusicScreen(
                                 HomeWarmCache.musicRecentTracks = r30.data.recent
                             }
                             isLoading = false
-                            // Stream dynamic "More by X", "Albums Like X", and "More in [Genre]" rails!
-                            launch {
-                                val topArtistsForMore = r30.data.topArtists.filter { it.id != null }.take(4)
-                                val builtMore = mutableListOf<Pair<String, List<LibAlbum>>>()
-                                var firstDetail: net.ssync.player.LibArtistDetail? = null
-                                for (ta in topArtistsForMore) {
-                                    val aid = ta.id ?: continue
-                                    val det = (api.fetchArtistDetail(aid) as? MusicApiResult.Success)?.data ?: continue
-                                    if (firstDetail == null) firstDetail = det
-                                    val owned = det.albums.filter { it.tracksPresent > 0 || it.trackCount > 0 }.take(16)
-                                    if (owned.size >= 2 && builtMore.size < 2) {
-                                        builtMore += det.name to owned
+                            // Defer secondary enrichment rails so they never block primary tab loads
+                            if (moreByArtistRails.isEmpty() && genreRails.isEmpty()) {
+                                launch {
+                                    kotlinx.coroutines.delay(350L)
+                                    val topArtistsForMore = r30.data.topArtists.filter { it.id != null }.take(4)
+                                    val builtMore = mutableListOf<Pair<String, List<LibAlbum>>>()
+                                    var firstDetail: net.ssync.player.LibArtistDetail? = null
+                                    for (ta in topArtistsForMore) {
+                                        val aid = ta.id ?: continue
+                                        val det = (api.fetchArtistDetail(aid) as? MusicApiResult.Success)?.data ?: continue
+                                        if (firstDetail == null) firstDetail = det
+                                        val owned = det.albums.filter { it.tracksPresent > 0 || it.trackCount > 0 }.take(16)
+                                        if (owned.size >= 2 && builtMore.size < 2) {
+                                            builtMore += det.name to owned
+                                        }
+                                        if (builtMore.size >= 2 && firstDetail != null) break
                                     }
-                                    if (builtMore.size >= 2 && firstDetail != null) break
-                                }
                                 if (builtMore.isNotEmpty()) {
                                     moreByArtistRails = builtMore
                                     HomeWarmCache.musicMoreByArtistRails = builtMore
@@ -245,6 +256,7 @@ fun MusicScreen(
                                     genreRails = builtGenres
                                     HomeWarmCache.musicGenreRails = builtGenres
                                 }
+                            }
                             }
                         }
                     }
@@ -330,10 +342,10 @@ fun MusicScreen(
                         }
                     }
                     launch {
-                        (api.fetchSongs(limit = 100, page = 1) as? MusicApiResult.Success)?.let {
+                        (api.fetchSongs(limit = 50, page = 1) as? MusicApiResult.Success)?.let {
                             songs = it.data
                             HomeWarmCache.musicSongs = it.data
-                            hasMoreSongs = it.data.size >= 100
+                            hasMoreSongs = it.data.size >= 50
                         }
                     }
                     launch {
@@ -352,49 +364,64 @@ fun MusicScreen(
                 return@LaunchedEffect
             }
             MusicSubTab.ALBUMS -> if (albums.isEmpty()) {
-                when (val r = api.fetchAlbums(limit = 80, page = 1)) {
+                isLoading = true
+                when (val r = api.fetchAlbums(limit = 40, page = 1)) {
                     is MusicApiResult.Success -> {
                         albums = r.data
+                        HomeWarmCache.albums = r.data
                         albumsPage = 1
-                        hasMoreAlbums = r.data.size >= 80
+                        hasMoreAlbums = r.data.size >= 40
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     is MusicApiResult.Error -> Unit
                 }
             }
             MusicSubTab.ARTISTS -> if (artists.isEmpty()) {
-                when (val r = api.fetchArtists(limit = 80, page = 1)) {
+                isLoading = true
+                when (val r = api.fetchArtists(limit = 40, page = 1)) {
                     is MusicApiResult.Success -> {
                         artists = r.data
+                        HomeWarmCache.musicArtists = r.data
                         artistsPage = 1
-                        hasMoreArtists = r.data.size >= 80
+                        hasMoreArtists = r.data.size >= 40
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     is MusicApiResult.Error -> Unit
                 }
             }
             MusicSubTab.SONGS -> if (songs.isEmpty()) {
-                when (val r = api.fetchSongs(limit = 100, page = 1)) {
+                isLoading = true
+                when (val r = api.fetchSongs(limit = 50, page = 1)) {
                     is MusicApiResult.Success -> {
                         songs = r.data
+                        HomeWarmCache.musicSongs = r.data
                         songsPage = 1
-                        hasMoreSongs = r.data.size >= 100
+                        hasMoreSongs = r.data.size >= 50
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     is MusicApiResult.Error -> Unit
                 }
             }
             MusicSubTab.PLAYLISTS -> {
+                if (playlists.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 coroutineScope {
                     val plDef = async { api.fetchPlaylists() }
-                    val dDef = if (discoverPlaylists.isEmpty()) async { api.fetchDiscoverPlaylists() } else null
+                    val dDef = async { api.fetchDiscoverPlaylists() }
                     when (val r = plDef.await()) {
-                        is MusicApiResult.Success -> playlists = r.data
+                        is MusicApiResult.Success -> {
+                            playlists = r.data
+                            HomeWarmCache.musicPlaylists = r.data
+                        }
                         MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                         is MusicApiResult.Error -> Unit
                     }
-                    dDef?.await()?.let { r ->
-                        (r as? MusicApiResult.Success)?.let { discoverPlaylists = it.data }
+                    when (val r = dDef.await()) {
+                        is MusicApiResult.Success -> {
+                            discoverPlaylists = r.data
+                            HomeWarmCache.discoverPlaylists = r.data
+                        }
+                        MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+                        is MusicApiResult.Error -> Unit
                     }
                 }
             }
@@ -726,50 +753,85 @@ fun MusicScreen(
                     EmptyBox("No playlists yet.")
                 } else {
                     val groupedDiscover = remember(discoverPlaylists) {
-                        discoverPlaylists.groupBy { it.sectionLabel.ifBlank { "SoulSync Discovery" } }
+                        discoverPlaylists.groupBy { it.sectionLabel.ifBlank { "Made for you" } }
                     }
-                    LazyColumn(
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                    val yourPlaylists = remember(playlists) { playlists.filter { it.kind != "mirrored" } }
+                    val mirroredPlaylists = remember(playlists) { playlists.filter { it.kind == "mirrored" } }
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = if (isTv) 168.dp else 148.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         groupedDiscover.forEach { (secLabel, itemsInSec) ->
-                            item(key = "disc-sec-$secLabel") {
-                                MediaRail(
-                                    title = "$secLabel (${itemsInSec.size})",
-                                ) {
-                                    items(itemsInSec, key = { "pl-disc-${it.key}" }) { dp ->
-                                        val tiles = dp.coverTiles.mapNotNull { api.artwork.resolve(it) }
-                                        AlbumGridTile(
-                                            title = dp.title,
-                                            subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
-                                            artworkUrl = api.artwork.resolve(dp.coverUrl),
-                                            mosaicUrls = tiles,
-                                            tracksPresent = 0,
-                                            trackCount = 0,
-                                            modifier = Modifier.width(142.dp),
-                                            // its own page: play, shuffle or download it
-                                            onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (playlists.isNotEmpty()) {
-                            item(key = "your-playlists-head") {
+                            item(key = "disc-head-$secLabel", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
-                                    text = "Your Playlists & Mirrored (${playlists.size})",
+                                    text = "$secLabel (${itemsInSec.size})",
                                     color = Color.White,
-                                    fontSize = 16.sp,
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
-                            itemsIndexed(playlists, key = { _, p -> p.idString }) { idx, pl ->
-                                PlaylistListRow(
-                                    playlist = pl,
+                            items(itemsInSec, key = { "pl-disc-${it.key}" }) { dp ->
+                                val tiles = remember(dp.coverTiles) { dp.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                                AlbumGridTile(
+                                    title = dp.title,
+                                    subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
+                                    artworkUrl = api.artwork.resolve(dp.coverUrl),
+                                    mosaicUrls = tiles,
+                                    tracksPresent = 0,
+                                    trackCount = 0,
+                                    onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
+                                )
+                            }
+                        }
+                        if (yourPlaylists.isNotEmpty()) {
+                            item(key = "your-playlists-head", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = "Your Playlists (${yourPlaylists.size})",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            items(yourPlaylists, key = { "pl-you-${it.idString}" }) { pl ->
+                                val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                                AlbumGridTile(
+                                    title = pl.name,
+                                    subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
                                     artworkUrl = api.artwork.resolve(pl.imageUrl),
-                                    mosaicUrls = pl.coverTiles.mapNotNull { api.artwork.resolve(it) },
-                                    showDivider = idx < playlists.lastIndex,
+                                    mosaicUrls = tiles,
+                                    tracksPresent = 0,
+                                    trackCount = 0,
+                                    onClick = {
+                                        pl.idString.toIntOrNull()?.let {
+                                            onNavigate(PlayerDestination.PlaylistDetail(it))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (mirroredPlaylists.isNotEmpty()) {
+                            item(key = "mirrored-playlists-head", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = "Mirrored Playlists (${mirroredPlaylists.size})",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            items(mirroredPlaylists, key = { "pl-mir-${it.idString}" }) { pl ->
+                                val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                                AlbumGridTile(
+                                    title = pl.name,
+                                    subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                                    artworkUrl = api.artwork.resolve(pl.imageUrl),
+                                    mosaicUrls = tiles,
+                                    tracksPresent = 0,
+                                    trackCount = 0,
                                     onClick = {
                                         pl.idString.toIntOrNull()?.let {
                                             onNavigate(PlayerDestination.PlaylistDetail(it))
