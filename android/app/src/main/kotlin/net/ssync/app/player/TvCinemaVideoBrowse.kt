@@ -479,14 +479,18 @@ internal fun TvCinemaTvHub(
                     metaChips = listOfNotNull(fmtRuntime(ep.runtimeSeconds), show?.network),
                     ratingText = show?.rating?.takeIf { it > 0.0 }?.let { "★ ${"%.1f".format(it)}" },
                     contentRating = show?.contentRating,
-                    posterUrl = api.artwork.showPoster(ep.showId, width = 500),
+                    posterUrl = if (ep.hasSeasonPoster && ep.seasonId != null) {
+                        api.artwork.seasonPoster(ep.seasonId!!, width = 500)
+                    } else {
+                        api.artwork.showPoster(ep.showId, width = 500)
+                    },
                     backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 1280) else api.artwork.showBackdrop(ep.showId, width = 1280),
                     badge = tag,
                     detailKind = if (show != null) "show" else null,
                     detailId = show?.id,
                     tmdbId = show?.tmdbId,
                     isShow = true,
-                    onClick = { onNavigate(PlayerDestination.EpisodeDetail(ep.showId, ep.id)) },
+                    onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
                 )
             }
             out += TvBrowseShelf("new-eps", "New Episodes", items = epCards)

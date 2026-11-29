@@ -1353,9 +1353,10 @@ fun ShowDetailScreen(
                 itemId = ep.id.toString(),
                 title = ep.title ?: "Episode ${ep.episodeNumber}",
                 subtitle = "${show.title} • S${seasonNum}E${ep.episodeNumber}",
-                artworkUrl = api.artwork.episodeStill(ep.id),
+                artworkUrl = api.artwork.showPoster(show.id),
                 streamUrl = api.streamUrl("episode", ep.id.toString()),
                 isVideo = true,
+                parentId = show.id.toString(),
             ),
         )
     }
@@ -2574,11 +2575,27 @@ fun EpisodeDetailScreen(
                 itemId = target.id.toString(),
                 title = target.title ?: "Episode ${target.episodeNumber}",
                 subtitle = "${show.title} • S${targetSeasonNum}E${target.episodeNumber}",
-                artworkUrl = api.artwork.episodeStill(target.id),
+                artworkUrl = api.artwork.showPoster(show.id),
                 streamUrl = api.streamUrl("episode", target.id.toString()),
                 isVideo = true,
+                parentId = show.id.toString(),
             ),
         )
+    }
+
+    if (LocalIsTv.current) {
+        TvCinemaEpisodeDetail(
+            show = show,
+            season = season,
+            ep = ep,
+            prev = prev,
+            next = next,
+            api = api,
+            coordinator = coordinator,
+            onNavigate = onNavigate,
+            onPlayEpisode = ::playEpisode,
+        )
+        return
     }
 
     val epListState = rememberLazyListState()

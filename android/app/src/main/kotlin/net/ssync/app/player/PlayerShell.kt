@@ -763,10 +763,10 @@ fun PlayerShell(
                                             System.currentTimeMillis() < suppressSidebarAutoFocusUntilMs
                                         ) {
                                             // Page transition destroyed the old focused card while the new page
-                                            // was still mounting/loading: reject involuntary fallback focus so
-                                            // the sidebar doesn't pop open over the new screen.
+                                            // was still mounting/loading: keep the sidebar collapsed without
+                                            // calling focusManager.clearFocus() synchronously (which recurses
+                                            // via View.rootViewRequestFocus() on Android TV and crashes).
                                             sidebarHasFocus = false
-                                            focusManager.clearFocus(force = true)
                                             scope.launch {
                                                 delay(120L)
                                                 if (!tvSidebarForcedOpen) {

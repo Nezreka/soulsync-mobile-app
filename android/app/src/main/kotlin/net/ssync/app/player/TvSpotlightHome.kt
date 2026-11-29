@@ -172,6 +172,35 @@ internal fun TvSpotlightHome(
     val imageLoader = LocalSoulSyncImageLoader.current
     val moviesById = remember(catalog.movies) { catalog.movies.associateBy { it.id } }
     val showsById = remember(catalog.shows) { catalog.shows.associateBy { it.id } }
+    val recentEpById = remember(catalog.recentEpisodes) { catalog.recentEpisodes.associateBy { it.id } }
+    val showsByTitle = remember(catalog.shows) {
+        catalog.shows.associateBy { it.title.trim().lowercase(Locale.US) }
+    }
+    val showsByEpisodeId = remember(catalog.shows, catalog.recentEpisodes) {
+        buildMap<Int, CatalogShow> {
+            catalog.recentEpisodes.forEach { ep ->
+                showsById[ep.showId]?.let { put(ep.id, it) }
+            }
+            catalog.shows.forEach { s ->
+                s.episodes.forEach { arr ->
+                    val epId = arr.getOrNull(0)?.let { el ->
+                        runCatching { el.toString().trim('"').toInt() }.getOrNull()
+                    }
+                    if (epId != null) putIfAbsent(epId, s)
+                }
+            }
+        }
+    }
+    val youtubeById = remember(catalog.youtube) { catalog.youtube.associateBy { it.id } }
+    val youtubeAvatarByChannel = remember(catalog.youtube) {
+        buildMap<String, String> {
+            catalog.youtube.forEach { yt ->
+                val ch = yt.channelTitle?.trim()?.lowercase(Locale.US)
+                val av = yt.channelAvatar?.takeIf { it.isNotBlank() }
+                if (!ch.isNullOrBlank() && av != null) putIfAbsent(ch, av)
+            }
+        }
+    }
     // one card per title across libraries on the rows built from the whole catalog
     val copies = remember(catalog) { TitleCopies.of(catalog) }
     fun movie4k(id: Int): String? = if (copies.movieHas4k(id)) "4K" else null
@@ -257,12 +286,30 @@ internal fun TvSpotlightHome(
             }
             "episode" -> {
                 val epId = item.itemId.toIntOrNull()
-                val showId = item.meta?.parentId?.toIntOrNull()
-                val show = showId?.let { showsById[it] }
+                val recentEp = epId?.let { recentEpById[it] }
+                val rawParentId = item.meta?.parentId?.toIntOrNull() ?: recentEp?.showId
+                val show = rawParentId?.let { showsById[it] }
+                    ?: epId?.let { showsByEpisodeId[it] }
+                    ?: listOfNotNull(
+                        item.meta?.parentTitle,
+                        item.meta?.subtitle?.substringBefore("•")?.substringBefore("·"),
+                        item.meta?.title?.substringBefore("•")?.substringBefore("·"),
+                    ).firstNotNullOfOrNull { cand ->
+                        showsByTitle[cand.trim().lowercase(Locale.US)]
+                    }
+                val showId = show?.id ?: rawParentId
                 val epLine = listOfNotNull(
                     item.meta?.subtitle?.takeIf { it.isNotBlank() },
                     item.meta?.title?.takeIf { it.isNotBlank() && it != show?.title },
                 ).joinToString(" · ")
+                val preferredPoster = when {
+                    recentEp != null && recentEp.hasSeasonPoster && recentEp.seasonId != null ->
+                        api.artwork.seasonPoster(recentEp.seasonId!!, width = 500)
+                    showId != null -> api.artwork.showPoster(showId, width = 500)
+                    else -> item.meta?.artwork?.takeUnless { it.startsWith("file://", ignoreCase = true) }
+                        ?.let { api.artwork.resolve(it) }
+                        ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = false)
+                }
                 if (show != null) {
                     showCard(
                         keyPrefix = "$prefix-ep-${item.itemId}",
@@ -270,9 +317,10 @@ internal fun TvSpotlightHome(
                         subtitleOverride = epLine.ifBlank { item.meta?.subtitle },
                         progress = frac,
                     ).copy(
+                        posterUrl = preferredPoster,
                         onClick = {
-                            if (showId != null && epId != null) {
-                                onNavigate(PlayerDestination.EpisodeDetail(showId, epId))
+                            if (epId != null) {
+                                onNavigate(PlayerDestination.EpisodeDetail(show.id, epId))
                             } else {
                                 onNavigate(PlayerDestination.ShowDetail(show.id))
                             }
@@ -281,29 +329,54 @@ internal fun TvSpotlightHome(
                 } else {
                     TvSpotlightCard(
                         key = "$prefix-ep-${item.itemId}",
-                        title = item.meta?.parentTitle ?: item.meta?.title ?: "Episode",
+                        title = item.meta?.parentTitle
+                            ?: item.meta?.subtitle?.substringBefore("•")?.substringBefore("·")?.trim()?.takeIf { it.isNotBlank() }
+                            ?: item.meta?.title
+                            ?: "Episode",
                         subtitle = epLine.ifBlank { item.meta?.subtitle },
-                        posterUrl = api.artwork.resolve(item.meta?.artwork) ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = false),
-                        backdropUrl = api.artwork.resolve(item.meta?.backdrop) ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = true),
+                        posterUrl = preferredPoster,
+                        backdropUrl = showId?.let { api.artwork.showBackdrop(it, width = 1280) }
+                            ?: item.meta?.backdrop?.takeUnless { it.startsWith("file://", ignoreCase = true) }
+                                ?.let { api.artwork.resolve(it) }
+                            ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = true),
                         fallbackIcon = Icons.Default.Tv,
                         progress = frac,
                         onClick = {
-                            if (showId != null && epId != null) {
-                                onNavigate(PlayerDestination.EpisodeDetail(showId, epId))
-                            } else if (showId != null) {
-                                onNavigate(PlayerDestination.ShowDetail(showId))
+                            when {
+                                showId != null && epId != null -> onNavigate(PlayerDestination.EpisodeDetail(showId, epId))
+                                showId != null -> onNavigate(PlayerDestination.ShowDetail(showId))
+                                else -> coordinator.playVideo(
+                                    ActivePlayable(
+                                        itemType = "episode",
+                                        itemId = item.itemId,
+                                        title = item.meta?.title ?: "Episode",
+                                        subtitle = item.meta?.subtitle.orEmpty(),
+                                        artworkUrl = preferredPoster,
+                                        streamUrl = api.streamUrl("episode", item.itemId),
+                                        isVideo = true,
+                                        resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                        durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong(),
+                                    ),
+                                )
                             }
                         },
                     )
                 }
             }
             "youtube" -> {
+                val yt = youtubeById[item.itemId]
+                val channelName = yt?.channelTitle ?: item.meta?.subtitle
+                val videoThumb = api.artwork.resolve(yt?.thumbnailUrl ?: item.meta?.backdrop ?: item.meta?.artwork)
+                    ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
+                val channelCover = api.artwork.resolve(
+                    yt?.channelAvatar ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                ) ?: videoThumb
                 TvSpotlightCard(
                     key = "$prefix-yt-${item.itemId}",
-                    title = item.meta?.title ?: "YouTube Video",
-                    subtitle = item.meta?.subtitle ?: "YouTube",
-                    posterUrl = api.artwork.forItem("youtube", item.itemId, preferBackdrop = true),
-                    backdropUrl = api.artwork.forItem("youtube", item.itemId, preferBackdrop = true),
+                    title = item.meta?.title ?: yt?.title ?: "YouTube Video",
+                    subtitle = channelName ?: "YouTube",
+                    posterUrl = channelCover,
+                    backdropUrl = videoThumb,
                     fallbackIcon = Icons.Default.SmartDisplay,
                     progress = frac,
                     onClick = {
@@ -311,11 +384,13 @@ internal fun TvSpotlightHome(
                             ActivePlayable(
                                 itemType = "youtube",
                                 itemId = item.itemId,
-                                title = item.meta?.title ?: "YouTube",
-                                subtitle = item.meta?.subtitle.orEmpty(),
-                                artworkUrl = api.artwork.forItem("youtube", item.itemId, preferBackdrop = true),
+                                title = item.meta?.title ?: yt?.title ?: "YouTube",
+                                subtitle = channelName.orEmpty(),
+                                artworkUrl = channelCover,
                                 streamUrl = api.streamUrl("youtube", item.itemId),
                                 isVideo = true,
+                                resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong(),
                             ),
                         )
                     },
@@ -439,14 +514,18 @@ internal fun TvSpotlightHome(
                             metaChips = listOfNotNull(formatRuntime(ep.runtimeSeconds), show?.network),
                             ratingText = show?.rating?.takeIf { it > 0.0 }?.let { "★ ${"%.1f".format(it)}" },
                             contentRating = show?.contentRating,
-                            posterUrl = api.artwork.showPoster(ep.showId),
+                            posterUrl = if (ep.hasSeasonPoster && ep.seasonId != null) {
+                                api.artwork.seasonPoster(ep.seasonId!!, width = 500)
+                            } else {
+                                api.artwork.showPoster(ep.showId, width = 500)
+                            },
                             backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
                             fallbackIcon = Icons.Default.Tv,
                             badge = epTag,
                             detailKind = if (show != null) "show" else null,
                             detailId = show?.id,
                             tmdbId = show?.tmdbId,
-                            onClick = { onNavigate(PlayerDestination.EpisodeDetail(ep.showId, ep.id)) },
+                            onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
                         )
                     }
                     out += TvSpotlightShelf("new-episodes", "Recently Added Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
@@ -536,12 +615,13 @@ internal fun TvSpotlightHome(
                 row.id == "youtube" && catalog.youtube.isNotEmpty() -> {
                     val cards = catalog.youtube.take(18).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
+                        val channelCover = api.artwork.resolve(yt.channelAvatar) ?: thumb
                         TvSpotlightCard(
                             key = "yt-${yt.id}",
                             title = yt.title,
                             subtitle = yt.channelTitle ?: "YouTube",
                             metaChips = listOfNotNull(formatRuntime(yt.durationSeconds), "YouTube"),
-                            posterUrl = thumb,
+                            posterUrl = channelCover,
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
                             onClick = {
@@ -551,7 +631,7 @@ internal fun TvSpotlightHome(
                                         itemId = yt.id,
                                         title = yt.title,
                                         subtitle = yt.channelTitle.orEmpty(),
-                                        artworkUrl = thumb,
+                                        artworkUrl = channelCover,
                                         streamUrl = api.streamUrl("youtube", yt.id),
                                         isVideo = true,
                                     ),
@@ -559,7 +639,7 @@ internal fun TvSpotlightHome(
                             },
                         )
                     }
-                    out += TvSpotlightShelf("youtube", "Recently Added YouTube", cardStyle = TvCardStyle.WIDESCREEN, items = cards)
+                    out += TvSpotlightShelf("youtube", "Recently Added YouTube", cardStyle = TvCardStyle.POSTER, items = cards)
                 }
 
                 row.id == "recent-music" && albums.isNotEmpty() -> {

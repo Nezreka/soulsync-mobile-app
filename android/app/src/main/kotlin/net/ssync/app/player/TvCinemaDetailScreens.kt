@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,11 +91,13 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.CastMember
 import net.ssync.player.CrewMember
 import net.ssync.player.DetailEpisode
+import net.ssync.player.DetailSeason
 import net.ssync.player.ExtraTitle
 import net.ssync.player.MovieDetail
 import net.ssync.player.MusicApiResult
@@ -1840,5 +1845,312 @@ private fun TvDetailExtraTitlesShelf(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TvCinemaEpisodeDetail(
+    show: ShowDetail,
+    season: DetailSeason,
+    ep: DetailEpisode,
+    prev: Pair<DetailSeason, DetailEpisode>?,
+    next: Pair<DetailSeason, DetailEpisode>?,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    onNavigate: (PlayerDestination) -> Unit,
+    onPlayEpisode: (Int, DetailEpisode) -> Unit,
+) {
+    val context = LocalContext.current
+    val imageLoader = LocalSoulSyncImageLoader.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val playFocus = remember { FocusRequester() }
+    val backdropUrl = if (ep.hasStill) {
+        api.artwork.episodeStill(ep.id, width = 1280)
+    } else if (show.hasBackdrop) {
+        api.artwork.showBackdrop(show.id, width = 1280)
+    } else {
+        api.artwork.showPoster(show.id, width = 780)
+    }
+    val seasonPosterUrl = if (season.hasPoster) {
+        api.artwork.seasonPoster(season.id, width = 500)
+    } else {
+        api.artwork.showPoster(show.id, width = 500)
+    }
+    var targetAmbient by remember(show.id, ep.id) { mutableStateOf(Color(0xFF151326)) }
+    val ambient by animateColorAsState(targetAmbient, tween(520), label = "tvEpAmbient")
+    LaunchedEffect(backdropUrl) {
+        val color = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = ImageRequest.Builder(context)
+                    .data(backdropUrl)
+                    .size(96)
+                    .allowHardware(false)
+                    .build()
+                val bmp = (imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap
+                bmp?.let { extractCinemaAmbientColor(it) }
+            }.getOrNull()
+        }
+        if (color != null) targetAmbient = color
+    }
+    LaunchedEffect(ep.id) {
+        delay(90L)
+        runCatching { playFocus.requestFocus() }
+    }
+
+    val code = "S${season.seasonNumber.toString().padStart(2, '0')} · E${ep.episodeNumber.toString().padStart(2, '0')}"
+    val seasonLabel = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}"
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ambient),
+    ) {
+        // 1. Feathered HD backdrop anchored top-right (same cinema language as TvCinemaShowDetail)
+        AsyncImage(
+            model = backdropUrl,
+            imageLoader = imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .fillMaxWidth(0.76f)
+                .fillMaxHeight(0.72f),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to ambient,
+                        0.36f to ambient.copy(alpha = 0.92f),
+                        0.66f to ambient.copy(alpha = 0.28f),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.16f),
+                        0.48f to ambient.copy(alpha = 0.72f),
+                        0.76f to Color(0xFF0A0C16),
+                        1.0f to Color(0xFF080A12),
+                    ),
+                ),
+        )
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 36.dp, bottom = 42.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            item(key = "ep-hero") {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged {
+                            if (it.hasFocus) {
+                                scope.launch { listState.animateScrollToItem(0, 0) }
+                            }
+                        }
+                        .padding(start = 78.dp, end = 44.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(164.dp)
+                            .height(246.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    ) {
+                        SoulSyncArtwork(
+                            url = seasonPosterUrl,
+                            contentDescription = show.title,
+                            fallbackIcon = Icons.Default.Tv,
+                            maxPx = 500,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "${show.title.uppercase()}  ·  $seasonLabel  ·  $code",
+                            color = SoulSyncColors.AccentLight,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                        )
+                        Text(
+                            text = ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.episodeNumber}",
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 38.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ep.airDate?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            ep.runtimeMinutes?.takeIf { it > 0 }?.let {
+                                Text("${it}m", color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (!ep.owned) {
+                                Text("Not in library", color = SoulSyncColors.AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (!ep.overview.isNullOrBlank()) {
+                            Text(
+                                text = ep.overview!!,
+                                color = Color.White.copy(alpha = 0.84f),
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(0.86f),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TvDetailActionButton(
+                                label = if (ep.owned) "Play Episode" else "Unavailable",
+                                icon = Icons.Default.PlayArrow,
+                                primary = true,
+                                modifier = Modifier.focusRequester(playFocus),
+                                onClick = { if (ep.owned) onPlayEpisode(season.seasonNumber, ep) },
+                            )
+                            TvDetailActionButton(
+                                label = "Full Show",
+                                icon = Icons.Default.Tv,
+                                onClick = { onNavigate(PlayerDestination.ShowDetail(show.id)) },
+                            )
+                            if (prev != null) {
+                                TvDetailActionButton(
+                                    label = "Prev",
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    onClick = { onNavigate(PlayerDestination.EpisodeDetail(show.id, prev.second.id)) },
+                                )
+                            }
+                            if (next != null) {
+                                TvDetailActionButton(
+                                    label = "Next",
+                                    icon = Icons.Default.SkipNext,
+                                    onClick = { onNavigate(PlayerDestination.EpisodeDetail(show.id, next.second.id)) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (season.episodes.size > 1) {
+                item(key = "ep-season-rail") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "More in $seasonLabel",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 78.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(start = 78.dp, end = 44.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(season.episodes.sortedBy { it.episodeNumber }, key = { it.id }) { other ->
+                                val isCurrent = other.id == ep.id
+                                var cardFocused by remember { mutableStateOf(false) }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .width(240.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            when {
+                                                cardFocused -> Color.White.copy(alpha = 0.16f)
+                                                isCurrent -> SoulSyncColors.Accent.copy(alpha = 0.22f)
+                                                else -> Color.White.copy(alpha = 0.06f)
+                                            },
+                                        )
+                                        .border(
+                                            width = if (cardFocused) 2.dp else 1.dp,
+                                            color = when {
+                                                cardFocused -> Color.White
+                                                isCurrent -> SoulSyncColors.AccentLight.copy(alpha = 0.7f)
+                                                else -> Color.White.copy(alpha = 0.12f)
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                        )
+                                        .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
+                                        .clickable {
+                                            if (isCurrent && other.owned) {
+                                                onPlayEpisode(season.seasonNumber, other)
+                                            } else {
+                                                onNavigate(PlayerDestination.EpisodeDetail(show.id, other.id))
+                                            }
+                                        }
+                                        .padding(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(124.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.35f)),
+                                    ) {
+                                        SoulSyncArtwork(
+                                            url = if (other.hasStill) api.artwork.episodeStill(other.id) else seasonPosterUrl,
+                                            contentDescription = other.title ?: "Episode ${other.episodeNumber}",
+                                            fallbackIcon = Icons.Default.Tv,
+                                            maxPx = 500,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Text(
+                                        text = "E${other.episodeNumber} · ${other.title?.takeIf { it.isNotBlank() } ?: "Episode ${other.episodeNumber}"}",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!other.overview.isNullOrBlank()) {
+                                        Text(
+                                            text = other.overview!!,
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            fontSize = 11.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        TvDetailTopRightHud(
+            coordinator = coordinator,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 18.dp, end = 24.dp),
+        )
     }
 }

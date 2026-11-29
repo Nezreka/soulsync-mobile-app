@@ -716,22 +716,47 @@ fun HomeScreen(
             ?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
             ?: catalogTitle
             ?: item.itemId
-        val resolvedArt = if (item.itemType == "youtube") {
-            val ytCatalogThumb = catalog.youtube
-                .firstOrNull { it.id == item.itemId || it.youtubeId == item.itemId }
-                ?.thumbnailUrl
-            val metaArt = (item.meta?.backdrop ?: item.meta?.artwork)
-                ?.takeIf { it.isNotBlank() && !it.contains("/api/image-proxy") }
-            api.artwork.resolve(metaArt ?: ytCatalogThumb)
-                ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
-        } else {
-            api.artwork.resolve(item.meta?.backdrop ?: item.meta?.artwork)
-                ?: api.artwork.forItem(
-                    itemType = item.itemType,
-                    itemId = item.itemId,
-                    preferBackdrop = true,
-                    parentId = item.meta?.parentId,
-                )
+        val resolvedArt = when (item.itemType) {
+            "youtube" -> {
+                val ytItem = catalog.youtube.firstOrNull { it.id == item.itemId || it.youtubeId == item.itemId }
+                val channelCover = ytItem?.channelAvatar?.takeIf { it.isNotBlank() }
+                    ?: item.meta?.subtitle?.trim()?.lowercase()?.let { chLower ->
+                        catalog.youtube.firstOrNull { it.channelTitle?.trim()?.lowercase() == chLower }?.channelAvatar
+                    }
+                val metaArt = (item.meta?.backdrop ?: item.meta?.artwork)
+                    ?.takeIf { it.isNotBlank() && !it.contains("/api/image-proxy") && !it.startsWith("file://", ignoreCase = true) }
+                api.artwork.resolve(channelCover ?: metaArt ?: ytItem?.thumbnailUrl)
+                    ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
+            }
+            "episode" -> {
+                val epIdInt = item.itemId.toIntOrNull()
+                val recEp = epIdInt?.let { id -> catalog.recentEpisodes.firstOrNull { it.id == id } }
+                val showIdInt = item.meta?.parentId?.toIntOrNull()
+                    ?: recEp?.showId
+                    ?: item.meta?.subtitle?.substringBefore("•")?.substringBefore("·")?.trim()?.lowercase()?.let { showLower ->
+                        catalog.shows.firstOrNull { it.title.trim().lowercase() == showLower }?.id
+                    }
+                when {
+                    recEp != null && recEp.hasSeasonPoster && recEp.seasonId != null ->
+                        api.artwork.seasonPoster(recEp.seasonId!!)
+                    showIdInt != null -> api.artwork.showPoster(showIdInt)
+                    else -> (item.meta?.artwork ?: item.meta?.backdrop)
+                        ?.takeUnless { it.startsWith("file://", ignoreCase = true) }
+                        ?.let { api.artwork.resolve(it) }
+                        ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = false, parentId = item.meta?.parentId)
+                }
+            }
+            else -> {
+                (item.meta?.backdrop ?: item.meta?.artwork)
+                    ?.takeUnless { it.startsWith("file://", ignoreCase = true) }
+                    ?.let { api.artwork.resolve(it) }
+                    ?: api.artwork.forItem(
+                        itemType = item.itemType,
+                        itemId = item.itemId,
+                        preferBackdrop = true,
+                        parentId = item.meta?.parentId,
+                    )
+            }
         }
         WideMediaCard(
             title = displayTitle,
