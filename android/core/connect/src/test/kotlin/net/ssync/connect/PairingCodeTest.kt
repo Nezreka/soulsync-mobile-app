@@ -39,4 +39,12 @@ class PairingCodeTest {
         assertFalse(rendered.contains("W3ZA"))
         assertTrue(rendered.contains("REDACTED"))
     }
+
+    @Test
+    fun `local selector matches the server and reveals neither the code nor its hash`() {
+        // pinned in SoulSync tests/test_connect_local_pairing.py too
+        val code = PairingCode.parse("K7M9-P2X4-Q8RT-W3ZA").getOrThrow()
+        assertEquals("997cb600e8a39daa31823a2e0d26d96a", code.localSelector)
+        assertFalse(code.codeHash.contains(code.localSelector))
+    }
 }

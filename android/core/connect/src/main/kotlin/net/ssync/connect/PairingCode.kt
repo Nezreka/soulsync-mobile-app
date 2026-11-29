@@ -23,6 +23,10 @@ class PairingCode private constructor(
      */
     val codeHash: String = CryptoUtils.sha256Hex(normalized)
 
+    /** the code's name on the home network (SoulSync core/connect/rendezvous.py
+     *  local_selector): reveals neither the code nor its hash */
+    val localSelector: String = CryptoUtils.sha256Hex("soulsync-connect-local-selector-v1\n$codeHash").take(32)
+
     override fun toString(): String = "PairingCode(REDACTED)"
 
     override fun equals(other: Any?): Boolean {

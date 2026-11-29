@@ -408,6 +408,17 @@ private fun CodeEntryCard(
                 modifier = Modifier.fillMaxWidth().dpadFocusable(RoundedCornerShape(14.dp)),
             )
 
+            if (state.localServer != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                // found on this network: the code is looked up there, no internet needed
+                Text(
+                    text = "Found SoulSync on this network · ${state.localServer.fingerprint}",
+                    color = SoulSyncColors.AccentLight,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (state.errorMessage != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(

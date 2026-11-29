@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.ssync.connect.LocalServer
+import net.ssync.connect.LocalServerFinder
 import net.ssync.connect.LookupOutcome
 import net.ssync.connect.PairingCode
 import net.ssync.connect.PairingLink
@@ -27,6 +29,8 @@ sealed interface PairingStep {
         val codeInput: String = "",
         val isBusy: Boolean = false,
         val errorMessage: String? = null,
+        /** a SoulSync found on this network: the code is looked up there first */
+        val localServer: LocalServer? = null,
     ) : PairingStep
 
     data class ConfirmFingerprint(
@@ -52,10 +56,22 @@ sealed interface PairingStep {
 class PairingViewModel(
     private val vault: ServerVault,
     private val rendezvousClient: RendezvousClient = RendezvousClient(),
+    private val localFinder: LocalServerFinder = LocalServerFinder(),
 ) : ViewModel() {
 
     private val _step = MutableStateFlow<PairingStep>(PairingStep.CodeEntry())
     val step: StateFlow<PairingStep> = _step.asStateFlow()
+
+    // a server found on this network; looked for once as the screen opens
+    private var localServer: LocalServer? = null
+
+    init {
+        viewModelScope.launch {
+            val found = runCatching { localFinder.find() }.getOrDefault(emptyList()).firstOrNull() ?: return@launch
+            localServer = found
+            (_step.value as? PairingStep.CodeEntry)?.let { _step.value = it.copy(localServer = found) }
+        }
+    }
 
     // the fingerprint a scanned link named: the relay's answer must match it
     private var linkFingerprint: String? = null
@@ -80,7 +96,7 @@ class PairingViewModel(
     fun showLinkProblem(message: String) {
         work?.cancel()
         linkFingerprint = null
-        _step.value = PairingStep.CodeEntry(errorMessage = message)
+        _step.value = PairingStep.CodeEntry(errorMessage = message, localServer = localServer)
     }
 
     fun submitCode() = submitCode(keepLinkFingerprint = false)
@@ -98,7 +114,12 @@ class PairingViewModel(
         _step.value = current.copy(isBusy = true, errorMessage = null)
         val expected = linkFingerprint
         work = viewModelScope.launch {
-            when (val outcome = rendezvousClient.lookup(parsed)) {
+            // on the home network: ask that server directly (same sealed answer,
+            // same verification); anything short of a verified answer falls
+            // back to connect.ssync.net, so nothing that worked before stops
+            val local = localServer?.let { localFinder.lookup(it, parsed) }
+            val outcome = if (local is LookupOutcome.Verified) local else rendezvousClient.lookup(parsed)
+            when (outcome) {
                 is LookupOutcome.Verified -> {
                     if (expected != null && expected != outcome.answer.fingerprint) {
                         _step.value = PairingStep.CodeEntry(
