@@ -388,7 +388,9 @@ internal fun TvSpotlightHome(
                 val videoThumb = api.artwork.resolve(yt?.thumbnailUrl ?: item.meta?.backdrop ?: item.meta?.artwork)
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
                 val channelCover = api.artwork.resolve(
-                    yt?.channelAvatar ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                    yt?.seasonPoster
+                        ?: yt?.channelAvatar
+                        ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
                 ) ?: videoThumb
                 val ytChips = buildList {
                     formatPrettyDate(yt?.publishedAt ?: yt?.addedAt)?.let { add(it) }
@@ -654,7 +656,9 @@ internal fun TvSpotlightHome(
                     val cards = catalog.youtube.take(50).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
                         val channelCover = api.artwork.resolve(
-                            yt.channelAvatar ?: yt.channelTitle?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                            yt.seasonPoster
+                                ?: yt.channelAvatar
+                                ?: yt.channelTitle?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
                         ) ?: thumb
                         val ytChips = buildList {
                             formatPrettyDate(yt.publishedAt ?: yt.addedAt)?.let { add(it) }

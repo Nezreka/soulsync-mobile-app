@@ -216,6 +216,8 @@ data class CatalogYoutube(
     val channelTitle: String? = null,
     @SerialName("channel_avatar")
     val channelAvatar: String? = null,
+    @SerialName("season_poster")
+    val seasonPoster: String? = null,
     @SerialName("view_count")
     val viewCount: Long? = null,
     val quality: String? = null,
