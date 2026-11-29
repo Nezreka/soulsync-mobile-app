@@ -284,6 +284,12 @@ fun SearchScreen(
     var catalog by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.catalog else VideoCatalog()) }
     var podcasts by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.podcasts else emptyList()) }
     var books by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.books else emptyList()) }
+    var studioCollections by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.studioCollections else emptyList()) }
+    var savedChannels by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.SavedGuideChannel>>(emptyList()) }
+    var guideLineup by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.GuideLineupEntry>>(emptyList()) }
+    var musicChannels by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.MusicChannel>>(emptyList()) }
+    var musicPlaylists by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.MusicPlaylist>>(emptyList()) }
+    var videoPlaylists by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.VideoPlaylistSummary>>(emptyList()) }
     var artists by remember { mutableStateOf<List<net.ssync.player.LibArtist>>(emptyList()) }
     var albums by remember { mutableStateOf<List<net.ssync.player.LibAlbum>>(emptyList()) }
     var songs by remember { mutableStateOf<List<net.ssync.player.LibSong>>(emptyList()) }
@@ -301,6 +307,12 @@ fun SearchScreen(
             val vDef = async { api.fetchVideoCatalog() }
             val pDef = async { api.fetchPodcastSubs() }
             val bDef = async { api.fetchAudiobooks() }
+            val colDef = async { api.fetchCollections() }
+            val chDef = async { api.fetchSavedGuideChannels() }
+            val linDef = async { api.fetchGuideLineup() }
+            val mcDef = async { api.fetchMusicChannels() }
+            val mplDef = async { api.fetchPlaylists() }
+            val vplDef = async { api.fetchVideoPlaylists() }
             val v = vDef.await()
             if (v is MusicApiResult.DeviceRevoked) {
                 onDeviceRevoked()
@@ -309,6 +321,12 @@ fun SearchScreen(
             (v as? MusicApiResult.Success)?.let { catalog = it.data }
             (pDef.await() as? MusicApiResult.Success)?.let { podcasts = it.data }
             (bDef.await() as? MusicApiResult.Success)?.let { books = it.data }
+            (colDef.await() as? MusicApiResult.Success)?.let { studioCollections = it.data }
+            (chDef.await() as? MusicApiResult.Success)?.let { savedChannels = it.data }
+            (linDef.await() as? MusicApiResult.Success)?.let { guideLineup = it.data }
+            (mcDef.await() as? MusicApiResult.Success)?.let { musicChannels = it.data }
+            (mplDef.await() as? MusicApiResult.Success)?.let { musicPlaylists = it.data }
+            (vplDef.await() as? MusicApiResult.Success)?.let { videoPlaylists = it.data }
         }
     }
 
@@ -342,6 +360,26 @@ fun SearchScreen(
         val combined = fields.filterNotNull().joinToString(" ").lowercase()
         return qTokens.all { tok -> combined.contains(tok) }
     }
+    val liveChannels = remember(catalog, studioCollections, savedChannels, guideLineup, musicChannels, api) {
+        buildAllLiveGuideChannels(
+            catalog = catalog,
+            studioCollections = studioCollections,
+            savedChannels = savedChannels,
+            lineup = guideLineup,
+            musicChannels = musicChannels,
+            api = api,
+        )
+    }
+    val channelHits = if (q.isEmpty()) emptyList() else liveChannels.filter {
+        matchesTokens(it.channelName, "ch ${it.channelNumber}", it.channelNumber.toString(), it.programTitle)
+    }.take(24)
+    val videoPlaylistHits = if (q.isEmpty()) emptyList() else videoPlaylists.filter {
+        matchesTokens(it.name, it.description, "video playlist")
+    }.take(16)
+    val musicPlaylistHits = if (q.isEmpty()) emptyList() else musicPlaylists.filter {
+        matchesTokens(it.name, "music playlist")
+    }.take(16)
+    val playlistCount = videoPlaylistHits.size + musicPlaylistHits.size
     val movieHits = if (q.isEmpty()) emptyList() else catalog.movies.filter {
         matchesTokens(it.title, it.studio, it.year?.toString(), it.genres.joinToString(" "))
     }.take(24)
@@ -359,10 +397,12 @@ fun SearchScreen(
     }.take(12)
 
     val musicCount = artists.size + albums.size + songs.size
-    val totalCount = movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size
+    val totalCount = channelHits.size + playlistCount + movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size
 
     val tabs = buildList {
         add("all" to "All $totalCount")
+        if (channelHits.isNotEmpty()) add("channels" to "Live Channels ${channelHits.size}")
+        if (playlistCount > 0) add("playlists" to "Playlists $playlistCount")
         if (movieHits.isNotEmpty()) add("movies" to "Movies ${movieHits.size}")
         if (showHits.isNotEmpty()) add("tv" to "TV ${showHits.size}")
         if (musicCount > 0) add("music" to "Music $musicCount")
@@ -371,7 +411,7 @@ fun SearchScreen(
         if (bookHits.isNotEmpty()) add("audiobooks" to "Audiobooks ${bookHits.size}")
     }
 
-    val topResult = remember(q, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
+    val topResult = remember(q, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
         if (q.isEmpty()) return@remember null
         // Pick the single strongest match across all categories (exact or prefix match first)
         data class TopCandidate(
@@ -394,6 +434,42 @@ fun SearchScreen(
             }
         }
         val candidates = mutableListOf<TopCandidate>()
+        channelHits.firstOrNull()?.let { ch ->
+            candidates += TopCandidate(
+                kindLabel = "LIVE CHANNEL",
+                title = ch.channelName,
+                subtitle = "CH ${ch.channelNumber} · On now: ${ch.programTitle}",
+                artworkUrl = ch.artworkUrl,
+                isPoster = false,
+                score = scoreOf(ch.channelName),
+                onActivate = { ch.tune(coordinator) },
+            )
+        }
+        videoPlaylistHits.firstOrNull()?.let { vp ->
+            candidates += TopCandidate(
+                kindLabel = "VIDEO PLAYLIST",
+                title = vp.name,
+                subtitle = "${vp.itemCount} ${if (vp.itemCount == 1) "video" else "videos"}",
+                artworkUrl = api.artwork.resolve(vp.coverArtwork),
+                isPoster = false,
+                score = scoreOf(vp.name),
+                onActivate = { onNavigate(PlayerDestination.VideoPlaylists) },
+            )
+        }
+        musicPlaylistHits.firstOrNull()?.let { mp ->
+            val pid = mp.idString.toIntOrNull()
+            if (pid != null) {
+                candidates += TopCandidate(
+                    kindLabel = "MUSIC PLAYLIST",
+                    title = mp.name,
+                    subtitle = "${mp.trackCount} ${if (mp.trackCount == 1) "track" else "tracks"}",
+                    artworkUrl = api.artwork.resolve(mp.imageUrl ?: mp.coverTiles.firstOrNull()),
+                    isPoster = false,
+                    score = scoreOf(mp.name),
+                    onActivate = { onNavigate(PlayerDestination.PlaylistDetail(pid)) },
+                )
+            }
+        }
         movieHits.firstOrNull()?.let { m ->
             candidates += TopCandidate(
                 kindLabel = "MOVIE",
@@ -649,6 +725,61 @@ fun SearchScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // 1b. Live Channels — Horizontal Shelf
+                if ((filter == "all" || filter == "channels") && channelHits.isNotEmpty()) {
+                    item(key = "search-channels") {
+                        MediaRail(
+                            title = "Live Channels",
+                            actionLabel = if (filter == "all" && channelHits.size > 6) "${channelHits.size} found" else null,
+                            onAction = if (filter == "all" && channelHits.size > 6) ({ filter = "channels" }) else null,
+                        ) {
+                            items(channelHits, key = { "ch-${it.channelId}" }) { ch ->
+                                WideMediaCard(
+                                    title = ch.channelName,
+                                    subtitle = "CH ${ch.channelNumber} · ${ch.programTitle}",
+                                    artworkUrl = ch.artworkUrl,
+                                    width = wideWidth,
+                                    onClick = { ch.tune(coordinator) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 1c. Playlists (Video + Music) — Horizontal Shelf
+                if ((filter == "all" || filter == "playlists") && playlistCount > 0) {
+                    item(key = "search-playlists") {
+                        MediaRail(
+                            title = "Playlists",
+                            actionLabel = if (filter == "all" && playlistCount > 6) "$playlistCount found" else null,
+                            onAction = if (filter == "all" && playlistCount > 6) ({ filter = "playlists" }) else null,
+                        ) {
+                            items(videoPlaylistHits, key = { "vpl-${it.id}" }) { vp ->
+                                WideMediaCard(
+                                    title = vp.name,
+                                    subtitle = "Video playlist · ${vp.itemCount} ${if (vp.itemCount == 1) "video" else "videos"}",
+                                    artworkUrl = api.artwork.resolve(vp.coverArtwork),
+                                    width = wideWidth,
+                                    onClick = { onNavigate(PlayerDestination.VideoPlaylists) },
+                                )
+                            }
+                            items(musicPlaylistHits, key = { "mpl-${it.idString}" }) { mp ->
+                                val pid = mp.idString.toIntOrNull()
+                                WideMediaCard(
+                                    title = mp.name,
+                                    subtitle = "Music playlist · ${mp.trackCount} ${if (mp.trackCount == 1) "track" else "tracks"}",
+                                    artworkUrl = api.artwork.resolve(mp.imageUrl ?: mp.coverTiles.firstOrNull()),
+                                    width = wideWidth,
+                                    onClick = {
+                                        if (pid != null) onNavigate(PlayerDestination.PlaylistDetail(pid))
+                                        else onNavigate(PlayerDestination.Playlists)
+                                    },
+                                )
                             }
                         }
                     }

@@ -1545,6 +1545,116 @@ internal fun buildHomeLiveGuideHighlights(
     }
 }
 
+internal fun buildAllLiveGuideChannels(
+    catalog: VideoCatalog,
+    studioCollections: List<StudioCollection>,
+    savedChannels: List<SavedGuideChannel>,
+    lineup: List<GuideLineupEntry>,
+    musicChannels: List<MusicChannel>,
+    api: PlayerApiClient,
+    nowSec: Long = System.currentTimeMillis() / 1000L,
+): List<HomeLiveHighlight> {
+    val cached = if (GuideWarmCache.baseUrl == api.baseUrl && GuideWarmCache.allChannels.isNotEmpty()) {
+        GuideWarmCache.allChannels
+    } else {
+        if (catalog.movies.isEmpty() && catalog.shows.isEmpty() && savedChannels.isEmpty() && musicChannels.isEmpty()) {
+            return emptyList()
+        }
+        val windowStart = nowSec - 1800L
+        val windowEnd = nowSec + 4L * 3600L
+        buildDesktopParityChannels(
+            catalog = catalog,
+            musicPoolSongs = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.musicPoolSongs else emptyList(),
+            playlists = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.playlistDetails else emptyList(),
+            musicChannels = musicChannels,
+            savedChannels = savedChannels,
+            lineup = lineup,
+            studioCollections = studioCollections,
+            api = api,
+            windowStartSec = windowStart,
+            windowEndSec = windowEnd,
+            commercialsConfig = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.commercialsConfig else null,
+        )
+    }
+    val all = cached.filter { it.programs.isNotEmpty() }
+    if (all.isEmpty()) return emptyList()
+
+    fun tuneEpg(ch: EpgChannel, coordinator: PlaybackCoordinator) {
+        val currentSec = System.currentTimeMillis() / 1000L
+        val active = ch.programs.firstOrNull { currentSec in it.startEpochSec until it.endEpochSec }
+            ?: ch.programs.firstOrNull() ?: return
+        val offsetMs = if (currentSec in active.startEpochSec until active.endEpochSec) {
+            (currentSec - active.startEpochSec) * 1000L
+        } else {
+            0L
+        }
+        val durMs = ((active.endEpochSec - active.startEpochSec).coerceAtLeast(0L)) * 1000L
+        val upcoming = ch.programs.filter { it.startEpochSec >= active.endEpochSec }.take(10).map { p ->
+            ActivePlayable(
+                itemType = p.itemType,
+                itemId = p.itemId,
+                title = p.title,
+                subtitle = "CH ${ch.number} · ${ch.name}",
+                artworkUrl = p.artworkUrl,
+                streamUrl = api.streamUrl(p.itemType, p.itemId),
+                isVideo = !ch.isMusic,
+                resumePositionMs = 0L,
+                durationMs = ((p.endEpochSec - p.startEpochSec).coerceAtLeast(0L)) * 1000L,
+                isLiveGuide = true,
+                channelId = ch.id,
+                channelName = ch.name,
+                channelNumber = ch.number,
+            )
+        }
+        val primary = ActivePlayable(
+            itemType = active.itemType,
+            itemId = active.itemId,
+            title = active.title,
+            subtitle = "CH ${ch.number} · ${ch.name}",
+            artworkUrl = active.artworkUrl,
+            streamUrl = api.streamUrl(active.itemType, active.itemId),
+            isVideo = !ch.isMusic,
+            resumePositionMs = offsetMs,
+            durationMs = durMs,
+            isLiveGuide = true,
+            channelId = ch.id,
+            channelName = ch.name,
+            channelNumber = ch.number,
+        )
+        if (ch.isMusic) {
+            coordinator.playAudio(primary, upcoming)
+        } else {
+            coordinator.liveChannelSurfer = { curId, delta ->
+                val videoOnly = all.filter { !it.isMusic }
+                val idx = videoOnly.indexOfFirst { it.id == curId }
+                if (idx >= 0 && videoOnly.size > 1) {
+                    val nextIdx = (idx + delta + videoOnly.size) % videoOnly.size
+                    tuneEpg(videoOnly[nextIdx], coordinator)
+                }
+            }
+            coordinator.playVideo(primary, upcoming = upcoming)
+        }
+    }
+
+    return all.mapNotNull { ch ->
+        val airing = ch.programs.firstOrNull { nowSec in it.startEpochSec until it.endEpochSec }
+            ?: ch.programs.firstOrNull()
+            ?: return@mapNotNull null
+        val total = (airing.endEpochSec - airing.startEpochSec).coerceAtLeast(1L)
+        val elapsed = (nowSec - airing.startEpochSec).coerceIn(0L, total)
+        HomeLiveHighlight(
+            channelId = ch.id,
+            channelNumber = ch.number,
+            channelName = ch.name,
+            programTitle = airing.title,
+            programSubtitle = "CH ${ch.number} · ${ch.name}",
+            artworkUrl = airing.artworkUrl ?: ch.mosaicArt.firstOrNull(),
+            progressFraction = (elapsed.toFloat() / total.toFloat()).coerceIn(0.03f, 0.99f),
+            tune = { coord -> tuneEpg(ch, coord) },
+        )
+    }
+}
+
 // ── Guide Warm Cache (0ms repeat opens + instant seeding from HomeWarmCache) ──
 
 private object GuideWarmCache {
