@@ -154,6 +154,7 @@ fun MoviesScreen(
             movies = movies,
             studioCollections = studioCollections,
             onNavigate = onNavigate,
+            pageTitle = library?.name ?: "Movies",
         )
         return
     }
@@ -483,6 +484,7 @@ fun TvScreen(
             recentEpisodes = recentEpisodes,
             studioCollections = tvStudioCollections,
             onNavigate = onNavigate,
+            pageTitle = library?.name ?: "TV Shows",
         )
         return
     }

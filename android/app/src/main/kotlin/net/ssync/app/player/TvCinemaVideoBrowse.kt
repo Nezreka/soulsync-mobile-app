@@ -143,6 +143,8 @@ internal fun TvCinemaMoviesHub(
     movies: List<CatalogMovie>,
     studioCollections: List<StudioCollection>,
     onNavigate: (PlayerDestination) -> Unit,
+    /** a library with its own page (4K Movies) shows its own name, and remembers its own spot */
+    pageTitle: String = "Movies",
 ) {
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
     val moviesById = remember(movies) { movies.associateBy { it.id } }
@@ -388,7 +390,7 @@ internal fun TvCinemaMoviesHub(
         showingNow = discoverShelves.mapNotNull { PageShelves.TV_HUB_ROWS.getValue("movies")[it.id] }.toSet(),
     )
     TvCinemaBrowseScaffold(
-        pageTitle = "Movies",
+        pageTitle = pageTitle,
         totalCountLabel = "${movies.size} films",
         api = api,
         coordinator = coordinator,
@@ -411,6 +413,7 @@ internal fun TvCinemaTvHub(
     recentEpisodes: List<CatalogRecentEpisode>,
     studioCollections: List<StudioCollection>,
     onNavigate: (PlayerDestination) -> Unit,
+    pageTitle: String = "TV Shows",
 ) {
     val showsById = remember(shows) { shows.associateBy { it.id } }
 
@@ -658,7 +661,7 @@ internal fun TvCinemaTvHub(
         showingNow = discoverShelves.mapNotNull { PageShelves.TV_HUB_ROWS.getValue("tv")[it.id] }.toSet(),
     )
     TvCinemaBrowseScaffold(
-        pageTitle = "TV Shows",
+        pageTitle = pageTitle,
         totalCountLabel = "${shows.size} series",
         api = api,
         coordinator = coordinator,

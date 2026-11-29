@@ -1345,17 +1345,18 @@ fun HomeScreen(
                     item(key = "row-new-episodes") {
                         MediaRail("Recently Added Episodes", actionLabel = "TV", onAction = { onNavigate(PlayerDestination.Tv) }) {
                             items(catalog.recentEpisodes.take(18), key = { it.id }) { ep ->
-                                val showBackdrop = api.artwork.showBackdrop(ep.showId)
-                                val showPoster = api.artwork.showPoster(ep.showId)
-                                // Always prefer 16:9 widescreen episode still -> 16:9 show backdrop -> show poster so no card is ever blank
-                                val art = if (ep.hasStill) api.artwork.episodeStill(ep.id) else showBackdrop
-                                WideMediaCard(
+                                // the season's poster, else the show's, like plex and the tv
+                                // and web home rows: not the episode still
+                                val art = if (ep.hasSeasonPoster && ep.seasonId != null) {
+                                    api.artwork.seasonPoster(ep.seasonId!!)
+                                } else {
+                                    api.artwork.showPoster(ep.showId)
+                                }
+                                PosterCard(
                                     title = ep.showTitle,
                                     subtitle = "S${ep.seasonNumber} E${ep.episodeNumber}" +
                                         (ep.title?.let { " · $it" } ?: ""),
                                     artworkUrl = art,
-                                    fallbackArtworkUrl = showBackdrop,
-                                    secondaryFallbackArtworkUrl = showPoster,
                                     contextItem = MediaContextItem(
                                         itemType = "episode",
                                         itemId = ep.id.toString(),
@@ -1539,9 +1540,10 @@ fun HomeScreen(
                     item(key = "row-yt") {
                         MediaRail("Recently Added YouTube", actionLabel = "All", onAction = { onNavigate(PlayerDestination.YouTube) }) {
                             items(catalog.youtube.take(15), key = { it.id }) { yt ->
-                                val ytArt = api.artwork.resolve(yt.thumbnailUrl)
+                                // the channel's season poster for the year, like the tv and web
+                                val ytArt = api.artwork.resolve(yt.seasonPoster ?: yt.thumbnailUrl)
                                     ?: api.artwork.forItem("youtube", yt.id)
-                                WideMediaCard(
+                                PosterCard(
                                     title = yt.title,
                                     subtitle = yt.channelTitle,
                                     artworkUrl = ytArt,

@@ -1270,7 +1270,7 @@ internal fun TvCinemaShowDetail(
 @Composable
 private fun TvDetailTopRightHud(
     coordinator: PlaybackCoordinator,
-    /** the page's list: the clock fades once it scrolls, or it sat on the poster */
+    /** the page's list: the clock fades once it scrolls, or it sat on the poster (the music player stays) */
     listState: androidx.compose.foundation.lazy.LazyListState? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1278,7 +1278,6 @@ private fun TvDetailTopRightHud(
         derivedStateOf { listState == null || (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24) }
     }
     val hudAlpha by animateFloatAsState(if (atTop) 1f else 0f, tween(200), label = "hudAlpha")
-    if (hudAlpha <= 0.01f) return
     var clockText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -1290,15 +1289,17 @@ private fun TvDetailTopRightHud(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.padding(top = 16.dp, end = 24.dp).graphicsLayer { alpha = hudAlpha },
+        modifier = modifier.padding(top = 16.dp, end = 24.dp),
     ) {
         val activeAudio = coordinator.activeItem
         if (activeAudio != null && !activeAudio.isVideo) {
             TvTopRightMiniPlayer(coordinator = coordinator, item = activeAudio)
         }
-        if (clockText.isNotBlank()) {
+        // only the clock fades; the music player stays reachable
+        if (clockText.isNotBlank() && hudAlpha > 0.01f) {
             Box(
                 modifier = Modifier
+                    .graphicsLayer { alpha = hudAlpha }
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.36f))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)

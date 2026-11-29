@@ -685,8 +685,61 @@ fun PodcastDetailScreen(
         episodes.map { (it.guid ?: it.enclosureUrl ?: it.title).take(200) }
     }
     val allPlayed = allEpisodeKeys.isNotEmpty() && allEpisodeKeys.all { it in watchedIds }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
+    val isTv = LocalIsTv.current
+    val coverUrl = api.artwork.resolve(show?.artworkUrl ?: sub.artworkUrl)
+    val toggleAllPlayed: () -> Unit = {
+        val next = !allPlayed
+        watchedIds = if (next) watchedIds + allEpisodeKeys else watchedIds - allEpisodeKeys.toSet()
+        scope.launch {
+            api.markWatched("podcast_episode", sub.id.toString(), watched = next, itemIds = allEpisodeKeys)
+        }
+    }
+    val podcastMenu = MediaContextItem(
+        itemType = "podcast",
+        itemId = sub.id.toString(),
+        title = sub.title,
+        subtitle = sub.author.orEmpty(),
+        artworkUrl = coverUrl,
+        actionsOnly = true,
+        groupTitle = sub.title,
+    )
+    // the newest episode that has audio: what "Play latest" plays
+    val latest = episodes.firstOrNull { it.enclosureUrl != null }
+    LazyColumn(
+        contentPadding = if (isTv) PaddingValues(start = 40.dp, end = 40.dp, bottom = 32.dp) else PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isTv) item(key = "tv-header") {
+            TvPodcastHeader(
+                title = sub.title,
+                author = sub.author ?: show?.author,
+                description = show?.description,
+                coverUrl = coverUrl,
+                meta = listOfNotNull(
+                    "${episodes.size} ${if (episodes.size == 1) "episode" else "episodes"}",
+                    prettyDay(episodes.firstOrNull()?.pubDate)?.let { "latest $it" },
+                ).joinToString("  ·  "),
+                allPlayed = allPlayed,
+                canMarkAll = allEpisodeKeys.isNotEmpty(),
+                onPlayLatest = latest?.let { ep ->
+                    {
+                        coordinator.playAudio(
+                            ActivePlayable(
+                                itemType = "podcast_episode",
+                                itemId = (ep.guid ?: ep.enclosureUrl ?: ep.title).take(200),
+                                title = ep.title,
+                                subtitle = sub.title,
+                                artworkUrl = api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl),
+                                streamUrl = ep.enclosureUrl!!,
+                            ),
+                        )
+                    }
+                },
+                onToggleAllPlayed = toggleAllPlayed,
+                menuItem = podcastMenu,
+            )
+        }
+        if (!isTv) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SoulSyncArtwork(
                     url = api.artwork.resolve(show?.artworkUrl ?: sub.artworkUrl),
@@ -707,13 +760,7 @@ fun PodcastDetailScreen(
             ) {
                 if (allEpisodeKeys.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = {
-                            val next = !allPlayed
-                            watchedIds = if (next) watchedIds + allEpisodeKeys else watchedIds - allEpisodeKeys.toSet()
-                            scope.launch {
-                                api.markWatched("podcast_episode", sub.id.toString(), watched = next, itemIds = allEpisodeKeys)
-                            }
-                        },
+                        onClick = toggleAllPlayed,
                         border = BorderStroke(1.dp, if (allPlayed) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (allPlayed) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
@@ -725,18 +772,7 @@ fun PodcastDetailScreen(
                     }
                 }
                 // the newest episodes on the phone, and smart downloads that keep them coming
-                MoreActionsButton(
-                    item = MediaContextItem(
-                        itemType = "podcast",
-                        itemId = sub.id.toString(),
-                        title = sub.title,
-                        subtitle = sub.author.orEmpty(),
-                        artworkUrl = api.artwork.resolve(show?.artworkUrl ?: sub.artworkUrl),
-                        actionsOnly = true,
-                        groupTitle = sub.title,
-                    ),
-                    outlined = true,
-                )
+                MoreActionsButton(item = podcastMenu, outlined = true)
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -1010,4 +1046,122 @@ private fun prettyDay(raw: String?): String? {
     val day = d.substring(8, 10).toIntOrNull() ?: return t
     val mon = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec").getOrNull(m - 1) ?: return t
     return "$mon $day, $y"
+}
+
+/**
+ * the podcast page's top on a tv, in the cinema style of the movie and show
+ * pages: the show's art across the top under a dark fade, a big cover, the
+ * words, then the actions. the phone keeps its compact header.
+ */
+@Composable
+private fun TvPodcastHeader(
+    title: String,
+    author: String?,
+    description: String?,
+    coverUrl: String?,
+    meta: String,
+    allPlayed: Boolean,
+    canMarkAll: Boolean,
+    onPlayLatest: (() -> Unit)?,
+    onToggleAllPlayed: () -> Unit,
+    menuItem: MediaContextItem,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 18.dp)
+            .clip(RoundedCornerShape(18.dp)),
+    ) {
+        // the art, dimmed, behind everything (no blur: the shield is android 11)
+        SoulSyncArtwork(
+            url = coverUrl,
+            contentDescription = null,
+            fallbackIcon = Icons.Default.Podcasts,
+            modifier = Modifier.matchParentSize(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to SoulSyncColors.BgPrimary.copy(alpha = 0.97f),
+                        0.55f to SoulSyncColors.BgPrimary.copy(alpha = 0.90f),
+                        1f to SoulSyncColors.BgPrimary.copy(alpha = 0.62f),
+                    ),
+                ),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SoulSyncArtwork(
+                url = coverUrl,
+                contentDescription = title,
+                fallbackIcon = Icons.Default.Podcasts,
+                modifier = Modifier.size(196.dp).clip(RoundedCornerShape(14.dp)),
+            )
+            Spacer(modifier = Modifier.width(28.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!author.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(author, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (meta.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(meta, color = Color.White.copy(alpha = 0.62f), fontSize = 13.sp)
+                }
+                if (!description.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        // feeds send html: show the words
+                        text = description.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (onPlayLatest != null) {
+                        Button(
+                            onClick = onPlayLatest,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0B0D14)),
+                            modifier = Modifier.dpadFocusable(onLightSurface = true),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Play latest", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                    if (canMarkAll) {
+                        OutlinedButton(
+                            onClick = onToggleAllPlayed,
+                            border = BorderStroke(1.dp, if (allPlayed) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (allPlayed) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier.dpadFocusable(),
+                        ) {
+                            Text(if (allPlayed) "✓ All Played" else "Mark All Played", fontSize = 13.sp)
+                        }
+                    }
+                    MoreActionsButton(item = menuItem, outlined = true)
+                }
+            }
+        }
+    }
 }
