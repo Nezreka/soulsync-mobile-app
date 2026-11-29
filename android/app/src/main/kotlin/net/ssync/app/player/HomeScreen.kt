@@ -311,7 +311,7 @@ fun HomeScreen(
             if (!secondaryFresh) {
                 launch {
                     val wlDef = async { (api.fetchWatchlist() as? MusicApiResult.Success)?.data }
-                    val albDef = async { (api.fetchAlbums(limit = 20) as? MusicApiResult.Success)?.data }
+                    val albDef = async { (api.fetchAlbums(limit = 50) as? MusicApiResult.Success)?.data }
                     val colDef = async { (api.fetchCollections() as? MusicApiResult.Success)?.data }
                     val podDef = async { (api.fetchPodcastSubs() as? MusicApiResult.Success)?.data }
                     val bookDef = async { (api.fetchAudiobooks() as? MusicApiResult.Success)?.data }

@@ -468,7 +468,7 @@ internal fun TvSpotlightHome(
                 }
                 libRow is LibraryRow.Continue && lib != null -> {
                     val cards = HomeLibraries.continueIn(lib, continueItems, catalog.movies, catalog.shows, catalog.libraries)
-                        .take(18)
+                        .take(50)
                         .mapNotNull { continueCard(it, "lc${lib.id}") }
                     if (cards.isNotEmpty()) {
                         out += TvSpotlightShelf(row.id, HomeLibraries.title(row.id, catalog.libraries).orEmpty(), cardStyle = TvCardStyle.POSTER, items = cards)
@@ -477,16 +477,16 @@ internal fun TvSpotlightHome(
                 libRow is LibraryRow.Recent && lib != null -> {
                     // a library's own row shows its own copies
                     val cards = if (lib.kind == "movie") {
-                        HomeLibraries.recentMovies(lib.id, catalog.movies, catalog.libraries).take(20).map { movieCard("lr${lib.id}", it) }
+                        HomeLibraries.recentMovies(lib.id, catalog.movies, catalog.libraries).take(50).map { movieCard("lr${lib.id}", it) }
                     } else {
-                        HomeLibraries.recentShows(lib.id, catalog.shows, catalog.libraries).take(20).map { showCard("lr${lib.id}", it) }
+                        HomeLibraries.recentShows(lib.id, catalog.shows, catalog.libraries).take(50).map { showCard("lr${lib.id}", it) }
                     }
                     if (cards.isNotEmpty()) {
                         out += TvSpotlightShelf(row.id, HomeLibraries.title(row.id, catalog.libraries).orEmpty(), cardStyle = TvCardStyle.POSTER, items = cards)
                     }
                 }
                 row.id == "continue" && continueItems.isNotEmpty() -> {
-                    val cards = continueItems.take(18).mapNotNull { item ->
+                    val cards = continueItems.take(50).mapNotNull { item ->
                         continueCard(item, "cw")
                     }
                     if (cards.isNotEmpty()) {
@@ -496,20 +496,20 @@ internal fun TvSpotlightHome(
 
                 row.id == "recent-movies" && catalog.movies.isNotEmpty() -> {
                     val cards = copies.movies(catalog.movies.sortedByDescending { it.addedAt.orEmpty() })
-                        .take(20)
+                        .take(50)
                         .map { movieCard("recent-m", it).copy(badge = movie4k(it.id)) }
                     out += TvSpotlightShelf("recent-movies", "Recently Added in Movies", cardStyle = TvCardStyle.POSTER, items = cards)
                 }
 
                 row.id == "recent-shows" && catalog.shows.isNotEmpty() -> {
                     val cards = copies.shows(catalog.shows.sortedByDescending { it.addedAt.orEmpty() })
-                        .take(20)
+                        .take(50)
                         .map { showCard("recent-s", it, badge = show4k(it.id)) }
                     out += TvSpotlightShelf("recent-shows", "Recently Added in TV Shows", cardStyle = TvCardStyle.POSTER, items = cards)
                 }
 
                 row.id == "new-episodes" && catalog.recentEpisodes.isNotEmpty() -> {
-                    val cards = catalog.recentEpisodes.take(20).map { ep ->
+                    val cards = catalog.recentEpisodes.take(50).map { ep ->
                         val show = showsById[ep.showId]
                         val epTag = "S${ep.seasonNumber}·E${ep.episodeNumber}"
                         val sub = listOfNotNull("S${ep.seasonNumber} • E${ep.episodeNumber}", ep.title?.takeIf { it.isNotBlank() }).joinToString(" · ")
@@ -591,7 +591,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "watchlist" && watchlist.isNotEmpty() -> {
-                    val cards = watchlist.take(20).mapNotNull { w ->
+                    val cards = watchlist.take(50).mapNotNull { w ->
                         val id = w.itemId.toIntOrNull()
                         if (w.itemType == "movie" && id != null && moviesById[id] != null) {
                             movieCard("wl", moviesById[id]!!)
@@ -619,7 +619,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "youtube" && catalog.youtube.isNotEmpty() -> {
-                    val cards = catalog.youtube.take(18).map { yt ->
+                    val cards = catalog.youtube.take(50).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
                         val channelCover = api.artwork.resolve(yt.channelAvatar) ?: thumb
                         TvSpotlightCard(
@@ -649,7 +649,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "recent-music" && albums.isNotEmpty() -> {
-                    val cards = albums.take(18).map { alb ->
+                    val cards = albums.take(50).map { alb ->
                         val art = api.artwork.resolve(alb.imageUrl) ?: api.artwork.albumArtwork(alb.id)
                         TvSpotlightCard(
                             key = "alb-${alb.id}",
@@ -666,7 +666,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "discovery-playlists" && discoverPlaylists.isNotEmpty() -> {
-                    val cards = discoverPlaylists.take(16).map { pl ->
+                    val cards = discoverPlaylists.take(50).map { pl ->
                         val art = api.artwork.resolve(pl.coverUrl) ?: pl.coverTiles.firstOrNull()?.let { api.artwork.resolve(it) }
                         TvSpotlightCard(
                             key = "disc-${pl.key}",
@@ -683,7 +683,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "podcasts" && podcasts.isNotEmpty() -> {
-                    val cards = podcasts.take(16).map { pod ->
+                    val cards = podcasts.take(50).map { pod ->
                         val art = api.artwork.resolve(pod.artworkUrl)
                         TvSpotlightCard(
                             key = "pod-${pod.id}",
@@ -700,7 +700,7 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "audiobooks" && books.isNotEmpty() -> {
-                    val cards = books.take(16).map { book ->
+                    val cards = books.take(50).map { book ->
                         val art = api.artwork.resolve(book.coverUrl) ?: api.artwork.audiobookCover(book.asin)
                         TvSpotlightCard(
                             key = "book-${book.asin}",

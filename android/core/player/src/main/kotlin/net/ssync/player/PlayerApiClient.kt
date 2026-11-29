@@ -111,7 +111,7 @@ class PlayerApiClient(
 
     // ── Home & Continue Watching ─────────────────────────────────────────────
 
-    suspend fun fetchContinue(limit: Int = 30): MusicApiResult<List<ProgressRow>> =
+    suspend fun fetchContinue(limit: Int = 50): MusicApiResult<List<ProgressRow>> =
         getJson("$base/api/player/continue?limit=$limit") { body ->
             json.decodeFromString<ContinueResponse>(body).items
         }
