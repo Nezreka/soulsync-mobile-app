@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -416,21 +417,9 @@ fun SearchScreen(
         if (bookHits.isNotEmpty()) add("audiobooks" to "Audiobooks ${bookHits.size}")
     }
 
-    val topResult = remember(q, searchingMusic, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
+    val bestTop = remember(q, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
         if (q.isEmpty()) return@remember null
-        // wait for the music results: picked before they land, the card changed
-        // under the cursor and ok played a song instead of the show (Nov 29)
-        if (searchingMusic) return@remember null
         // Pick the single strongest match across all categories (exact or prefix match first)
-        data class TopCandidate(
-            val kindLabel: String,
-            val title: String,
-            val subtitle: String,
-            val artworkUrl: String?,
-            val isPoster: Boolean,
-            val score: Int,
-            val onActivate: () -> Unit,
-        )
         fun scoreOf(t: String): Int {
             // "The Floor (US)", "Dune (2021)": the bracket is not part of what you type
             val low = t.lowercase().replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim()
@@ -442,9 +431,9 @@ fun SearchScreen(
                 else -> 0
             }
         }
-        val candidates = mutableListOf<TopCandidate>()
+        val candidates = mutableListOf<SearchTopCandidate>()
         channelHits.firstOrNull()?.let { ch ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "LIVE CHANNEL",
                 title = ch.channelName,
                 subtitle = "CH ${ch.channelNumber} · On now: ${ch.programTitle}",
@@ -455,7 +444,7 @@ fun SearchScreen(
             )
         }
         videoPlaylistHits.firstOrNull()?.let { vp ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "VIDEO PLAYLIST",
                 title = vp.name,
                 subtitle = "${vp.itemCount} ${if (vp.itemCount == 1) "video" else "videos"}",
@@ -468,7 +457,7 @@ fun SearchScreen(
         musicPlaylistHits.firstOrNull()?.let { mp ->
             val pid = mp.idString.toIntOrNull()
             if (pid != null) {
-                candidates += TopCandidate(
+                candidates += SearchTopCandidate(
                     kindLabel = "MUSIC PLAYLIST",
                     title = mp.name,
                     subtitle = "${mp.trackCount} ${if (mp.trackCount == 1) "track" else "tracks"}",
@@ -480,7 +469,7 @@ fun SearchScreen(
             }
         }
         movieHits.firstOrNull()?.let { m ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "MOVIE",
                 title = m.title,
                 subtitle = listOfNotNull(m.year?.toString(), m.contentRating, m.rating?.let { "★ %.1f".format(it) }).joinToString(" · "),
@@ -491,7 +480,7 @@ fun SearchScreen(
             )
         }
         showHits.firstOrNull()?.let { s ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "TV SHOW",
                 title = s.title,
                 subtitle = listOfNotNull(s.year?.toString(), "${s.episodeCount} episodes", s.network).joinToString(" · "),
@@ -502,7 +491,7 @@ fun SearchScreen(
             )
         }
         artists.firstOrNull()?.let { ar ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "ARTIST",
                 title = ar.name,
                 subtitle = "${ar.albumCount} albums",
@@ -513,7 +502,7 @@ fun SearchScreen(
             )
         }
         albums.firstOrNull()?.let { al ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "ALBUM",
                 title = al.title,
                 subtitle = listOfNotNull(al.artistName, al.year?.toString()).joinToString(" · "),
@@ -524,7 +513,7 @@ fun SearchScreen(
             )
         }
         songs.firstOrNull()?.let { song ->
-            candidates += TopCandidate(
+            candidates += SearchTopCandidate(
                 kindLabel = "SONG",
                 title = song.title,
                 subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
@@ -547,6 +536,11 @@ fun SearchScreen(
         }
         candidates.maxByOrNull { it.score }?.takeIf { it.score >= 50 }
     }
+    // once the cursor is on the top result it stays put: music lands seconds
+    // later, and a card that changed under the cursor played a song instead of
+    // the show (Nov 29)
+    var lockedTop by remember(q) { mutableStateOf<SearchTopCandidate?>(null) }
+    val topResult = lockedTop ?: bestTop
 
     val isTv = LocalIsTv.current
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = if (isTv) 24.dp else 16.dp, vertical = 10.dp)) {
@@ -615,7 +609,17 @@ fun SearchScreen(
             val squareWidth = if (isTv) 140.dp else 122.dp
             val wideWidth = if (isTv) 224.dp else 204.dp
 
+            // the top result can arrive after the rows under it: the list then kept
+            // its place on the first row and the new card sat above the screen,
+            // out of the remote's reach. back to the top unless you scrolled
+            val resultsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(q, topResult != null) {
+                if (topResult != null && resultsListState.firstVisibleItemIndex <= 1) {
+                    resultsListState.scrollToItem(0)
+                }
+            }
             LazyColumn(
+                state = resultsListState,
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(bottom = 32.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -634,6 +638,7 @@ fun SearchScreen(
                                     .background(Color(0xFF141624))
                                     .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.32f), RoundedCornerShape(18.dp))
                                     .dpadFocusable(RoundedCornerShape(18.dp))
+                                    .onFocusChanged { if (it.isFocused || it.hasFocus) lockedTop = topResult }
                                     .clickable { topResult.onActivate() },
                             ) {
                                 // Subtle blurred artwork aura inside the Top Result card (no fallback icon on missing art)
@@ -1074,3 +1079,12 @@ private fun SearchSongRow(
     }
 }
 
+private data class SearchTopCandidate(
+    val kindLabel: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String?,
+    val isPoster: Boolean,
+    val score: Int,
+    val onActivate: () -> Unit,
+)
