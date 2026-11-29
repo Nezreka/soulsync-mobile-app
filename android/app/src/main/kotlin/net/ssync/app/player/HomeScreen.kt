@@ -303,8 +303,8 @@ fun HomeScreen(
                 )
             }
 
-            // 2. Hydrate secondary below-the-fold sections in parallel and commit in ONE batch
-            //    so TvSpotlightHome recomposes once instead of 6 separate times.
+            // 2. Hydrate fast secondary sections in ONE batch (so Recently Added Music never waits
+            //    on slower endpoints like Discover Playlists), and stream Discover Playlists independently.
             val secondaryFresh = !forceRefresh &&
                 (System.currentTimeMillis() - HomeWarmCache.secondaryFetchedAtMs) < 180_000L &&
                 HomeWarmCache.secondaryFetchedAtMs > 0L
@@ -313,22 +313,25 @@ fun HomeScreen(
                     val wlDef = async { (api.fetchWatchlist() as? MusicApiResult.Success)?.data }
                     val albDef = async { (api.fetchAlbums(limit = 20) as? MusicApiResult.Success)?.data }
                     val colDef = async { (api.fetchCollections() as? MusicApiResult.Success)?.data }
-                    val dpDef = async { (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.data }
                     val podDef = async { (api.fetchPodcastSubs() as? MusicApiResult.Success)?.data }
                     val bookDef = async { (api.fetchAudiobooks() as? MusicApiResult.Success)?.data }
                     val wl = wlDef.await()
                     val alb = albDef.await()
                     val col = colDef.await()
-                    val dp = dpDef.await()
                     val pod = podDef.await()
                     val bk = bookDef.await()
                     if (wl != null) { watchlist = wl; HomeWarmCache.watchlist = wl }
                     if (alb != null) { albums = alb; HomeWarmCache.albums = alb }
                     if (col != null) { studioCollections = col; HomeWarmCache.studioCollections = col }
-                    if (dp != null) { discoverPlaylists = dp; HomeWarmCache.discoverPlaylists = dp }
                     if (pod != null) { podcasts = pod; HomeWarmCache.podcasts = pod }
                     if (bk != null) { books = bk; HomeWarmCache.books = bk }
                     HomeWarmCache.secondaryFetchedAtMs = System.currentTimeMillis()
+                }
+                launch {
+                    (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
+                        discoverPlaylists = it.data
+                        HomeWarmCache.discoverPlaylists = it.data
+                    }
                 }
             }
             // Silently warm Guide favorites & custom channels in background so Favorites appear on frame 1
