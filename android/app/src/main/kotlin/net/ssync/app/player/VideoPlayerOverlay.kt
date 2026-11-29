@@ -262,6 +262,10 @@ fun VideoPlayerOverlay(
         exoPlayer.stop()
         transcodeStartJob?.cancel()
         transcodeStartJob = scope.launch {
+            // seek steps come in bursts (holding skip, a scrub): wait for them to
+            // settle so only the last one reaches the server. each start used to
+            // go out, about a dozen restarts at once, 20s apiece (Nov 28 log)
+            if (clamped > 500L) kotlinx.coroutines.delay(450L)
             // a copied picture starts on the keyframe before the asked time, often
             // seconds early: the server says where, so the clock, the progress bar
             // and the subtitles match the picture (the web player does the same)
@@ -412,6 +416,8 @@ fun VideoPlayerOverlay(
         exoPlayer.stop()
         transcodeStartJob?.cancel()
         transcodeStartJob = scope.launch {
+            // same burst rule as startTranscodeAt: only the settled seek starts ffmpeg
+            if (clamped > 500L && activeHlsSessionId != null) kotlinx.coroutines.delay(450L)
             val res = api.startHlsVod(
                 kind = item.itemType,
                 itemId = idInt,
