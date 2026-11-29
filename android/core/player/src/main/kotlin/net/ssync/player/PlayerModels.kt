@@ -179,6 +179,9 @@ data class CatalogRecentEpisode(
     val seasonId: Int? = null,
     @SerialName("has_season_poster")
     val hasSeasonPoster: Boolean = false,
+    @SerialName("air_date")
+    val airDate: String? = null,
+    val overview: String? = null,
 )
 
 /** a home video the guide may schedule (only home libraries switched into the guide, guide=1) */
@@ -213,6 +216,9 @@ data class CatalogYoutube(
     val channelTitle: String? = null,
     @SerialName("channel_avatar")
     val channelAvatar: String? = null,
+    @SerialName("view_count")
+    val viewCount: Long? = null,
+    val quality: String? = null,
     @SerialName("added_at")
     val addedAt: String? = null,
 )

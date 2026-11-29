@@ -190,6 +190,7 @@ fun MovieDetailScreen(
                         artworkUrl = api.artwork.moviePoster(movie.id),
                         streamUrl = api.streamUrl("movie", movie.id.toString()),
                         isVideo = true,
+                        durationMs = (movie.runtimeMinutes ?: 0) * 60_000L,
                     ),
                 )
             },
@@ -1393,6 +1394,7 @@ fun ShowDetailScreen(
                 artworkUrl = api.artwork.showPoster(show.id),
                 streamUrl = api.streamUrl("episode", ep.id.toString()),
                 isVideo = true,
+                durationMs = (ep.runtimeMinutes ?: 0) * 60_000L,
                 parentId = show.id.toString(),
             ),
         )
@@ -2692,6 +2694,7 @@ fun EpisodeDetailScreen(
                 artworkUrl = api.artwork.showPoster(show.id),
                 streamUrl = api.streamUrl("episode", target.id.toString()),
                 isVideo = true,
+                durationMs = (target.runtimeMinutes ?: 0) * 60_000L,
                 parentId = show.id.toString(),
             ),
         )

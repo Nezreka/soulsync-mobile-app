@@ -201,7 +201,7 @@ fun VideoPlayerOverlay(
 
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
-    var positionMs by remember { mutableLongStateOf(item.resumePositionMs) }
+    var positionMs by remember(item.streamUrl) { mutableLongStateOf(item.resumePositionMs.coerceAtLeast(0L)) }
     var durationMs by remember(item.streamUrl) { mutableLongStateOf(item.durationMs.coerceAtLeast(0L)) }
     var usingTranscode by remember(item.streamUrl) { mutableStateOf(false) }
     var transcodeOffsetMs by remember(item.streamUrl) { mutableLongStateOf(0L) }
@@ -302,7 +302,7 @@ fun VideoPlayerOverlay(
             val res = api.fetchPlayable(item.itemType, item.itemId)
             if (res is MusicApiResult.Success) {
                 val decision = res.data
-                if (decision.durationMs > 0L && durationMs <= 0L) {
+                if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
                     durationMs = decision.durationMs
                 }
                 if (decision.needsTranscode) {
@@ -504,10 +504,18 @@ fun VideoPlayerOverlay(
                 }
             }
 
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                val exoDur = exoPlayer.duration
+                if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
+                    durationMs = exoDur
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
-                if (!usingTranscode && exoPlayer.duration > 0L) {
-                    durationMs = exoPlayer.duration
+                val exoDur = exoPlayer.duration
+                if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
+                    durationMs = exoDur
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (latestItem.itemType == "trailer") {
@@ -604,8 +612,9 @@ fun VideoPlayerOverlay(
         while (true) {
             if (!scrubbing) {
                 positionMs = effectivePositionMs()
-                if (!usingTranscode && exoPlayer.duration > 0L) {
-                    durationMs = exoPlayer.duration
+                val exoDur = exoPlayer.duration
+                if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
+                    durationMs = exoDur
                 }
                 val now = System.currentTimeMillis()
                 if (item.itemType != "trailer" && now - lastPresenceBeatMs >= 8_000L) {
@@ -1461,7 +1470,7 @@ fun VideoPlayerOverlay(
                                 )
                             }
                             Text(
-                                text = "-${formatVideoTime(tvRemaining)}",
+                                text = if (durationMs > 0L) "-${formatVideoTime(tvRemaining)}" else "--:--",
                                 color = SoulSyncColors.TextSoft,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
@@ -2000,7 +2009,7 @@ fun VideoPlayerOverlay(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "-${formatVideoTime(remaining)}",
+                            text = if (durationMs > 0L) "-${formatVideoTime(remaining)}" else "--:--",
                             color = SoulSyncColors.TextSoft,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,

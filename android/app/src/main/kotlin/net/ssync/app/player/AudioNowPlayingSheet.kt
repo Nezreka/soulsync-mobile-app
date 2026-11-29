@@ -216,9 +216,10 @@ fun AudioNowPlayingSheet(
         }
     }
 
-    val dur = coordinator.durationMs.coerceAtLeast(1L)
-    val pos = coordinator.positionMs.coerceIn(0L, dur)
-    val progressFrac = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+    val hasDuration = coordinator.durationMs > 0L
+    val dur = if (hasDuration) coordinator.durationMs else 0L
+    val pos = if (hasDuration) coordinator.positionMs.coerceIn(0L, dur) else coordinator.positionMs.coerceAtLeast(0L)
+    val progressFrac = if (hasDuration) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
     val artScale by animateFloatAsState(
         targetValue = if (coordinator.isPlaying) 1.0f else 0.93f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
@@ -582,7 +583,7 @@ fun AudioNowPlayingSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(formatTimeMs(pos), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("-${formatTimeMs((dur - pos).coerceAtLeast(0L))}", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp)
+                            Text(if (hasDuration) "-${formatTimeMs((dur - pos).coerceAtLeast(0L))}" else "--:--", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp)
                         }
                     }
 
@@ -1005,7 +1006,7 @@ fun AudioNowPlayingSheet(
                             .background(Color.White.copy(alpha = 0.08f))
                             .padding(horizontal = 10.dp, vertical = 3.dp),
                     )
-                    Text("-${formatTimeMs((dur - pos).coerceAtLeast(0L))}", color = SoulSyncColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(if (hasDuration) "-${formatTimeMs((dur - pos).coerceAtLeast(0L))}" else "--:--", color = SoulSyncColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))

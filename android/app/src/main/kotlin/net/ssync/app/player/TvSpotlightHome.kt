@@ -214,11 +214,30 @@ internal fun TvSpotlightHome(
         return if (h > 0) "${h}h ${m}m" else "${m}m"
     }
 
+    fun formatPrettyDate(raw: String?): String? {
+        val datePart = raw?.trim()?.take(10)?.takeIf { it.length == 10 && it[4] == '-' && it[7] == '-' } ?: return null
+        val y = datePart.substring(0, 4).toIntOrNull() ?: return null
+        val mo = datePart.substring(5, 7).toIntOrNull() ?: return null
+        val d = datePart.substring(8, 10).toIntOrNull() ?: return null
+        val months = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        val mon = months.getOrNull(mo - 1) ?: return null
+        return "$mon $d, $y"
+    }
+
+    fun formatViewCount(views: Long?): String? {
+        if (views == null || views <= 0L) return null
+        return when {
+            views >= 1_000_000L -> "${"%.1f".format(views / 1_000_000.0)}M views"
+            views >= 1_000L -> "${"%.1f".format(views / 1_000.0)}K views"
+            else -> "$views views"
+        }
+    }
+
     fun movieCard(keyPrefix: String, m: CatalogMovie, progress: Float? = null): TvSpotlightCard {
         val chips = buildList {
             m.year?.let { add(it.toString()) }
             formatRuntime(m.runtimeSeconds)?.let { add(it) }
-            if (m.genres.isNotEmpty()) add(m.genres.take(2).joinToString(", "))
+            if (m.genres.isNotEmpty()) add(m.genres.take(3).joinToString(", "))
         }
         return TvSpotlightCard(
             key = "$keyPrefix-movie-${m.id}",
@@ -371,10 +390,18 @@ internal fun TvSpotlightHome(
                 val channelCover = api.artwork.resolve(
                     yt?.channelAvatar ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
                 ) ?: videoThumb
+                val ytChips = buildList {
+                    formatPrettyDate(yt?.publishedAt ?: yt?.addedAt)?.let { add(it) }
+                    formatRuntime(yt?.durationSeconds ?: item.durationSeconds?.toInt())?.let { add(it) }
+                    formatViewCount(yt?.viewCount)?.let { add(it) }
+                    yt?.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    add("YouTube")
+                }
                 TvSpotlightCard(
                     key = "$prefix-yt-${item.itemId}",
                     title = item.meta?.title ?: yt?.title ?: "YouTube Video",
                     subtitle = channelName ?: "YouTube",
+                    metaChips = ytChips,
                     posterUrl = channelCover,
                     backdropUrl = videoThumb,
                     fallbackIcon = Icons.Default.SmartDisplay,
@@ -390,7 +417,7 @@ internal fun TvSpotlightHome(
                                 streamUrl = api.streamUrl("youtube", item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
-                                durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong(),
+                                durationMs = ((item.durationSeconds ?: yt?.durationSeconds?.toDouble() ?: 0.0) * 1000.0).toLong(),
                             ),
                         )
                     },
@@ -517,7 +544,12 @@ internal fun TvSpotlightHome(
                             key = "ep-${ep.id}",
                             title = ep.showTitle.ifBlank { show?.title ?: "Episode" },
                             subtitle = sub,
-                            metaChips = listOfNotNull(formatRuntime(ep.runtimeSeconds), show?.network),
+                            metaChips = listOfNotNull(
+                                formatPrettyDate(ep.airDate) ?: show?.year?.toString(),
+                                formatRuntime(ep.runtimeSeconds),
+                                show?.network,
+                            ),
+                            overview = ep.overview?.takeIf { it.isNotBlank() },
                             ratingText = show?.rating?.takeIf { it > 0.0 }?.let { "★ ${"%.1f".format(it)}" },
                             contentRating = show?.contentRating,
                             posterUrl = if (ep.hasSeasonPoster && ep.seasonId != null) {
@@ -621,12 +653,21 @@ internal fun TvSpotlightHome(
                 row.id == "youtube" && catalog.youtube.isNotEmpty() -> {
                     val cards = catalog.youtube.take(50).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
-                        val channelCover = api.artwork.resolve(yt.channelAvatar) ?: thumb
+                        val channelCover = api.artwork.resolve(
+                            yt.channelAvatar ?: yt.channelTitle?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                        ) ?: thumb
+                        val ytChips = buildList {
+                            formatPrettyDate(yt.publishedAt ?: yt.addedAt)?.let { add(it) }
+                            formatRuntime(yt.durationSeconds)?.let { add(it) }
+                            formatViewCount(yt.viewCount)?.let { add(it) }
+                            yt.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            add("YouTube")
+                        }
                         TvSpotlightCard(
                             key = "yt-${yt.id}",
                             title = yt.title,
                             subtitle = yt.channelTitle ?: "YouTube",
-                            metaChips = listOfNotNull(formatRuntime(yt.durationSeconds), "YouTube"),
+                            metaChips = ytChips,
                             posterUrl = channelCover,
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
@@ -640,6 +681,7 @@ internal fun TvSpotlightHome(
                                         artworkUrl = channelCover,
                                         streamUrl = api.streamUrl("youtube", yt.id),
                                         isVideo = true,
+                                        durationMs = (yt.durationSeconds ?: 0) * 1000L,
                                     ),
                                 )
                             },
@@ -1108,7 +1150,7 @@ internal fun TvSpotlightHome(
                         prefetchedLogos[lKey] ?: logos[lKey]?.let { api.artwork.resolve(it) }
                     } else null
                     val logoUrl = enriched?.logoUrl ?: preloadedLogo
-                    val overview = enriched?.overview ?: activeCard.overview
+                    val overview = activeCard.overview ?: enriched?.overview
                     val castLine = enriched?.castLine ?: activeCard.castLine
 
                     AnimatedContent(

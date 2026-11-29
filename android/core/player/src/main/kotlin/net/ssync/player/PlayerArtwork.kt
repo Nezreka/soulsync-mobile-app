@@ -87,9 +87,19 @@ class PlayerArtwork(baseUrl: String) {
     fun resolve(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://") ||
-            trimmed.startsWith("file://") || trimmed.startsWith("content://")
-        ) return trimmed
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            // YouTube A/B test thumbnails (hq720_custom_*?sqp=...) expire with 404;
+            // normalize to the permanent hqdefault.jpg for the video ID.
+            if (trimmed.contains("i.ytimg.com/vi/") && (trimmed.contains("_custom_") || trimmed.contains("?sqp="))) {
+                val vid = trimmed.substringAfter("i.ytimg.com/vi/").substringBefore("/")
+                if (vid.isNotBlank()) return "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+            }
+            if (trimmed.contains("yt3.googleusercontent.com/") && trimmed.endsWith("=s0")) {
+                return trimmed.dropLast(3) + "=s512"
+            }
+            return trimmed
+        }
+        if (trimmed.startsWith("file://") || trimmed.startsWith("content://")) return trimmed
         if (trimmed.startsWith("//")) return "https:$trimmed"
         val normalized = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
         // TMDB bare image paths (e.g. "/abc123.jpg") from cast or similar titles

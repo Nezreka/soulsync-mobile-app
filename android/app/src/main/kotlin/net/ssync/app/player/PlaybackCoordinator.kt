@@ -154,6 +154,8 @@ class PlaybackCoordinator(
         showVideoOverlay = false
         isVideoMinimized = false
         activeItem = resolvedItem
+        positionMs = resolvedItem.resumePositionMs.coerceAtLeast(0L)
+        durationMs = resolvedItem.durationMs.coerceAtLeast(0L)
         queue = listOf(resolvedItem) + resolvedUpcoming
         notePlayStart(resolvedItem)
         // an earlier video session's queue mustn't start on the tv when this ends
@@ -610,7 +612,8 @@ class PlaybackCoordinator(
         }
 
         val resolved = queue.firstOrNull { it.itemId == currentMedia.mediaId } ?: fromMediaItem(currentMedia)
-        if (activeItem?.itemId != resolved.itemId) {
+        val prevItemId = activeItem?.itemId
+        if (prevItemId != resolved.itemId) {
             activeItem = resolved
             lyricsText = null
             if (resolved.itemType == "track") {
@@ -623,7 +626,13 @@ class PlaybackCoordinator(
             }
         }
         positionMs = controller.currentPosition.coerceAtLeast(0L)
-        durationMs = controller.duration.coerceAtLeast(0L)
+        val ctrlDur = controller.duration
+        durationMs = when {
+            ctrlDur > 0L -> ctrlDur
+            resolved.durationMs > 0L -> resolved.durationMs
+            prevItemId == resolved.itemId && durationMs > 0L -> durationMs
+            else -> 0L
+        }
         isPlaying = controller.isPlaying
         shuffleEnabled = controller.shuffleModeEnabled
         repeatMode = controller.repeatMode
@@ -649,6 +658,7 @@ class PlaybackCoordinator(
 
         // the queue moved on (skip, auto-advance, Bluetooth AVRCP, crossfade):
         // ALWAYS sync to controller.currentMediaItem even if queue was recreated!
+        val prevItemId = item.itemId
         val currentMedia = controller.currentMediaItem
         val playingId = currentMedia?.mediaId
         if (playingId != null && playingId != item.itemId) {
@@ -666,10 +676,17 @@ class PlaybackCoordinator(
                     if (res is MusicApiResult.Success && activeItem?.itemId == next.itemId) lyricsText = res.data
                 }
             }
-            reportPresence(next, paused = !controller.isPlaying, overridePositionMs = 0L, overrideDurationMs = controller.duration.coerceAtLeast(0L))
+            val nextDur = controller.duration.takeIf { it > 0L } ?: next.durationMs.coerceAtLeast(0L)
+            reportPresence(next, paused = !controller.isPlaying, overridePositionMs = 0L, overrideDurationMs = nextDur)
         }
         positionMs = controller.currentPosition.coerceAtLeast(0L)
-        durationMs = controller.duration.coerceAtLeast(0L)
+        val ctrlDur = controller.duration
+        durationMs = when {
+            ctrlDur > 0L -> ctrlDur
+            item.durationMs > 0L -> item.durationMs
+            prevItemId == item.itemId && durationMs > 0L -> durationMs
+            else -> 0L
+        }
         isPlaying = controller.isPlaying
         shuffleEnabled = controller.shuffleModeEnabled
         repeatMode = controller.repeatMode

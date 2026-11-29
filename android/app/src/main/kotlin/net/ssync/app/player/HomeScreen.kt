@@ -809,6 +809,7 @@ fun HomeScreen(
                                 streamUrl = api.streamUrl(item.itemType, item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
                             ),
                         )
                     }
@@ -840,6 +841,7 @@ fun HomeScreen(
                                 streamUrl = api.streamUrl("youtube", item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
                                 parentId = chId,
                             ),
                         )
@@ -1564,6 +1566,7 @@ fun HomeScreen(
                                                     ?: api.artwork.forItem("youtube", yt.id),
                                                 streamUrl = api.streamUrl("youtube", yt.id),
                                                 isVideo = true,
+                                                durationMs = (yt.durationSeconds ?: 0) * 1000L,
                                                 parentId = yt.channelId,
                                             ),
                                         )
