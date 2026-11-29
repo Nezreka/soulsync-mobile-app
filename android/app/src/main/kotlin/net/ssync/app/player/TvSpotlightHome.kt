@@ -1141,7 +1141,7 @@ internal fun TvSpotlightHome(
                                         Text(
                                             text = activeCard.title,
                                             color = Color.White,
-                                            fontSize = 32.sp,
+                                            fontSize = 26.sp,
                                             lineHeight = 36.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             letterSpacing = (-0.6).sp,
@@ -1154,7 +1154,7 @@ internal fun TvSpotlightHome(
                                 Text(
                                     text = activeCard.title,
                                     color = Color.White,
-                                    fontSize = 32.sp,
+                                    fontSize = 26.sp,
                                     lineHeight = 36.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = (-0.6).sp,
@@ -1261,7 +1261,7 @@ internal fun TvSpotlightHome(
                                 Text(
                                     text = shelf.title,
                                     color = Color.White,
-                                    fontSize = 16.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.2).sp,
                                 )
@@ -1362,17 +1362,17 @@ private fun TvCinemaPosterTile(
     val cornerRadius: Dp
     when (style) {
         TvCardStyle.POSTER -> {
-            tileWidth = 132.dp
+            tileWidth = 116.dp
             tileHeight = 196.dp
             cornerRadius = 11.dp
         }
         TvCardStyle.WIDESCREEN -> {
-            tileWidth = 224.dp
+            tileWidth = 196.dp
             tileHeight = 126.dp
             cornerRadius = 11.dp
         }
         TvCardStyle.SQUARE -> {
-            tileWidth = 148.dp
+            tileWidth = 124.dp
             tileHeight = 148.dp
             cornerRadius = 11.dp
         }

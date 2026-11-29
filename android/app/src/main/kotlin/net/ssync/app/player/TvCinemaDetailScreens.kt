@@ -353,7 +353,7 @@ internal fun TvCinemaMovieDetail(
                                     Text(
                                         text = movie.title,
                                         color = Color.White,
-                                        fontSize = 36.sp,
+                                        fontSize = 28.sp,
                                         lineHeight = 40.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = (-0.7).sp,
@@ -366,7 +366,7 @@ internal fun TvCinemaMovieDetail(
                             Text(
                                 text = movie.title,
                                 color = Color.White,
-                                fontSize = 36.sp,
+                                fontSize = 28.sp,
                                 lineHeight = 40.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.7).sp,
@@ -554,8 +554,8 @@ internal fun TvCinemaMovieDetail(
                     Box(
                         modifier = Modifier
                             .padding(top = 36.dp)
-                            .width(156.dp)
-                            .height(234.dp)
+                            .width(126.dp)
+                            .height(189.dp)
                             .shadow(22.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
@@ -935,7 +935,7 @@ internal fun TvCinemaShowDetail(
                                     Text(
                                         text = show.title,
                                         color = Color.White,
-                                        fontSize = 36.sp,
+                                        fontSize = 28.sp,
                                         lineHeight = 40.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = (-0.7).sp,
@@ -948,7 +948,7 @@ internal fun TvCinemaShowDetail(
                             Text(
                                 text = show.title,
                                 color = Color.White,
-                                fontSize = 36.sp,
+                                fontSize = 28.sp,
                                 lineHeight = 40.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.7).sp,
@@ -1112,8 +1112,8 @@ internal fun TvCinemaShowDetail(
                     Box(
                         modifier = Modifier
                             .padding(top = 36.dp)
-                            .width(156.dp)
-                            .height(234.dp)
+                            .width(126.dp)
+                            .height(189.dp)
                             .shadow(22.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
@@ -1340,9 +1340,9 @@ private fun TvDetailActionButton(
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = modifier
-            .height(42.dp)
+            .height(34.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1359,10 +1359,10 @@ private fun TvDetailActionButton(
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 13.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-        Text(label, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -1380,7 +1380,7 @@ private fun TvDetailIconAction(
     )
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(34.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1399,7 +1399,7 @@ private fun TvDetailIconAction(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (focused) Color(0xFF0B0D14) else Color.White,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
         )
     }
 }
@@ -1422,19 +1422,19 @@ private fun TvDetailEpisodeCard(
     val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = Modifier
-            .width(268.dp)
+            .width(216.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp)
+                .height(122.dp)
                 .then(
                     if (focused) Modifier.shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                     else Modifier,
@@ -2014,8 +2014,8 @@ internal fun TvCinemaEpisodeDetail(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(164.dp)
-                            .height(246.dp)
+                            .width(126.dp)
+                            .height(189.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color.White.copy(alpha = 0.08f))
                             .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
@@ -2042,9 +2042,9 @@ internal fun TvCinemaEpisodeDetail(
                         Text(
                             text = ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.episodeNumber}",
                             color = Color.White,
-                            fontSize = 34.sp,
+                            fontSize = 26.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 38.sp,
+                            lineHeight = 30.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2234,7 +2234,7 @@ internal fun TvCinemaEpisodeDetail(
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
-                                        .width(240.dp)
+                                        .width(196.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             when {

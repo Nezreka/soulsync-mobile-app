@@ -995,7 +995,7 @@ private fun TvCinemaBrowseScaffold(
                                             Text(
                                                 text = activeCard.title,
                                                 color = Color.White,
-                                                fontSize = 30.sp,
+                                                fontSize = 26.sp,
                                                 lineHeight = 34.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 letterSpacing = (-0.5).sp,
@@ -1008,7 +1008,7 @@ private fun TvCinemaBrowseScaffold(
                                     Text(
                                         text = activeCard.title,
                                         color = Color.White,
-                                        fontSize = 30.sp,
+                                        fontSize = 26.sp,
                                         lineHeight = 34.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = (-0.5).sp,
@@ -1192,7 +1192,7 @@ private fun TvCinemaBrowseScaffold(
                 }
 
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 132.dp),
+                    columns = GridCells.Adaptive(minSize = 116.dp),
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 6.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -1256,7 +1256,7 @@ private fun TvCinemaBrowseScaffold(
             } else {
                 // GENRES Grid
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 200.dp),
+                    columns = GridCells.Adaptive(minSize = 176.dp),
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 12.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),

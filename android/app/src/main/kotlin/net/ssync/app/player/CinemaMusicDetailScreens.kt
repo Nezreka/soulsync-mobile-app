@@ -193,12 +193,12 @@ private fun CinemaMusicActionPill(
             .border(1.2.dp, borderColor, CircleShape)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-        Text(text = label, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Text(text = label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -505,9 +505,9 @@ fun CinemaArtistDetailScreen(
                                 Text(
                                     text = a.name,
                                     color = Color.White,
-                                    fontSize = 40.sp,
+                                    fontSize = 30.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    lineHeight = 44.sp,
+                                    lineHeight = 34.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1342,10 +1342,10 @@ fun CinemaAlbumDetailScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(216.dp)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .size(168.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color.White.copy(alpha = 0.08f))
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(18.dp)),
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp)),
                             ) {
                                 SoulSyncArtwork(
                                     url = coverUrl,
@@ -1356,14 +1356,14 @@ fun CinemaAlbumDetailScreen(
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
                                     text = al.title,
                                     color = Color.White,
-                                    fontSize = 36.sp,
+                                    fontSize = 28.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    lineHeight = 40.sp,
+                                    lineHeight = 32.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
