@@ -318,6 +318,7 @@ fun PlayerShell(
     var tvSidebarHidden by remember(isTv) { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
     var tvSidebarForcedOpen by remember { mutableStateOf(false) }
+    var suppressSidebarAutoFocusUntilMs by remember { mutableStateOf(0L) }
     val sidebarFocusRequester = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
     var headerScrolled by remember { mutableStateOf(false) }
@@ -388,6 +389,7 @@ fun PlayerShell(
         if (isTv) {
             tvSidebarForcedOpen = false
             sidebarHasFocus = false
+            suppressSidebarAutoFocusUntilMs = System.currentTimeMillis() + 700L
         }
     }
 
@@ -756,8 +758,25 @@ fun PlayerShell(
                                     },
                                     firstItemFocusRequester = sidebarFocusRequester,
                                     onFocusStateChanged = { hasFocus ->
-                                        sidebarHasFocus = hasFocus
-                                        if (!hasFocus) tvSidebarForcedOpen = false
+                                        if (hasFocus &&
+                                            !tvSidebarForcedOpen &&
+                                            System.currentTimeMillis() < suppressSidebarAutoFocusUntilMs
+                                        ) {
+                                            // Page transition destroyed the old focused card while the new page
+                                            // was still mounting/loading: reject involuntary fallback focus so
+                                            // the sidebar doesn't pop open over the new screen.
+                                            sidebarHasFocus = false
+                                            focusManager.clearFocus(force = true)
+                                            scope.launch {
+                                                delay(120L)
+                                                if (!tvSidebarForcedOpen) {
+                                                    runCatching { contentFocusRequester.requestFocus() }
+                                                }
+                                            }
+                                        } else {
+                                            sidebarHasFocus = hasFocus
+                                            if (!hasFocus) tvSidebarForcedOpen = false
+                                        }
                                     },
                                     onNavigate = { dest ->
                                         tvSidebarForcedOpen = false
