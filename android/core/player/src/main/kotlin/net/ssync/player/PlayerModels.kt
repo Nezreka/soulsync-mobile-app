@@ -2150,13 +2150,17 @@ internal object VideoCatalogDecoder {
             CatalogRecentEpisode(
                 id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null,
                 showId = obj["show_id"]?.jsonPrimitive?.intOrNull ?: 0,
-                showTitle = obj["show_title"]?.jsonPrimitive?.content ?: "",
+                showTitle = obj["show_title"].strOrNull() ?: "",
                 seasonNumber = obj["season_number"]?.jsonPrimitive?.intOrNull ?: 1,
                 episodeNumber = obj["episode_number"]?.jsonPrimitive?.intOrNull ?: 1,
-                title = obj["title"]?.jsonPrimitive?.content,
-                hasStill = obj["has_still"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
-                addedAt = obj["added_at"]?.jsonPrimitive?.content,
+                title = obj["title"].strOrNull(),
+                hasStill = obj["has_still"].boolOrNull() ?: false,
+                addedAt = obj["added_at"].strOrNull(),
                 runtimeSeconds = obj["runtime_seconds"]?.jsonPrimitive?.intOrNull,
+                seasonId = obj["season_id"]?.jsonPrimitive?.intOrNull,
+                hasSeasonPoster = obj["has_season_poster"].boolOrNull() ?: false,
+                airDate = obj["air_date"].strOrNull(),
+                overview = obj["overview"].strOrNull(),
             )
         }
     }
@@ -2165,17 +2169,21 @@ internal object VideoCatalogDecoder {
         val arr = el as? JsonArray ?: return emptyList()
         return arr.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.jsonPrimitive?.content ?: obj["youtube_id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val id = obj["id"].strOrNull() ?: obj["youtube_id"].strOrNull() ?: return@mapNotNull null
             CatalogYoutube(
                 id = id,
-                youtubeId = obj["youtube_id"]?.jsonPrimitive?.content ?: id,
-                title = obj["title"]?.jsonPrimitive?.content ?: "",
+                youtubeId = obj["youtube_id"].strOrNull() ?: id,
+                title = obj["title"].strOrNull() ?: "",
                 durationSeconds = obj["duration_seconds"]?.jsonPrimitive?.intOrNull,
-                publishedAt = obj["published_at"]?.jsonPrimitive?.content,
-                thumbnailUrl = obj["thumbnail_url"]?.jsonPrimitive?.content,
-                channelId = obj["channel_id"]?.jsonPrimitive?.content,
-                channelTitle = obj["channel_title"]?.jsonPrimitive?.content,
-                addedAt = obj["added_at"]?.jsonPrimitive?.content,
+                publishedAt = obj["published_at"].strOrNull(),
+                thumbnailUrl = obj["thumbnail_url"].strOrNull(),
+                channelId = obj["channel_id"].strOrNull(),
+                channelTitle = obj["channel_title"].strOrNull(),
+                channelAvatar = obj["channel_avatar"].strOrNull(),
+                seasonPoster = obj["season_poster"].strOrNull(),
+                viewCount = obj["view_count"].strOrNull()?.toLongOrNull(),
+                quality = obj["quality"].strOrNull(),
+                addedAt = obj["added_at"].strOrNull(),
             )
         }
     }
