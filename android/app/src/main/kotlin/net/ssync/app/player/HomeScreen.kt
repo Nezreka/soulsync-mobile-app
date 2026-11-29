@@ -129,6 +129,8 @@ internal object HomeWarmCache {
             if (pages != ownPageLibraries.value) ownPageLibraries.value = pages
         }
     var catalogFetchedAtMs: Long = 0L
+    var secondaryFetchedAtMs: Long = 0L
+    var tvShelves: List<TvSpotlightShelf> = emptyList()
     var watchlist: List<WatchlistItem> = emptyList()
     var studioCollections: List<net.ssync.player.StudioCollection> = emptyList()
     var discoverPlaylists: List<net.ssync.player.DiscoverPlaylistSummary> = emptyList()
@@ -236,6 +238,21 @@ fun HomeScreen(
 
     suspend fun loadHomeData(forceRefresh: Boolean) {
         HomeWarmCache.baseUrl = api.baseUrl
+        // Fast path when returning to Home within 2 minutes: only refresh lightweight Continue Watching
+        // so navigation back to Home is instant and never triggers a 10-request recomposition storm.
+        val catalogFresh = !forceRefresh && HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)
+        if (catalogFresh) {
+            when (val c = api.fetchContinue()) {
+                is MusicApiResult.Success -> {
+                    continueItems = c.data
+                    HomeWarmCache.continueItems = c.data
+                }
+                MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+                is MusicApiResult.Error -> Unit
+            }
+            isLoading = false
+            return
+        }
         coroutineScope {
             // 1. Prioritize above-the-fold primary endpoints so Billboard + Continue Watching paint ASAP
             //    without contending with 6 below-the-fold secondary requests on cold start.
@@ -286,41 +303,32 @@ fun HomeScreen(
                 )
             }
 
-            // 2. Hydrate secondary below-the-fold sections in parallel after primary has painted
-            launch {
-                (api.fetchWatchlist() as? MusicApiResult.Success)?.let {
-                    watchlist = it.data
-                    HomeWarmCache.watchlist = it.data
-                }
-            }
-            launch {
-                (api.fetchAlbums(limit = 20) as? MusicApiResult.Success)?.let {
-                    albums = it.data
-                    HomeWarmCache.albums = it.data
-                }
-            }
-            launch {
-                (api.fetchCollections() as? MusicApiResult.Success)?.let {
-                    studioCollections = it.data
-                    HomeWarmCache.studioCollections = it.data
-                }
-            }
-            launch {
-                (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
-                    discoverPlaylists = it.data
-                    HomeWarmCache.discoverPlaylists = it.data
-                }
-            }
-            launch {
-                (api.fetchPodcastSubs() as? MusicApiResult.Success)?.let {
-                    podcasts = it.data
-                    HomeWarmCache.podcasts = it.data
-                }
-            }
-            launch {
-                (api.fetchAudiobooks() as? MusicApiResult.Success)?.let {
-                    books = it.data
-                    HomeWarmCache.books = it.data
+            // 2. Hydrate secondary below-the-fold sections in parallel and commit in ONE batch
+            //    so TvSpotlightHome recomposes once instead of 6 separate times.
+            val secondaryFresh = !forceRefresh &&
+                (System.currentTimeMillis() - HomeWarmCache.secondaryFetchedAtMs) < 180_000L &&
+                HomeWarmCache.secondaryFetchedAtMs > 0L
+            if (!secondaryFresh) {
+                launch {
+                    val wlDef = async { (api.fetchWatchlist() as? MusicApiResult.Success)?.data }
+                    val albDef = async { (api.fetchAlbums(limit = 20) as? MusicApiResult.Success)?.data }
+                    val colDef = async { (api.fetchCollections() as? MusicApiResult.Success)?.data }
+                    val dpDef = async { (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.data }
+                    val podDef = async { (api.fetchPodcastSubs() as? MusicApiResult.Success)?.data }
+                    val bookDef = async { (api.fetchAudiobooks() as? MusicApiResult.Success)?.data }
+                    val wl = wlDef.await()
+                    val alb = albDef.await()
+                    val col = colDef.await()
+                    val dp = dpDef.await()
+                    val pod = podDef.await()
+                    val bk = bookDef.await()
+                    if (wl != null) { watchlist = wl; HomeWarmCache.watchlist = wl }
+                    if (alb != null) { albums = alb; HomeWarmCache.albums = alb }
+                    if (col != null) { studioCollections = col; HomeWarmCache.studioCollections = col }
+                    if (dp != null) { discoverPlaylists = dp; HomeWarmCache.discoverPlaylists = dp }
+                    if (pod != null) { podcasts = pod; HomeWarmCache.podcasts = pod }
+                    if (bk != null) { books = bk; HomeWarmCache.books = bk }
+                    HomeWarmCache.secondaryFetchedAtMs = System.currentTimeMillis()
                 }
             }
             // Silently warm Guide favorites & custom channels in background so Favorites appear on frame 1

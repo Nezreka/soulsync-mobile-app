@@ -127,7 +127,7 @@ internal data class TvSpotlightCard(
     val onClick: () -> Unit,
 )
 
-private data class TvSpotlightShelf(
+internal data class TvSpotlightShelf(
     val id: String,
     val title: String,
     val subtitle: String? = null,
@@ -135,7 +135,7 @@ private data class TvSpotlightShelf(
     val items: List<TvSpotlightCard>,
 )
 
-private enum class TvCardStyle {
+internal enum class TvCardStyle {
     POSTER,
     WIDESCREEN,
     SQUARE,
@@ -427,11 +427,17 @@ internal fun TvSpotlightHome(
         }
     }
 
-    val shelves = remember(
+    var shelves by remember(api.baseUrl) {
+        mutableStateOf(
+            if (HomeWarmCache.baseUrl == api.baseUrl) HomeWarmCache.tvShelves else emptyList(),
+        )
+    }
+    LaunchedEffect(
         continueItems, catalog, watchlist, studioCollections, discoverPlaylists,
         albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient,
     ) {
-        val out = mutableListOf<TvSpotlightShelf>()
+        val built = withContext(Dispatchers.Default) {
+            val out = mutableListOf<TvSpotlightShelf>()
         val enabledRows = homeLayout.rows.filter { it.on }
 
         enabledRows.forEach { row ->
@@ -768,7 +774,10 @@ internal fun TvSpotlightHome(
                 }
             }
         }
-        out
+            out
+        }
+        shelves = built
+        HomeWarmCache.tvShelves = built
     }
 
     val defaultCard = shelves.firstOrNull()?.items?.firstOrNull()
@@ -783,10 +792,11 @@ internal fun TvSpotlightHome(
     val colorCache = remember { mutableStateMapOf<String, Color>() }
     var targetAmbient by remember { mutableStateOf(Color(0xFF161326)) }
 
-    // Batch-prefetch official TMDB wordmark logos for all visible Movie & TV cards on Home
-    // so logos appear instantly as you glide across posters (just like Plex TV!).
+    // Batch-prefetch official TMDB wordmark logos for only the top 3 shelves (above/near the fold)
+    // so Home opens smoothly without flooding network + recomposition for below-the-fold rows.
     LaunchedEffect(shelves, api) {
         val allKeys = shelves
+            .take(3)
             .flatMap { it.items }
             .mapNotNull { c ->
                 val kind = c.detailKind
@@ -795,8 +805,9 @@ internal fun TvSpotlightHome(
             }
             .distinct()
             .filter { !prefetchedLogos.containsKey(it) && logos[it].isNullOrBlank() }
-        allKeys.chunked(30).forEach { batch ->
-            (api.fetchLogos(batch) as? MusicApiResult.Success)?.data?.forEach { (k, raw) ->
+            .take(30)
+        if (allKeys.isNotEmpty()) {
+            (api.fetchLogos(allKeys) as? MusicApiResult.Success)?.data?.forEach { (k, raw) ->
                 api.artwork.resolve(raw)?.let { resolved -> prefetchedLogos[k] = resolved }
             }
         }
@@ -1317,7 +1328,7 @@ private fun TvCinemaPosterTile(
             url = card.posterUrl,
             contentDescription = card.title,
             fallbackIcon = card.fallbackIcon,
-            maxPx = 600,
+            maxPx = 360,
             modifier = Modifier.fillMaxSize(),
         )
 
