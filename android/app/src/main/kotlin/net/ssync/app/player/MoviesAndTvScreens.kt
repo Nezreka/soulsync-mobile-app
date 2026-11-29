@@ -2293,6 +2293,8 @@ private fun ShowEpisodeCard(
                             )
                         }
                     } else {
+                        // not aired yet reads differently from aired-but-missing
+                        val upcoming = phoneEpisodeUpcoming(episode.airDate)
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -2301,8 +2303,12 @@ private fun ShowEpisodeCard(
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         ) {
                             Text(
-                                text = "MISSING",
-                                color = SoulSyncColors.TextSoft,
+                                text = if (upcoming) {
+                                    phoneEpisodeDay(episode.airDate)?.let { "AIRS ${it.uppercase()}" } ?: "NOT AIRED YET"
+                                } else {
+                                    "MISSING"
+                                },
+                                color = if (upcoming) Color(0xFF93C5FD) else Color(0xFFFCD34D),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp,
@@ -2342,11 +2348,12 @@ private fun ShowEpisodeCard(
                         maxLines = if (expanded) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val upcomingEp = !episode.owned && phoneEpisodeUpcoming(episode.airDate)
                     val meta = listOfNotNull(
-                        episode.airDate?.takeIf { it.isNotBlank() },
+                        phoneEpisodeDay(episode.airDate)?.let { if (upcomingEp) "Airs $it" else it },
                         episode.rating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" },
                         episode.resolution?.takeIf { it.isNotBlank() }?.uppercase(),
-                        if (!episode.owned) "Not in library" else null,
+                        if (!episode.owned && !upcomingEp) "Not in library" else null,
                     ).joinToString(" • ")
                     if (meta.isNotBlank()) {
                         Text(
@@ -2956,3 +2963,14 @@ fun EpisodeDetailScreen(
         }
     }
 }
+
+private fun phoneEpisodeDate(raw: String?): java.time.LocalDate? =
+    raw?.trim()?.take(10)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+
+/** "2026-12-06" reads "Dec 6, 2026" */
+private fun phoneEpisodeDay(raw: String?): String? =
+    phoneEpisodeDate(raw)?.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US))
+
+/** not aired yet: a date after today, or no date at all */
+private fun phoneEpisodeUpcoming(raw: String?): Boolean =
+    phoneEpisodeDate(raw)?.isAfter(java.time.LocalDate.now()) ?: true
