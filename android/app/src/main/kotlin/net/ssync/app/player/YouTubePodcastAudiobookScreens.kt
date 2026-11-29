@@ -538,7 +538,7 @@ fun YouTubeChannelScreen(
                     SimpleTrackRow(
                         title = v.title,
                         subtitle = listOfNotNull(
-                            v.publishedAt?.takeIf { it.isNotBlank() },
+                            prettyDay(v.publishedAt),
                             if (isWatched) "Watched" else null,
                         ).joinToString(" • "),
                         artworkUrl = api.artwork.resolve(v.thumbnail),
@@ -721,7 +721,7 @@ fun PodcastDetailScreen(
                         ),
                         modifier = Modifier.dpadFocusable(),
                     ) {
-                        Text(if (allPlayed) "✓ All Watched" else "Mark All Watched", fontSize = 12.sp)
+                        Text(if (allPlayed) "✓ All Played" else "Mark All Played", fontSize = 12.sp)
                     }
                 }
                 // the newest episodes on the phone, and smart downloads that keep them coming
@@ -769,9 +769,9 @@ fun PodcastDetailScreen(
                     SimpleTrackRow(
                         title = ep.title,
                         subtitle = listOfNotNull(
-                            ep.pubDate,
+                            prettyDay(ep.pubDate),
                             ep.durationSeconds?.let { "${it / 60}m" },
-                            if (isWatched) "Watched" else null,
+                            if (isWatched) "Played" else null,
                         ).joinToString(" • "),
                         artworkUrl = api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl),
                         contextItem = menuItem,
@@ -998,4 +998,16 @@ fun AudiobookDetailScreen(
         )
         }
     }
+}
+
+/** "2026-11-27T08:00:01+00:00" reads as "Nov 27, 2026"; anything else passes through */
+private fun prettyDay(raw: String?): String? {
+    val t = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val d = t.take(10)
+    if (d.length != 10 || d[4] != '-' || d[7] != '-') return t
+    val y = d.substring(0, 4).toIntOrNull() ?: return t
+    val m = d.substring(5, 7).toIntOrNull() ?: return t
+    val day = d.substring(8, 10).toIntOrNull() ?: return t
+    val mon = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec").getOrNull(m - 1) ?: return t
+    return "$mon $day, $y"
 }

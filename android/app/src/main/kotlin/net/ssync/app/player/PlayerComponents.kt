@@ -55,6 +55,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -452,6 +454,8 @@ fun PosterCard(
 ) {
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
+    var cardFocused by remember { mutableStateOf(false) }
+    val tvRim = LocalIsTv.current && cardFocused
     val cardPrefs = LocalPlayerSettings.current
     val effectiveBadge = androidx.compose.runtime.remember(badge, cardPrefs) {
         val raw = badge?.trim().orEmpty()
@@ -475,8 +479,15 @@ fun PosterCard(
     Column(
         modifier = Modifier
             .width(width)
-            .dpadCardFocusable(RoundedCornerShape(10.dp))
+            // the rim goes round the picture (below), not the title: drawn round
+            // the whole card it ran over the first letter of the text
+            .dpadFocusable(RoundedCornerShape(10.dp), scaleOnFocus = true, drawRim = false)
+            .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
             .combinedClickable(
+                // tv: no default highlight, it filled the whole card grey behind the
+                // title (the rim on the picture shows focus). phones keep the ripple
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (LocalIsTv.current) null else LocalIndication.current,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -489,7 +500,7 @@ fun PosterCard(
         Card(
             shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(containerColor = SoulSyncColors.PanelSolid),
-            border = BorderStroke(1.dp, SoulSyncColors.Line),
+            border = if (tvRim) BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)) else BorderStroke(1.dp, SoulSyncColors.Line),
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -575,11 +586,20 @@ fun SquareMediaCard(
 ) {
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
+    var cardFocused by remember { mutableStateOf(false) }
+    val tvRim = LocalIsTv.current && cardFocused
     Column(
         modifier = Modifier
             .width(width)
-            .dpadCardFocusable(RoundedCornerShape(10.dp))
+            // the rim goes round the picture (below), not the title: drawn round
+            // the whole card it ran over the first letter of the text
+            .dpadFocusable(RoundedCornerShape(10.dp), scaleOnFocus = true, drawRim = false)
+            .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
             .combinedClickable(
+                // tv: no default highlight, it filled the whole card grey behind the
+                // title (the rim on the picture shows focus). phones keep the ripple
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (LocalIsTv.current) null else LocalIndication.current,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -592,7 +612,7 @@ fun SquareMediaCard(
         Card(
             shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(containerColor = SoulSyncColors.PanelSolid),
-            border = BorderStroke(1.dp, SoulSyncColors.Line),
+            border = if (tvRim) BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)) else BorderStroke(1.dp, SoulSyncColors.Line),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         ) {
             SoulSyncArtwork(
@@ -639,11 +659,20 @@ fun WideMediaCard(
 ) {
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
+    var cardFocused by remember { mutableStateOf(false) }
+    val tvRim = LocalIsTv.current && cardFocused
     Column(
         modifier = Modifier
             .width(width)
-            .dpadCardFocusable(RoundedCornerShape(10.dp))
+            // the rim goes round the picture (below), not the title: drawn round
+            // the whole card it ran over the first letter of the text
+            .dpadFocusable(RoundedCornerShape(10.dp), scaleOnFocus = true, drawRim = false)
+            .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
             .combinedClickable(
+                // tv: no default highlight, it filled the whole card grey behind the
+                // title (the rim on the picture shows focus). phones keep the ripple
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (LocalIsTv.current) null else LocalIndication.current,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -656,7 +685,7 @@ fun WideMediaCard(
         Card(
             shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(containerColor = SoulSyncColors.PanelSolid),
-            border = BorderStroke(1.dp, SoulSyncColors.Line),
+            border = if (tvRim) BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)) else BorderStroke(1.dp, SoulSyncColors.Line),
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         ) {
             Box(Modifier.fillMaxSize()) {

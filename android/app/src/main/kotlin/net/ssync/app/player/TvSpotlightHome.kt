@@ -1014,7 +1014,7 @@ internal fun TvSpotlightHome(
     }
     val targetCardIdx = remember(shelves, savedAnchor, targetShelfIdx) {
         if (savedAnchor != null && savedAnchor.shelfIdx == targetShelfIdx &&
-            savedAnchor.cardIdx in shelves[targetShelfIdx].items.indices
+            savedAnchor.cardIdx in (shelves.getOrNull(targetShelfIdx)?.items?.indices ?: IntRange.EMPTY)
         ) savedAnchor.cardIdx else 0
     }
     val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)

@@ -178,27 +178,33 @@ fun Modifier.dpadFocusable(
     shape: Shape = RoundedCornerShape(10.dp),
     scaleOnFocus: Boolean = false,
     onLightSurface: Boolean = false,
+    /** false: lift only. a card with a title under its picture rims the picture itself */
+    drawRim: Boolean = true,
 ): Modifier = this then DpadFocusElement(
     shape = shape,
     scaleOnFocus = scaleOnFocus,
     onLightSurface = onLightSurface,
+    drawRim = drawRim,
 )
 
 private data class DpadFocusElement(
     val shape: Shape,
     val scaleOnFocus: Boolean,
     val onLightSurface: Boolean,
+    val drawRim: Boolean,
 ) : ModifierNodeElement<DpadFocusNode>() {
     override fun create(): DpadFocusNode = DpadFocusNode(
         shape = shape,
         scaleOnFocus = scaleOnFocus,
         onLightSurface = onLightSurface,
+        drawRim = drawRim,
     )
 
     override fun update(node: DpadFocusNode) {
         node.shape = shape
         node.scaleOnFocus = scaleOnFocus
         node.onLightSurface = onLightSurface
+        node.drawRim = drawRim
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -252,6 +258,7 @@ private class DpadFocusNode(
     var shape: Shape,
     var scaleOnFocus: Boolean,
     var onLightSurface: Boolean,
+    var drawRim: Boolean = true,
 ) : Modifier.Node(),
     FocusEventModifierNode,
     LayoutModifierNode,
@@ -320,6 +327,7 @@ private class DpadFocusNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
+        if (!drawRim) return
         val a = focusAlphaAnim.value
         if (a <= 0.01f) return
         val isTv = currentValueOf(LocalIsTv)

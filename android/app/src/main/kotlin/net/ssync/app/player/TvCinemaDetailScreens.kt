@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -662,7 +663,7 @@ internal fun TvCinemaMovieDetail(
         }
 
         // Top-right Live Clock + Mini Music Player
-        TvDetailTopRightHud(coordinator = coordinator, modifier = Modifier.align(Alignment.TopEnd))
+        TvDetailTopRightHud(coordinator = coordinator, listState = listState, modifier = Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -1262,15 +1263,22 @@ internal fun TvCinemaShowDetail(
         }
         }
 
-        TvDetailTopRightHud(coordinator = coordinator, modifier = Modifier.align(Alignment.TopEnd))
+        TvDetailTopRightHud(coordinator = coordinator, listState = listState, modifier = Modifier.align(Alignment.TopEnd))
     }
 }
 
 @Composable
 private fun TvDetailTopRightHud(
     coordinator: PlaybackCoordinator,
+    /** the page's list: the clock fades once it scrolls, or it sat on the poster */
+    listState: androidx.compose.foundation.lazy.LazyListState? = null,
     modifier: Modifier = Modifier,
 ) {
+    val atTop by remember(listState) {
+        derivedStateOf { listState == null || (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24) }
+    }
+    val hudAlpha by animateFloatAsState(if (atTop) 1f else 0f, tween(200), label = "hudAlpha")
+    if (hudAlpha <= 0.01f) return
     var clockText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -1282,7 +1290,7 @@ private fun TvDetailTopRightHud(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.padding(top = 16.dp, end = 24.dp),
+        modifier = modifier.padding(top = 16.dp, end = 24.dp).graphicsLayer { alpha = hudAlpha },
     ) {
         val activeAudio = coordinator.activeItem
         if (activeAudio != null && !activeAudio.isVideo) {
@@ -1580,7 +1588,12 @@ private fun TvDetailCastShelf(
                                 scaleY = scale
                             }
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clickable { onPersonClick(person) },
+                            // the ring on the photo shows focus; the default highlight
+                            // drew a grey square round the whole column
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { onPersonClick(person) },
                     ) {
                         Box(
                             modifier = Modifier
@@ -2304,6 +2317,7 @@ internal fun TvCinemaEpisodeDetail(
 
         TvDetailTopRightHud(
             coordinator = coordinator,
+            listState = listState,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 18.dp, end = 24.dp),

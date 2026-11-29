@@ -359,6 +359,30 @@ internal fun TvCinemaMoviesHub(
     val shownShelves = remember(discoverShelves, pageRows.layout, pageRows.arranged) {
         PageShelves.arrangedHub("movies", discoverShelves, { it.id }, pageRows.layout.rows, pageRows.arranged)
     }
+    // built once per catalog, not per recompose: a fresh 9k-card list each time
+    // made every recompose deep-compare it (ComposerImpl.changed -> List.equals,
+    // ~10% of cpu walking the Movies page on the shield)
+    val movieCollections = remember(studioCollections, moviesById) {
+        studioCollections.filter { c -> c.members.any { moviesById.containsKey(it) } }
+    }
+    val movieGroups = remember(tmdbCollections) {
+        tmdbCollections.map { (name, list) ->
+            Triple(name, "${list.size} films", list.map { toCard("grp-$name", it) })
+        }
+    }
+    val movieSortables = remember(allLibraryCards) {
+        allLibraryCards.map { (m, card) ->
+            TvLibrarySortable(
+                card = card,
+                title = m.title,
+                addedAt = m.addedAt.orEmpty(),
+                year = m.year ?: 0,
+                rating = m.rating ?: 0.0,
+                genres = m.genres,
+                groupKey = m.collection ?: m.studio,
+            )
+        }
+    }
     PageRowsEditor(
         pageRows, "Movies", movieGenres = genres.map { it.first },
         showingNow = discoverShelves.mapNotNull { PageShelves.TV_HUB_ROWS.getValue("movies")[it.id] }.toSet(),
@@ -371,21 +395,9 @@ internal fun TvCinemaMoviesHub(
         onCustomize = { pageRows.editing = true },
         discoverShelves = shownShelves,
         genres = genres,
-        studioCollections = studioCollections.filter { c -> c.members.any { moviesById.containsKey(it) } },
-        namedGroups = tmdbCollections.map { (name, list) ->
-            Triple(name, "${list.size} films", list.map { toCard("grp-$name", it) })
-        },
-        allItems = allLibraryCards.map { (m, card) ->
-            TvLibrarySortable(
-                card = card,
-                title = m.title,
-                addedAt = m.addedAt.orEmpty(),
-                year = m.year ?: 0,
-                rating = m.rating ?: 0.0,
-                genres = m.genres,
-                groupKey = m.collection ?: m.studio,
-            )
-        },
+        studioCollections = movieCollections,
+        namedGroups = movieGroups,
+        allItems = movieSortables,
         onOpenStudioCollection = { onNavigate(PlayerDestination.CollectionDetail(it)) },
     )
 }
@@ -617,6 +629,30 @@ internal fun TvCinemaTvHub(
     val shownShelves = remember(discoverShelves, pageRows.layout, pageRows.arranged) {
         PageShelves.arrangedHub("tv", discoverShelves, { it.id }, pageRows.layout.rows, pageRows.arranged)
     }
+    // built once per catalog, not per recompose: a fresh big card list each time
+    // made every recompose deep-compare it (ComposerImpl.changed -> List.equals,
+    // ~10% of cpu walking the Movies page; same here on the shield)
+    val tvCollections = remember(studioCollections, showsById) {
+        studioCollections.filter { c -> c.members.any { showsById.containsKey(it) } }
+    }
+    val tvGroups = remember(networks) {
+        networks.map { (net, list) ->
+            Triple(net, "${list.size} series", list.map { toCard("netgrp-$net", it) })
+        }
+    }
+    val tvSortables = remember(shows) {
+        shows.map { s ->
+            TvLibrarySortable(
+                card = toCard("lib", s),
+                title = s.title,
+                addedAt = s.addedAt.orEmpty(),
+                year = s.year ?: 0,
+                rating = s.rating ?: 0.0,
+                genres = s.genres,
+                groupKey = s.network,
+            )
+        }
+    }
     PageRowsEditor(
         pageRows, "TV Shows", showGenres = genres.map { it.first },
         showingNow = discoverShelves.mapNotNull { PageShelves.TV_HUB_ROWS.getValue("tv")[it.id] }.toSet(),
@@ -629,21 +665,9 @@ internal fun TvCinemaTvHub(
         onCustomize = { pageRows.editing = true },
         discoverShelves = shownShelves,
         genres = genres,
-        studioCollections = studioCollections.filter { c -> c.members.any { showsById.containsKey(it) } },
-        namedGroups = networks.map { (net, list) ->
-            Triple(net, "${list.size} series", list.map { toCard("netgrp-$net", it) })
-        },
-        allItems = shows.map { s ->
-            TvLibrarySortable(
-                card = toCard("lib", s),
-                title = s.title,
-                addedAt = s.addedAt.orEmpty(),
-                year = s.year ?: 0,
-                rating = s.rating ?: 0.0,
-                genres = s.genres,
-                groupKey = s.network,
-            )
-        },
+        studioCollections = tvCollections,
+        namedGroups = tvGroups,
+        allItems = tvSortables,
         onOpenStudioCollection = { onNavigate(PlayerDestination.CollectionDetail(it)) },
     )
 }
@@ -808,7 +832,10 @@ private fun TvCinemaBrowseScaffold(
     }
     val targetCardIdx = remember(discoverShelves, savedAnchor, targetShelfIdx) {
         if (savedAnchor != null && savedAnchor.shelfIdx == targetShelfIdx &&
-            savedAnchor.cardIdx in discoverShelves[targetShelfIdx].items.indices
+            // getOrNull: the shelves load a frame after the page opens, and a
+            // position remembered on another library (4K Movies shares this
+            // page's title) indexed the empty list and crashed the app
+            savedAnchor.cardIdx in (discoverShelves.getOrNull(targetShelfIdx)?.items?.indices ?: IntRange.EMPTY)
         ) savedAnchor.cardIdx else 0
     }
     val firstCardFocus = remember { FocusRequester() }
