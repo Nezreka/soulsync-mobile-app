@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -273,8 +274,19 @@ internal fun TvCinemaMovieDetail(
                 ),
         )
 
+        val listState = rememberLazyListState()
+        var heroHasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(heroHasFocus) {
+            if (heroHasFocus) {
+                delay(24L)
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    listState.animateScrollToItem(0, 0)
+                }
+            }
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides verticalBringIntoView) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
@@ -284,6 +296,7 @@ internal fun TvCinemaMovieDetail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { heroHasFocus = it.hasFocus }
                         .padding(start = 78.dp, end = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.Bottom,
@@ -808,8 +821,19 @@ internal fun TvCinemaShowDetail(
                 ),
         )
 
+        val listState = rememberLazyListState()
+        var heroHasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(heroHasFocus) {
+            if (heroHasFocus) {
+                delay(24L)
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    listState.animateScrollToItem(0, 0)
+                }
+            }
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides verticalBringIntoView) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -819,6 +843,7 @@ internal fun TvCinemaShowDetail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { heroHasFocus = it.hasFocus }
                         .padding(start = 78.dp, end = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.Bottom,
