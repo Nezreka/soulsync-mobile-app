@@ -797,9 +797,13 @@ internal fun TvSpotlightHome(
             savedAnchor.cardIdx in shelves[targetShelfIdx].items.indices
         ) savedAnchor.cardIdx else 0
     }
+    val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
     val firstCardFocus = remember { FocusRequester() }
     LaunchedEffect(shelves.isNotEmpty(), targetShelfIdx, targetCardIdx) {
         if (shelves.isNotEmpty()) {
+            if (targetShelfIdx > 0 && shelfListState.firstVisibleItemIndex != targetShelfIdx) {
+                runCatching { shelfListState.scrollToItem(targetShelfIdx) }
+            }
             delay(100L)
             runCatching { firstCardFocus.requestFocus() }
         }
@@ -1065,7 +1069,6 @@ internal fun TvSpotlightHome(
             }
 
             // Bottom 55%: Pure theatrical poster shelves
-            val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
             CompositionLocalProvider(LocalBringIntoViewSpec provides shelfBringIntoView) {
                 LazyColumn(
                     state = shelfListState,

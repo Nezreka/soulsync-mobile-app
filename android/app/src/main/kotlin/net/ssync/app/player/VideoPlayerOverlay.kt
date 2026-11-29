@@ -311,7 +311,26 @@ fun VideoPlayerOverlay(
                 }
             }
         }
-        exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+        val isHlsUrl = item.streamUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        if (item.itemType == "live_tv" && isHlsUrl) {
+            // Wait briefly for the server's live HLS relay to write the first stream.m3u8
+            withContext(Dispatchers.IO) {
+                repeat(25) {
+                    val ok = runCatching {
+                        val req = Request.Builder().url(item.streamUrl).head().build()
+                        pinnedHttpClient.newCall(req).execute().use { it.isSuccessful }
+                    }.getOrDefault(false)
+                    if (ok) return@withContext
+                    delay(200L)
+                }
+            }
+        }
+        val mediaItem = if (isHlsUrl) {
+            MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+        } else {
+            MediaItem.fromUri(item.streamUrl)
+        }
+        exoPlayer.setMediaItem(mediaItem)
         if (item.resumePositionMs > 0L) {
             exoPlayer.seekTo(item.resumePositionMs)
         }
