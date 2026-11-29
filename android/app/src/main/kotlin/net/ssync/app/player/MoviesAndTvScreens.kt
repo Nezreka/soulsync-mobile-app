@@ -1376,10 +1376,16 @@ fun ShowDetailScreen(
     val allShowEps = remember(seasons) { seasons.flatMap { it.episodes } }
     val showWatched = allShowEps.isNotEmpty() && allShowEps.all { isEpWatched(it) }
 
-    // Smart "Up Next" episode: first unwatched owned episode across seasons, else first owned episode
-    val upNext = remember(seasons) {
+    // up next: the server's pick (resume the part-watched one, else the one after
+    // the last watched, plex-style), else the first unwatched owned episode
+    val upNext = remember(seasons, show.nextUp) {
         val all = seasons.flatMap { se -> se.episodes.sortedBy { it.episodeNumber }.map { se to it } }
-        all.firstOrNull { (_, ep) -> ep.owned && ep.watched != true }
+        show.nextUp?.let { nu ->
+            all.firstOrNull { (se, ep) ->
+                ep.owned && (ep.id == nu.episodeId ||
+                    (se.seasonNumber == nu.seasonNumber && ep.episodeNumber == nu.episodeNumber))
+            }
+        } ?: all.firstOrNull { (_, ep) -> ep.owned && ep.watched != true }
             ?: all.firstOrNull { (_, ep) -> ep.owned }
     }
 
@@ -1396,6 +1402,10 @@ fun ShowDetailScreen(
                 isVideo = true,
                 durationMs = (ep.runtimeMinutes ?: 0) * 60_000L,
                 parentId = show.id.toString(),
+                // part-watched (here or on plex): pick up where it was left
+                resumePositionMs = show.nextUp
+                    ?.takeIf { it.resume && (it.episodeId == ep.id || (it.seasonNumber == seasonNum && it.episodeNumber == ep.episodeNumber)) }
+                    ?.viewOffsetMs ?: 0L,
             ),
         )
     }
@@ -1490,7 +1500,9 @@ fun ShowDetailScreen(
                 show.rating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" },
             ).joinToString("  •  ")
             val upNextLabel = upNext?.let { (se, ep) ->
-                "Up Next • S${se.seasonNumber} E${ep.episodeNumber}"
+                (if (show.nextUp?.resume == true && show.nextUp?.seasonNumber == se.seasonNumber &&
+                    show.nextUp?.episodeNumber == ep.episodeNumber) "Resume" else "Up Next") +
+                    " • S${se.seasonNumber} E${ep.episodeNumber}"
             } ?: "TV Series"
             HeroSpotlight(
                 title = show.title,

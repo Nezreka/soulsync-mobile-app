@@ -412,6 +412,23 @@ data class ShowDetail(
     val cast: List<CastMember> = emptyList(),
     val crew: List<CrewMember> = emptyList(),
     val seasons: List<DetailSeason> = emptyList(),
+    /** the server's pick of what to watch next (database/video_database.py show_next_up):
+     *  the part-watched one to resume, else the one after the last watched */
+    @SerialName("next_up")
+    val nextUp: ShowNextUp? = null,
+)
+
+@Serializable
+data class ShowNextUp(
+    @SerialName("episode_id")
+    val episodeId: Int? = null,
+    @SerialName("season_number")
+    val seasonNumber: Int,
+    @SerialName("episode_number")
+    val episodeNumber: Int,
+    val resume: Boolean = false,
+    @SerialName("view_offset_ms")
+    val viewOffsetMs: Long = 0L,
 )
 
 // ── Music (Library v2 & Playlists & Lyrics) ──────────────────────────────────

@@ -728,8 +728,17 @@ internal fun TvCinemaShowDetail(
     }
     val activeSeason = orderedSeasons.firstOrNull { it.seasonNumber == selectedSeasonNum } ?: orderedSeasons.firstOrNull()
     val totalEpisodes = remember(show.seasons) { show.seasons.sumOf { it.episodes.size } }
-    val firstPlayable = remember(orderedSeasons) {
-        orderedSeasons.firstNotNullOfOrNull { s ->
+    // the server's next up (resume the part-watched one, else the one after the last
+    // watched), else the first unwatched owned episode
+    val firstPlayable = remember(orderedSeasons, show.nextUp) {
+        show.nextUp?.let { nu ->
+            orderedSeasons.firstNotNullOfOrNull { s ->
+                s.episodes.firstOrNull { ep ->
+                    ep.owned && (ep.id == nu.episodeId ||
+                        (s.seasonNumber == nu.seasonNumber && ep.episodeNumber == nu.episodeNumber))
+                }?.let { s.seasonNumber to it }
+            }
+        } ?: orderedSeasons.firstNotNullOfOrNull { s ->
             s.episodes.firstOrNull { it.owned && it.watched != true }?.let { s.seasonNumber to it }
         } ?: orderedSeasons.firstNotNullOfOrNull { s ->
             s.episodes.firstOrNull { it.owned }?.let { s.seasonNumber to it }
@@ -1052,7 +1061,8 @@ internal fun TvCinemaShowDetail(
                             if (firstPlayable != null) {
                                 val (sNum, ep) = firstPlayable
                                 TvDetailActionButton(
-                                    label = "Play S${sNum} E${ep.episodeNumber}",
+                                    label = (if (show.nextUp?.resume == true && show.nextUp?.episodeNumber == ep.episodeNumber &&
+                                        show.nextUp?.seasonNumber == sNum) "Resume" else "Play") + " S${sNum} E${ep.episodeNumber}",
                                     icon = Icons.Default.PlayArrow,
                                     primary = true,
                                     modifier = Modifier.focusRequester(playFocus),
