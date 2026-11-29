@@ -785,11 +785,22 @@ internal fun TvSpotlightHome(
         label = "tvSpotlightAmbient",
     )
 
-    // Initial focus straight onto the very first poster card
+    // Remember last focused shelf/card so Back from a detail screen lands right where you left off
+    val savedAnchor = remember { TvFocusMemory.get("home") }
+    val targetShelfIdx = remember(shelves, savedAnchor) {
+        if (savedAnchor != null && savedAnchor.shelfIdx in shelves.indices &&
+            savedAnchor.cardIdx in shelves[savedAnchor.shelfIdx].items.indices
+        ) savedAnchor.shelfIdx else 0
+    }
+    val targetCardIdx = remember(shelves, savedAnchor, targetShelfIdx) {
+        if (savedAnchor != null && savedAnchor.shelfIdx == targetShelfIdx &&
+            savedAnchor.cardIdx in shelves[targetShelfIdx].items.indices
+        ) savedAnchor.cardIdx else 0
+    }
     val firstCardFocus = remember { FocusRequester() }
-    LaunchedEffect(shelves.isNotEmpty()) {
+    LaunchedEffect(shelves.isNotEmpty(), targetShelfIdx, targetCardIdx) {
         if (shelves.isNotEmpty()) {
-            delay(90L)
+            delay(100L)
             runCatching { firstCardFocus.requestFocus() }
         }
     }
@@ -1054,7 +1065,7 @@ internal fun TvSpotlightHome(
             }
 
             // Bottom 55%: Pure theatrical poster shelves
-            val shelfListState = rememberLazyListState()
+            val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
             CompositionLocalProvider(LocalBringIntoViewSpec provides shelfBringIntoView) {
                 LazyColumn(
                     state = shelfListState,
@@ -1087,8 +1098,12 @@ internal fun TvSpotlightHome(
                                     )
                                 }
                             }
+                            val rowState = rememberLazyListState(
+                                initialFirstVisibleItemIndex = if (shelfIdx == targetShelfIdx) targetCardIdx else 0,
+                            )
                             CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                                 LazyRow(
+                                    state = rowState,
                                     contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
@@ -1096,12 +1111,15 @@ internal fun TvSpotlightHome(
                                         TvCinemaPosterTile(
                                             card = card,
                                             style = shelf.cardStyle,
-                                            modifier = if (shelfIdx == 0 && cardIdx == 0) {
+                                            modifier = if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) {
                                                 Modifier.focusRequester(firstCardFocus)
                                             } else {
                                                 Modifier
                                             },
-                                            onFocused = { settleFocus(card) },
+                                            onFocused = {
+                                                TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
+                                                settleFocus(card)
+                                            },
                                         )
                                     }
                                 }
@@ -1354,4 +1372,16 @@ internal fun extractCinemaAmbientColor(bitmap: Bitmap): Color {
     hsv[1] = hsv[1].coerceIn(0.28f, 0.58f)
     hsv[2] = hsv[2].coerceIn(0.16f, 0.26f)
     return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+internal data class TvFocusAnchor(val shelfIdx: Int, val cardIdx: Int, val cardKey: String)
+
+internal object TvFocusMemory {
+    private val anchors = mutableMapOf<String, TvFocusAnchor>()
+
+    fun save(screenKey: String, shelfIdx: Int, cardIdx: Int, cardKey: String) {
+        anchors[screenKey] = TvFocusAnchor(shelfIdx, cardIdx, cardKey)
+    }
+
+    fun get(screenKey: String): TvFocusAnchor? = anchors[screenKey]
 }

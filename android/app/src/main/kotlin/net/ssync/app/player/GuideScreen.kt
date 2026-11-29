@@ -88,6 +88,8 @@ import net.ssync.player.CommercialsConfig
 import net.ssync.player.GuideChannelSpec
 import net.ssync.player.GuideLineupEntry
 import net.ssync.player.LibSong
+import net.ssync.player.LiveTvChannel
+import net.ssync.player.LiveTvProgram
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicChannel
 import net.ssync.player.MusicChannelTrack
@@ -106,6 +108,7 @@ import kotlin.math.abs
 // ── Desktop-Parity Channel Model & Grouping (mirrors webui/.../channels.ts) ──
 
 private enum class ChannelKind(val groupLabel: String) {
+    LIVE_TV("Live TV"),
     NETWORK("Networks"),
     PICK("Picks"),
     SERVER("Channels for everyone"),
@@ -202,6 +205,7 @@ private data class EpgChannel(
     val mosaicArt: List<String>,
     val programs: List<EpgProgram>,
     val musicPool: List<PoolItem> = emptyList(),
+    val liveTvChannelId: String? = null,
 )
 
 private data class ChannelGroupSection(
@@ -1751,6 +1755,7 @@ fun GuideScreen(
     var picked by remember { mutableStateOf<Pair<EpgChannel, EpgProgram>?>(null) }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var allChannels by remember(api.baseUrl) { mutableStateOf(if (warmHit) GuideWarmCache.allChannels else emptyList()) }
+    var liveTvEpgChannels by remember(api.baseUrl) { mutableStateOf<List<EpgChannel>>(emptyList()) }
     var liveSessions by remember { mutableStateOf<List<WatchingSession>>(emptyList()) }
     var showMakeChannelDialog by remember { mutableStateOf(false) }
     val viewersByChannel = remember(liveSessions) {
@@ -1811,8 +1816,9 @@ fun GuideScreen(
                 )
             }
             if (rebuilt.isNotEmpty()) {
-                allChannels = rebuilt
-                saveGuideWarmCache(rebuilt)
+                val merged = liveTvEpgChannels + rebuilt
+                allChannels = merged
+                saveGuideWarmCache(merged)
                 isLoading = false
             }
         }
@@ -1946,8 +1952,56 @@ fun GuideScreen(
                 commercialsConfig = commercialsConfig,
             )
         }
-        allChannels = phase2Channels
-        saveGuideWarmCache(phase2Channels)
+        // Real Live TV (HDHomeRun / IPTV / M3U) channels & EPG from /api/live/*
+        val liveChs = (api.fetchLiveTvChannels() as? MusicApiResult.Success)?.data.orEmpty()
+        val liveProgsById = if (liveChs.isNotEmpty()) {
+            (api.fetchLiveTvPrograms(windowStartSec, windowEndSec) as? MusicApiResult.Success)?.data.orEmpty()
+        } else {
+            emptyMap()
+        }
+        val builtLiveTv = liveChs.mapIndexed { idx, lt ->
+            val num = lt.guideNumber?.substringBefore('.')?.toIntOrNull() ?: (idx + 1)
+            val progs = liveProgsById[lt.id].orEmpty().map { p ->
+                EpgProgram(
+                    itemType = "live_tv",
+                    itemId = lt.id,
+                    detailId = null,
+                    title = p.title.ifBlank { lt.name },
+                    subtitle = p.subtitle.orEmpty().ifBlank { lt.groupTitle.orEmpty() },
+                    artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                    startEpochSec = p.startTs.toLong(),
+                    endEpochSec = p.endTs.toLong(),
+                )
+            }.ifEmpty {
+                listOf(
+                    EpgProgram(
+                        itemType = "live_tv",
+                        itemId = lt.id,
+                        detailId = null,
+                        title = lt.name,
+                        subtitle = lt.sourceName ?: lt.groupTitle ?: "Live TV",
+                        artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                        startEpochSec = windowStartSec,
+                        endEpochSec = windowEndSec,
+                    ),
+                )
+            }
+            EpgChannel(
+                id = "livetv:${lt.id}",
+                number = num,
+                name = lt.name,
+                kind = ChannelKind.LIVE_TV,
+                blurb = listOfNotNull(lt.groupTitle, lt.sourceName).joinToString(" · ").ifBlank { "Live TV" },
+                isMusic = false,
+                mosaicArt = listOfNotNull(lt.logoUrl?.let { api.artwork.resolve(it) }),
+                programs = progs,
+                liveTvChannelId = lt.id,
+            )
+        }
+        liveTvEpgChannels = builtLiveTv
+        val combined = builtLiveTv + phase2Channels
+        allChannels = combined
+        saveGuideWarmCache(combined)
     }
 
     if (isLoading) {
@@ -2004,6 +2058,36 @@ fun GuideScreen(
     }
 
     fun tuneInChannel(ch: EpgChannel, prog: EpgProgram? = null) {
+        val realLiveId = ch.liveTvChannelId
+        if (realLiveId != null) {
+            val activeProg = prog ?: ch.programs.firstOrNull { nowSec in it.startEpochSec until it.endEpochSec }
+                ?: ch.programs.firstOrNull()
+            scope.launch {
+                val res = api.tuneLiveTvChannel(realLiveId)
+                if (res is MusicApiResult.Success) {
+                    val sess = res.data
+                    val playlistUrl = api.resolveServerPath(sess.playlistUrl)
+                    coordinator.playVideo(
+                        ActivePlayable(
+                            itemType = "live_tv",
+                            itemId = realLiveId,
+                            title = activeProg?.title ?: ch.name,
+                            subtitle = "LIVE · CH ${ch.number} ${ch.name}",
+                            artworkUrl = ch.mosaicArt.firstOrNull(),
+                            streamUrl = playlistUrl,
+                            isVideo = true,
+                            resumePositionMs = 0L,
+                            durationMs = 0L,
+                            isLiveGuide = true,
+                            channelId = ch.id,
+                            channelName = ch.name,
+                            channelNumber = ch.number,
+                        ),
+                    )
+                }
+            }
+            return
+        }
         val videoChannels = allChannels.filter { !it.isMusic && it.programs.isNotEmpty() }
         if (videoChannels.size > 1) {
             coordinator.liveChannelSurfer = { curId, delta ->

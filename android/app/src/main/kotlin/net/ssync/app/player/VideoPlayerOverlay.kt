@@ -121,12 +121,20 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.HlsQualityOption
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.TrickplayManifest
 import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.ssync.player.SubtitleCandidate
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlin.math.roundToInt
 
 private val VIDEO_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -197,6 +205,13 @@ fun VideoPlayerOverlay(
     var durationMs by remember(item.streamUrl) { mutableLongStateOf(item.durationMs.coerceAtLeast(0L)) }
     var usingTranscode by remember(item.streamUrl) { mutableStateOf(false) }
     var transcodeOffsetMs by remember(item.streamUrl) { mutableLongStateOf(0L) }
+    var selectedQuality by remember(item.streamUrl) { mutableStateOf("direct") } // "direct" | "original" | "1080p" | ...
+    var activeHlsSessionId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
+    var hlsQualities by remember(api.baseUrl) { mutableStateOf<List<HlsQualityOption>>(emptyList()) }
+    var trickplayManifest by remember(item.streamUrl, item.itemType, item.itemId) { mutableStateOf<TrickplayManifest?>(null) }
+    val trickplayBitmaps = remember(item.streamUrl, item.itemType, item.itemId) {
+        android.util.LruCache<Int, android.graphics.Bitmap>(4)
+    }
     val transcodeScreenId = remember(item.streamUrl) {
         "and-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
     }
@@ -304,14 +319,129 @@ fun VideoPlayerOverlay(
         exoPlayer.playWhenReady = true
     }
 
+    // Load HLS VOD quality options and Trickplay seek thumbnail manifest in parallel
+    LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) {
+        if (!isRemoteStream || !canTranscode) return@LaunchedEffect
+        val idInt = item.itemId.toIntOrNull()
+        if (hlsQualities.isEmpty()) {
+            (api.fetchHlsCapabilities() as? MusicApiResult.Success)?.let {
+                hlsQualities = it.data.qualities
+            }
+        }
+        if (idInt != null && (item.itemType == "movie" || item.itemType == "episode")) {
+            (api.fetchTrickplay(item.itemType, idInt) as? MusicApiResult.Success)?.let {
+                trickplayManifest = it.data
+            }
+        }
+    }
+
+    // Real Live TV session heartbeat + clean leave on close
+    LaunchedEffect(item.itemType, item.itemId) {
+        if (item.itemType != "live_tv" || item.itemId.isBlank()) return@LaunchedEffect
+        while (true) {
+            delay(15_000L)
+            api.heartbeatLiveTvChannel(item.itemId)
+        }
+    }
+    DisposableEffect(item.streamUrl, item.itemType, item.itemId) {
+        onDispose {
+            val sid = activeHlsSessionId
+            if (sid != null) {
+                activeHlsSessionId = null
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    api.stopHlsVod(sid)
+                }
+            }
+            if (item.itemType == "live_tv" && item.itemId.isNotBlank()) {
+                val cid = item.itemId
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    api.leaveLiveTvChannel(cid)
+                }
+            }
+        }
+    }
+
+    fun startHlsQualityAt(quality: String, targetMs: Long) {
+        val idInt = item.itemId.toIntOrNull()
+        if (quality == "direct" || idInt == null) {
+            val prevSid = activeHlsSessionId
+            activeHlsSessionId = null
+            if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
+            selectedQuality = "direct"
+            usingTranscode = false
+            transcodeOffsetMs = 0L
+            playbackError = null
+            isBuffering = true
+            exoPlayer.stop()
+            exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+            if (targetMs > 0L) exoPlayer.seekTo(targetMs)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            return
+        }
+        val clamped = targetMs.coerceAtLeast(0L).let {
+            if (durationMs > 0L) it.coerceAtMost((durationMs - 1000L).coerceAtLeast(0L)) else it
+        }
+        selectedQuality = quality
+        usingTranscode = true
+        transcodeOffsetMs = clamped
+        positionMs = clamped
+        playbackError = null
+        isBuffering = true
+        exoPlayer.stop()
+        transcodeStartJob?.cancel()
+        transcodeStartJob = scope.launch {
+            val res = api.startHlsVod(
+                kind = item.itemType,
+                itemId = idInt,
+                quality = quality,
+                startS = clamped / 1000.0,
+                replaceSessionId = activeHlsSessionId,
+            )
+            when (res) {
+                is MusicApiResult.Success -> {
+                    val sess = res.data
+                    activeHlsSessionId = sess.sessionId
+                    transcodeOffsetMs = (sess.startS * 1000.0).toLong()
+                    positionMs = transcodeOffsetMs
+                    val playlistUrl = api.resolveServerPath(sess.playlistUrl)
+                    // Wait briefly until ffmpeg writes index.m3u8 (up to 4s) so ExoPlayer starts cleanly
+                    withContext(Dispatchers.IO) {
+                        repeat(20) {
+                            val ok = runCatching {
+                                val req = Request.Builder().url(playlistUrl).head().build()
+                                pinnedHttpClient.newCall(req).execute().use { it.isSuccessful }
+                            }.getOrDefault(false)
+                            if (ok) return@withContext
+                            delay(200L)
+                        }
+                    }
+                    exoPlayer.setMediaItem(
+                        MediaItem.Builder()
+                            .setUri(playlistUrl)
+                            .setMimeType(MimeTypes.APPLICATION_M3U8)
+                            .build(),
+                    )
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+                is MusicApiResult.Error -> {
+                    playbackError = res.message
+                    isBuffering = false
+                }
+                MusicApiResult.DeviceRevoked -> Unit
+            }
+        }
+    }
+
     fun seekOrTranscode(targetMs: Long) {
         val clamped = targetMs.coerceAtLeast(0L).let {
             if (durationMs > 0L) it.coerceAtMost(durationMs) else it
         }
-        if (usingTranscode) {
-            startTranscodeAt(clamped)
-        } else {
-            exoPlayer.seekTo(clamped)
+        when {
+            activeHlsSessionId != null && selectedQuality != "direct" -> startHlsQualityAt(selectedQuality, clamped)
+            usingTranscode -> startTranscodeAt(clamped)
+            else -> exoPlayer.seekTo(clamped)
         }
     }
 
@@ -1208,6 +1338,22 @@ fun VideoPlayerOverlay(
                         else 0f
                         var tvScrubberFocused by remember { mutableStateOf(false) }
 
+                        val tvPreviewMs = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
+                        val tpManifest = trickplayManifest
+                        val tpIdInt = item.itemId.toIntOrNull()
+                        if (tpManifest != null && tpIdInt != null && (scrubbing || (tvScrubberFocused && skipFeedbackText != null))) {
+                            TrickplayPreviewBubble(
+                                manifest = tpManifest,
+                                positionMs = tvPreviewMs,
+                                itemType = item.itemType,
+                                itemId = tpIdInt,
+                                api = api,
+                                httpClient = pinnedHttpClient,
+                                cache = trickplayBitmaps,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1739,6 +1885,21 @@ fun VideoPlayerOverlay(
                     else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                     else 0f
 
+                    val mobileTpManifest = trickplayManifest
+                    val mobileTpIdInt = item.itemId.toIntOrNull()
+                    if (mobileTpManifest != null && mobileTpIdInt != null && scrubbing && durationMs > 0L) {
+                        TrickplayPreviewBubble(
+                            manifest = mobileTpManifest,
+                            positionMs = (scrubValue * durationMs).toLong(),
+                            itemType = item.itemType,
+                            itemId = mobileTpIdInt,
+                            api = api,
+                            httpClient = pinnedHttpClient,
+                            cache = trickplayBitmaps,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+                        )
+                    }
+
                     var scrubberFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
@@ -2018,6 +2179,29 @@ fun VideoPlayerOverlay(
                     }
 
                     if (sheetTab == "tracks") {
+                        if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null && hlsQualities.isNotEmpty()) {
+                            Text("VIDEO QUALITY", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            TrackOptionRow(
+                                label = "Direct Play (Original)",
+                                selected = selectedQuality == "direct" && !usingTranscode,
+                            ) {
+                                val resumeAt = effectivePositionMs()
+                                startHlsQualityAt("direct", resumeAt)
+                                showTracksSheet = false
+                            }
+                            hlsQualities.forEach { q ->
+                                val qLabel = if (q.id == "original") "${q.label} (HLS)" else q.label
+                                TrackOptionRow(
+                                    label = qLabel,
+                                    selected = selectedQuality == q.id,
+                                ) {
+                                    val resumeAt = effectivePositionMs()
+                                    startHlsQualityAt(q.id, resumeAt)
+                                    showTracksSheet = false
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                         Text("AUDIO TRACKS", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         if (audioGroups.isEmpty()) {
                             Text("Default audio stream", color = SoulSyncColors.TextSoft, fontSize = 13.sp)
@@ -3179,5 +3363,91 @@ private fun FloatingReactionBubble(
                     .padding(horizontal = 7.dp, vertical = 1.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun TrickplayPreviewBubble(
+    manifest: TrickplayManifest,
+    positionMs: Long,
+    itemType: String,
+    itemId: Int,
+    api: PlayerApiClient,
+    httpClient: OkHttpClient,
+    cache: android.util.LruCache<Int, android.graphics.Bitmap>,
+    modifier: Modifier = Modifier,
+) {
+    val interval = manifest.intervalS.coerceAtLeast(1)
+    val cols = manifest.cols.coerceAtLeast(1)
+    val rows = manifest.rows.coerceAtLeast(1)
+    val perSprite = cols * rows
+    val maxIdx = (manifest.spriteCount.coerceAtLeast(1) * perSprite - 1).coerceAtLeast(0)
+    val tileIdx = ((positionMs.coerceAtLeast(0L) / 1000L) / interval).toInt().coerceIn(0, maxIdx)
+    val spriteIdx = tileIdx / perSprite
+    val within = tileIdx % perSprite
+    val col = within % cols
+    val row = within / cols
+
+    var spriteBitmap by remember(spriteIdx) { mutableStateOf(cache.get(spriteIdx)) }
+    LaunchedEffect(spriteIdx, itemType, itemId) {
+        val hit = cache.get(spriteIdx)
+        if (hit != null) {
+            spriteBitmap = hit
+            return@LaunchedEffect
+        }
+        val url = api.trickplaySpriteUrl(itemType, itemId, spriteIdx)
+        val decoded = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder().url(url).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body?.byteStream()?.let { android.graphics.BitmapFactory.decodeStream(it) }
+                }
+            }.getOrNull()
+        }
+        if (decoded != null) {
+            cache.put(spriteIdx, decoded)
+            spriteBitmap = decoded
+        }
+    }
+
+    val bmp = spriteBitmap ?: return
+    val tileW = (bmp.width / cols).coerceAtLeast(1)
+    val tileH = (bmp.height / rows).coerceAtLeast(1)
+    val srcOffset = IntOffset(col * tileW, row * tileH)
+    val srcSize = IntSize(tileW, tileH)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(192.dp)
+                .height(108.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black)
+                .border(1.5.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(10.dp)),
+        ) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                drawImage(
+                    image = bmp.asImageBitmap(),
+                    srcOffset = srcOffset,
+                    srcSize = srcSize,
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                )
+            }
+        }
+        Text(
+            text = formatVideoTime(positionMs),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0xCC0A0C14))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }

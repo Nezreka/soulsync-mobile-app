@@ -2329,3 +2329,147 @@ internal data class CreateVideoPlaylistRequest(
     val description: String = "",
     val items: List<VideoPlaylistEntry> = emptyList(),
 )
+
+// ── HLS VOD Transcoding & Quality Switching ──────────────────────────────────
+
+@Serializable
+data class HlsQualityOption(
+    val id: String,
+    val label: String,
+    @SerialName("max_height")
+    val maxHeight: Int? = null,
+)
+
+@Serializable
+data class HlsCapabilities(
+    val qualities: List<HlsQualityOption> = emptyList(),
+    @SerialName("active_sessions")
+    val activeSessions: Int = 0,
+    @SerialName("hdr_tonemap")
+    val hdrTonemap: Boolean = false,
+)
+
+@Serializable
+data class HlsVodSession(
+    @SerialName("session_id")
+    val sessionId: String,
+    val quality: String = "original",
+    @SerialName("start_s")
+    val startS: Double = 0.0,
+    @SerialName("playlist_url")
+    val playlistUrl: String,
+    @SerialName("copy_video")
+    val copyVideo: Boolean = false,
+    @SerialName("copy_audio")
+    val copyAudio: Boolean = false,
+    val tonemap: Boolean = false,
+)
+
+@Serializable
+internal data class HlsStartRequest(
+    val kind: String,
+    val id: Int,
+    val quality: String = "original",
+    @SerialName("start_s")
+    val startS: Double = 0.0,
+    val audio: Int = 0,
+    @SerialName("replace_session_id")
+    val replaceSessionId: String? = null,
+    @SerialName("hdr_supported")
+    val hdrSupported: Boolean = false,
+)
+
+@Serializable
+internal data class HlsStartEnvelope(
+    val success: Boolean = false,
+    val session: HlsVodSession? = null,
+    val error: String? = null,
+)
+
+// ── Video Trickplay Seek Thumbnails ──────────────────────────────────────────
+
+@Serializable
+data class TrickplayManifest(
+    @SerialName("tile_width")
+    val tileWidth: Int = 320,
+    @SerialName("tile_height")
+    val tileHeight: Int = 180,
+    val cols: Int = 10,
+    val rows: Int = 10,
+    @SerialName("interval_s")
+    val intervalS: Int = 10,
+    @SerialName("sprite_count")
+    val spriteCount: Int = 0,
+    @SerialName("sprite_url_template")
+    val spriteUrlTemplate: String = "",
+)
+
+@Serializable
+internal data class TrickplayEnvelope(
+    val success: Boolean = false,
+    val available: Boolean = false,
+    val manifest: TrickplayManifest? = null,
+)
+
+// ── Real Live TV (HDHomeRun / IPTV / M3U) ────────────────────────────────────
+
+@Serializable
+data class LiveTvChannel(
+    val id: String,
+    @SerialName("guide_number")
+    val guideNumber: String? = null,
+    val name: String,
+    @SerialName("logo_url")
+    val logoUrl: String? = null,
+    @SerialName("group_title")
+    val groupTitle: String? = null,
+    @SerialName("source_name")
+    val sourceName: String? = null,
+    @SerialName("source_kind")
+    val sourceKind: String? = null,
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class LiveTvProgram(
+    val title: String = "",
+    val subtitle: String? = null,
+    val description: String? = null,
+    @SerialName("start_ts")
+    val startTs: Double = 0.0,
+    @SerialName("end_ts")
+    val endTs: Double = 0.0,
+)
+
+@Serializable
+data class LiveTvTuneSession(
+    @SerialName("channel_id")
+    val channelId: String = "",
+    @SerialName("channel_name")
+    val channelName: String = "",
+    @SerialName("playlist_url")
+    val playlistUrl: String = "",
+    val viewers: Int = 1,
+    @SerialName("timeshift_seconds")
+    val timeshiftSeconds: Int = 0,
+)
+
+@Serializable
+internal data class LiveTvChannelsEnvelope(
+    val success: Boolean = false,
+    val channels: List<LiveTvChannel> = emptyList(),
+)
+
+@Serializable
+internal data class LiveTvProgramsEnvelope(
+    val success: Boolean = false,
+    val programs: Map<String, List<LiveTvProgram>> = emptyMap(),
+)
+
+@Serializable
+internal data class LiveTvTuneEnvelope(
+    val success: Boolean = false,
+    val session: LiveTvTuneSession? = null,
+    val error: String? = null,
+    val message: String? = null,
+)

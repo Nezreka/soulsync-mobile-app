@@ -447,8 +447,10 @@ fun CinemaArtistDetailScreen(
                 ),
         )
 
+        val artistListState = rememberLazyListState()
         CompositionLocalProvider(LocalBringIntoViewSpec provides viewportSpec) {
             LazyColumn(
+                state = artistListState,
                 contentPadding = PaddingValues(top = if (isTv) 28.dp else 68.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -464,7 +466,14 @@ fun CinemaArtistDetailScreen(
 
                     if (isTv) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = sideStart, end = sideEnd),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged {
+                                    if (it.hasFocus) {
+                                        scope.launch { artistListState.animateScrollToItem(0, 0) }
+                                    }
+                                }
+                                .padding(start = sideStart, end = sideEnd),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
@@ -1322,6 +1331,11 @@ fun CinemaAlbumDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged {
+                                    if (it.hasFocus) {
+                                        scope.launch { albumListState.animateScrollToItem(0, 0) }
+                                    }
+                                }
                                 .padding(start = sideStart, end = sideEnd, bottom = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(26.dp),

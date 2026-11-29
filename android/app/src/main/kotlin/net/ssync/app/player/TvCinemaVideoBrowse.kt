@@ -795,10 +795,22 @@ private fun TvCinemaBrowseScaffold(
         }
     }
 
+    val focusMemKey = "browse:$pageTitle"
+    val savedAnchor = remember(focusMemKey) { TvFocusMemory.get(focusMemKey) }
+    val targetShelfIdx = remember(discoverShelves, savedAnchor) {
+        if (savedAnchor != null && savedAnchor.shelfIdx in discoverShelves.indices &&
+            savedAnchor.cardIdx in discoverShelves[savedAnchor.shelfIdx].items.indices
+        ) savedAnchor.shelfIdx else 0
+    }
+    val targetCardIdx = remember(discoverShelves, savedAnchor, targetShelfIdx) {
+        if (savedAnchor != null && savedAnchor.shelfIdx == targetShelfIdx &&
+            savedAnchor.cardIdx in discoverShelves[targetShelfIdx].items.indices
+        ) savedAnchor.cardIdx else 0
+    }
     val firstCardFocus = remember { FocusRequester() }
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, discoverShelves.isNotEmpty(), targetShelfIdx, targetCardIdx) {
         if (mode == TvBrowseMode.DISCOVER && discoverShelves.isNotEmpty()) {
-            delay(80L)
+            delay(90L)
             runCatching { firstCardFocus.requestFocus() }
         }
     }
@@ -1077,7 +1089,7 @@ private fun TvCinemaBrowseScaffold(
                 }
 
                 // Bottom Curated Poster Shelves (61% height)
-                val listState = rememberLazyListState()
+                val listState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
                 CompositionLocalProvider(LocalBringIntoViewSpec provides shelfBringIntoView) {
                     LazyColumn(
                         state = listState,
@@ -1109,16 +1121,23 @@ private fun TvCinemaBrowseScaffold(
                                         )
                                     }
                                 }
+                                val rowState = rememberLazyListState(
+                                    initialFirstVisibleItemIndex = if (sIdx == targetShelfIdx) targetCardIdx else 0,
+                                )
                                 CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                                     LazyRow(
+                                        state = rowState,
                                         contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
                                         itemsIndexed(shelf.items, key = { _, c -> c.key }) { cIdx, card ->
                                             TvBrowsePosterTile(
                                                 card = card,
-                                                modifier = if (sIdx == 0 && cIdx == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
-                                                onFocused = { settleFocus(card) },
+                                                modifier = if (sIdx == targetShelfIdx && cIdx == targetCardIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                                onFocused = {
+                                                    TvFocusMemory.save(focusMemKey, sIdx, cIdx, card.key)
+                                                    settleFocus(card)
+                                                },
                                             )
                                         }
                                     }

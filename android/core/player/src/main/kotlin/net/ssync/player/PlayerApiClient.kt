@@ -1887,6 +1887,109 @@ class PlayerApiClient(
         execute(req) { Unit }
     }
 
+    // ── HLS VOD Transcoding & Quality Switching ──────────────────────────────
+
+    suspend fun fetchHlsCapabilities(): MusicApiResult<HlsCapabilities> =
+        getJson("$base/api/player/hls/capabilities") { body ->
+            json.decodeFromString<HlsCapabilities>(body)
+        }
+
+    suspend fun startHlsVod(
+        kind: String,
+        itemId: Int,
+        quality: String = "original",
+        startS: Double = 0.0,
+        audioIndex: Int = 0,
+        replaceSessionId: String? = null,
+        hdrSupported: Boolean = false,
+    ): MusicApiResult<HlsVodSession> = withContext(Dispatchers.IO) {
+        val bodyStr = json.encodeToString(
+            HlsStartRequest.serializer(),
+            HlsStartRequest(
+                kind = kind,
+                id = itemId,
+                quality = quality,
+                startS = startS,
+                audio = audioIndex,
+                replaceSessionId = replaceSessionId,
+                hdrSupported = hdrSupported,
+            ),
+        )
+        val req = Request.Builder()
+            .url("$base/api/player/hls/start")
+            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { body ->
+            val env = json.decodeFromString<HlsStartEnvelope>(body)
+            env.session ?: throw IllegalStateException(env.error ?: "Failed to start HLS session")
+        }
+    }
+
+    suspend fun stopHlsVod(sessionId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/player/hls/${encodeSeg(sessionId)}")
+            .delete()
+            .build()
+        execute(req) { Unit }
+    }
+
+    fun resolveServerPath(path: String): String =
+        if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
+            path
+        } else {
+            "$base${if (path.startsWith("/")) path else "/$path"}"
+        }
+
+    // ── Video Trickplay Seek Thumbnails ──────────────────────────────────────
+
+    suspend fun fetchTrickplay(kind: String, itemId: Int): MusicApiResult<TrickplayManifest?> =
+        getJson("$base/api/analysis/video/${encodeSeg(kind)}/$itemId/trickplay") { body ->
+            val env = json.decodeFromString<TrickplayEnvelope>(body)
+            if (env.available) env.manifest else null
+        }
+
+    fun trickplaySpriteUrl(kind: String, itemId: Int, spriteIndex: Int): String =
+        "$base/api/analysis/video/${encodeSeg(kind)}/$itemId/trickplay/$spriteIndex.jpg"
+
+    // ── Real Live TV (HDHomeRun / IPTV / M3U) ────────────────────────────────
+
+    suspend fun fetchLiveTvChannels(): MusicApiResult<List<LiveTvChannel>> =
+        getJson("$base/api/live/channels") { body ->
+            json.decodeFromString<LiveTvChannelsEnvelope>(body).channels
+        }
+
+    suspend fun fetchLiveTvPrograms(startTs: Long, endTs: Long): MusicApiResult<Map<String, List<LiveTvProgram>>> =
+        getJson("$base/api/live/programs?start=$startTs&end=$endTs") { body ->
+            json.decodeFromString<LiveTvProgramsEnvelope>(body).programs
+        }
+
+    suspend fun tuneLiveTvChannel(channelId: String): MusicApiResult<LiveTvTuneSession> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/live/tune/${encodeSeg(channelId)}")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { body ->
+            val env = json.decodeFromString<LiveTvTuneEnvelope>(body)
+            env.session ?: throw IllegalStateException(env.message ?: env.error ?: "Could not tune live channel")
+        }
+    }
+
+    suspend fun leaveLiveTvChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/live/leave/${encodeSeg(channelId)}")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { Unit }
+    }
+
+    suspend fun heartbeatLiveTvChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$base/api/live/heartbeat/${encodeSeg(channelId)}")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { Unit }
+    }
+
     private suspend fun <T> getJson(url: String, parser: (String) -> T): MusicApiResult<T> =
         withContext(Dispatchers.IO) {
             execute(Request.Builder().url(url).get().build(), parser)
