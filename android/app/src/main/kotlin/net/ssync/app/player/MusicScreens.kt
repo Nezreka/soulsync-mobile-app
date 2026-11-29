@@ -405,23 +405,27 @@ fun MusicScreen(
             MusicSubTab.PLAYLISTS -> {
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 coroutineScope {
-                    val plDef = async { api.fetchPlaylists() }
-                    val dDef = async { api.fetchDiscoverPlaylists() }
-                    when (val r = plDef.await()) {
-                        is MusicApiResult.Success -> {
-                            playlists = r.data
-                            HomeWarmCache.musicPlaylists = r.data
+                    launch {
+                        when (val r = api.fetchPlaylists()) {
+                            is MusicApiResult.Success -> {
+                                playlists = r.data
+                                HomeWarmCache.musicPlaylists = r.data
+                                isLoading = false
+                            }
+                            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+                            is MusicApiResult.Error -> isLoading = false
                         }
-                        MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                        is MusicApiResult.Error -> Unit
                     }
-                    when (val r = dDef.await()) {
-                        is MusicApiResult.Success -> {
-                            discoverPlaylists = r.data
-                            HomeWarmCache.discoverPlaylists = r.data
+                    launch {
+                        when (val r = api.fetchDiscoverPlaylists()) {
+                            is MusicApiResult.Success -> {
+                                discoverPlaylists = r.data
+                                HomeWarmCache.discoverPlaylists = r.data
+                                isLoading = false
+                            }
+                            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+                            is MusicApiResult.Error -> Unit
                         }
-                        MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                        is MusicApiResult.Error -> Unit
                     }
                 }
             }
