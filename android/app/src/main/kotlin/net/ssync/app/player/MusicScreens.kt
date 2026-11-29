@@ -463,7 +463,10 @@ fun MusicScreen(
             MusicSubTab.ALBUMS -> if (albums.isEmpty()) null else "${albums.size}${if (hasMoreAlbums) "+" else ""} albums"
             MusicSubTab.ARTISTS -> if (artists.isEmpty()) null else "${artists.size}${if (hasMoreArtists) "+" else ""} artists"
             MusicSubTab.SONGS -> if (songs.isEmpty()) null else "${songs.size}${if (hasMoreSongs) "+" else ""} tracks"
-            MusicSubTab.PLAYLISTS -> if (playlists.isEmpty()) null else "${playlists.size} playlists"
+            MusicSubTab.PLAYLISTS -> {
+                val totalPl = playlists.size + discoverPlaylists.size
+                if (totalPl == 0) null else "$totalPl playlists"
+            }
         }
 
         if (countLabel != null) {
@@ -756,95 +759,13 @@ fun MusicScreen(
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty()) {
                     EmptyBox("No playlists yet.")
                 } else {
-                    val groupedDiscover = remember(discoverPlaylists) {
-                        discoverPlaylists.groupBy { it.sectionLabel.ifBlank { "Made for you" } }
-                    }
-                    val yourPlaylists = remember(playlists) { playlists.filter { it.kind != "mirrored" } }
-                    val mirroredPlaylists = remember(playlists) { playlists.filter { it.kind == "mirrored" } }
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = if (isTv) 168.dp else 148.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        groupedDiscover.forEach { (secLabel, itemsInSec) ->
-                            item(key = "disc-head-$secLabel", span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    text = "$secLabel (${itemsInSec.size})",
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 6.dp),
-                                )
-                            }
-                            items(itemsInSec, key = { "pl-disc-${it.key}" }) { dp ->
-                                val tiles = remember(dp.coverTiles) { dp.coverTiles.mapNotNull { api.artwork.resolve(it) } }
-                                AlbumGridTile(
-                                    title = dp.title,
-                                    subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
-                                    artworkUrl = api.artwork.resolve(dp.coverUrl),
-                                    mosaicUrls = tiles,
-                                    tracksPresent = 0,
-                                    trackCount = 0,
-                                    onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
-                                )
-                            }
-                        }
-                        if (yourPlaylists.isNotEmpty()) {
-                            item(key = "your-playlists-head", span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    text = "Your Playlists (${yourPlaylists.size})",
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
-                            }
-                            items(yourPlaylists, key = { "pl-you-${it.idString}" }) { pl ->
-                                val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
-                                AlbumGridTile(
-                                    title = pl.name,
-                                    subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
-                                    artworkUrl = api.artwork.resolve(pl.imageUrl),
-                                    mosaicUrls = tiles,
-                                    tracksPresent = 0,
-                                    trackCount = 0,
-                                    onClick = {
-                                        pl.idString.toIntOrNull()?.let {
-                                            onNavigate(PlayerDestination.PlaylistDetail(it))
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        if (mirroredPlaylists.isNotEmpty()) {
-                            item(key = "mirrored-playlists-head", span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    text = "Mirrored Playlists (${mirroredPlaylists.size})",
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
-                            }
-                            items(mirroredPlaylists, key = { "pl-mir-${it.idString}" }) { pl ->
-                                val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
-                                AlbumGridTile(
-                                    title = pl.name,
-                                    subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
-                                    artworkUrl = api.artwork.resolve(pl.imageUrl),
-                                    mosaicUrls = tiles,
-                                    tracksPresent = 0,
-                                    trackCount = 0,
-                                    onClick = {
-                                        pl.idString.toIntOrNull()?.let {
-                                            onNavigate(PlayerDestination.PlaylistDetail(it))
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    PlaylistsHubContent(
+                        playlists = playlists,
+                        discoverPlaylists = discoverPlaylists,
+                        api = api,
+                        isTv = isTv,
+                        onNavigate = onNavigate,
+                    )
                 }
             }
 
@@ -1641,6 +1562,428 @@ private fun ArtistMixCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlaylistsHubContent(
+    playlists: List<MusicPlaylist>,
+    discoverPlaylists: List<DiscoverPlaylistSummary>,
+    api: PlayerApiClient,
+    isTv: Boolean,
+    onNavigate: (PlayerDestination) -> Unit,
+) {
+    var activeFilter by remember { mutableStateOf("all") }
+
+    val groupedDiscover = remember(discoverPlaylists) {
+        discoverPlaylists.groupBy { it.sectionLabel.ifBlank { "Made for you" } }
+    }
+    val yourPlaylists = remember(playlists) { playlists.filter { it.kind != "mirrored" } }
+    val mirroredPlaylists = remember(playlists) { playlists.filter { it.kind == "mirrored" } }
+
+    // Pick spotlight hero: Flow -> On Repeat -> Daily Mix 1 -> first discover -> Liked Songs
+    val heroDiscover = remember(discoverPlaylists) {
+        discoverPlaylists.firstOrNull { it.key == "flow" }
+            ?: discoverPlaylists.firstOrNull { it.key == "on-repeat" }
+            ?: discoverPlaylists.firstOrNull { it.key.startsWith("daily-") }
+            ?: discoverPlaylists.firstOrNull()
+    }
+    val heroFallbackPlaylist = remember(yourPlaylists) {
+        yourPlaylists.firstOrNull { it.liked } ?: yourPlaylists.firstOrNull()
+    }
+
+    val shortcuts = remember(yourPlaylists, mirroredPlaylists) {
+        (yourPlaylists + mirroredPlaylists).take(4)
+    }
+
+    val filterChips = remember(groupedDiscover, yourPlaylists, mirroredPlaylists) {
+        buildList {
+            add("all" to "All")
+            groupedDiscover.forEach { (label, list) ->
+                if (list.isNotEmpty()) add("disc:$label" to "$label (${list.size})")
+            }
+            if (yourPlaylists.isNotEmpty()) add("yours" to "Yours (${yourPlaylists.size})")
+            if (mirroredPlaylists.isNotEmpty()) add("mirrored" to "Mirrored (${mirroredPlaylists.size})")
+        }
+    }
+
+    val cardWidth = if (isTv) 128.dp else 118.dp
+
+    if (activeFilter == "all") {
+        LazyColumn(
+            contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // 1. Featured Hero Banner (Flow / Made for You spotlight)
+            if (heroDiscover != null || heroFallbackPlaylist != null) {
+                item(key = "pl-hero") {
+                    val heroTitle = heroDiscover?.title ?: heroFallbackPlaylist?.name.orEmpty()
+                    val heroSub = heroDiscover?.subtitle?.takeIf { it.isNotBlank() }
+                        ?: heroDiscover?.let {
+                            if (it.trackCount > 0) "${it.trackCount} tracks · Curated by SoulSync" else "Your library, nonstop"
+                        }
+                        ?: heroFallbackPlaylist?.let { "${it.trackCount} tracks" }.orEmpty()
+                    val heroBadge = if (heroDiscover != null) "SOULSYNC MIX · MADE FOR YOU" else "QUICK PLAY"
+                    val heroArt = heroDiscover?.let { api.artwork.resolve(it.coverUrl ?: it.coverTiles.firstOrNull()) }
+                        ?: heroFallbackPlaylist?.let { api.artwork.resolve(it.imageUrl ?: it.coverTiles.firstOrNull()) }
+                    val onOpenHero: () -> Unit = {
+                        if (heroDiscover != null) {
+                            onNavigate(PlayerDestination.DiscoverPlaylistDetail(heroDiscover.key, heroDiscover.title))
+                        } else {
+                            heroFallbackPlaylist?.idString?.toIntOrNull()?.let {
+                                onNavigate(PlayerDestination.PlaylistDetail(it))
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(if (isTv) 108.dp else 98.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        SoulSyncColors.Accent.copy(alpha = 0.28f),
+                                        Color(0xFF171A2B),
+                                        Color(0xFF111320),
+                                    ),
+                                ),
+                            )
+                            .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                            .dpadFocusable(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenHero),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isTv) 78.dp else 68.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1F2336)),
+                            ) {
+                                SoulSyncArtwork(
+                                    url = heroArt,
+                                    contentDescription = heroTitle,
+                                    fallbackIcon = Icons.Default.MusicNote,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = heroBadge,
+                                    color = SoulSyncColors.AccentLight,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.9.sp,
+                                )
+                                Text(
+                                    text = heroTitle,
+                                    color = Color.White,
+                                    fontSize = if (isTv) 21.sp else 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (heroSub.isNotBlank()) {
+                                    Text(
+                                        text = heroSub,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Open",
+                                        color = Color.Black,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Compact Quick Shortcuts (Spotify-style horizontal pills)
+            if (shortcuts.isNotEmpty()) {
+                item(key = "pl-shortcuts") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        shortcuts.take(if (isTv) 4 else 2).forEach { pl ->
+                            val art = api.artwork.resolve(pl.imageUrl ?: pl.coverTiles.firstOrNull())
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (pl.liked) SoulSyncColors.Accent.copy(alpha = 0.18f)
+                                        else Color.White.copy(alpha = 0.06f),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (pl.liked) SoulSyncColors.Accent.copy(alpha = 0.35f)
+                                        else Color.White.copy(alpha = 0.09f),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .dpadFocusable(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        pl.idString.toIntOrNull()?.let {
+                                            onNavigate(PlayerDestination.PlaylistDetail(it))
+                                        }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SoulSyncArtwork(
+                                    url = art,
+                                    contentDescription = pl.name,
+                                    fallbackIcon = Icons.Default.MusicNote,
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)),
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = pl.name,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                                        color = SoulSyncColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Category Filter Pills
+            if (filterChips.size > 2) {
+                item(key = "pl-filters") {
+                    PlaylistFilterBar(
+                        chips = filterChips,
+                        selected = activeFilter,
+                        onSelect = { activeFilter = it },
+                    )
+                }
+            }
+
+            // 4. SoulSync Discovery Shelves (compact horizontal carousels)
+            groupedDiscover.forEach { (secLabel, itemsInSec) ->
+                item(key = "disc-rail-$secLabel") {
+                    MediaRail(
+                        title = secLabel,
+                        actionLabel = if (itemsInSec.size > 6) "See all (${itemsInSec.size})" else null,
+                        onAction = if (itemsInSec.size > 6) ({ activeFilter = "disc:$secLabel" }) else null,
+                    ) {
+                        items(itemsInSec, key = { "pl-disc-${it.key}" }) { dp ->
+                            val tiles = remember(dp.coverTiles) { dp.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                            AlbumGridTile(
+                                title = dp.title,
+                                subtitle = dp.subtitle ?: if (dp.trackCount > 0) "${dp.trackCount} tracks" else "SoulSync Mix",
+                                artworkUrl = api.artwork.resolve(dp.coverUrl),
+                                mosaicUrls = tiles,
+                                tracksPresent = 0,
+                                trackCount = 0,
+                                modifier = Modifier.width(cardWidth),
+                                onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Your Playlists Shelf
+            if (yourPlaylists.isNotEmpty()) {
+                item(key = "your-pl-rail") {
+                    MediaRail(
+                        title = "Your Playlists",
+                        actionLabel = if (yourPlaylists.size > 6) "See all (${yourPlaylists.size})" else null,
+                        onAction = if (yourPlaylists.size > 6) ({ activeFilter = "yours" }) else null,
+                    ) {
+                        items(yourPlaylists, key = { "pl-you-${it.idString}" }) { pl ->
+                            val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                            AlbumGridTile(
+                                title = pl.name,
+                                subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                                artworkUrl = api.artwork.resolve(pl.imageUrl),
+                                mosaicUrls = tiles,
+                                tracksPresent = 0,
+                                trackCount = 0,
+                                modifier = Modifier.width(cardWidth),
+                                onClick = {
+                                    pl.idString.toIntOrNull()?.let {
+                                        onNavigate(PlayerDestination.PlaylistDetail(it))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6. Mirrored Playlists Shelf
+            if (mirroredPlaylists.isNotEmpty()) {
+                item(key = "mirrored-pl-rail") {
+                    MediaRail(
+                        title = "Mirrored Playlists",
+                        actionLabel = if (mirroredPlaylists.size > 6) "See all (${mirroredPlaylists.size})" else null,
+                        onAction = if (mirroredPlaylists.size > 6) ({ activeFilter = "mirrored" }) else null,
+                    ) {
+                        items(mirroredPlaylists.take(24), key = { "pl-mir-${it.idString}" }) { pl ->
+                            val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                            AlbumGridTile(
+                                title = pl.name,
+                                subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                                artworkUrl = api.artwork.resolve(pl.imageUrl),
+                                mosaicUrls = tiles,
+                                tracksPresent = 0,
+                                trackCount = 0,
+                                modifier = Modifier.width(cardWidth),
+                                onClick = {
+                                    pl.idString.toIntOrNull()?.let {
+                                        onNavigate(PlayerDestination.PlaylistDetail(it))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Filtered view: compact dense multi-column card grid (6–7 cards/row on TV)
+        Column(modifier = Modifier.fillMaxSize()) {
+            PlaylistFilterBar(
+                chips = filterChips,
+                selected = activeFilter,
+                onSelect = { activeFilter = it },
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = cardWidth),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (activeFilter.startsWith("disc:")) {
+                    val label = activeFilter.removePrefix("disc:")
+                    val list = groupedDiscover[label].orEmpty()
+                    items(list, key = { "f-disc-${it.key}" }) { dp ->
+                        val tiles = remember(dp.coverTiles) { dp.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                        AlbumGridTile(
+                            title = dp.title,
+                            subtitle = dp.subtitle ?: if (dp.trackCount > 0) "${dp.trackCount} tracks" else "SoulSync Mix",
+                            artworkUrl = api.artwork.resolve(dp.coverUrl),
+                            mosaicUrls = tiles,
+                            tracksPresent = 0,
+                            trackCount = 0,
+                            onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
+                        )
+                    }
+                } else {
+                    val list = if (activeFilter == "yours") yourPlaylists else mirroredPlaylists
+                    items(list, key = { "f-pl-${it.idString}" }) { pl ->
+                        val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
+                        AlbumGridTile(
+                            title = pl.name,
+                            subtitle = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                            artworkUrl = api.artwork.resolve(pl.imageUrl),
+                            mosaicUrls = tiles,
+                            tracksPresent = 0,
+                            trackCount = 0,
+                            onClick = {
+                                pl.idString.toIntOrNull()?.let {
+                                    onNavigate(PlayerDestination.PlaylistDetail(it))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistFilterBar(
+    chips: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+    ) {
+        items(chips, key = { it.first }) { (key, label) ->
+            val on = selected == key
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (on) Color.White else Color.White.copy(alpha = 0.07f))
+                    .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), CircleShape)
+                    .dpadFocusable(CircleShape, onLightSurface = on)
+                    .clickable { onSelect(key) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = if (on) Color.Black else SoulSyncColors.TextSoft,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }

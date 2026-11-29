@@ -384,6 +384,9 @@ class PlaybackCoordinator(
 
     private fun toRelativeArtwork(url: String?): String? {
         val raw = url?.trim().takeIf { !it.isNullOrBlank() } ?: return null
+        if (raw.startsWith("file://", ignoreCase = true) || raw.startsWith("content://", ignoreCase = true)) {
+            return null
+        }
         val base = api.baseUrl.trimEnd('/')
         if (raw.startsWith(base, ignoreCase = true)) {
             val rel = raw.substring(base.length)

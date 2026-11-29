@@ -87,7 +87,9 @@ class PlayerArtwork(baseUrl: String) {
     fun resolve(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://") ||
+            trimmed.startsWith("file://") || trimmed.startsWith("content://")
+        ) return trimmed
         if (trimmed.startsWith("//")) return "https:$trimmed"
         val normalized = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
         // TMDB bare image paths (e.g. "/abc123.jpg") from cast or similar titles
