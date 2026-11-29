@@ -451,8 +451,8 @@ fun CinemaArtistDetailScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides viewportSpec) {
             LazyColumn(
                 state = artistListState,
-                contentPadding = PaddingValues(top = if (isTv) 28.dp else 68.dp, bottom = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(26.dp),
+                contentPadding = PaddingValues(top = if (isTv) 22.dp else 64.dp, bottom = 44.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 1. Hero Header (TV landscape split vs Mobile centered)
@@ -656,7 +656,7 @@ fun CinemaArtistDetailScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = sideStart, end = sideEnd)
+                                .padding(start = sideStart, end = sideEnd, top = 12.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
@@ -745,9 +745,9 @@ fun CinemaArtistDetailScreen(
                         Text(
                             text = "Popular Tracks",
                             color = Color.White,
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(start = sideStart, end = sideEnd),
+                            modifier = Modifier.padding(start = sideStart, end = sideEnd, top = 14.dp, bottom = 4.dp),
                         )
                     }
                     itemsIndexed(topTracks.take(8), key = { idx, t -> "top-$idx-${t.id}" }) { idx, tr ->
@@ -781,9 +781,9 @@ fun CinemaArtistDetailScreen(
                                     }
                                     coordinator.playAudio(queue[idx], queue.drop(idx + 1))
                                 }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                                 if (isPlaying) {
@@ -791,13 +791,13 @@ fun CinemaArtistDetailScreen(
                                         imageVector = Icons.Default.GraphicEq,
                                         contentDescription = "Playing",
                                         tint = if (rowFocused) Color(0xFF0A0C14) else Color.White,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 } else {
                                     Text(
                                         text = "${idx + 1}",
                                         color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = 0.55f),
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
@@ -806,7 +806,7 @@ fun CinemaArtistDetailScreen(
                                 url = art,
                                 contentDescription = tr.title,
                                 fallbackIcon = Icons.Default.MusicNote,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -1037,7 +1037,10 @@ private fun CinemaDiscographyRail(
     onAlbumClick: (Int) -> Unit,
 ) {
     val isTv = LocalIsTv.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = Modifier.padding(top = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = startPad, end = endPad),
             verticalAlignment = Alignment.CenterVertically,
@@ -1307,8 +1310,8 @@ fun CinemaAlbumDetailScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides viewportSpec) {
             LazyColumn(
                 state = albumListState,
-                contentPadding = PaddingValues(top = if (isTv) 28.dp else 68.dp, bottom = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = if (isTv) 22.dp else 64.dp, bottom = 44.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 1. Hero Stage (TV split vs Mobile centered Plexamp hero)
@@ -1647,9 +1650,9 @@ fun CinemaAlbumDetailScreen(
                                     // a long press, or holding select on a tv
                                     onLongClick = pItem?.let { p -> { openContext(p.toContextItem(songRef)) } },
                                 )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.Center) {
                                 if (isPlaying) {

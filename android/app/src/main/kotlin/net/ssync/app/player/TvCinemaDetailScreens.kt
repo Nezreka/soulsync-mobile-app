@@ -309,7 +309,7 @@ internal fun TvCinemaMovieDetail(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 1. Theatrical Hero Stage
             item(key = "hero") {
@@ -891,7 +891,7 @@ internal fun TvCinemaShowDetail(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 1. Theatrical Hero Stage
             item(key = "hero") {
@@ -1132,7 +1132,7 @@ internal fun TvCinemaShowDetail(
             // 2. Interactive Season Selector + Large 16:9 Episode Cards
             if (orderedSeasons.isNotEmpty()) {
                 item(key = "seasons-episodes") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                             LazyRow(
                                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
@@ -1997,7 +1997,7 @@ internal fun TvCinemaEpisodeDetail(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 36.dp, bottom = 42.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "ep-hero") {
                 Row(
