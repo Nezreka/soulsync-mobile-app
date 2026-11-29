@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +83,7 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogShow
+import net.ssync.player.DetailEpisode
 import net.ssync.player.MovieDetail
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PersonDetail
@@ -314,6 +316,36 @@ fun MovieDetailScreen(
                         modifier = Modifier.height(34.dp).dpadFocusable(CircleShape),
                     ) {
                         Text("🍿 Watch Party", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                item {
+                    val movieScope = rememberCoroutineScope()
+                    var movieWatched by remember(movie.id, movie.watched) { mutableStateOf(movie.watched == true) }
+                    OutlinedButton(
+                        onClick = {
+                            val next = !movieWatched
+                            movieWatched = next
+                            movieScope.launch {
+                                api.markWatched("movie", movie.id.toString(), watched = next)
+                            }
+                        },
+                        shape = CircleShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (movieWatched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (movieWatched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp).dpadFocusable(CircleShape),
+                    ) {
+                        Text(
+                            if (movieWatched) "✓ Watched" else "Mark Watched",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
                 item {
@@ -1337,6 +1369,11 @@ fun ShowDetailScreen(
     }
     val safeSeasonIndex = selectedSeasonIndex.coerceIn(0, (seasons.size - 1).coerceAtLeast(0))
     val activeSeason = seasons.getOrNull(safeSeasonIndex)
+    val showWatchedScope = rememberCoroutineScope()
+    val epWatchedOverrides = remember(showId) { mutableStateMapOf<Int, Boolean>() }
+    fun isEpWatched(ep: DetailEpisode): Boolean = epWatchedOverrides[ep.id] ?: (ep.watched == true)
+    val allShowEps = remember(seasons) { seasons.flatMap { it.episodes } }
+    val showWatched = allShowEps.isNotEmpty() && allShowEps.all { isEpWatched(it) }
 
     // Smart "Up Next" episode: first unwatched owned episode across seasons, else first owned episode
     val upNext = remember(seasons) {
@@ -1509,6 +1546,34 @@ fun ShowDetailScreen(
                         ) {
                             Text("🍿 Watch Party", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            val next = !showWatched
+                            allShowEps.forEach { epWatchedOverrides[it.id] = next }
+                            showWatchedScope.launch {
+                                api.markWatched("show", show.id.toString(), watched = next)
+                            }
+                        },
+                        shape = CircleShape,
+                        border = BorderStroke(
+                            1.dp,
+                            if (showWatched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (showWatched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp).dpadFocusable(CircleShape),
+                    ) {
+                        Text(
+                            if (showWatched) "✓ Watched" else "Mark Watched",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
                 item {
@@ -1757,6 +1822,27 @@ fun ShowDetailScreen(
                             text = "$ownedSeasonEps of $totalSeasonEps episodes in your library",
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
+                        )
+                    }
+                    if (activeSeason.id > 0 && activeSeason.episodes.isNotEmpty()) {
+                        val seasonWatched = activeSeason.episodes.all { isEpWatched(it) }
+                        FilterChip(
+                            selected = seasonWatched,
+                            onClick = {
+                                val next = !seasonWatched
+                                activeSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
+                                showWatchedScope.launch {
+                                    api.markWatched("season", activeSeason.id.toString(), watched = next)
+                                }
+                            },
+                            label = { Text(if (seasonWatched) "✓ Watched" else "Mark Season", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SoulSyncColors.Accent,
+                                selectedLabelColor = SoulSyncColors.OnAccent,
+                                containerColor = SoulSyncColors.Card,
+                                labelColor = SoulSyncColors.TextSoft,
+                            ),
+                            modifier = Modifier.padding(end = 6.dp).dpadFocusable(),
                         )
                     }
                     if (hasMissingInSeason) {
@@ -2688,6 +2774,28 @@ fun EpisodeDetailScreen(
                             modifier = Modifier.dpadFocusable(),
                         )
                     }
+                }
+                item {
+                    val epScope = rememberCoroutineScope()
+                    var epWatched by remember(ep.id, ep.watched) { mutableStateOf(ep.watched == true) }
+                    FilterChip(
+                        selected = epWatched,
+                        onClick = {
+                            val next = !epWatched
+                            epWatched = next
+                            epScope.launch {
+                                api.markWatched("episode", ep.id.toString(), watched = next)
+                            }
+                        },
+                        label = { Text(if (epWatched) "✓ Watched" else "Mark Watched") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = SoulSyncColors.Accent,
+                            selectedLabelColor = SoulSyncColors.OnAccent,
+                            containerColor = SoulSyncColors.Card,
+                            labelColor = Color.White,
+                        ),
+                        modifier = Modifier.dpadFocusable(),
+                    )
                 }
                 item {
                     // download, info and report live behind one ⋯

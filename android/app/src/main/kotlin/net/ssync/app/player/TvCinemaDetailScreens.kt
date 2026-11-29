@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Group
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,6 +108,7 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.ShowDetail
 import net.ssync.player.TitleExtras
+import net.ssync.player.VideoRequestResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -483,6 +488,8 @@ internal fun TvCinemaMovieDetail(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         // Native Color-Shift Action Bar (Zero Double Borders!)
+                        val movieScope = rememberCoroutineScope()
+                        var movieWatched by remember(movie.id, movie.watched) { mutableStateOf(movie.watched == true) }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -499,6 +506,18 @@ internal fun TvCinemaMovieDetail(
                                 icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
                                 active = inWatchlist,
                                 onClick = onToggleWatchlist,
+                            )
+                            TvDetailActionButton(
+                                label = if (movieWatched) "Watched" else "Mark Watched",
+                                icon = if (movieWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                                active = movieWatched,
+                                onClick = {
+                                    val next = !movieWatched
+                                    movieWatched = next
+                                    movieScope.launch {
+                                        api.markWatched("movie", movie.id.toString(), watched = next)
+                                    }
+                                },
                             )
                             trailerAction?.let { play ->
                                 TvDetailActionButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
@@ -691,6 +710,11 @@ internal fun TvCinemaShowDetail(
     val orderedSeasons = remember(show.seasons) {
         show.seasons.sortedBy { if (it.seasonNumber == 0) 9999 else it.seasonNumber }
     }
+    val showScope = rememberCoroutineScope()
+    val epWatchedOverrides = remember(show.id) { mutableStateMapOf<Int, Boolean>() }
+    fun isEpWatched(ep: DetailEpisode): Boolean = epWatchedOverrides[ep.id] ?: (ep.watched == true)
+    val allShowEps = remember(orderedSeasons) { orderedSeasons.flatMap { it.episodes } }
+    val showWatched = allShowEps.isNotEmpty() && allShowEps.all { isEpWatched(it) }
     var selectedSeasonNum by remember(show.id, initialSeason) {
         mutableIntStateOf(
             initialSeason?.takeIf { n -> orderedSeasons.any { it.seasonNumber == n } }
@@ -1039,6 +1063,18 @@ internal fun TvCinemaShowDetail(
                                 modifier = if (firstPlayable == null) Modifier.focusRequester(playFocus) else Modifier,
                                 onClick = onToggleWatchlist,
                             )
+                            TvDetailActionButton(
+                                label = if (showWatched) "Watched" else "Mark Watched",
+                                icon = if (showWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                                active = showWatched,
+                                onClick = {
+                                    val next = !showWatched
+                                    allShowEps.forEach { epWatchedOverrides[it.id] = next }
+                                    showScope.launch {
+                                        api.markWatched("show", show.id.toString(), watched = next)
+                                    }
+                                },
+                            )
                             trailerAction?.let { play ->
                                 TvDetailActionButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
                             }
@@ -1109,6 +1145,22 @@ internal fun TvCinemaShowDetail(
                                         onClick = { selectedSeasonNum = s.seasonNumber },
                                     )
                                 }
+                                activeSeason?.takeIf { it.id > 0 && it.episodes.isNotEmpty() }?.let { s ->
+                                    item(key = "season-watched-toggle-${s.id}") {
+                                        val sWatched = s.episodes.all { isEpWatched(it) }
+                                        TvCinemaPillTab(
+                                            label = if (sWatched) "✓ Season Watched" else "Mark Season Watched",
+                                            selected = sWatched,
+                                            onClick = {
+                                                val next = !sWatched
+                                                s.episodes.forEach { epWatchedOverrides[it.id] = next }
+                                                showScope.launch {
+                                                    api.markWatched("season", s.id.toString(), watched = next)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -1121,7 +1173,7 @@ internal fun TvCinemaShowDetail(
                                 ) {
                                     items(eps, key = { it.id }) { ep ->
                                         TvDetailEpisodeCard(
-                                            ep = ep,
+                                            ep = ep.copy(watched = isEpWatched(ep)),
                                             seasonNum = activeSeason?.seasonNumber ?: 1,
                                             stillUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 780) else backdropUrl,
                                             onClick = {
@@ -2023,16 +2075,112 @@ internal fun TvCinemaEpisodeDetail(
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
+                        var epWatched by remember(ep.id, ep.watched) { mutableStateOf(ep.watched == true) }
+                        var showTmdbId by remember(show.id) {
+                            mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == show.id }?.tmdbId)
+                        }
+                        var requestMode by remember(show.id, ep.id) { mutableStateOf("ask") }
+                        var reqBusy by remember(ep.id) { mutableStateOf(false) }
+                        var reqResult by remember(ep.id) { mutableStateOf<VideoRequestResult?>(null) }
+                        var reqError by remember(ep.id) { mutableStateOf<String?>(null) }
+                        LaunchedEffect(ep.id, ep.owned) {
+                            if (!ep.owned) {
+                                (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let {
+                                    requestMode = it.data.show
+                                }
+                                if (showTmdbId == null) {
+                                    (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { cat ->
+                                        showTmdbId = cat.data.shows.firstOrNull { it.id == show.id }?.tmdbId
+                                    }
+                                }
+                            }
+                        }
+                        val tidVal = showTmdbId
+                        val canRequest = !ep.owned && tidVal != null && tidVal > 0 &&
+                            (requestMode == "download" || requestMode == "ask")
+                        val reqDone = reqResult is VideoRequestResult.Got ||
+                            reqResult is VideoRequestResult.Asked ||
+                            reqResult is VideoRequestResult.OnTheWay ||
+                            reqResult is VideoRequestResult.Owned
+                        val reqLabel = when (val r = reqResult) {
+                            VideoRequestResult.Got -> "Added to wishlist ✓"
+                            is VideoRequestResult.Asked -> if (r.already) "Already requested ✓" else "Requested ✓"
+                            VideoRequestResult.OnTheWay -> "On the way ✓"
+                            VideoRequestResult.Owned -> "In library ✓"
+                            else -> when {
+                                reqBusy -> "Requesting…"
+                                requestMode == "download" -> "Get Episode"
+                                else -> "Request Episode"
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (ep.owned) {
+                                TvDetailActionButton(
+                                    label = "Play Episode",
+                                    icon = Icons.Default.PlayArrow,
+                                    primary = true,
+                                    modifier = Modifier.focusRequester(playFocus),
+                                    onClick = { onPlayEpisode(season.seasonNumber, ep) },
+                                )
+                            } else if (canRequest) {
+                                TvDetailActionButton(
+                                    label = reqLabel,
+                                    icon = if (reqDone) Icons.Default.Check else Icons.Default.Download,
+                                    primary = !reqDone,
+                                    active = reqDone,
+                                    modifier = Modifier.focusRequester(playFocus),
+                                    onClick = {
+                                        val tid = tidVal ?: return@TvDetailActionButton
+                                        if (reqBusy || reqDone) return@TvDetailActionButton
+                                        reqBusy = true
+                                        reqError = null
+                                        scope.launch {
+                                            when (
+                                                val res = api.requestVideoTitle(
+                                                    kind = "episode",
+                                                    tmdbId = tid,
+                                                    title = show.title,
+                                                    season = season.seasonNumber,
+                                                    episode = ep.episodeNumber,
+                                                    get = requestMode == "download",
+                                                )
+                                            ) {
+                                                is MusicApiResult.Success -> {
+                                                    reqResult = res.data
+                                                    if (res.data is VideoRequestResult.Error) {
+                                                        reqError = (res.data as VideoRequestResult.Error).message
+                                                    }
+                                                }
+                                                MusicApiResult.DeviceRevoked -> Unit
+                                                is MusicApiResult.Error -> reqError = res.message
+                                            }
+                                            reqBusy = false
+                                        }
+                                    },
+                                )
+                            } else {
+                                TvDetailActionButton(
+                                    label = "Not Available",
+                                    icon = Icons.Default.Download,
+                                    primary = false,
+                                    modifier = Modifier.focusRequester(playFocus),
+                                    onClick = {},
+                                )
+                            }
                             TvDetailActionButton(
-                                label = if (ep.owned) "Play Episode" else "Unavailable",
-                                icon = Icons.Default.PlayArrow,
-                                primary = true,
-                                modifier = Modifier.focusRequester(playFocus),
-                                onClick = { if (ep.owned) onPlayEpisode(season.seasonNumber, ep) },
+                                label = if (epWatched) "Watched" else "Mark Watched",
+                                icon = if (epWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                                active = epWatched,
+                                onClick = {
+                                    val next = !epWatched
+                                    epWatched = next
+                                    scope.launch {
+                                        api.markWatched("episode", ep.id.toString(), watched = next)
+                                    }
+                                },
                             )
                             TvDetailActionButton(
                                 label = "Full Show",
@@ -2053,6 +2201,15 @@ internal fun TvCinemaEpisodeDetail(
                                     onClick = { onNavigate(PlayerDestination.EpisodeDetail(show.id, next.second.id)) },
                                 )
                             }
+                        }
+                        if (!reqError.isNullOrBlank()) {
+                            Text(
+                                text = reqError!!,
+                                color = Color(0xFFFCA5A5),
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

@@ -696,10 +696,21 @@ class PlayerApiClient(
     suspend fun markWatched(
         itemType: String,
         itemId: String,
+        watched: Boolean = true,
+        itemIds: List<String>? = null,
     ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val payload = kotlinx.serialization.json.buildJsonObject {
             put("item_type", kotlinx.serialization.json.JsonPrimitive(itemType))
             put("item_id", kotlinx.serialization.json.JsonPrimitive(itemId))
+            put("watched", kotlinx.serialization.json.JsonPrimitive(watched))
+            if (!itemIds.isNullOrEmpty()) {
+                put(
+                    "item_ids",
+                    kotlinx.serialization.json.JsonArray(
+                        itemIds.map { kotlinx.serialization.json.JsonPrimitive(it) },
+                    ),
+                )
+            }
         }
         val req = Request.Builder()
             .url("$base/api/player/watched")
@@ -707,6 +718,13 @@ class PlayerApiClient(
             .build()
         execute(req) { }
     }
+
+    suspend fun fetchWatchedIds(itemType: String): MusicApiResult<Set<String>> =
+        getJson("$base/api/player/watched?item_type=${encodeSeg(itemType)}") { body ->
+            val root = json.parseToJsonElement(body).jsonObject
+            val arr = root["ids"] as? kotlinx.serialization.json.JsonArray ?: return@getJson emptySet()
+            arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()
+        }
 
     suspend fun saveProgress(
         itemType: String,

@@ -25,22 +25,28 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -461,6 +467,8 @@ fun YouTubeChannelScreen(
     var videos by remember { mutableStateOf<List<YtVideo>>(emptyList()) }
     var channelName by remember { mutableStateOf(fallbackTitle) }
     var isLoading by remember { mutableStateOf(true) }
+    var watchedIds by remember(channelId) { mutableStateOf<Set<String>>(emptySet()) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(channelId, api) {
         isLoading = true
@@ -472,6 +480,7 @@ fun YouTubeChannelScreen(
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
             is MusicApiResult.Error -> Unit
         }
+        (api.fetchWatchedIds("youtube") as? MusicApiResult.Success)?.let { watchedIds = it.data }
         isLoading = false
     }
 
@@ -479,9 +488,39 @@ fun YouTubeChannelScreen(
         LoadingBox()
         return
     }
+    val allWatched = videos.isNotEmpty() && videos.all { it.id in watchedIds }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text(channelName, style = MaterialTheme.typography.headlineMedium) }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(channelName, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                if (videos.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            val next = !allWatched
+                            val ids = videos.map { it.id }
+                            watchedIds = if (next) watchedIds + ids else watchedIds - ids.toSet()
+                            scope.launch {
+                                api.markWatched("youtube", channelId, watched = next, itemIds = ids)
+                            }
+                        },
+                        border = BorderStroke(1.dp, if (allWatched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (allWatched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.dpadFocusable(),
+                    ) {
+                        Text(if (allWatched) "✓ All Watched" else "Mark All Watched", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         items(videos, key = { it.id }) { v ->
+            val isWatched = v.id in watchedIds
             val menuItem = MediaContextItem(
                 itemType = "youtube",
                 itemId = v.id,
@@ -498,7 +537,10 @@ fun YouTubeChannelScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     SimpleTrackRow(
                         title = v.title,
-                        subtitle = v.publishedAt.orEmpty(),
+                        subtitle = listOfNotNull(
+                            v.publishedAt?.takeIf { it.isNotBlank() },
+                            if (isWatched) "Watched" else null,
+                        ).joinToString(" • "),
                         artworkUrl = api.artwork.resolve(v.thumbnail),
                         contextItem = menuItem,
                         onClick = {
@@ -514,6 +556,23 @@ fun YouTubeChannelScreen(
                                 ),
                             )
                         },
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val next = !isWatched
+                        watchedIds = if (next) watchedIds + v.id else watchedIds - v.id
+                        scope.launch {
+                            api.markWatched("youtube", v.id, watched = next)
+                        }
+                    },
+                    modifier = Modifier.size(40.dp).dpadFocusable(),
+                ) {
+                    Icon(
+                        imageVector = if (isWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                        contentDescription = if (isWatched) "Mark unwatched" else "Mark watched",
+                        tint = if (isWatched) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 MoreActionsButton(item = menuItem, size = 40.dp, iconSize = 20.dp)
@@ -603,6 +662,8 @@ fun PodcastDetailScreen(
 ) {
     var show by remember { mutableStateOf<PodcastShow?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var watchedIds by remember(sub.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(sub.feedUrl, api) {
         isLoading = true
@@ -611,6 +672,7 @@ fun PodcastDetailScreen(
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
             is MusicApiResult.Error -> Unit
         }
+        (api.fetchWatchedIds("podcast_episode") as? MusicApiResult.Success)?.let { watchedIds = it.data }
         isLoading = false
     }
 
@@ -619,6 +681,10 @@ fun PodcastDetailScreen(
         return
     }
     val episodes = show?.episodes.orEmpty()
+    val allEpisodeKeys = remember(episodes) {
+        episodes.map { (it.guid ?: it.enclosureUrl ?: it.title).take(200) }
+    }
+    val allPlayed = allEpisodeKeys.isNotEmpty() && allEpisodeKeys.all { it in watchedIds }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -635,19 +701,43 @@ fun PodcastDetailScreen(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            // the newest episodes on the phone, and smart downloads that keep them coming
-            MoreActionsButton(
-                item = MediaContextItem(
-                    itemType = "podcast",
-                    itemId = sub.id.toString(),
-                    title = sub.title,
-                    subtitle = sub.author.orEmpty(),
-                    artworkUrl = api.artwork.resolve(show?.artworkUrl ?: sub.artworkUrl),
-                    actionsOnly = true,
-                    groupTitle = sub.title,
-                ),
-                outlined = true,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (allEpisodeKeys.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            val next = !allPlayed
+                            watchedIds = if (next) watchedIds + allEpisodeKeys else watchedIds - allEpisodeKeys.toSet()
+                            scope.launch {
+                                api.markWatched("podcast_episode", sub.id.toString(), watched = next, itemIds = allEpisodeKeys)
+                            }
+                        },
+                        border = BorderStroke(1.dp, if (allPlayed) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (allPlayed) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.dpadFocusable(),
+                    ) {
+                        Text(if (allPlayed) "✓ All Watched" else "Mark All Watched", fontSize = 12.sp)
+                    }
+                }
+                // the newest episodes on the phone, and smart downloads that keep them coming
+                MoreActionsButton(
+                    item = MediaContextItem(
+                        itemType = "podcast",
+                        itemId = sub.id.toString(),
+                        title = sub.title,
+                        subtitle = sub.author.orEmpty(),
+                        artworkUrl = api.artwork.resolve(show?.artworkUrl ?: sub.artworkUrl),
+                        actionsOnly = true,
+                        groupTitle = sub.title,
+                    ),
+                    outlined = true,
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
         }
         items(episodes) { ep ->
@@ -655,6 +745,7 @@ fun PodcastDetailScreen(
             val stream = ep.enclosureUrl
             // the web player's key for an episode, so a resume carries between them
             val episodeKey = (ep.guid ?: ep.enclosureUrl ?: ep.title).take(200)
+            val isWatched = episodeKey in watchedIds
             var showEpReport by remember(ep.guid ?: ep.title) { mutableStateOf(false) }
             val menuItem = MediaContextItem(
                 itemType = "podcast_episode",
@@ -677,7 +768,11 @@ fun PodcastDetailScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     SimpleTrackRow(
                         title = ep.title,
-                        subtitle = listOfNotNull(ep.pubDate, ep.durationSeconds?.let { "${it / 60}m" }).joinToString(" • "),
+                        subtitle = listOfNotNull(
+                            ep.pubDate,
+                            ep.durationSeconds?.let { "${it / 60}m" },
+                            if (isWatched) "Watched" else null,
+                        ).joinToString(" • "),
                         artworkUrl = api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl),
                         contextItem = menuItem,
                         onClick = {
@@ -693,6 +788,23 @@ fun PodcastDetailScreen(
                                 ),
                             )
                         },
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val next = !isWatched
+                        watchedIds = if (next) watchedIds + episodeKey else watchedIds - episodeKey
+                        scope.launch {
+                            api.markWatched("podcast_episode", episodeKey, watched = next)
+                        }
+                    },
+                    modifier = Modifier.size(40.dp).dpadFocusable(),
+                ) {
+                    Icon(
+                        imageVector = if (isWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                        contentDescription = if (isWatched) "Mark unwatched" else "Mark watched",
+                        tint = if (isWatched) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 MoreActionsButton(item = menuItem, size = 40.dp, iconSize = 20.dp)
@@ -789,6 +901,13 @@ fun AudiobookDetailScreen(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
 ) {
+    val scope = rememberCoroutineScope()
+    var bookWatched by remember(book.asin) { mutableStateOf(false) }
+    LaunchedEffect(book.asin, api) {
+        (api.fetchWatchedIds("audiobook") as? MusicApiResult.Success)?.let {
+            bookWatched = book.asin in it.data
+        }
+    }
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -838,6 +957,29 @@ fun AudiobookDetailScreen(
             Icon(Icons.Default.PlayArrow, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
             Text("Listen")
+        }
+        OutlinedButton(
+            onClick = {
+                val next = !bookWatched
+                bookWatched = next
+                scope.launch {
+                    api.markWatched("audiobook", book.asin, watched = next)
+                }
+            },
+            border = BorderStroke(1.dp, if (bookWatched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = if (bookWatched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                contentColor = Color.White,
+            ),
+            modifier = Modifier.height(50.dp).dpadFocusable(),
+        ) {
+            Icon(
+                imageVector = if (bookWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (bookWatched) "Watched" else "Mark Watched", fontSize = 13.sp)
         }
         // download, info and report live behind one ⋯
         MoreActionsButton(
