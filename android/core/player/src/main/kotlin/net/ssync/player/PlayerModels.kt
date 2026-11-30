@@ -353,6 +353,8 @@ data class CrewMember(
 data class MovieDetail(
     val id: Int,
     val title: String,
+    /** the name Settings picks to show (#2367); the client swaps it into title */
+    @SerialName("display_title") val displayTitle: String? = null,
     /** the title's wordmark art, when the library has one: drawn in place of the title text */
     val logo: String? = null,
     val year: Int? = null,
@@ -449,6 +451,8 @@ data class DetailSeason(
 data class ShowDetail(
     val id: Int,
     val title: String,
+    /** the name Settings picks to show (#2367); the client swaps it into title */
+    @SerialName("display_title") val displayTitle: String? = null,
     /** the title's wordmark art, when the library has one: drawn in place of the title text */
     val logo: String? = null,
     val year: Int? = null,

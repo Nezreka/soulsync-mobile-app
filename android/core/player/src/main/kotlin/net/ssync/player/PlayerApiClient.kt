@@ -163,12 +163,17 @@ class PlayerApiClient(
 
     suspend fun fetchMovieDetail(movieId: Int): MusicApiResult<MovieDetail> =
         getJson("$base/api/video/detail/movie/$movieId") { body ->
-            json.decodeFromString<MovieDetail>(body)
+            json.decodeFromString<MovieDetail>(body).let { d ->
+                // the player only shows a title, so it shows the one Settings picks (#2367)
+                if (!d.displayTitle.isNullOrBlank()) d.copy(title = d.displayTitle) else d
+            }
         }
 
     suspend fun fetchShowDetail(showId: Int): MusicApiResult<ShowDetail> =
         getJson("$base/api/video/detail/show/$showId") { body ->
-            json.decodeFromString<ShowDetail>(body)
+            json.decodeFromString<ShowDetail>(body).let { d ->
+                if (!d.displayTitle.isNullOrBlank()) d.copy(title = d.displayTitle) else d
+            }
         }
 
     // ── Music (Library v2 + Playlists + Lyrics) ──────────────────────────────
