@@ -2509,13 +2509,21 @@ internal fun TvTopRightMiniPlayer(
     val frac = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
     val accent = SoulSyncColors.AccentLight
     val shape = RoundedCornerShape(14.dp)
+    // compact at rest, the way plex's sits in its top bar: cover, title and
+    // play/pause. it opens to next and stop while you're on it. at full width
+    // all the time it covered what the page had up there (a show's seasons)
+    var focusedWithin by remember { mutableStateOf(false) }
+    val width by animateDpAsState(if (focusedWithin) 396.dp else 280.dp, tween(180), label = "tvMiniWidth")
 
     Surface(
         shape = shape,
         color = Color(0xF2121420),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         shadowElevation = 10.dp,
-        modifier = Modifier.width(396.dp).height(52.dp),
+        modifier = Modifier
+            .width(width)
+            .height(52.dp)
+            .onFocusChanged { focusedWithin = it.hasFocus },
     ) {
         Box(
             modifier = Modifier
@@ -2577,8 +2585,10 @@ internal fun TvTopRightMiniPlayer(
                     label = if (isPlaying) "Pause" else "Play",
                     strong = true,
                 ) { coordinator.togglePlayPause() }
-                TvMiniButton(Icons.Default.SkipNext, "Next") { coordinator.skipNext() }
-                TvMiniButton(Icons.Default.Stop, "Stop", quiet = true) { coordinator.stopPlayback() }
+                if (focusedWithin) {
+                    TvMiniButton(Icons.Default.SkipNext, "Next") { coordinator.skipNext() }
+                    TvMiniButton(Icons.Default.Stop, "Stop", quiet = true) { coordinator.stopPlayback() }
+                }
             }
         }
     }
@@ -2722,3 +2732,8 @@ private fun MiniTransportBar(
         }
     }
 }
+
+/** the room the detail pages' top right takes: the clock, and the compact
+ *  music player beside it (TvTopRightMiniPlayer's resting width) */
+internal val TvHudReserve = 150.dp
+internal val TvHudReserveWithMusic = 450.dp

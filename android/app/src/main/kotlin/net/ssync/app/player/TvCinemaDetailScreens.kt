@@ -885,6 +885,9 @@ internal fun TvCinemaShowDetail(
                         },
                         rowBringIntoView = rowBringIntoView,
                         modifier = Modifier.tvSnapOnFocus(listState, 0, TvSnap.PAGE_TOP),
+                        // the clock, and the music player when something plays
+                        endReserve = if (coordinator.activeItem?.isVideo == false) TvHudReserveWithMusic
+                        else TvHudReserve,
                     )
                 }
             }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
@@ -87,10 +89,15 @@ internal fun TvShowTabs(
     onSelect: (Int?) -> Unit,
     rowBringIntoView: BringIntoViewSpec,
     modifier: Modifier = Modifier,
+    /** the top right the clock and music player take: the tabs stop short of it */
+    endReserve: Dp = 0.dp,
 ) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
-            modifier = modifier,
+            // capped like plex's: a show with 17 seasons filled the top of the
+            // screen edge to edge, under the music player and the clock. the
+            // rest scroll in as focus moves along
+            modifier = modifier.padding(end = endReserve).widthIn(max = 440.dp),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -507,6 +514,79 @@ internal fun TvEpisodeRequestButton(
     )
 }
 
+/**
+ * every aired episode of the season the library doesn't have, in one press:
+ * each episode button only got its own. the same request each of those
+ * sends, one after another, so the server's rules (download, ask) hold.
+ */
+@Composable
+internal fun TvSeasonMissingButton(
+    show: ShowDetail,
+    season: DetailSeason,
+    api: PlayerApiClient,
+) {
+    val missing = remember(season) { season.episodes.filter { episodeState(it) == EpisodeState.MISSING } }
+    if (missing.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    var showTmdbId by remember(show.id) { mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == show.id }?.tmdbId) }
+    var requestMode by remember(show.id) { mutableStateOf("ask") }
+    var busy by remember(season.id) { mutableStateOf(false) }
+    var done by remember(season.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(show.id) {
+        (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.show }
+        if (showTmdbId == null) {
+            (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { cat ->
+                showTmdbId = cat.data.shows.firstOrNull { it.id == show.id }?.tmdbId
+            }
+        }
+    }
+    val tid = showTmdbId
+    val canRequest = tid != null && tid > 0 && (requestMode == "download" || requestMode == "ask")
+    if (!canRequest) return
+    val n = missing.size
+    val label = done ?: when {
+        busy -> "Requesting…"
+        requestMode == "download" -> "Get $n missing"
+        else -> "Request $n missing"
+    }
+    TvHeroButton(
+        label = label,
+        icon = if (done != null) Icons.Default.Check else Icons.Default.Download,
+        active = done != null,
+        alwaysLabelled = true,
+        onClick = {
+            val t = tid ?: return@TvHeroButton
+            if (busy || done != null) return@TvHeroButton
+            busy = true
+            scope.launch {
+                var ok = 0
+                var failed: String? = null
+                for (ep in missing) {
+                    when (
+                        val res = api.requestVideoTitle(
+                            kind = "episode", tmdbId = t, title = show.title,
+                            season = season.seasonNumber, episode = ep.episodeNumber,
+                            get = requestMode == "download",
+                        )
+                    ) {
+                        is MusicApiResult.Success ->
+                            if (res.data is VideoRequestResult.Error) failed = (res.data as VideoRequestResult.Error).message
+                            else ok++
+                        is MusicApiResult.Error -> failed = res.message
+                        MusicApiResult.DeviceRevoked -> return@launch
+                    }
+                }
+                busy = false
+                done = when {
+                    ok == 0 -> failed ?: "Couldn't request them"
+                    requestMode == "download" -> "$ok added to wishlist"
+                    else -> "$ok requested"
+                }
+            }
+        },
+    )
+}
+
 /** the focused episode's buttons, under the strip */
 @Composable
 internal fun TvSeasonButtons(
@@ -578,6 +658,8 @@ internal fun TvSeasonButtons(
                 )
             },
         )
+        // the whole season's gaps at once, beside the one episode's
+        TvSeasonMissingButton(show, season, api)
         Spacer(Modifier.weight(1f))
         ep.resolution?.takeIf { it.isNotBlank() }?.let { res ->
             TvMediaChips(listOfNotNull(DetailPresentation.resolutionLabel(res)))
