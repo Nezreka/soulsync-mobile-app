@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -262,7 +263,14 @@ private fun PinPad(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.onPreviewKeyEvent { ev ->
             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            val n = ev.key.keyCode - Key.Zero.keyCode
+            // the remote's number keys (and a keyboard's numpad). Key.keyCode is
+            // compose's own (shifted) code, so the digit comes from android's
+            val code = ev.key.nativeKeyCode
+            val n = when (code) {
+                in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> code - android.view.KeyEvent.KEYCODE_0
+                in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 -> code - android.view.KeyEvent.KEYCODE_NUMPAD_0
+                else -> -1
+            }
             when {
                 n in 0..9 -> { onDigit(n.toString()); true }
                 ev.key == Key.Backspace || ev.key == Key.Delete -> { onDelete(); true }

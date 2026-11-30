@@ -129,6 +129,7 @@ import net.ssync.player.PlayerApiClient
 import net.ssync.player.TrickplayManifest
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -1265,10 +1266,13 @@ fun VideoPlayerOverlay(
                                 ),
                             ),
                     )
+                    // the deck steps back while the panel under the picture is up
+                    val deckAlpha by animateFloatAsState(if (showMorePanel) 0f else 1f, tween(180), label = "deckAlpha")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
+                            .graphicsLayer { alpha = deckAlpha }
                             .background(
                                 Brush.verticalGradient(
                                     0.0f to Color.Transparent,
@@ -1511,7 +1515,22 @@ fun VideoPlayerOverlay(
 
                         // Row 3: Unified Horizontal TV Transport & Cinema Action Bar
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                // Down from any button opens the panel under the picture (its
+                                // row sits centred below, which focus search didn't reach from
+                                // the pause button at the far left)
+                                .onPreviewKeyEvent { ev ->
+                                    if ((item.itemType == "movie" || item.itemType == "episode") &&
+                                        ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
+                                        System.currentTimeMillis() - morePanelClosedAt > 700L
+                                    ) {
+                                        showMorePanel = true
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {

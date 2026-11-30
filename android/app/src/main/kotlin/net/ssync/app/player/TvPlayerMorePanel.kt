@@ -117,6 +117,8 @@ internal fun TvPlayerMorePanel(
     val firstFocus = remember { FocusRequester() }
     val panelScope = androidx.compose.runtime.rememberCoroutineScope()
     val versions = rememberTitleVersions(api, item.itemType, item.itemId.toIntOrNull() ?: 0)
+    // Up from the top row puts the panel away (nothing above it to move to)
+    var topHasFocus by remember { mutableStateOf(false) }
     var notes by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.PlayerNote>?>(null) }
     var markSaved by remember(item.itemType, item.itemId) { mutableStateOf<String?>(null) }
     val shown by animateFloatAsState(if (data != null || failed) 1f else 0.6f, tween(220), label = "morePanel")
@@ -124,6 +126,14 @@ internal fun TvPlayerMorePanel(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp && topHasFocus) {
+                    onClose()
+                    true
+                } else {
+                    false
+                }
+            }
             .background(
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
@@ -147,6 +157,13 @@ internal fun TvPlayerMorePanel(
                 }
             }
         }
+        val columnSpec = remember(density) {
+            val lead = with(density) { 44.dp.toPx() }
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - lead
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides columnSpec) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -175,7 +192,10 @@ internal fun TvPlayerMorePanel(
                 val season = d.season
                 if (season != null && season.episodes.isNotEmpty() && d.showId != null) {
                     item(key = "episodes") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 78.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(start = 78.dp).onFocusChanged { topHasFocus = it.hasFocus },
+                        ) {
                             Text(
                                 "${d.showTitle ?: ""} · ${season.title ?: "Season ${season.seasonNumber}"}",
                                 color = Color.White,
@@ -242,7 +262,12 @@ internal fun TvPlayerMorePanel(
                     }
                 }
                 item(key = "about") {
-                    Box(Modifier.padding(start = 68.dp)) {
+                    // the top row when there's no season above it
+                    Box(
+                        Modifier
+                            .padding(start = 68.dp)
+                            .then(if (season == null || season.episodes.isEmpty()) Modifier.onFocusChanged { topHasFocus = it.hasFocus } else Modifier),
+                    ) {
                         MorePanelAbout(d, focus = if (season == null) firstFocus else null)
                     }
                 }
@@ -315,6 +340,7 @@ internal fun TvPlayerMorePanel(
                     MorePanelRelated(d, api, rowSpec, onOpen)
                 }
             }
+        }
         }
     }
     LaunchedEffect(data) {
@@ -447,8 +473,8 @@ private fun MorePanelNote(head: String, body: String, accent: Boolean = false, o
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .width(300.dp)
-            .height(110.dp)
+            .width(280.dp)
+            .height(78.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 when {
@@ -464,7 +490,7 @@ private fun MorePanelNote(head: String, body: String, accent: Boolean = false, o
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(head, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(body, color = Color.White.copy(alpha = 0.82f), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(body, color = Color.White.copy(alpha = 0.82f), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
