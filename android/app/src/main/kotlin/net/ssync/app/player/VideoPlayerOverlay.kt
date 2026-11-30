@@ -1598,7 +1598,8 @@ fun VideoPlayerOverlay(
                                         hudPoke++
                                     },
                                 )
-                                CinemaPill(
+                                // a tv fills its screen already: fit, fill and stretch look the same there
+                                if (!isTv) CinemaPill(
                                     icon = Icons.Default.AspectRatio,
                                     label = displayPrefs.pictureFit.replaceFirstChar { it.uppercase() },
                                     onClick = {
@@ -2064,7 +2065,7 @@ fun VideoPlayerOverlay(
                                 },
                             )
                         }
-                        item {
+                        if (!isTv) item {
                             CinemaPill(
                                 icon = Icons.Default.AspectRatio,
                                 label = displayPrefs.pictureFit.replaceFirstChar { it.uppercase() },
