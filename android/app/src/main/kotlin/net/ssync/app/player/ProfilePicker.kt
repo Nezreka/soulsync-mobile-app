@@ -235,8 +235,8 @@ private fun ProfileTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (profile.needs == "pin" || profile.isAdmin) {
-                Icon(Icons.Default.Lock, contentDescription = "PIN", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(13.dp))
+            if (profile.needs != null || profile.isAdmin) {
+                Icon(Icons.Default.Lock, contentDescription = if (profile.needs == "password") "Password" else "PIN", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(13.dp))
             }
         }
     }
