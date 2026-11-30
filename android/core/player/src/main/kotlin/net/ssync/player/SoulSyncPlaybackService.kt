@@ -167,7 +167,28 @@ class SoulSyncPlaybackService : MediaSessionService() {
         })
 
         startCrossfadeMonitor(player, prefs)
-        mediaSession = MediaSession.Builder(this, player).build()
+        // the lock screen and the media notification: the song, its artist and its
+        // cover. the cover is fetched over the same signed-in, pinned client the
+        // music streams on (the stock loader had no token and got nothing), and a
+        // tap on the card opens the app
+        val artLoader = androidx.media3.session.CacheBitmapLoader(
+            androidx.media3.datasource.DataSourceBitmapLoader(
+                androidx.media3.datasource.DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get(),
+                upstreamFactory,
+            ),
+        )
+        val openApp = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+            android.app.PendingIntent.getActivity(
+                this,
+                0,
+                launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        mediaSession = MediaSession.Builder(this, player)
+            .setBitmapLoader(artLoader)
+            .apply { if (openApp != null) setSessionActivity(openApp) }
+            .build()
     }
 
     @OptIn(UnstableApi::class)
@@ -295,9 +316,12 @@ class SoulSyncPlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Satisfy Android's 5-second startForegroundService() contract immediately so the OS
-        // can NEVER kill the app with RemoteServiceException if playback pauses or switches quickly.
-        ensureForegroundNotification()
+        // Android's 5-second startForegroundService() contract, for a start with
+        // nothing loaded (a media button with no queue). with something loaded,
+        // Media3 posts the real media notification under the same id (1001): the
+        // stand-in posted on every start overwrote it, so the lock screen and the
+        // shade said "SoulSync, Playing audio" instead of the song
+        if ((mediaSession?.player?.mediaItemCount ?: 0) == 0) ensureForegroundNotification()
         return super.onStartCommand(intent, flags, startId)
     }
 
