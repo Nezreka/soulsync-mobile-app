@@ -1440,17 +1440,21 @@ private fun TvCinemaPosterTile(
     val cornerRadius: Dp
     when (style) {
         TvCardStyle.POSTER -> {
-            tileWidth = 116.dp
+            // a true 2:3 poster, as the browse pages draw it: 116 wide was
+            // 0.59, narrower than any poster, and every one was cropped
+            tileWidth = 131.dp
             tileHeight = 196.dp
             cornerRadius = 11.dp
         }
         TvCardStyle.WIDESCREEN -> {
-            tileWidth = 196.dp
+            // 16:9 (196 wide was 1.56, a still cropped at the sides)
+            tileWidth = 224.dp
             tileHeight = 126.dp
             cornerRadius = 11.dp
         }
         TvCardStyle.SQUARE -> {
-            tileWidth = 124.dp
+            // square, for album covers (124 x 148 cropped every cover)
+            tileWidth = 148.dp
             tileHeight = 148.dp
             cornerRadius = 11.dp
         }
