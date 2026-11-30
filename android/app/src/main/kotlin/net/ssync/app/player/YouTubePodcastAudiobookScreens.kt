@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -463,9 +465,13 @@ fun YouTubeChannelScreen(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
     onDeviceRevoked: () -> Unit,
+    /** open on this video: scrolled to, focused and marked (recently added) */
+    focusVideoId: String? = null,
 ) {
     var videos by remember { mutableStateOf<List<YtVideo>>(emptyList()) }
     var channelName by remember { mutableStateOf(fallbackTitle) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val focusVideo = remember { FocusRequester() }
     var isLoading by remember { mutableStateOf(true) }
     var watchedIds by remember(channelId) { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
@@ -489,7 +495,21 @@ fun YouTubeChannelScreen(
         return
     }
     val allWatched = videos.isNotEmpty() && videos.all { it.id in watchedIds }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // a recently added video opens its channel on it, like an episode opens
+    // its season: one more press plays it
+    LaunchedEffect(focusVideoId, videos) {
+        val at = focusVideoId?.let { id -> videos.indexOfFirst { it.id == id } } ?: -1
+        if (at >= 0) {
+            runCatching { listState.scrollToItem(at + 1) }   // + the header row
+            kotlinx.coroutines.delay(80L)
+            runCatching { focusVideo.requestFocus() }
+        }
+    }
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -533,8 +553,19 @@ fun YouTubeChannelScreen(
                 groupId = channelId,
                 groupTitle = channelName,
             )
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.weight(1f)) {
+            val isTarget = v.id == focusVideoId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isTarget) Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SoulSyncColors.Accent.copy(alpha = 0.14f))
+                        else Modifier,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f).then(if (isTarget) Modifier.focusRequester(focusVideo) else Modifier)) {
                     SimpleTrackRow(
                         title = v.title,
                         subtitle = listOfNotNull(

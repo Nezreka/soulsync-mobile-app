@@ -319,6 +319,10 @@ fun PlayerShell(
     var sidebarHasFocus by remember { mutableStateOf(false) }
     var tvSidebarForcedOpen by remember { mutableStateOf(false) }
     var sidebarParked by remember { mutableStateOf(false) }
+    // when Left was last pressed in the page: the sidebar opens for a Left
+    // (or Back / the menu button, tvSidebarForcedOpen), never for focus that
+    // only landed on its pill, as the launch's first focus does
+    var lastLeftKeyAt by remember { mutableStateOf(0L) }
     var suppressSidebarAutoFocusUntilMs by remember { mutableStateOf(0L) }
     val sidebarFocusRequester = remember { FocusRequester() }
     // the collapsed pill's own: sidebarFocusRequester is on a drawer item too
@@ -594,7 +598,15 @@ fun PlayerShell(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .padding(start = tvContentStartPadding)
-                                    .focusRequester(contentFocusRequester),
+                                    .focusRequester(contentFocusRequester)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown &&
+                                            ev.key == androidx.compose.ui.input.key.Key.DirectionLeft
+                                        ) {
+                                            lastLeftKeyAt = System.currentTimeMillis()
+                                        }
+                                        false
+                                    },
                             ) {
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
@@ -792,9 +804,10 @@ fun PlayerShell(
                                     // set in the same frame the focus is parked
                                     parkOnPill = { sidebarParked },
                                     onFocusStateChanged = { hasFocus ->
+                                        val now = System.currentTimeMillis()
                                         if (hasFocus &&
                                             !tvSidebarForcedOpen &&
-                                            System.currentTimeMillis() < suppressSidebarAutoFocusUntilMs
+                                            (now < suppressSidebarAutoFocusUntilMs || now - lastLeftKeyAt > 800L)
                                         ) {
                                             // Page transition destroyed the old focused card while the new page
                                             // was still mounting/loading: keep the sidebar collapsed without
@@ -2451,7 +2464,10 @@ private fun PlayerContent(
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked)
-        is PlayerDestination.YouTubeChannel -> YouTubeChannelScreen(current.channelId, current.title, api, coordinator, onDeviceRevoked)
+        is PlayerDestination.YouTubeChannel -> YouTubeChannelScreen(
+            current.channelId, current.title, api, coordinator, onDeviceRevoked,
+            focusVideoId = current.focusVideoId,
+        )
         PlayerDestination.VideoPlaylists -> VideoPlaylistsScreen(api, coordinator, onDeviceRevoked)
         PlayerDestination.Podcasts -> PodcastsScreen(api, { onNavigate(PlayerDestination.PodcastDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.PodcastDetail -> PodcastDetailScreen(current.sub, api, coordinator, onDeviceRevoked)

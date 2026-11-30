@@ -686,18 +686,26 @@ internal fun TvSpotlightHome(
                             fallbackIcon = Icons.Default.SmartDisplay,
                             watched = yt.id in catalog.watched.youtubeIds,
                             onClick = {
-                                coordinator.playVideo(
-                                    ActivePlayable(
-                                        itemType = "youtube",
-                                        itemId = yt.id,
-                                        title = yt.title,
-                                        subtitle = yt.channelTitle.orEmpty(),
-                                        artworkUrl = channelCover,
-                                        streamUrl = api.streamUrl("youtube", yt.id),
-                                        isVideo = true,
-                                        durationMs = (yt.durationSeconds ?: 0) * 1000L,
-                                    ),
-                                )
+                                // its channel, on this video, like an episode opens its
+                                // season: browse first, one more press plays it. only
+                                // continue watching starts playback straight away
+                                val channel = yt.channelId
+                                if (channel != null) {
+                                    onNavigate(PlayerDestination.YouTubeChannel(channel, yt.channelTitle ?: "Channel", yt.id))
+                                } else {
+                                    coordinator.playVideo(
+                                        ActivePlayable(
+                                            itemType = "youtube",
+                                            itemId = yt.id,
+                                            title = yt.title,
+                                            subtitle = yt.channelTitle.orEmpty(),
+                                            artworkUrl = channelCover,
+                                            streamUrl = api.streamUrl("youtube", yt.id),
+                                            isVideo = true,
+                                            durationMs = (yt.durationSeconds ?: 0) * 1000L,
+                                        ),
+                                    )
+                                }
                             },
                         )
                     }

@@ -1564,20 +1564,27 @@ fun HomeScreen(
                                         parentId = yt.channelId,
                                     ),
                                     onClick = {
-                                        coordinator.playVideo(
-                                            ActivePlayable(
-                                                itemType = "youtube",
-                                                itemId = yt.id,
-                                                title = yt.title,
-                                                subtitle = yt.channelTitle.orEmpty(),
-                                                artworkUrl = api.artwork.resolve(yt.thumbnailUrl)
-                                                    ?: api.artwork.forItem("youtube", yt.id),
-                                                streamUrl = api.streamUrl("youtube", yt.id),
-                                                isVideo = true,
-                                                durationMs = (yt.durationSeconds ?: 0) * 1000L,
-                                                parentId = yt.channelId,
-                                            ),
-                                        )
+                                        // its channel, on this video (like an episode opens its
+                                        // season, and the tv and web do the same)
+                                        val channel = yt.channelId
+                                        if (channel != null) {
+                                            onNavigate(PlayerDestination.YouTubeChannel(channel, yt.channelTitle ?: "Channel", yt.id))
+                                        } else {
+                                            coordinator.playVideo(
+                                                ActivePlayable(
+                                                    itemType = "youtube",
+                                                    itemId = yt.id,
+                                                    title = yt.title,
+                                                    subtitle = yt.channelTitle.orEmpty(),
+                                                    artworkUrl = api.artwork.resolve(yt.thumbnailUrl)
+                                                        ?: api.artwork.forItem("youtube", yt.id),
+                                                    streamUrl = api.streamUrl("youtube", yt.id),
+                                                    isVideo = true,
+                                                    durationMs = (yt.durationSeconds ?: 0) * 1000L,
+                                                    parentId = yt.channelId,
+                                                ),
+                                            )
+                                        }
                                     },
                                 )
                             }
