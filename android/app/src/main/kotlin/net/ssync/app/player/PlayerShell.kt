@@ -318,8 +318,11 @@ fun PlayerShell(
     var tvSidebarHidden by remember(isTv) { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
     var tvSidebarForcedOpen by remember { mutableStateOf(false) }
+    var sidebarParked by remember { mutableStateOf(false) }
     var suppressSidebarAutoFocusUntilMs by remember { mutableStateOf(0L) }
     val sidebarFocusRequester = remember { FocusRequester() }
+    // the collapsed pill's own: sidebarFocusRequester is on a drawer item too
+    val sidebarPillFocus = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
     var headerScrolled by remember { mutableStateOf(false) }
     var homeHasHero by remember { mutableStateOf(false) }
@@ -738,12 +741,28 @@ fun PlayerShell(
                                         ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
                                         ev.key == androidx.compose.ui.input.key.Key.DirectionRight
                                     ) {
+                                        // park on the pill, close the drawer, then step right
+                                        // from the pill: that's the row level with it, the one
+                                        // you left (the page didn't move). focusing the page
+                                        // itself landed on its first composed card, a row or
+                                        // two up, and the page scrolled there
+                                        sidebarParked = true
+                                        runCatching { sidebarPillFocus.requestFocus() }
                                         tvSidebarForcedOpen = false
                                         sidebarHasFocus = false
-                                        focusManager.clearFocus(force = true)
                                         scope.launch {
+                                            // the drawer gone and the pill back in its place
+                                            // before stepping right from it
+                                            androidx.compose.runtime.withFrameNanos { }
+                                            androidx.compose.runtime.withFrameNanos { }
                                             delay(60L)
-                                            runCatching { contentFocusRequester.requestFocus() }
+                                            // the page's focus restorers walk back down to the
+                                            // card you left (the content box, the page's list,
+                                            // its row): opening the sidebar no longer moved it
+                                            if (!TvReturnFocus.restore()) {
+                                                runCatching { contentFocusRequester.requestFocus() }
+                                            }
+                                            sidebarParked = false
                                         }
                                         true
                                     } else {
@@ -768,6 +787,10 @@ fun PlayerShell(
                                         showProfileSheet = true
                                     },
                                     firstItemFocusRequester = sidebarFocusRequester,
+                                    pillFocusRequester = sidebarPillFocus,
+                                    // read when the focus lands, not when composed: it's
+                                    // set in the same frame the focus is parked
+                                    parkOnPill = { sidebarParked },
                                     onFocusStateChanged = { hasFocus ->
                                         if (hasFocus &&
                                             !tvSidebarForcedOpen &&
@@ -1813,7 +1836,11 @@ private fun PlayerSidebar(
     avatarUrl: String? = null,
     onProfileClick: (() -> Unit)? = null,
     firstItemFocusRequester: FocusRequester? = null,
+    pillFocusRequester: FocusRequester? = null,
     onFocusStateChanged: ((Boolean) -> Unit)? = null,
+    /** focus is parked on the pill on the way back to the page: it neither
+     *  reports focus (which would open the sidebar again) nor hands it on */
+    parkOnPill: () -> Boolean = { false },
     onNavigate: (PlayerDestination) -> Unit,
     onToggleCollapse: () -> Unit,
 ) {
@@ -1833,25 +1860,44 @@ private fun PlayerSidebar(
 
     // When TV collapsed, render Plex-style floating minimal glass pill centered on the left edge!
     // Pressing Left onto it immediately expands into the floating rounded drawer & focuses the active page.
-    if (isTv && collapsed) {
+    //
+    // the pill stays in the tree while the drawer is open (at no size): the
+    // focus is on it as the drawer opens, and taking it away dropped the focus
+    // into the page for a moment, on its first card a row or two up, and the
+    // page scrolled there every time the sidebar opened
+    if (isTv) {
         Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(start = 12.dp),
+            modifier = if (collapsed) {
+                Modifier
+                    .fillMaxHeight()
+                    .padding(start = 12.dp)
+            } else {
+                // 1dp, see-through: a node with no size can't keep the focus
+                Modifier
+                    .fillMaxHeight()
+                    .padding(start = 12.dp)
+                    .graphicsLayer { alpha = 0f }
+            },
             contentAlignment = Alignment.CenterStart,
         ) {
             Column(
                 modifier = Modifier
-                    .width(46.dp)
+                    .then(if (collapsed) Modifier.width(46.dp) else Modifier.size(1.dp))
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xC40A0C16))
                     .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
                     .onFocusChanged { state ->
-                        if (state.isFocused || state.hasFocus) {
-                            onFocusStateChanged?.invoke(true)
+                        if ((state.isFocused || state.hasFocus) && !parkOnPill()) {
+                            if (collapsed) {
+                                onFocusStateChanged?.invoke(true)
+                            } else {
+                                // the drawer is open: its own item takes it
+                                runCatching { activeItemFocusRequester.requestFocus() }
+                            }
                         }
                     }
                     .then(firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                    .then(pillFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .clickable { onFocusStateChanged?.invoke(true) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1886,7 +1932,7 @@ private fun PlayerSidebar(
                 )
             }
         }
-        return
+        if (collapsed) return
     }
 
     // Auto-focus active page on frame 0 when expanding from the TV floating pill!

@@ -1167,7 +1167,9 @@ private fun TvCinemaBrowseScaffold(
                                         itemsIndexed(shelf.items, key = { _, c -> c.key }) { cIdx, card ->
                                             TvBrowsePosterTile(
                                                 card = card,
-                                                modifier = if (sIdx == targetShelfIdx && cIdx == targetCardIdx) Modifier.focusRequester(firstCardFocus) else Modifier,
+                                                modifier = Modifier
+                                                    .tvReturnTarget(focusMemKey, sIdx, card.key)
+                                                    .then(if (sIdx == targetShelfIdx && cIdx == targetCardIdx) Modifier.focusRequester(firstCardFocus) else Modifier),
                                                 onFocused = {
                                                     TvFocusMemory.save(focusMemKey, sIdx, cIdx, card.key)
                                                     settleFocus(card)

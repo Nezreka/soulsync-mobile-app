@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1347,6 +1348,7 @@ internal fun TvSpotlightHome(
                                             card = card,
                                             style = shelf.cardStyle,
                                             modifier = Modifier
+                                                .tvReturnTarget("home", shelfIdx, card.key)
                                                 .then(if (shelfIdx == 0) Modifier.focusProperties { up = bellFocus } else Modifier)
                                                 .then(
                                                     if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) {
@@ -1635,11 +1637,50 @@ internal fun extractCinemaAmbientColor(bitmap: Bitmap): Color {
 
 internal data class TvFocusAnchor(val shelfIdx: Int, val cardIdx: Int, val cardKey: String)
 
+/**
+ * the card to go back to when you leave the sidebar: the one you were on.
+ * focusing the page itself landed on its first composed card, a row or two
+ * up, and the page scrolled there each visit. cards on the pages that keep a
+ * TvFocusMemory register here ([tvReturnTarget]); the shell asks [restore].
+ */
+internal object TvReturnFocus {
+    private val targets = HashMap<String, FocusRequester>()
+    var lastKey: String? = null
+
+    fun key(screenKey: String, shelfIdx: Int, cardKey: String) = "$screenKey|$shelfIdx|$cardKey"
+
+    fun register(key: String, requester: FocusRequester) {
+        targets[key] = requester
+    }
+
+    fun unregister(key: String, requester: FocusRequester) {
+        if (targets[key] === requester) targets.remove(key)
+    }
+
+    /** true when the card you left took the focus back */
+    fun restore(): Boolean {
+        val requester = lastKey?.let { targets[it] } ?: return false
+        return runCatching { requester.requestFocus() }.isSuccess
+    }
+}
+
+@Composable
+internal fun Modifier.tvReturnTarget(screenKey: String, shelfIdx: Int, cardKey: String): Modifier {
+    val key = TvReturnFocus.key(screenKey, shelfIdx, cardKey)
+    val requester = remember(key) { FocusRequester() }
+    DisposableEffect(key) {
+        TvReturnFocus.register(key, requester)
+        onDispose { TvReturnFocus.unregister(key, requester) }
+    }
+    return this.focusRequester(requester)
+}
+
 internal object TvFocusMemory {
     private val anchors = mutableMapOf<String, TvFocusAnchor>()
 
     fun save(screenKey: String, shelfIdx: Int, cardIdx: Int, cardKey: String) {
         anchors[screenKey] = TvFocusAnchor(shelfIdx, cardIdx, cardKey)
+        TvReturnFocus.lastKey = TvReturnFocus.key(screenKey, shelfIdx, cardKey)
     }
 
     fun get(screenKey: String): TvFocusAnchor? = anchors[screenKey]
