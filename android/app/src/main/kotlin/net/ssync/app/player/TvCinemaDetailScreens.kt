@@ -1352,7 +1352,7 @@ internal fun prettyEpisodeDay(raw: String?): String? =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvDetailCastShelf(
+internal fun TvDetailCastShelf(
     title: String,
     cast: List<CastMember>,
     api: PlayerApiClient,
@@ -1551,7 +1551,7 @@ private fun TvDetailOwnedDiscoveryShelf(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvDetailExtraTitlesShelf(
+internal fun TvDetailExtraTitlesShelf(
     title: String,
     subtitle: String?,
     items: List<ExtraTitle>,

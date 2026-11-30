@@ -1126,6 +1126,16 @@ internal fun UnownedTitleRequestSheet(
     onDeviceRevoked: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // in the app the title's own page opens instead (plex's way); this sheet
+    // stays for a title with no tmdb id
+    val openPage = LocalOpenUnownedTitle.current
+    if (openPage != null && target.tmdbId > 0) {
+        LaunchedEffect(target) {
+            openPage(target)
+            onDismiss()
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     var modes by remember { mutableStateOf<VideoRequestModes?>(null) }
     var busy by remember { mutableStateOf(false) }

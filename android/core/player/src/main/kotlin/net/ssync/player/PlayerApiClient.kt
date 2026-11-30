@@ -1061,6 +1061,17 @@ class PlayerApiClient(
 
     // ── Extras, Person, Notes, Guide Favorites & Discover Playlists ──────────
 
+    /** a title not in the library, and its extras (trailer, similar) from the same answer */
+    suspend fun fetchTmdbTitle(kind: String, tmdbId: Int): MusicApiResult<Pair<TmdbTitle, TitleExtras>> =
+        getJson("$base/api/video/tmdb/$kind/$tmdbId") { body ->
+            json.decodeFromString<TmdbTitle>(body) to json.decodeFromString<TitleExtras>(body)
+        }
+
+    suspend fun fetchTmdbSeason(tvId: Int, season: Int): MusicApiResult<TmdbSeasonDetail> =
+        getJson("$base/api/video/tmdb/show/$tvId/season/$season") { body ->
+            json.decodeFromString<TmdbSeasonDetail>(body)
+        }
+
     suspend fun fetchTitleExtras(kind: String, id: Int): MusicApiResult<TitleExtras> =
         getJson("$base/api/video/detail/$kind/$id/extras") { body ->
             json.decodeFromString<TitleExtras>(body)

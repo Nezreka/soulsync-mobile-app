@@ -233,7 +233,7 @@ internal fun TvTinyCheck(modifier: Modifier = Modifier) {
 
 /** a small tag without a border: "E4", "1080", "Missing" */
 @Composable
-private fun TvTinyTag(text: String, color: Color = Color.White, modifier: Modifier = Modifier) {
+internal fun TvTinyTag(text: String, color: Color = Color.White, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))

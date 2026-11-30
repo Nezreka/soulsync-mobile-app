@@ -1801,6 +1801,70 @@ data class ExtraTitle(
         get() = year?.content?.takeIf { it.isNotBlank() && it != "null" }
 }
 
+/**
+ * a title that isn't in the library, from tmdb (/api/video/tmdb/<kind>/<id>):
+ * the page you request it from, like plex's. [redirect] is set when it is in
+ * the library after all, and names the library title to open instead.
+ */
+@Serializable
+data class TmdbTitle(
+    val kind: String = "movie",
+    @SerialName("tmdb_id") val tmdbId: Int = 0,
+    val title: String = "",
+    val overview: String? = null,
+    val tagline: String? = null,
+    val year: String? = null,
+    val rating: Double? = null,
+    @SerialName("content_rating") val contentRating: String? = null,
+    @SerialName("poster_url") val posterUrl: String? = null,
+    @SerialName("backdrop_url") val backdropUrl: String? = null,
+    val logo: String? = null,
+    val genres: List<String> = emptyList(),
+    @SerialName("runtime_minutes") val runtimeMinutes: Int? = null,
+    val status: String? = null,
+    val network: String? = null,
+    val studio: String? = null,
+    val cast: List<CastMember> = emptyList(),
+    val crew: List<CrewMember> = emptyList(),
+    val seasons: List<TmdbSeason> = emptyList(),
+    val redirect: TmdbRedirect? = null,
+)
+
+@Serializable
+data class TmdbRedirect(
+    val source: String = "library",
+    val kind: String = "movie",
+    val id: Int = 0,
+)
+
+@Serializable
+data class TmdbSeason(
+    @SerialName("season_number") val seasonNumber: Int,
+    val title: String? = null,
+    @SerialName("poster_url") val posterUrl: String? = null,
+    @SerialName("episode_total") val episodeTotal: Int = 0,
+)
+
+/** one season of a title not in the library (/api/video/tmdb/show/<id>/season/<n>) */
+@Serializable
+data class TmdbSeasonDetail(
+    @SerialName("season_number") val seasonNumber: Int = 0,
+    val overview: String? = null,
+    @SerialName("poster_url") val posterUrl: String? = null,
+    val episodes: List<TmdbEpisode> = emptyList(),
+)
+
+@Serializable
+data class TmdbEpisode(
+    @SerialName("episode_number") val episodeNumber: Int,
+    val title: String? = null,
+    val overview: String? = null,
+    @SerialName("air_date") val airDate: String? = null,
+    @SerialName("runtime_minutes") val runtimeMinutes: Int? = null,
+    val rating: Double? = null,
+    @SerialName("still_url") val stillUrl: String? = null,
+)
+
 /** "more like <a title you own>": one rail of tmdb's picks */
 @Serializable
 data class ExtraRail(

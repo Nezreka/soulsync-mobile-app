@@ -31,6 +31,13 @@ sealed interface PlayerDestination {
     ) : PlayerDestination
     data class EpisodeDetail(val showId: Int, val episodeId: Int) : PlayerDestination
     data class PersonDetail(val tmdbId: Int, val name: String) : PlayerDestination
+    /** a movie or show that isn't in the library: its page, with Request where Play would be */
+    data class UnownedTitle(
+        val kind: String,
+        val tmdbId: Int,
+        val title: String,
+        val posterUrl: String? = null,
+    ) : PlayerDestination
     data object Music : PlayerDestination
     data object Playlists : PlayerDestination
     data class ArtistDetail(val artistId: Int) : PlayerDestination

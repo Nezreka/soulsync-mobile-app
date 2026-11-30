@@ -559,6 +559,10 @@ fun PlayerShell(
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
         LocalMediaContextMenu provides { contextMenuItem = it },
+        // "not in your library" opens the title's page, wherever it was tapped
+        LocalOpenUnownedTitle provides { t ->
+            navigateTo(PlayerDestination.UnownedTitle(t.kind, t.tmdbId, t.title, t.posterUrl))
+        },
         LocalTrailerPlayer provides { key, title ->
             coordinator.playVideo(
                 ActivePlayable(
@@ -608,6 +612,8 @@ fun PlayerShell(
                     current is PlayerDestination.EpisodeDetail ||
                     // and a youtube channel, a show page with years for seasons
                     current is PlayerDestination.YouTubeChannel ||
+                    // a title not in the library: its page, drawn like a library one
+                    (isTv && current is PlayerDestination.UnownedTitle) ||
                     current is PlayerDestination.CollectionDetail ||
                     current is PlayerDestination.Music ||
                     current is PlayerDestination.ArtistDetail ||
@@ -745,6 +751,7 @@ fun PlayerShell(
                                                     navigateTo(PlayerDestination.Home, clearToRoot = true)
                                                 },
                                                 onNavigate = { navigateTo(it) },
+                                                onReplace = { d -> backStack = backStack.dropLast(1) + d },
                                                 onScrolledChanged = { headerScrolled = it },
                                                 onHasHeroChanged = { homeHasHero = it },
                                                 onDeviceRevoked = onDeviceRevoked,
@@ -771,7 +778,8 @@ fun PlayerShell(
                                         current is PlayerDestination.MovieDetail ||
                                         current is PlayerDestination.ShowDetail ||
                                         current is PlayerDestination.EpisodeDetail ||
-                                        current is PlayerDestination.YouTubeChannel
+                                        current is PlayerDestination.YouTubeChannel ||
+                                        current is PlayerDestination.UnownedTitle
                                     if (isTv && tvIsSpotlightHome && !drawsItsOwn && tvAudio != null &&
                                         !castController.isCastingMedia
                                     ) {
@@ -2432,6 +2440,8 @@ private fun PlayerContent(
     onConsumeHomeEditor: () -> Unit,
     onCustomizeHome: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
+    /** this page swaps for another (a title found in the library after all) */
+    onReplace: (PlayerDestination) -> Unit = onNavigate,
     onScrolledChanged: (Boolean) -> Unit,
     onHasHeroChanged: (Boolean) -> Unit,
     onDeviceRevoked: () -> Unit,
@@ -2510,6 +2520,14 @@ private fun PlayerContent(
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked)
+        is PlayerDestination.UnownedTitle -> UnownedTitleScreen(
+            dest = current,
+            api = api,
+            coordinator = coordinator,
+            onNavigate = onNavigate,
+            onReplace = onReplace,
+            onDeviceRevoked = onDeviceRevoked,
+        )
         is PlayerDestination.YouTubeChannel -> if (LocalIsTv.current) {
             // a channel is a show with years for seasons, on the tv
             TvYoutubeChannelDetail(
