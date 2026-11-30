@@ -574,7 +574,7 @@ internal fun TvCinemaMovieDetail(
 
 /** the title in text, when there's no logo art */
 @Composable
-private fun TvHeroTitleText(title: String) {
+internal fun TvHeroTitleText(title: String) {
     Text(
         text = title,
         color = Color.White,
@@ -600,7 +600,7 @@ private fun TvRatingBox(rating: String) {
 }
 
 @Composable
-private fun TvWatchedTag() {
+internal fun TvWatchedTag() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1227,7 +1227,7 @@ internal fun TvCinemaShowDetail(
 }
 
 @Composable
-private fun TvDetailTopRightHud(
+internal fun TvDetailTopRightHud(
     coordinator: PlaybackCoordinator,
     /** the page's list: the clock fades once it scrolls, or it sat on the poster (the music player stays) */
     listState: androidx.compose.foundation.lazy.LazyListState? = null,

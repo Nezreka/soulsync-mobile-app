@@ -549,6 +549,8 @@ fun PlayerShell(
                     current is PlayerDestination.ShowDetail ||
                     // the episode page too: the shell's top bar covered the top of its hero
                     current is PlayerDestination.EpisodeDetail ||
+                    // and a youtube channel, a show page with years for seasons
+                    current is PlayerDestination.YouTubeChannel ||
                     current is PlayerDestination.CollectionDetail ||
                     current is PlayerDestination.Music ||
                     current is PlayerDestination.ArtistDetail ||
@@ -711,7 +713,8 @@ fun PlayerShell(
                                         current is PlayerDestination.Library ||
                                         current is PlayerDestination.MovieDetail ||
                                         current is PlayerDestination.ShowDetail ||
-                                        current is PlayerDestination.EpisodeDetail
+                                        current is PlayerDestination.EpisodeDetail ||
+                                        current is PlayerDestination.YouTubeChannel
                                     if (isTv && tvIsSpotlightHome && !drawsItsOwn && tvAudio != null &&
                                         !castController.isCastingMedia
                                     ) {
@@ -2464,10 +2467,22 @@ private fun PlayerContent(
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked)
-        is PlayerDestination.YouTubeChannel -> YouTubeChannelScreen(
-            current.channelId, current.title, api, coordinator, onDeviceRevoked,
-            focusVideoId = current.focusVideoId,
-        )
+        is PlayerDestination.YouTubeChannel -> if (LocalIsTv.current) {
+            // a channel is a show with years for seasons, on the tv
+            TvYoutubeChannelDetail(
+                channelId = current.channelId,
+                fallbackTitle = current.title,
+                focusVideoId = current.focusVideoId,
+                api = api,
+                coordinator = coordinator,
+                onDeviceRevoked = onDeviceRevoked,
+            )
+        } else {
+            YouTubeChannelScreen(
+                current.channelId, current.title, api, coordinator, onDeviceRevoked,
+                focusVideoId = current.focusVideoId,
+            )
+        }
         PlayerDestination.VideoPlaylists -> VideoPlaylistsScreen(api, coordinator, onDeviceRevoked)
         PlayerDestination.Podcasts -> PodcastsScreen(api, { onNavigate(PlayerDestination.PodcastDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.PodcastDetail -> PodcastDetailScreen(current.sub, api, coordinator, onDeviceRevoked)

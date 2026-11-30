@@ -150,9 +150,13 @@ internal fun TvSeasonsShelf(
     isWatched: (DetailEpisode) -> Boolean,
     rowBringIntoView: BringIntoViewSpec,
     onOpen: (DetailSeason) -> Unit,
+    /** a season's poster; null asks the library (a youtube channel's years bring their own) */
+    posterOf: ((DetailSeason) -> String?)? = null,
+    heading: String? = null,
+    countWord: String = "Episode",
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TvSectionTitle(if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons")
+        TvSectionTitle(heading ?: if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons")
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(
                 contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
@@ -188,7 +192,8 @@ internal fun TvSeasonsShelf(
                                 .border(if (focused) 2.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape),
                         ) {
                             SoulSyncArtwork(
-                                url = if (s.hasPoster) api.artwork.seasonPoster(s.id, width = 400) else api.artwork.showPoster(show.id, width = 400),
+                                url = posterOf?.invoke(s)
+                                    ?: if (s.hasPoster) api.artwork.seasonPoster(s.id, width = 400) else api.artwork.showPoster(show.id, width = 400),
                                 contentDescription = seasonLabel(s),
                                 fallbackIcon = Icons.Default.Tv,
                                 maxPx = 400,
@@ -200,7 +205,7 @@ internal fun TvSeasonsShelf(
                         val count = eps.size.takeIf { it > 0 } ?: s.episodeTotal
                         if (count > 0) {
                             Text(
-                                "$count ${if (count == 1) "Episode" else "Episodes"}",
+                                "$count ${if (count == 1) countWord else countWord + "s"}",
                                 color = Color.White.copy(alpha = 0.55f),
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -255,6 +260,8 @@ internal fun TvSeasonEpisodeCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** the corner tag: "E4" for an episode, a length for a youtube video */
+    cornerTag: String? = "E${ep.episodeNumber}",
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(150), label = "seasonEpScale")
@@ -298,7 +305,7 @@ internal fun TvSeasonEpisodeCard(
                     },
                 ),
         )
-        TvTinyTag("E${ep.episodeNumber}", modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
+        cornerTag?.let { TvTinyTag(it, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp)) }
         if (watched) TvTinyCheck(Modifier.align(Alignment.TopStart).padding(5.dp))
         val word = when (state) {
             EpisodeState.UPCOMING -> prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet"
@@ -329,6 +336,8 @@ internal fun TvSeasonHero(
     season: DetailSeason,
     ep: DetailEpisode?,
     watched: Boolean,
+    /** the line under the title; null is "S1 · E4  date  runtime" */
+    metaLine: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
@@ -363,7 +372,7 @@ internal fun TvSeasonHero(
             modifier = Modifier.fillMaxWidth(0.62f),
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val meta = listOfNotNull(
+            val meta = metaLine ?: listOfNotNull(
                 "S${season.seasonNumber} · E${ep.episodeNumber}",
                 prettyEpisodeDay(ep.airDate),
                 ep.runtimeMinutes?.takeIf { it > 0 }?.let { "${it}m" },
@@ -410,6 +419,9 @@ internal fun TvSeasonStrip(
     onFocusEpisode: (DetailEpisode) -> Unit,
     onActivate: (DetailEpisode) -> Unit,
     onLongPress: (DetailEpisode) -> Unit,
+    /** a card's picture; null asks the library for the episode still */
+    stillOf: ((DetailEpisode) -> String?)? = null,
+    cornerTagOf: ((DetailEpisode) -> String?)? = null,
 ) {
     val eps = remember(season) { season.episodes.sortedBy { it.episodeNumber } }
     val state = rememberLazyListState()
@@ -431,13 +443,15 @@ internal fun TvSeasonStrip(
             items(eps, key = { it.id }) { ep ->
                 TvSeasonEpisodeCard(
                     ep = ep,
-                    stillUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 520) else fallbackStill,
+                    stillUrl = stillOf?.invoke(ep)
+                        ?: if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 520) else fallbackStill,
                     watched = isWatched(ep),
                     badges = badges,
                     onFocused = { onFocusEpisode(ep) },
                     onClick = { onActivate(ep) },
                     onLongClick = { onLongPress(ep) },
                     modifier = if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier,
+                    cornerTag = if (cornerTagOf != null) cornerTagOf(ep) else "E${ep.episodeNumber}",
                 )
             }
         }
