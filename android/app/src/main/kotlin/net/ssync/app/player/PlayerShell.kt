@@ -486,11 +486,19 @@ fun PlayerShell(
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
             watchingOthersCount = p.data.sessions.count { !it.you }
         }
-        (api.fetchSettings() as? MusicApiResult.Success)?.let { s ->
-            playerSettings = s.data
-            PlayerNavPrefs.order.value = s.data.effectiveSidebarOrder
-            PlayerNavPrefs.hidden.value = s.data.effectiveSidebarHidden
-            if (s.data.server.name.isNotBlank()) PlayerNavPrefs.serverName.value = s.data.server.name
+        // a busy server can time this out at launch: then the app ran all session on the
+        // defaults (green accent, "SoulSync", no sidebar order). try again, backing off
+        for (wait in listOf(0L, 3_000L, 8_000L, 20_000L, 45_000L)) {
+            if (wait > 0) delay(wait)
+            val s = api.fetchSettings()
+            if (s is MusicApiResult.Success) {
+                playerSettings = s.data
+                PlayerNavPrefs.order.value = s.data.effectiveSidebarOrder
+                PlayerNavPrefs.hidden.value = s.data.effectiveSidebarHidden
+                if (s.data.server.name.isNotBlank()) PlayerNavPrefs.serverName.value = s.data.server.name
+                break
+            }
+            if (s is MusicApiResult.DeviceRevoked) break
         }
     }
 
