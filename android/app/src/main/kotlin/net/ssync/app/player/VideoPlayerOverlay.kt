@@ -1682,6 +1682,7 @@ fun VideoPlayerOverlay(
                                     .onPreviewKeyEvent { ev ->
                                         if (showMorePanel && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
                                             morePanelClosedAt = System.currentTimeMillis()
+                                            runCatching { playPauseFocus.requestFocus() }
                                             showMorePanel = false
                                             true
                                         } else {
@@ -1719,6 +1720,10 @@ fun VideoPlayerOverlay(
                             onSeek = { ms -> exoPlayer.seekTo(ms) },
                             onClose = {
                                 morePanelClosedAt = System.currentTimeMillis()
+                                // focus moves to play/pause BEFORE the panel goes: removed with
+                                // its focused card, the focus fell through the player into the
+                                // page under it, so OK pressed that page's buttons unseen
+                                runCatching { playPauseFocus.requestFocus() }
                                 showMorePanel = false
                                 hudPoke++
                             },
