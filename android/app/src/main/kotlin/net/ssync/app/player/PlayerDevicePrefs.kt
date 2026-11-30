@@ -71,6 +71,21 @@ object PlayerDevicePrefs {
         "off" to "Off",
     )
 
+    /**
+     * the profile this install signs in as without asking (Settings, "Sign in
+     * automatically"), per paired server. unset, the app opens on "Who's
+     * watching?" like plex: every profile, a PIN where one is set.
+     */
+    fun autoSignInProfile(context: Context, serverKey: String): String? =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("auto_sign_in_$serverKey", null)
+
+    fun setAutoSignInProfile(context: Context, serverKey: String, profileId: String?) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (profileId == null) sp.remove("auto_sign_in_$serverKey") else sp.putString("auto_sign_in_$serverKey", profileId)
+        sp.apply()
+    }
+
     private const val KEY_LAYOUT_DEVICE = "layout_device_id"
     private const val KEY_LAYOUT_LEGACY_CHECKED = "layout_legacy_checked"
 

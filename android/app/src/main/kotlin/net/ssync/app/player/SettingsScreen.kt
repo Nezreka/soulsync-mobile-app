@@ -1426,6 +1426,21 @@ fun SettingsScreen(
                     ServerMetaRow("Fingerprint", record.formattedFingerprint, accent = true)
                 }
                 SettingsDivider()
+                // plex's auto sign-in: this install opens straight into the profile
+                // instead of asking "Who's watching?" (a PIN is asked there)
+                var autoSignIn by remember(record.lookupId, record.profileId) {
+                    mutableStateOf(PlayerDevicePrefs.autoSignInProfile(context, record.lookupId) == record.profileId)
+                }
+                SettingsToggleRow(
+                    label = "Sign in automatically as ${record.profileName}",
+                    help = "Opens straight into this profile instead of asking who's watching. Off, the app shows every profile when it starts and asks for the PIN on one that has it.",
+                    checked = autoSignIn,
+                    onCheckedChange = { on ->
+                        autoSignIn = on
+                        PlayerDevicePrefs.setAutoSignInProfile(context, record.lookupId, if (on) record.profileId else null)
+                    },
+                )
+                SettingsDivider()
                 Box(modifier = Modifier.padding(16.dp)) {
                     Button(
                         onClick = { confirmUnpair = true },

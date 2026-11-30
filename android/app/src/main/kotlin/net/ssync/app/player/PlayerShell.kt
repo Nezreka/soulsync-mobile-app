@@ -166,6 +166,14 @@ fun PlayerShell(
 
     var currentRecord by remember(record) { mutableStateOf(record) }
     var profileEpoch by remember { mutableIntStateOf(0) }
+    // plex's "Who's watching?" once a launch, unless this install signs in on
+    // its own (Settings, "Sign in automatically") as the profile it's on
+    var showWhoIsWatching by remember(record) {
+        mutableStateOf(
+            !ProfileGate.pickedThisLaunch &&
+                PlayerDevicePrefs.autoSignInProfile(context, record.lookupId) != record.profileId,
+        )
+    }
 
     val pinnedClient = remember(currentRecord.certFingerprintSha256, currentRecord.deviceToken) {
         CertPinningOkHttp.createPinnedClient(
@@ -516,6 +524,27 @@ fun PlayerShell(
             current is PlayerDestination.EpisodeDetail
         )
 
+    // the device now acts as this profile: what the menu's switch and
+    // "Who's watching?" both end in
+    val applyProfile: (DeviceProfileInfo) -> Unit = { chosen ->
+        scope.launch {
+            val updated = currentRecord.copy(
+                profileId = chosen.id.toString(),
+                profileName = chosen.name,
+            )
+            val changed = updated.profileId != currentRecord.profileId
+            currentRecord = updated
+            activeAvatarUrl = api.artwork.resolve(chosen.avatarUrl)
+                ?: api.artwork.profileAvatar(chosen.id.toString())
+            KeystoreServerVault(context.applicationContext).save(updated)
+            showProfileSheet = false
+            if (changed) {
+                profileEpoch += 1
+                navigateTo(PlayerDestination.Home, clearToRoot = true)
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
@@ -533,6 +562,24 @@ fun PlayerShell(
             )
         },
     ) {
+        // "Who's watching?" stands in for the whole shell until a profile is
+        // picked: composed under it, home took the focus and the remote drove
+        // the page behind the picker
+        if (showWhoIsWatching) {
+            WhoIsWatching(
+                api = api,
+                onPicked = { chosen ->
+                    ProfileGate.pickedThisLaunch = true
+                    showWhoIsWatching = false
+                    applyProfile(chosen)
+                },
+                onSkip = {
+                    ProfileGate.pickedThisLaunch = true
+                    showWhoIsWatching = false
+                },
+            )
+            return@CompositionLocalProvider
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -921,21 +968,7 @@ fun PlayerShell(
                     record = currentRecord,
                     activeAvatarUrl = activeAvatarUrl,
                     api = api,
-                    onProfileSwitched = { chosen ->
-                        scope.launch {
-                            val updated = currentRecord.copy(
-                                profileId = chosen.id.toString(),
-                                profileName = chosen.name,
-                            )
-                            currentRecord = updated
-                            activeAvatarUrl = api.artwork.resolve(chosen.avatarUrl)
-                                ?: api.artwork.profileAvatar(chosen.id.toString())
-                            KeystoreServerVault(context.applicationContext).save(updated)
-                            profileEpoch += 1
-                            showProfileSheet = false
-                            navigateTo(PlayerDestination.Home, clearToRoot = true)
-                        }
-                    },
+                    onProfileSwitched = applyProfile,
                     onOpenSettings = {
                         showProfileSheet = false
                         navigateTo(PlayerDestination.Settings)
@@ -1059,7 +1092,7 @@ fun PlayerShell(
 }
 
 @Composable
-private fun ProfileAvatarCircle(
+internal fun ProfileAvatarCircle(
     avatarUrl: String?,
     name: String,
     size: Dp,
