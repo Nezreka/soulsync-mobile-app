@@ -79,6 +79,8 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
+        net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
         OfflineDownloads.init(this)
         ensureChannel()
     }

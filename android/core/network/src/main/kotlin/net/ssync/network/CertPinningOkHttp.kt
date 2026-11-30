@@ -1,7 +1,6 @@
 package net.ssync.network
 
 import net.ssync.connect.ConnectLabelDns
-import net.ssync.connect.CryptoUtils
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
@@ -54,8 +53,7 @@ object CertPinningOkHttp {
             .hostnameVerifier { _, session ->
                 val peerLeaf = session.peerCertificates.firstOrNull() as? X509Certificate
                     ?: return@hostnameVerifier false
-                val peerFp = CryptoUtils.sha256Hex(peerLeaf.encoded)
-                CryptoUtils.constantTimeEquals(peerFp, normalizedPin)
+                KeyPinStore.accepts(peerLeaf, normalizedPin)
             }
             .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
@@ -81,8 +79,8 @@ private class LeafCertPinTrustManager(
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         val leaf = chain?.firstOrNull()
             ?: throw CertificateException("Server presented an empty certificate chain")
-        val actualSha256 = CryptoUtils.sha256Hex(leaf.encoded)
-        if (!CryptoUtils.constantTimeEquals(actualSha256, expectedSha256Hex)) {
+        // the pinned certificate, or a renewal of it under the same key (KeyPinStore)
+        if (!KeyPinStore.accepts(leaf, expectedSha256Hex)) {
             throw CertificateException("TLS leaf certificate SHA-256 fingerprint mismatch")
         }
     }

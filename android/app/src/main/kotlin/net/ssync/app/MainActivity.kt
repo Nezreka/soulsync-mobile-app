@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
     )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
+        net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
         // a recreated activity already handled the link it started with
         if (savedInstanceState == null) takeLink(intent)
         setContent {

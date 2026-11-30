@@ -395,6 +395,8 @@ class NotificationCheckJob : JobService() {
     private var job: Job? = null
 
     override fun onStartJob(params: JobParameters?): Boolean {
+        // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
+        net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
         job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val ok = runCatching { NotificationCenter.backgroundCheck(applicationContext) }.getOrDefault(false)
             // periodic jobs come back on their own; no reschedule on a failed try
