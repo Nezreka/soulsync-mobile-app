@@ -31,6 +31,8 @@ data class ActivePlayable(
     val channelId: String? = null,
     val channelName: String? = null,
     val channelNumber: Int? = null,
+    /** one file of the title ("Play version"); null plays the best one */
+    val part: String? = null,
 )
 
 /**

@@ -195,6 +195,21 @@ fun MovieDetailScreen(
                     ),
                 )
             },
+            onPlayVersion = { v ->
+                coordinator.playVideo(
+                    ActivePlayable(
+                        itemType = "movie",
+                        itemId = v.itemId.toString(),
+                        title = movie.title,
+                        subtitle = movie.year?.toString().orEmpty(),
+                        artworkUrl = api.artwork.moviePoster(movie.id),
+                        streamUrl = api.streamUrl("movie", v.itemId.toString(), v.fileId.toString()),
+                        isVideo = true,
+                        durationMs = (movie.runtimeMinutes ?: 0) * 60_000L,
+                        part = v.fileId.toString(),
+                    ),
+                )
+            },
             onToggleWatchlist = {
                 scope.launch {
                     if (inWatchlist) api.removeFromWatchlist("movie", movie.id.toString())
@@ -236,6 +251,31 @@ fun MovieDetailScreen(
     var openReview by remember(movie.id) { mutableStateOf<net.ssync.player.TitleReview?>(null) }
     openReview?.let { ReviewSheet(it) { openReview = null } }
     val movieReviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
+    // Play version: every copy, the 4K library's too
+    val versions = rememberTitleVersions(api, "movie", movie.id)
+    var showVersions by remember(movie.id) { mutableStateOf(false) }
+    if (showVersions) {
+        PlayVersionSheet(
+            title = movie.title,
+            versions = versions,
+            onPick = { v ->
+                showVersions = false
+                coordinator.playVideo(
+                    ActivePlayable(
+                        itemType = "movie",
+                        itemId = v.itemId.toString(),
+                        title = movie.title,
+                        subtitle = movie.year?.toString().orEmpty(),
+                        artworkUrl = api.artwork.moviePoster(movie.id),
+                        streamUrl = api.streamUrl("movie", v.itemId.toString(), v.fileId.toString()),
+                        isVideo = true,
+                        part = v.fileId.toString(),
+                    ),
+                )
+            },
+            onDismiss = { showVersions = false },
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -308,6 +348,13 @@ fun MovieDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (versions.size > 1) {
+                    item {
+                        OutlinedButton(onClick = { showVersions = true }) {
+                            Text("${versions.size} versions")
+                        }
+                    }
+                }
                 item {
                     OutlinedButton(
                         onClick = {

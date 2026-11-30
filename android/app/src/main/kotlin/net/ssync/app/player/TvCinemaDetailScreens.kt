@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
@@ -137,11 +138,26 @@ internal fun TvCinemaMovieDetail(
     onReportIssue: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
     onRequestUnowned: (ExtraTitle) -> Unit,
+    /** one copy of several ("Play version") */
+    onPlayVersion: (net.ssync.player.TitleVersion) -> Unit = {},
 ) {
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
     val density = LocalDensity.current
     val trailerAction = rememberTrailerAction(extras?.trailer?.key, movie.title)
+    val versions = rememberTitleVersions(api, "movie", movie.id)
+    var showVersions by remember(movie.id) { mutableStateOf(false) }
+    if (showVersions) {
+        PlayVersionSheet(
+            title = movie.title,
+            versions = versions,
+            onPick = { v ->
+                showVersions = false
+                onPlayVersion(v)
+            },
+            onDismiss = { showVersions = false },
+        )
+    }
     val playVideoKey = rememberVideoKeyLauncher()
 
     val posterUrl = api.artwork.moviePoster(movie.id, width = 600)
@@ -404,6 +420,13 @@ internal fun TvCinemaMovieDetail(
                         )
                         trailerAction?.let { play ->
                             TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
+                        }
+                        if (versions.size > 1) {
+                            TvHeroButton(
+                                label = "${versions.size} versions",
+                                icon = Icons.Default.Layers,
+                                onClick = { showVersions = true },
+                            )
                         }
                         TvHeroButton(
                             label = if (inWatchlist) "In Watchlist" else "Watchlist",

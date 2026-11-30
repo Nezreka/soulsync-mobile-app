@@ -116,6 +116,7 @@ internal fun TvPlayerMorePanel(
     }
     val firstFocus = remember { FocusRequester() }
     val panelScope = androidx.compose.runtime.rememberCoroutineScope()
+    val versions = rememberTitleVersions(api, item.itemType, item.itemId.toIntOrNull() ?: 0)
     var notes by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.PlayerNote>?>(null) }
     var markSaved by remember(item.itemType, item.itemId) { mutableStateOf<String?>(null) }
     val shown by animateFloatAsState(if (data != null || failed) 1f else 0.6f, tween(220), label = "morePanel")
@@ -204,6 +205,39 @@ internal fun TvPlayerMorePanel(
                                     }
                                 },
                             )
+                        }
+                    }
+                }
+                if (versions.size > 1) {
+                    item(key = "versions") {
+                        // the one playing: the file picked, else the best (what play takes)
+                        val playingFile = item.part?.toIntOrNull() ?: versions.firstOrNull { it.itemId.toString() == item.itemId }?.fileId
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Versions", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
+                            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 78.dp, end = 40.dp)) {
+                                    itemsIndexed(versions, key = { _, v -> v.fileId }) { _, v ->
+                                        val playing = v.fileId == playingFile
+                                        MorePanelNote(
+                                            head = versionHeadline(v) + if (playing) "  (playing)" else "",
+                                            body = versionDetail(v),
+                                            accent = playing,
+                                            onClick = {
+                                                if (!playing) {
+                                                    onPlay(
+                                                        item.copy(
+                                                            itemId = v.itemId.toString(),
+                                                            part = v.fileId.toString(),
+                                                            streamUrl = api.streamUrl(item.itemType, v.itemId.toString(), v.fileId.toString()),
+                                                            resumePositionMs = positionMs(),
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

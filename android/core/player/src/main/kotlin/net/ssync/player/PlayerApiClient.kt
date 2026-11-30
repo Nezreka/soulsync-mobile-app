@@ -56,7 +56,10 @@ class PlayerApiClient(
         itemType: String,
         itemId: String,
         quality: String = "original",
-    ): MusicApiResult<PlayableDecision> = getJson("$base/api/player/playable/$itemType/$itemId?q=$quality") { body ->
+        part: String? = null,
+    ): MusicApiResult<PlayableDecision> = getJson(
+        "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: ""),
+    ) { body ->
         val root = json.parseToJsonElement(body).jsonObject
         val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
         val transcodeObj = root["transcode"] as? JsonObject
@@ -75,8 +78,10 @@ class PlayerApiClient(
         startSec: Double = 0.0,
         screenId: String? = null,
         quality: String = "original",
+        part: String? = null,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
+        if (!part.isNullOrBlank()) append("&part=$part")
         if (startSec > 0.5) {
             // three places: the server's seek point sits a fraction past a keyframe
             append("&t=${String.format(java.util.Locale.US, "%.3f", startSec)}")
@@ -98,9 +103,11 @@ class PlayerApiClient(
         itemId: String,
         atSec: Double,
         quality: String = "original",
+        part: String? = null,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t") { body ->
+        val p = part?.let { "&part=$it" } ?: ""
+        val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
             val seek = (root["seek"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
@@ -1066,6 +1073,16 @@ class PlayerApiClient(
         getJson("$base/api/video/tmdb/$kind/$tmdbId") { body ->
             json.decodeFromString<TmdbTitle>(body) to json.decodeFromString<TitleExtras>(body)
         }
+
+    /** every copy of a movie or episode, best first ("Play version") */
+    suspend fun fetchVersions(kind: String, id: String): MusicApiResult<List<TitleVersion>> =
+        getJson("$base/api/player/versions/$kind/$id") { body ->
+            json.decodeFromString<TitleVersionsEnvelope>(body).versions
+        }
+
+    /** the stream of one file of a title */
+    fun streamUrl(itemType: String, itemId: String, part: String?): String =
+        streamUrl(itemType, itemId) + (part?.let { "?part=$it" } ?: "")
 
     suspend fun fetchEpisodeContext(episodeId: Int): MusicApiResult<EpisodeContext> =
         getJson("$base/api/player/episode/$episodeId/context") { body ->

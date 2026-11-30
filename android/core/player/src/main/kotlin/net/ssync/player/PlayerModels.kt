@@ -1830,6 +1830,27 @@ data class TmdbTitle(
     val redirect: TmdbRedirect? = null,
 )
 
+/** one copy of a title: the row it plays through and its file */
+@Serializable
+data class TitleVersion(
+    @SerialName("item_id") val itemId: Int,
+    @SerialName("file_id") val fileId: Int,
+    val height: Int? = null,
+    val resolution: String? = null,
+    @SerialName("video_codec") val videoCodec: String? = null,
+    @SerialName("audio_codec") val audioCodec: String? = null,
+    @SerialName("dynamic_range") val dynamicRange: String? = null,
+    @SerialName("audio_channels") val audioChannels: Double? = null,
+    val atmos: Boolean = false,
+    val edition: String? = null,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    val library: String? = null,
+    @SerialName("file_name") val fileName: String? = null,
+)
+
+@Serializable
+data class TitleVersionsEnvelope(val versions: List<TitleVersion> = emptyList())
+
 /** where a library episode sits (/api/player/episode/<id>/context) */
 @Serializable
 data class EpisodeContext(

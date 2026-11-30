@@ -277,7 +277,7 @@ fun VideoPlayerOverlay(
             // and the subtitles match the picture (the web player does the same)
             var startSec = clamped / 1000.0
             if (clamped > 500L) {
-                val point = api.transcodeStart(item.itemType, item.itemId, startSec)
+                val point = api.transcodeStart(item.itemType, item.itemId, startSec, part = item.part)
                 if (point != null) {
                     startSec = point.seek
                     transcodeOffsetMs = (point.start * 1000.0).toLong()
@@ -289,6 +289,7 @@ fun VideoPlayerOverlay(
                 itemId = item.itemId,
                 startSec = startSec,
                 screenId = transcodeScreenId,
+                part = item.part,
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -311,7 +312,7 @@ fun VideoPlayerOverlay(
             return@LaunchedEffect
         }
         if (canTranscode) {
-            val res = api.fetchPlayable(item.itemType, item.itemId)
+            val res = api.fetchPlayable(item.itemType, item.itemId, part = item.part)
             if (res is MusicApiResult.Success) {
                 val decision = res.data
                 if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
