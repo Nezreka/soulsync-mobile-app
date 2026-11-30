@@ -268,6 +268,7 @@ private fun TmdbSeasonDetail.asDetailSeason(): DetailSeason = DetailSeason(
             runtimeMinutes = e.runtimeMinutes,
             hasStill = e.stillUrl != null,
             owned = false,
+            wanted = PREVIEW_EPISODE,
             rating = e.rating,
         )
     },

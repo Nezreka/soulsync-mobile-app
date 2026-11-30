@@ -299,7 +299,7 @@ internal fun TvSeasonEpisodeCard(
                 .alpha(
                     when {
                         state == EpisodeState.UPCOMING -> 0.3f
-                        state == EpisodeState.MISSING -> 0.45f
+                        state == EpisodeState.MISSING && ep.wanted != PREVIEW_EPISODE -> 0.45f
                         focused -> 1f
                         else -> 0.62f
                     },
@@ -309,7 +309,7 @@ internal fun TvSeasonEpisodeCard(
         if (watched) TvTinyCheck(Modifier.align(Alignment.TopStart).padding(5.dp))
         val word = when (state) {
             EpisodeState.UPCOMING -> prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet"
-            EpisodeState.MISSING -> wantedWord(ep) ?: "Missing"
+            EpisodeState.MISSING -> if (ep.wanted == PREVIEW_EPISODE) null else wantedWord(ep) ?: "Missing"
             EpisodeState.OWNED -> null
         }
         Row(
@@ -706,7 +706,11 @@ internal fun TvSeasonButtons(
 }
 
 /** a missing episode already wished for or requested (a failed one can be asked again) */
-internal fun onItsWay(ep: DetailEpisode): Boolean = ep.wanted != null && ep.wanted != "failed"
+internal fun onItsWay(ep: DetailEpisode): Boolean =
+    ep.wanted != null && ep.wanted != "failed" && ep.wanted != PREVIEW_EPISODE
+
+/** an episode of a title not in the library (its preview page): nothing is "missing" there */
+internal const val PREVIEW_EPISODE = "preview"
 
 /** what a missing episode's tag says once it was asked for */
 internal fun wantedWord(ep: DetailEpisode): String? = when (ep.wanted) {
