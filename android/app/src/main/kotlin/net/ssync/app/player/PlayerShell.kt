@@ -1071,6 +1071,7 @@ fun PlayerShell(
                             } else {
                                 null
                             },
+                            onPlayItem = { next -> coordinator.playVideo(next) },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }

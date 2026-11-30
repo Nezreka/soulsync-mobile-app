@@ -1830,6 +1830,14 @@ data class TmdbTitle(
     val redirect: TmdbRedirect? = null,
 )
 
+/** where a library episode sits (/api/player/episode/<id>/context) */
+@Serializable
+data class EpisodeContext(
+    @SerialName("show_id") val showId: Int,
+    @SerialName("season_number") val seasonNumber: Int? = null,
+    @SerialName("episode_number") val episodeNumber: Int? = null,
+)
+
 @Serializable
 data class TmdbRedirect(
     val source: String = "library",

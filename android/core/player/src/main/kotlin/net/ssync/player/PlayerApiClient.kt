@@ -1067,6 +1067,11 @@ class PlayerApiClient(
             json.decodeFromString<TmdbTitle>(body) to json.decodeFromString<TitleExtras>(body)
         }
 
+    suspend fun fetchEpisodeContext(episodeId: Int): MusicApiResult<EpisodeContext> =
+        getJson("$base/api/player/episode/$episodeId/context") { body ->
+            json.decodeFromString<EpisodeContext>(body)
+        }
+
     suspend fun fetchTmdbSeason(tvId: Int, season: Int): MusicApiResult<TmdbSeasonDetail> =
         getJson("$base/api/video/tmdb/show/$tvId/season/$season") { body ->
             json.decodeFromString<TmdbSeasonDetail>(body)

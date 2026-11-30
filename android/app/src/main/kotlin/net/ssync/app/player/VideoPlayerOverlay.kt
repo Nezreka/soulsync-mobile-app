@@ -159,6 +159,8 @@ fun VideoPlayerOverlay(
     onSurfChannel: ((delta: Int) -> Unit)? = null,
     /** a position saved while it plays (every 30s and on pause) */
     onSaveProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
+    /** another item from the panel under the picture (an episode of this season) */
+    onPlayItem: ((ActivePlayable) -> Unit)? = null,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -700,8 +702,11 @@ fun VideoPlayerOverlay(
     }
 
     // Auto-hide cinema HUD after 5.0s on TV (3.5s on touch) while playing in fullscreen
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, minimized, isTv) {
-        if (!minimized && showHud && isPlaying && !showTracksSheet) {
+    // plex's "more" under the picture (tv): Down past the buttons
+    var showMorePanel by remember(item.itemId) { mutableStateOf(false) }
+    var morePanelClosedAt by remember(item.itemId) { mutableStateOf(0L) }
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, minimized, isTv, showMorePanel) {
+        if (!minimized && showHud && isPlaying && !showTracksSheet && !showMorePanel) {
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
@@ -1634,6 +1639,50 @@ fun VideoPlayerOverlay(
                                 )
                             }
                         }
+                        // Down past the buttons: the panel under the picture
+                        if (item.itemType == "movie" || item.itemType == "episode") {
+                            var peekFocused by remember { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(top = 12.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (peekFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                                    .onFocusChanged {
+                                        peekFocused = it.isFocused
+                                        if (it.isFocused && System.currentTimeMillis() - morePanelClosedAt > 700L) {
+                                            showMorePanel = true
+                                        }
+                                    }
+                                    .focusable()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+                                Text(
+                                    if (item.itemType == "episode") "Episodes, details & cast" else "Details & cast",
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                    if (showMorePanel) {
+                        TvPlayerMorePanel(
+                            item = item,
+                            api = api,
+                            onPlay = { next ->
+                                showMorePanel = false
+                                onPlayItem?.invoke(next)
+                            },
+                            onClose = {
+                                morePanelClosedAt = System.currentTimeMillis()
+                                showMorePanel = false
+                                hudPoke++
+                            },
+                        )
                     }
                 }
             } else {
