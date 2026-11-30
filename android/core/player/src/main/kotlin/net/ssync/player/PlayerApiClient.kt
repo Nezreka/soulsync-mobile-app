@@ -263,6 +263,22 @@ class PlayerApiClient(
         }
     }
 
+    /**
+     * the search box's music answer in one quick read: top artists, albums
+     * and songs. the three library page readers it replaces took 8-22s on a
+     * big library under load; this is about a second. an older server
+     * without it answers 404, and the caller asks those three instead.
+     */
+    suspend fun quickSearchMusic(query: String, artists: Int = 12, albums: Int = 12, songs: Int = 20): MusicApiResult<MusicQuickSearch> {
+        val url = "$base/api/library/v2/quick-search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("artists", artists.toString())
+            .addQueryParameter("albums", albums.toString())
+            .addQueryParameter("songs", songs.toString())
+            .build()
+        return getJson(url.toString()) { body -> json.decodeFromString<MusicQuickSearch>(body) }
+    }
+
     suspend fun fetchPlaylists(): MusicApiResult<List<MusicPlaylist>> =
         getJson("$base/api/player/playlists") { body ->
             val env = json.decodeFromString<PlayerPlaylistsEnvelope>(body)

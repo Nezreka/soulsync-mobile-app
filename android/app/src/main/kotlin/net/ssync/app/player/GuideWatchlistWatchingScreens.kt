@@ -350,13 +350,22 @@ fun SearchScreen(
         }
         searchingMusic = true
         kotlinx.coroutines.delay(220L)
-        coroutineScope {
-            val arDef = async { api.fetchArtists(search = trimmed, limit = 12) }
-            val alDef = async { api.fetchAlbums(search = trimmed, limit = 12) }
-            val soDef = async { api.fetchSongs(search = trimmed, limit = 20) }
-            (arDef.await() as? MusicApiResult.Success)?.let { artists = it.data }
-            (alDef.await() as? MusicApiResult.Success)?.let { albums = it.data }
-            (soDef.await() as? MusicApiResult.Success)?.let { songs = it.data }
+        // one quick read (artists, albums, songs). the three library page
+        // readers took 8-22s; they're only asked when the server predates it
+        when (val quick = api.quickSearchMusic(trimmed)) {
+            is MusicApiResult.Success -> {
+                artists = quick.data.artists
+                albums = quick.data.albums
+                songs = quick.data.songs
+            }
+            else -> coroutineScope {
+                val arDef = async { api.fetchArtists(search = trimmed, limit = 12) }
+                val alDef = async { api.fetchAlbums(search = trimmed, limit = 12) }
+                val soDef = async { api.fetchSongs(search = trimmed, limit = 20) }
+                (arDef.await() as? MusicApiResult.Success)?.let { artists = it.data }
+                (alDef.await() as? MusicApiResult.Success)?.let { albums = it.data }
+                (soDef.await() as? MusicApiResult.Success)?.let { songs = it.data }
+            }
         }
         searchingMusic = false
     }

@@ -2599,3 +2599,11 @@ internal data class LiveTvTuneEnvelope(
     val error: String? = null,
     val message: String? = null,
 )
+
+/** /api/library/v2/quick-search: the search box's music answer */
+@Serializable
+data class MusicQuickSearch(
+    val artists: List<LibArtist> = emptyList(),
+    val albums: List<LibAlbum> = emptyList(),
+    val songs: List<LibSong> = emptyList(),
+)
