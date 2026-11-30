@@ -299,6 +299,7 @@ fun HomeScreen(
                         studioCollections = HomeWarmCache.studioCollections,
                         homeLayout = HomeWarmCache.homeLayout,
                         layoutShared = HomeWarmCache.layoutShared,
+                        albums = HomeWarmCache.albums,
                     ),
                 )
             }
@@ -310,21 +311,36 @@ fun HomeScreen(
                 HomeWarmCache.secondaryFetchedAtMs > 0L
             if (!secondaryFresh) {
                 launch {
-                    val wlDef = async { (api.fetchWatchlist() as? MusicApiResult.Success)?.data }
-                    val albDef = async { (api.fetchAlbums(limit = 50) as? MusicApiResult.Success)?.data }
-                    val colDef = async { (api.fetchCollections() as? MusicApiResult.Success)?.data }
-                    val podDef = async { (api.fetchPodcastSubs() as? MusicApiResult.Success)?.data }
-                    val bookDef = async { (api.fetchAudiobooks() as? MusicApiResult.Success)?.data }
-                    val wl = wlDef.await()
-                    val alb = albDef.await()
-                    val col = colDef.await()
-                    val pod = podDef.await()
-                    val bk = bookDef.await()
-                    if (wl != null) { watchlist = wl; HomeWarmCache.watchlist = wl }
-                    if (alb != null) { albums = alb; HomeWarmCache.albums = alb }
-                    if (col != null) { studioCollections = col; HomeWarmCache.studioCollections = col }
-                    if (pod != null) { podcasts = pod; HomeWarmCache.podcasts = pod }
-                    if (bk != null) { books = bk; HomeWarmCache.books = bk }
+                    // each row shows the moment its own answer lands: waiting for
+                    // all five held Recently Added Music behind the slowest
+                    val jobs = listOf(
+                        launch {
+                            (api.fetchWatchlist() as? MusicApiResult.Success)?.data?.let { wl ->
+                                watchlist = wl; HomeWarmCache.watchlist = wl
+                            }
+                        },
+                        launch {
+                            (api.fetchRecentAlbums(limit = 50) as? MusicApiResult.Success)?.data?.let { alb ->
+                                albums = alb; HomeWarmCache.albums = alb
+                            }
+                        },
+                        launch {
+                            (api.fetchCollections() as? MusicApiResult.Success)?.data?.let { col ->
+                                studioCollections = col; HomeWarmCache.studioCollections = col
+                            }
+                        },
+                        launch {
+                            (api.fetchPodcastSubs() as? MusicApiResult.Success)?.data?.let { pod ->
+                                podcasts = pod; HomeWarmCache.podcasts = pod
+                            }
+                        },
+                        launch {
+                            (api.fetchAudiobooks() as? MusicApiResult.Success)?.data?.let { bk ->
+                                books = bk; HomeWarmCache.books = bk
+                            }
+                        },
+                    )
+                    jobs.forEach { it.join() }
                     HomeWarmCache.secondaryFetchedAtMs = System.currentTimeMillis()
                 }
                 launch {
@@ -356,6 +372,10 @@ fun HomeScreen(
                 catalog = snap.catalog
                 continueItems = snap.continueItems
                 studioCollections = snap.studioCollections
+                if (snap.albums.isNotEmpty() && albums.isEmpty()) {
+                    albums = snap.albums
+                    HomeWarmCache.albums = snap.albums
+                }
                 if (snap.homeLayout.rows.isNotEmpty()) {
                     homeLayout = snap.homeLayout
                     layoutShared = snap.layoutShared

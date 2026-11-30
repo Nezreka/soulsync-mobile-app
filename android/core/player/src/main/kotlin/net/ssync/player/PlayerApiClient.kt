@@ -274,6 +274,19 @@ class PlayerApiClient(
      * big library under load; this is about a second. an older server
      * without it answers 404, and the caller asks those three instead.
      */
+    /**
+     * home's Recently Added Music: the newest albums you own, read off the
+     * added index (17s cold through the album list on a big library, under
+     * a second this way). an older server answers 404, and the album list is
+     * asked instead.
+     */
+    suspend fun fetchRecentAlbums(limit: Int = 50): MusicApiResult<List<LibAlbum>> {
+        val quick = getJson("$base/api/library/v2/recent-albums?limit=$limit") { body ->
+            json.decodeFromString<RecentAlbumsEnvelope>(body).albums
+        }
+        return if (quick is MusicApiResult.Error) fetchAlbums(limit = limit) else quick
+    }
+
     suspend fun quickSearchMusic(query: String, artists: Int = 12, albums: Int = 12, songs: Int = 20): MusicApiResult<MusicQuickSearch> {
         val url = "$base/api/library/v2/quick-search".toHttpUrl().newBuilder()
             .addQueryParameter("q", query.trim())

@@ -303,6 +303,8 @@ data class HomeDiskSnapshot(
     val studioCollections: List<StudioCollection> = emptyList(),
     val homeLayout: HomeLayout = HomeLayout(),
     val layoutShared: Boolean = true,
+    /** Recently Added Music, so a cold start shows the last one at once */
+    val albums: List<LibAlbum> = emptyList(),
 ) {
     companion object {
         private val codec = kotlinx.serialization.json.Json {
@@ -514,6 +516,11 @@ data class LibArtist(
     val albumCount: Int = 0,
     @SerialName("track_count")
     val trackCount: Int = 0,
+)
+
+@Serializable
+data class RecentAlbumsEnvelope(
+    val albums: List<LibAlbum> = emptyList(),
 )
 
 @Serializable
