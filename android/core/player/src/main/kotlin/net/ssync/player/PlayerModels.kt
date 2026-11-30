@@ -427,6 +427,8 @@ data class DetailEpisode(
     @SerialName("has_still")
     val hasStill: Boolean = false,
     val owned: Boolean = true,
+    /** a missing episode already asked for: its wishlist status, or "requested" */
+    val wanted: String? = null,
     val rating: Double? = null,
     val watched: Boolean? = null,
     val resolution: String? = null,

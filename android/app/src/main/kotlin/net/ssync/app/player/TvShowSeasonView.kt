@@ -309,7 +309,7 @@ internal fun TvSeasonEpisodeCard(
         if (watched) TvTinyCheck(Modifier.align(Alignment.TopStart).padding(5.dp))
         val word = when (state) {
             EpisodeState.UPCOMING -> prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet"
-            EpisodeState.MISSING -> "Missing"
+            EpisodeState.MISSING -> wantedWord(ep) ?: "Missing"
             EpisodeState.OWNED -> null
         }
         Row(
@@ -474,7 +474,16 @@ internal fun TvEpisodeRequestButton(
     var showTmdbId by remember(show.id) { mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == show.id }?.tmdbId) }
     var requestMode by remember(show.id) { mutableStateOf("ask") }
     var busy by remember(ep.id) { mutableStateOf(false) }
-    var result by remember(ep.id) { mutableStateOf<VideoRequestResult?>(null) }
+    // asked for already (this visit or before it): the button says so
+    var result by remember(ep.id, ep.wanted) {
+        mutableStateOf<VideoRequestResult?>(
+            when {
+                ep.wanted == "requested" -> VideoRequestResult.Asked(already = true)
+                onItsWay(ep) -> VideoRequestResult.Got
+                else -> null
+            },
+        )
+    }
     LaunchedEffect(show.id) {
         (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.show }
         if (showTmdbId == null) {
@@ -539,8 +548,12 @@ internal fun TvSeasonMissingButton(
     season: DetailSeason,
     api: PlayerApiClient,
 ) {
-    val missing = remember(season) { season.episodes.filter { episodeState(it) == EpisodeState.MISSING } }
-    if (missing.isEmpty()) return
+    val missing = remember(season) {
+        season.episodes.filter { episodeState(it) == EpisodeState.MISSING && !onItsWay(it) }
+    }
+    // the rest of the missing ones were asked for already
+    val asked = remember(season) { season.episodes.count { episodeState(it) == EpisodeState.MISSING && onItsWay(it) } }
+    if (missing.isEmpty() && asked == 0) return
     val scope = rememberCoroutineScope()
     var showTmdbId by remember(show.id) { mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == show.id }?.tmdbId) }
     var requestMode by remember(show.id) { mutableStateOf("ask") }
@@ -558,6 +571,17 @@ internal fun TvSeasonMissingButton(
     val canRequest = tid != null && tid > 0 && (requestMode == "download" || requestMode == "ask")
     if (!canRequest) return
     val n = missing.size
+    if (n == 0 && done == null) {
+        val allRequested = season.episodes.filter { episodeState(it) == EpisodeState.MISSING }.all { it.wanted == "requested" }
+        TvHeroButton(
+            label = if (allRequested) "$asked requested" else "$asked on wishlist",
+            icon = Icons.Default.Check,
+            active = true,
+            alwaysLabelled = true,
+            onClick = {},
+        )
+        return
+    }
     val label = done ?: when {
         busy -> "Requesting…"
         requestMode == "download" -> "Get $n missing"
@@ -679,4 +703,16 @@ internal fun TvSeasonButtons(
             TvMediaChips(listOfNotNull(DetailPresentation.resolutionLabel(res)))
         }
     }
+}
+
+/** a missing episode already wished for or requested (a failed one can be asked again) */
+internal fun onItsWay(ep: DetailEpisode): Boolean = ep.wanted != null && ep.wanted != "failed"
+
+/** what a missing episode's tag says once it was asked for */
+internal fun wantedWord(ep: DetailEpisode): String? = when (ep.wanted) {
+    null, "failed" -> null
+    "requested" -> "Requested"
+    "downloading", "searching" -> "Downloading"
+    "downloaded" -> "Downloaded"
+    else -> "On wishlist"
 }
