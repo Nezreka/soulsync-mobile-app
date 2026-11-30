@@ -99,6 +99,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -716,6 +717,108 @@ fun VideoPlayerOverlay(
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
+    }
+
+    if (minimized && isTv) {
+        // the tv's tucked-away video: a live picture top right, under the clock,
+        // where the music player sits (a bar along the bottom covered the rows)
+        val frac = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        var pipFocused by remember { mutableStateOf(false) }
+        val pipScale by animateFloatAsState(if (pipFocused) 1.05f else 1f, tween(160), label = "pipScale")
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 92.dp, end = 36.dp),
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(256.dp)
+                    .height(144.dp)
+                    .graphicsLayer {
+                        scaleX = pipScale
+                        scaleY = pipScale
+                    }
+                    .shadow(18.dp, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black)
+                    .border(
+                        if (pipFocused) 3.dp else 1.dp,
+                        if (pipFocused) Color.White else Color.White.copy(alpha = 0.18f),
+                        RoundedCornerShape(16.dp),
+                    )
+                    .onFocusChanged { pipFocused = it.isFocused }
+                    .clickable { onExpand?.invoke() },
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = false
+                            this.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { view -> if (view.player !== exoPlayer) view.player = exoPlayer },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        item.title,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(frac)
+                                .height(3.dp)
+                                .background(SoulSyncColors.AccentLight),
+                        )
+                    }
+                }
+                if (pipFocused) {
+                    Text(
+                        "OK to go back",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        return
     }
 
     if (minimized) {
