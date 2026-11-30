@@ -1695,6 +1695,8 @@ fun VideoPlayerOverlay(
                                 showMorePanel = false
                                 onOpenPage?.invoke(dest)
                             },
+                            positionMs = { effectivePositionMs() },
+                            onSeek = { ms -> exoPlayer.seekTo(ms) },
                             onClose = {
                                 morePanelClosedAt = System.currentTimeMillis()
                                 showMorePanel = false

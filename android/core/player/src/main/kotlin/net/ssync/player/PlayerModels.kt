@@ -1992,6 +1992,10 @@ data class PersonDetail(
 data class PlayerNote(
     val id: Int,
     val body: String,
+    /** a mark's moment in seconds; null for a comment on the whole title */
+    val at: Double? = null,
+    val shared: Boolean = true,
+    val profile: NoteAuthor? = null,
     /** epoch seconds (the server stores a REAL) */
     @SerialName("created_at")
     val createdAt: Double? = null,
@@ -2015,7 +2019,11 @@ data class DiscoverPlaylistSummary(
 internal data class NotesEnvelope(val notes: List<PlayerNote> = emptyList())
 
 @Serializable
-internal data class NoteCreateRequest(val body: String)
+internal data class NoteCreateRequest(val body: String, val at: Double? = null, val shared: Boolean? = null)
+
+/** who left a note */
+@Serializable
+data class NoteAuthor(val name: String = "Someone")
 
 @Serializable
 internal data class GuideFavoritesPutRequest(val channels: List<String>)

@@ -1251,6 +1251,17 @@ class PlayerApiClient(
             execute(req) { }
         }
 
+    /** a mark: a moment in a video, a note optional, yours alone unless shared */
+    suspend fun addMark(itemType: String, itemId: String, atSeconds: Double, text: String = "", shared: Boolean = false): MusicApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = NoteCreateRequest(body = text, at = atSeconds, shared = shared)
+            val req = Request.Builder()
+                .url("$base/api/player/notes/$itemType/$itemId")
+                .post(json.encodeToString(NoteCreateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            execute(req) { }
+        }
+
     suspend fun deleteNote(noteId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api/player/note/$noteId").delete().build()
         execute(req) { }

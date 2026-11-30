@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.CastMember
 import net.ssync.player.DetailEpisode
@@ -100,6 +101,10 @@ internal fun TvPlayerMorePanel(
     onPlay: (ActivePlayable) -> Unit,
     /** a page from the panel (a person, a title): the video tucks away and it opens */
     onOpen: (PlayerDestination) -> Unit,
+    /** where the video is now, for "add a mark here" */
+    positionMs: () -> Long = { 0L },
+    /** a mark jumps the video to its moment */
+    onSeek: (Long) -> Unit = {},
     onClose: () -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -110,6 +115,9 @@ internal fun TvPlayerMorePanel(
         if (data == null) failed = true
     }
     val firstFocus = remember { FocusRequester() }
+    val panelScope = androidx.compose.runtime.rememberCoroutineScope()
+    var notes by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.PlayerNote>?>(null) }
+    var markSaved by remember(item.itemType, item.itemId) { mutableStateOf<String?>(null) }
     val shown by animateFloatAsState(if (data != null || failed) 1f else 0.6f, tween(220), label = "morePanel")
 
     Box(
@@ -204,13 +212,55 @@ internal fun TvPlayerMorePanel(
                         MorePanelAbout(d, focus = if (season == null) firstFocus else null)
                     }
                 }
-                if (d.notes.isNotEmpty()) {
-                    item(key = "notes") {
+                val allNotes = notes ?: d.notes
+                // marks: moments in this video. the first card saves one where it is now
+                item(key = "marks") {
+                    val marks = allNotes.filter { it.at != null }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Marks", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 78.dp, end = 40.dp)) {
+                                item(key = "add-mark") {
+                                    val now = remember(markSaved) { positionMs() }
+                                    MorePanelNote(
+                                        head = markSaved ?: "Add a mark at ${clockText(now / 1000.0)}",
+                                        body = if (markSaved != null) "Only you see it unless you share it" else "Saves this moment, just for you",
+                                        accent = true,
+                                        onClick = {
+                                            val at = positionMs() / 1000.0
+                                            panelScope.launch {
+                                                if (api.addMark(item.itemType, item.itemId, at) is MusicApiResult.Success) {
+                                                    markSaved = "Marked ${clockText(at)}"
+                                                    (api.fetchNotes(item.itemType, item.itemId) as? MusicApiResult.Success)?.let { notes = it.data }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                itemsIndexed(marks, key = { _, n -> n.id }) { _, n ->
+                                    MorePanelNote(
+                                        head = clockText(n.at ?: 0.0) + (n.profile?.name?.let { "  ·  $it" } ?: ""),
+                                        body = n.body.ifBlank { "Jump to this moment" },
+                                        onClick = {
+                                            onSeek(((n.at ?: 0.0) * 1000).toLong())
+                                            onClose()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                val comments = allNotes.filter { it.at == null }
+                if (comments.isNotEmpty()) {
+                    item(key = "comments") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Notes", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
+                            Text("Comments", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
                             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 78.dp, end = 40.dp)) {
-                                    itemsIndexed(d.notes.take(20), key = { _, n -> n.id }) { _, n -> MorePanelNote(n.body) }
+                                    itemsIndexed(comments.take(30), key = { _, n -> n.id }) { _, n ->
+                                        MorePanelNote(head = n.profile?.name ?: "Someone", body = n.body)
+                                    }
                                 }
                             }
                         }
@@ -357,22 +407,31 @@ private fun MorePanelEpisodes(
     }
 }
 
-/** a note left on the title (Notes on its page), as a card */
+/** a comment or a mark, as a card */
 @Composable
-private fun MorePanelNote(body: String) {
+private fun MorePanelNote(head: String, body: String, accent: Boolean = false, onClick: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .width(300.dp)
             .height(110.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.07f))
+            .background(
+                when {
+                    accent && !focused -> SoulSyncColors.Accent.copy(alpha = 0.22f)
+                    focused -> Color.White.copy(alpha = 0.16f)
+                    else -> Color.White.copy(alpha = 0.07f)
+                },
+            )
             .border(if (focused) 2.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
-            .clickable { }
+            .clickable(onClick = onClick)
             .padding(12.dp),
     ) {
-        Text(body, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(head, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(body, color = Color.White.copy(alpha = 0.82f), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -478,4 +537,13 @@ private suspend fun loadMorePanel(api: PlayerApiClient, item: ActivePlayable): M
         }
         else -> null
     }
+}
+
+/** 1:02:03 or 12:34 */
+private fun clockText(seconds: Double): String {
+    val t = seconds.toLong().coerceAtLeast(0)
+    val h = t / 3600
+    val m = (t % 3600) / 60
+    val sec = t % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
