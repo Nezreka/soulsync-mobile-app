@@ -2,6 +2,7 @@ package net.ssync.app.player
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,6 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -130,6 +134,7 @@ internal fun WhoIsWatching(
             .background(Color(0xFF07080D)),
         contentAlignment = Alignment.Center,
     ) {
+        PickerBackdrop(api)
         val list = profiles
         val who = asking
         when {
@@ -150,7 +155,10 @@ internal fun WhoIsWatching(
                 pin = pin,
                 busy = busy,
                 error = error,
-                onDigit = { d -> if (pin.length < 8) pin += d },
+                onDigit = { d ->
+                    error = null
+                    if (pin.length < 8) pin += d
+                },
                 onDelete = { pin = pin.dropLast(1) },
                 onSubmit = { if (pin.isNotEmpty()) signIn(who, pin) },
                 onBack = {
@@ -160,15 +168,30 @@ internal fun WhoIsWatching(
             )
             else -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(34.dp),
+                verticalArrangement = Arrangement.spacedBy(44.dp),
             ) {
-                Text("Who's watching?", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                val titleAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(520), label = "pickerTitle")
+                val titleLift by animateFloatAsState(if (shown) 0f else 18f, tween(520), label = "pickerTitleLift")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = titleAlpha
+                        translationY = titleLift
+                    },
+                ) {
+                    Text("Who's watching?", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
+                    Text("Pick your profile", color = Color.White.copy(alpha = 0.55f), fontSize = 15.sp)
+                }
                 val first = remember { FocusRequester() }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                    items(list, key = { it.id }) { p ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(34.dp)) {
+                    itemsIndexed(list, key = { _, it -> it.id }) { i, p ->
                         ProfileTile(
                             profile = p,
                             api = api,
+                            index = i,
                             modifier = if (p == (list.firstOrNull { it.active } ?: list.first())) {
                                 Modifier.focusRequester(first)
                             } else {
@@ -192,17 +215,28 @@ internal fun WhoIsWatching(
 private fun ProfileTile(
     profile: DeviceProfileInfo,
     api: PlayerApiClient,
+    index: Int = 0,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(150), label = "profileTileScale")
+    // in one after another, a beat apart
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(120L + index * 70L)
+        shown = true
+    }
+    val enter by animateFloatAsState(if (shown) 1f else 0f, tween(460), label = "tileEnter")
+    val scale by animateFloatAsState(if (focused) 1.12f else 1f, tween(220), label = "profileTileScale")
+    val ring by animateFloatAsState(if (focused) 1f else 0f, tween(220), label = "profileTileRing")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier
-            .width(180.dp)
+            .width(190.dp)
             .graphicsLayer {
+                alpha = enter * (0.62f + 0.38f * maxOf(ring, 0f))
+                translationY = (1f - enter) * 40f
                 scaleX = scale
                 scaleY = scale
             }
@@ -213,33 +247,122 @@ private fun ProfileTile(
                 onClick = onClick,
             ),
     ) {
-        Box(
-            modifier = Modifier
-                .size(112.dp)
-                .clip(CircleShape)
-                .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, CircleShape)
-                .padding(if (focused) 4.dp else 0.dp),
-        ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(164.dp)) {
+            // a soft glow and a bright ring behind the focused one
+            Box(
+                Modifier
+                    .size(164.dp)
+                    .graphicsLayer { alpha = ring }
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(SoulSyncColors.AccentLight.copy(alpha = 0.55f), Color.Transparent),
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .size(146.dp)
+                    .graphicsLayer { alpha = ring }
+                    .clip(CircleShape)
+                    .background(Brush.sweepGradient(listOf(SoulSyncColors.AccentLight, Color.White, SoulSyncColors.Accent, SoulSyncColors.AccentLight))),
+            )
             ProfileAvatarCircle(
                 avatarUrl = api.artwork.resolve(profile.avatarUrl) ?: api.artwork.profileAvatar(profile.id.toString()),
                 name = profile.name,
-                size = 104.dp,
-                fontSize = 38.sp,
+                size = 138.dp,
+                fontSize = 50.sp,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 profile.name,
-                color = if (focused) Color.White else Color.White.copy(alpha = 0.72f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (profile.needs != null || profile.isAdmin) {
-                Icon(Icons.Default.Lock, contentDescription = if (profile.needs == "password") "Password" else "PIN", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(13.dp))
+                Icon(Icons.Default.Lock, contentDescription = if (profile.needs == "password") "Password" else "PIN", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
             }
         }
+        if (profile.active) {
+            Text("Last here", color = SoulSyncColors.AccentLight.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * behind the picker: your library's backdrops, slow and soft, one fading into
+ * the next. family-rated only (anyone can be standing at this screen); a small
+ * picture stretched makes the blur, which an older tv's renderer can't do.
+ */
+@Composable
+private fun PickerBackdrop(api: PlayerApiClient) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val imageLoader = LocalSoulSyncImageLoader.current
+    var urls by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(api) {
+        val family = setOf("G", "PG", "TV-G", "TV-Y", "TV-Y7", "TV-PG")
+        fun pick(c: net.ssync.player.VideoCatalog): List<String> =
+            c.movies.filter { it.hasBackdrop && it.contentRating in family }.shuffled().take(8)
+                .map { api.artwork.movieBackdrop(it.id, width = 300) }
+        val warm = HomeWarmCache.catalog.takeIf { it.movies.isNotEmpty() }
+        urls = warm?.let(::pick).orEmpty()
+        if (urls.isEmpty()) {
+            (api.fetchVideoCatalog() as? MusicApiResult.Success)?.data?.let { urls = pick(it) }
+        }
+    }
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(urls) {
+        while (urls.size > 1) {
+            delay(9_000L)
+            index = (index + 1) % urls.size
+        }
+    }
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "pickerDrift")
+    val zoom by drift.animateFloat(
+        initialValue = 1.08f,
+        targetValue = 1.18f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(18_000), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "pickerZoom",
+    )
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.Crossfade(targetState = urls.getOrNull(index), animationSpec = tween(1600), label = "pickerBackdrop") { url ->
+            if (url != null) {
+                coil.compose.AsyncImage(
+                    model = coil.request.ImageRequest.Builder(context).data(url).size(300, 170).build(),
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            alpha = 0.55f
+                        },
+                )
+            }
+        }
+        // darker toward the edges and the bottom, so the faces read first
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0x8807080D), Color(0xF207080D)),
+                        radius = 1900f,
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0x6607080D), Color.Transparent, Color(0xCC07080D)))),
+        )
     }
 }
 
@@ -258,9 +381,11 @@ private fun PinPad(
 ) {
     androidx.activity.compose.BackHandler(onBack = onBack)
     val firstKey = remember { FocusRequester() }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+    // side by side on a tv (who and the slots, then the keys): stacked, the
+    // last row of keys ran off the bottom of the screen
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(110.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.onPreviewKeyEvent { ev ->
             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             // the remote's number keys (and a keyboard's numpad). Key.keyCode is
@@ -278,32 +403,74 @@ private fun PinPad(
             }
         },
     ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         ProfileAvatarCircle(
             avatarUrl = api.artwork.resolve(profile.avatarUrl) ?: api.artwork.profileAvatar(profile.id.toString()),
             name = profile.name,
-            size = 76.dp,
-            fontSize = 28.sp,
+            size = 150.dp,
+            fontSize = 54.sp,
         )
-        Text("Enter ${profile.name}'s PIN", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(18.dp)) {
-            repeat(maxOf(4, pin.length)) { i ->
-                Box(
-                    Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(if (i < pin.length) Color.White else Color.White.copy(alpha = 0.18f)),
-                )
+        Text("Enter ${profile.name}'s PIN", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        // a wrong PIN shakes the slots, the way a phone's lock screen does
+        val shake = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(error) {
+            if (error != null) {
+                for (x in listOf(22f, -18f, 14f, -10f, 6f, 0f)) shake.animateTo(x, tween(55))
             }
         }
-        Text(error ?: " ", color = Color(0xFFFCA5A5), fontSize = 13.sp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.graphicsLayer { translationX = shake.value },
+        ) {
+            repeat(maxOf(4, pin.length)) { i ->
+                val filled = i < pin.length
+                val pop by animateFloatAsState(if (filled) 1f else 0f, tween(160), label = "pinSlot$i")
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 54.dp, height = 62.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(
+                            1.5.dp,
+                            when {
+                                error != null -> Color(0xFFFCA5A5)
+                                i == pin.length -> Color.White.copy(alpha = 0.8f)
+                                else -> Color.White.copy(alpha = 0.18f)
+                            },
+                            RoundedCornerShape(14.dp),
+                        ),
+                ) {
+                    Box(
+                        Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                scaleX = pop
+                                scaleY = pop
+                                alpha = pop
+                            }
+                            .clip(CircleShape)
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+        Text(error ?: " ", color = Color(0xFFFCA5A5), fontSize = 14.sp)
+        Text("Back to go to profiles", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+        }
         val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("del", "0", "ok"))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             rows.forEachIndexed { r, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     row.forEachIndexed { c, k ->
                         PadKey(
                             label = k,
-                            enabled = !busy,
+                            // never switched off while the PIN is checked: a disabled key
+                            // drops the focus, and the remote had nothing to press after
+                            enabled = true,
                             modifier = if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier,
                             onClick = {
                                 when (k) {
@@ -317,8 +484,6 @@ private fun PinPad(
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text("Back to profiles", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
     }
     LaunchedEffect(profile.id) {
         delay(80L)
@@ -332,15 +497,21 @@ private fun PadKey(label: String, enabled: Boolean, modifier: Modifier = Modifie
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(width = 76.dp, height = 52.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(68.dp)
+            .graphicsLayer {
+                val k = if (focused) 1.08f else 1f
+                scaleX = k
+                scaleY = k
+            }
+            .clip(CircleShape)
             .background(
                 when {
                     focused -> Color.White
-                    label == "ok" -> SoulSyncColors.Accent.copy(alpha = 0.55f)
-                    else -> Color.White.copy(alpha = 0.08f)
+                    label == "ok" -> SoulSyncColors.Accent.copy(alpha = 0.7f)
+                    else -> Color.White.copy(alpha = 0.09f)
                 },
             )
+            .border(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.12f), CircleShape)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 enabled = enabled,
@@ -353,7 +524,7 @@ private fun PadKey(label: String, enabled: Boolean, modifier: Modifier = Modifie
         when (label) {
             "del" -> Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete", tint = color, modifier = Modifier.size(20.dp))
             "ok" -> Text("OK", color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            else -> Text(label, color = color, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            else -> Text(label, color = color, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
