@@ -354,6 +354,41 @@ data class MovieDetail(
     val cast: List<CastMember> = emptyList(),
     val crew: List<CrewMember> = emptyList(),
     val watched: Boolean? = null,
+    /** outside scores the server keeps (omdb): shown beside tmdb's on the detail page */
+    @SerialName("imdb_rating")
+    val imdbRating: Double? = null,
+    @SerialName("rt_rating")
+    @Serializable(with = LenientIntSerializer::class)
+    val rtRating: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val metacritic: Int? = null,
+    /** every copy of the film, best first: the detail page's quality chips and file info */
+    val files: List<DetailMediaFile> = emptyList(),
+    @SerialName("subtitle_langs")
+    val subtitleLangs: List<String> = emptyList(),
+)
+
+/** one file of a movie (database/video_database.py movie_detail "files") */
+@Serializable
+data class DetailMediaFile(
+    @Serializable(with = LenientStringSerializer::class)
+    val resolution: String? = null,
+    @SerialName("video_codec")
+    val videoCodec: String? = null,
+    @SerialName("audio_codec")
+    val audioCodec: String? = null,
+    @SerialName("audio_channels")
+    @Serializable(with = LenientIntSerializer::class)
+    val audioChannels: Int? = null,
+    @SerialName("dynamic_range")
+    val dynamicRange: String? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val atmos: Int? = null,
+    @SerialName("audio_languages")
+    val audioLanguages: String? = null,
+    @SerialName("size_bytes")
+    @Serializable(with = LenientLongSerializer::class)
+    val sizeBytes: Long? = null,
 )
 
 @Serializable
@@ -416,6 +451,14 @@ data class ShowDetail(
      *  the part-watched one to resume, else the one after the last watched */
     @SerialName("next_up")
     val nextUp: ShowNextUp? = null,
+    /** outside scores the server keeps (omdb): shown beside tmdb's on the detail page */
+    @SerialName("imdb_rating")
+    val imdbRating: Double? = null,
+    @SerialName("rt_rating")
+    @Serializable(with = LenientIntSerializer::class)
+    val rtRating: Int? = null,
+    @Serializable(with = LenientIntSerializer::class)
+    val metacritic: Int? = null,
 )
 
 @Serializable
@@ -1686,6 +1729,23 @@ data class HomeLayoutResponse(
 // ── Extras, Person, Notes & Discover Playlists ───────────────────────────────
 
 @Serializable
+data class TitleVideo(
+    val key: String,
+    val name: String? = null,
+    val type: String? = null,
+)
+
+@Serializable
+data class TitleReview(
+    val author: String = "Anonymous",
+    val content: String = "",
+    @Serializable(with = LenientDoubleSerializer::class)
+    val rating: Double? = null,
+    val created: String? = null,
+    val avatar: String? = null,
+)
+
+@Serializable
 data class TrailerInfo(
     val key: String,
     val name: String? = null,
@@ -1730,6 +1790,11 @@ data class FranchiseCollection(
 @Serializable
 data class TitleExtras(
     val trailer: TrailerInfo? = null,
+    /** every tmdb video, trailers first: the detail page's Trailers & Extras row */
+    val videos: List<TitleVideo> = emptyList(),
+    /** tmdb reviews, newest first; [review] is the older single-review field */
+    val reviews: List<TitleReview> = emptyList(),
+    val review: TitleReview? = null,
     val keywords: List<String> = emptyList(),
     val recommendations: List<ExtraTitle> = emptyList(),
     val similar: List<ExtraTitle> = emptyList(),

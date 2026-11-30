@@ -86,6 +86,16 @@ data class MediaContextItem(
     // where a download sits on the Downloads screen when it isn't the usual show or album
     val groupType: String = "",
     val groupId: String = "",
+    // a detail page's own rows, listed first (watch trailer, watch party, mark watched...)
+    val extraActions: List<ContextExtraAction> = emptyList(),
+)
+
+/** one row a page adds to its ⋯ menu; the menu closes before [onClick] runs */
+data class ContextExtraAction(
+    val icon: ImageVector,
+    val label: String,
+    val detail: String? = null,
+    val onClick: () -> Unit,
 )
 
 private val PLAIN_REPORT_TYPES = setOf("track", "episode", "movie", "audiobook", "podcast_episode", "youtube")
@@ -227,6 +237,19 @@ fun MediaContextMenuSheet(
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Spacer(modifier = Modifier.height(4.dp))
+
+            // the page's own rows
+            item.extraActions.forEach { a ->
+                ContextMenuRow(
+                    icon = a.icon,
+                    label = a.label,
+                    detail = a.detail,
+                    onClick = {
+                        onDismiss()
+                        a.onClick()
+                    },
+                )
+            }
 
             // 0. Request (for missing / unowned items only — never Play or Download!)
             if (!item.owned && item.onRequest != null) {
@@ -576,6 +599,8 @@ private fun ContextMenuRow(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White.copy(alpha = 0.9f),
+    /** a value on the right, Plex's way ("English (AAC 5.1)", "Off") */
+    detail: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -599,6 +624,16 @@ private fun ContextMenuRow(
             color = tint,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
         )
+        if (!detail.isNullOrBlank()) {
+            Text(
+                text = detail,
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

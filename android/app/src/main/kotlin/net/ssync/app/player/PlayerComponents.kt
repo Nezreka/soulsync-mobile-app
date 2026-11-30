@@ -63,6 +63,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -843,6 +845,14 @@ fun AdaptiveTvSheet(
     if (isTv) {
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
+        // the panel opens with its first row focused (Plex's way); a panel that
+        // focuses something itself keeps its choice
+        val panelFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        var panelHasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(260L)
+            if (!panelHasFocus) runCatching { panelFocus.requestFocus() }
+        }
         Dialog(
             onDismissRequest = onDismissRequest,
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -867,6 +877,9 @@ fun AdaptiveTvSheet(
                 ) {
                     Column(
                         modifier = Modifier
+                            .focusRequester(panelFocus)
+                            .onFocusChanged { panelHasFocus = it.hasFocus }
+                            .focusGroup()
                             .width(panelWidth)
                             .fillMaxSize()
                             .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))

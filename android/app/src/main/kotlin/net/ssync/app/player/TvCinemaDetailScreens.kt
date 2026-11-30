@@ -100,6 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.CastMember
+import net.ssync.player.DetailPresentation
 import net.ssync.player.CrewMember
 import net.ssync.player.DetailEpisode
 import net.ssync.player.DetailSeason
@@ -140,7 +141,8 @@ internal fun TvCinemaMovieDetail(
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
     val density = LocalDensity.current
-    val trailerAction = rememberTrailerAction(extras?.trailer?.key)
+    val trailerAction = rememberTrailerAction(extras?.trailer?.key, movie.title)
+    val playVideoKey = rememberVideoKeyLauncher()
 
     val posterUrl = api.artwork.moviePoster(movie.id, width = 600)
     val backdropUrl = if (movie.hasBackdrop) api.artwork.movieBackdrop(movie.id, width = 1920) else posterUrl
@@ -191,10 +193,9 @@ internal fun TvCinemaMovieDetail(
     )
 
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(movie.id) {
-        delay(80L)
-        runCatching { playFocus.requestFocus() }
-    }
+    var heroButtonFocused by remember(movie.id) { mutableStateOf(false) }
+    var userActed by remember(movie.id) { mutableStateOf(false) }
+    FocusOnOpen(movie.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed })
 
     val directors = remember(movie.crew) { movie.crew.filter { it.job.equals("Director", ignoreCase = true) } }
     val writers = remember(movie.crew) {
@@ -204,6 +205,17 @@ internal fun TvCinemaMovieDetail(
                 it.job.equals("Story", ignoreCase = true)
         }.distinctBy { it.name }.take(3)
     }
+    // Plex's "Cast & Crew": the actors, then who directed and wrote it
+    val castAndCrew = remember(movie.cast, directors, writers) {
+        val crew = (directors + writers).distinctBy { it.name }
+            .filter { c -> movie.cast.none { it.name == c.name } }
+            .map { CastMember(name = it.name, character = it.job, photo = it.photo, tmdbId = it.tmdbId) }
+        movie.cast.take(18) + crew
+    }
+    val mediaChips = remember(movie.files, movie.subtitleLangs) {
+        DetailPresentation.mediaChips(movie.files, movie.subtitleLangs)
+    }
+    val reviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
 
     val rowBringIntoView = remember(density) {
         val pillClearancePx = with(density) { 78.dp.toPx() }
@@ -220,33 +232,25 @@ internal fun TvCinemaMovieDetail(
         }
     }
 
-    val verticalBringIntoView = remember(density) {
-        val topPad = with(density) { 24.dp.toPx() }
-        val bottomPad = with(density) { 32.dp.toPx() }
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                if (containerSize <= 0f) return 0f
-                return when {
-                    offset < topPad -> offset - topPad
-                    offset + size > containerSize - bottomPad -> (offset + size) - (containerSize - bottomPad)
-                    else -> 0f
-                }
-            }
-        }
-    }
-
     val similarList = remember(extras) {
         val recs = extras?.recommendations.orEmpty()
         val sims = extras?.similar.orEmpty()
         (recs + sims).distinctBy { it.tmdbId }.take(18)
     }
 
+    var textPanel by remember(movie.id) { mutableStateOf<Triple<String, String?, String>?>(null) }
+    textPanel?.let { (t, sub, body) -> TvTextPanel(title = t, subtitle = sub, body = body, onDismiss = { textPanel = null }) }
+
+    val listState = rememberLazyListState()
+    val backdropAlpha = rememberBackdropAlpha(listState)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) userActed = true; false }
             .background(animatedAmbient),
     ) {
-        // Feathered full-bleed backdrop anchored top-right
+        // the backdrop sits behind the hero and fades as the page scrolls past it
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(backdropUrl)
@@ -261,7 +265,8 @@ internal fun TvCinemaMovieDetail(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .fillMaxWidth(0.78f)
-                .fillMaxHeight(0.76f),
+                .fillMaxHeight(0.80f)
+                .graphicsLayer { alpha = backdropAlpha },
         )
         Box(
             modifier = Modifier
@@ -269,8 +274,8 @@ internal fun TvCinemaMovieDetail(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to animatedAmbient,
-                        0.38f to animatedAmbient.copy(alpha = 0.94f),
-                        0.60f to animatedAmbient.copy(alpha = 0.45f),
+                        0.34f to animatedAmbient.copy(alpha = 0.92f),
+                        0.58f to animatedAmbient.copy(alpha = 0.40f),
                         0.82f to Color.Transparent,
                         1.0f to Color.Transparent,
                     ),
@@ -282,381 +287,281 @@ internal fun TvCinemaMovieDetail(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Black.copy(alpha = 0.18f),
-                        0.45f to Color.Transparent,
-                        0.68f to animatedAmbient.copy(alpha = 0.92f),
-                        0.80f to animatedAmbient,
-                        1.0f to Color.Black.copy(alpha = 0.28f),
+                        0.42f to Color.Transparent,
+                        0.72f to animatedAmbient.copy(alpha = 0.92f),
+                        0.84f to animatedAmbient,
+                        1.0f to Color.Black.copy(alpha = 0.30f),
                     ),
                 ),
         )
 
-        val listState = rememberLazyListState()
-        var heroHasFocus by remember { mutableStateOf(false) }
-        var heroFocusTick by remember { mutableIntStateOf(0) }
-        LaunchedEffect(heroFocusTick) {
-            if (heroFocusTick > 0) {
-                delay(60L)
-                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                    listState.animateScrollToItem(0, 0)
-                }
-                delay(140L)
-                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                    listState.animateScrollToItem(0, 0)
-                }
-            }
-        }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides verticalBringIntoView) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides TvNoAutoScroll) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(top = 28.dp, bottom = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
-            // 1. Theatrical Hero Stage
+            var sectionIndex = 0
+
+            // 1. the hero: title, facts, scores, synopsis, buttons, the file
             item(key = "hero") {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged {
-                            heroHasFocus = it.hasFocus
-                            if (it.hasFocus) heroFocusTick++
-                        }
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                                heroFocusTick++
-                            }
-                            false
-                        }
-                        .padding(start = 78.dp, end = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(32.dp),
-                    verticalAlignment = Alignment.Bottom,
+                        .tvSnapOnFocus(listState, 0, TvSnap.PAGE_TOP)
+                        .padding(start = TvDetailGutter, end = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (!logoUrl.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(logoUrl)
-                                    .size(960)
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(true)
-                                    .build(),
-                                imageLoader = imageLoader,
-                                contentDescription = movie.title,
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.BottomStart,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.78f)
-                                    .height(74.dp),
-                                error = {
-                                    Text(
-                                        text = movie.title,
-                                        color = Color.White,
-                                        fontSize = 28.sp,
-                                        lineHeight = 40.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.7).sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        } else {
-                            Text(
-                                text = movie.title,
-                                color = Color.White,
-                                fontSize = 28.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.7).sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (!movie.tagline.isNullOrBlank()) {
-                            Text(
-                                text = "“${movie.tagline}”",
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 15.sp,
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        // Rich metadata strip
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val meta = listOfNotNull(
-                                movie.year?.toString(),
-                                fmtDetailRuntime(movie.runtimeMinutes),
-                                movie.studio?.takeIf { it.isNotBlank() },
-                            ).joinToString("  ·  ")
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            if (movie.rating != null && movie.rating!! > 0.0) {
-                                Text(
-                                    text = "★ ${"%.1f".format(movie.rating)}",
-                                    color = Color(0xFFFBBF24),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            if (!movie.contentRating.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                ) {
-                                    Text(
-                                        text = movie.contentRating!!,
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                            if (movie.watched == true) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF22C55E).copy(alpha = 0.22f))
-                                        .border(1.dp, Color(0xFF22C55E).copy(alpha = 0.55f), CircleShape)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                ) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(12.dp))
-                                    Text("Watched", color = Color(0xFF86EFAC), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        // Clickable Genre pills -> instant search
-                        if (movie.genres.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                movie.genres.take(5).forEach { g ->
-                                    TvClickableTagChip(
-                                        label = g,
-                                        onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!movie.overview.isNullOrBlank()) {
-                            Text(
-                                text = movie.overview!!,
-                                color = Color.White.copy(alpha = 0.88f),
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        // Key credits line
-                        val creditParts = buildList {
-                            if (directors.isNotEmpty()) add("Directed by ${directors.joinToString(", ") { it.name }}")
-                            if (writers.isNotEmpty()) add("Written by ${writers.joinToString(", ") { it.name }}")
-                        }
-                        if (creditParts.isNotEmpty()) {
-                            Text(
-                                text = creditParts.joinToString("   ·   "),
-                                color = Color.White.copy(alpha = 0.62f),
-                                fontSize = 12.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Native Color-Shift Action Bar (Zero Double Borders!)
-                        val movieScope = rememberCoroutineScope()
-                        var movieWatched by remember(movie.id, movie.watched) { mutableStateOf(movie.watched == true) }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TvDetailActionButton(
-                                label = "Play Film",
-                                icon = Icons.Default.PlayArrow,
-                                primary = true,
-                                modifier = Modifier.focusRequester(playFocus),
-                                onClick = onPlay,
-                            )
-                            TvDetailActionButton(
-                                label = if (inWatchlist) "In Watchlist" else "Watchlist",
-                                icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
-                                active = inWatchlist,
-                                onClick = onToggleWatchlist,
-                            )
-                            TvDetailActionButton(
-                                label = if (movieWatched) "Watched" else "Mark Watched",
-                                icon = if (movieWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
-                                active = movieWatched,
-                                onClick = {
-                                    val next = !movieWatched
-                                    movieWatched = next
-                                    movieScope.launch {
-                                        api.markWatched("movie", movie.id.toString(), watched = next)
-                                    }
-                                },
-                            )
-                            trailerAction?.let { play ->
-                                TvDetailActionButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
-                            }
-                            TvDetailActionButton(
-                                label = "Watch Party",
-                                icon = Icons.Default.Group,
-                                onClick = onStartWatchParty,
-                            )
-                            // send to a phone, info and report live behind one ⋯
-                            val openContext = LocalMediaContextMenu.current
-                            TvDetailIconAction(
-                                icon = Icons.Default.MoreHoriz,
-                                contentDescription = "More actions",
-                                onClick = {
-                                    openContext(
-                                        MediaContextItem(
-                                            itemType = "movie",
-                                            itemId = movie.id.toString(),
-                                            title = movie.title,
-                                            subtitle = movie.year?.toString() ?: "",
-                                            artworkUrl = posterUrl,
-                                            isVideo = true,
-                                            actionsOnly = true,
-                                            onReport = onReportIssue,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
+                    Spacer(Modifier.height(18.dp))
+                    if (!logoUrl.isNullOrBlank()) {
+                        SubcomposeAsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(logoUrl)
+                                .size(960)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build(),
+                            imageLoader = imageLoader,
+                            contentDescription = movie.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.BottomStart,
+                            modifier = Modifier
+                                .fillMaxWidth(0.42f)
+                                .height(84.dp),
+                            error = { TvHeroTitleText(movie.title) },
+                        )
+                    } else {
+                        TvHeroTitleText(movie.title)
                     }
 
-                    // Framed Key Art Poster Showcase on the right (clears top-right clock cleanly)
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 36.dp)
-                            .width(126.dp)
-                            .height(189.dp)
-                            .shadow(22.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    // 1999 · 2h 16m · Action, Science Fiction  [R]  ✓ Watched
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val meta = listOfNotNull(
+                            movie.year?.toString(),
+                            fmtDetailRuntime(movie.runtimeMinutes),
+                            movie.genres.take(3).joinToString(", ").takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, color = Color.White.copy(alpha = 0.88f), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        movie.contentRating?.takeIf { it.isNotBlank() }?.let { TvRatingBox(it) }
+                        if (movie.watched == true) TvWatchedTag()
+                    }
+
+                    TvScoresRow(imdb = movie.imdbRating, rt = movie.rtRating, metacritic = movie.metacritic, tmdb = movie.rating)
+
+                    if (!movie.overview.isNullOrBlank()) {
+                        TvFocusableSynopsis(
+                            text = movie.overview!!,
+                            modifier = Modifier.fillMaxWidth(0.56f),
+                            downTo = playFocus,
+                            onOpen = {
+                                textPanel = Triple(
+                                    movie.title,
+                                    listOfNotNull(movie.year?.toString(), movie.tagline?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                                    movie.overview!!,
+                                )
+                            },
+                        )
+                    }
+
+                    val creditParts = buildList {
+                        if (directors.isNotEmpty()) add("Directed by ${directors.joinToString(", ") { it.name }}")
+                        if (writers.isNotEmpty()) add("Written by ${writers.joinToString(", ") { it.name }}")
+                    }
+                    if (creditParts.isNotEmpty()) {
+                        Text(
+                            text = creditParts.joinToString("   ·   "),
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(0.62f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    val movieScope = rememberCoroutineScope()
+                    var movieWatched by remember(movie.id, movie.watched) { mutableStateOf(movie.watched == true) }
+                    val toggleWatched: () -> Unit = {
+                        val next = !movieWatched
+                        movieWatched = next
+                        movieScope.launch { api.markWatched("movie", movie.id.toString(), watched = next) }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SoulSyncArtwork(
-                            url = posterUrl,
-                            contentDescription = movie.title,
-                            fallbackIcon = Icons.Default.Movie,
-                            maxPx = 600,
-                            modifier = Modifier.fillMaxSize(),
+                        TvHeroButton(
+                            label = "Play",
+                            icon = Icons.Default.PlayArrow,
+                            primary = true,
+                            modifier = Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
+                            onClick = onPlay,
+                        )
+                        trailerAction?.let { play ->
+                            TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
+                        }
+                        TvHeroButton(
+                            label = if (inWatchlist) "In Watchlist" else "Watchlist",
+                            icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                            active = inWatchlist,
+                            onClick = onToggleWatchlist,
+                        )
+                        TvHeroButton(
+                            label = if (movieWatched) "Watched" else "Mark watched",
+                            icon = if (movieWatched) Icons.Default.CheckCircle else Icons.Default.Check,
+                            active = movieWatched,
+                            onClick = toggleWatched,
+                        )
+                        // the rest live behind one ⋯, in the side panel
+                        val openContext = LocalMediaContextMenu.current
+                        TvHeroButton(
+                            label = "More",
+                            icon = Icons.Default.MoreHoriz,
+                            onClick = {
+                                openContext(
+                                    MediaContextItem(
+                                        itemType = "movie",
+                                        itemId = movie.id.toString(),
+                                        title = movie.title,
+                                        subtitle = movie.year?.toString() ?: "",
+                                        artworkUrl = posterUrl,
+                                        isVideo = true,
+                                        actionsOnly = true,
+                                        onReport = onReportIssue,
+                                        extraActions = buildList {
+                                            trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
+                                            add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
+                                            add(
+                                                ContextExtraAction(
+                                                    if (movieWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
+                                                    if (movieWatched) "Mark as unwatched" else "Mark as watched",
+                                                    onClick = toggleWatched,
+                                                ),
+                                            )
+                                        },
+                                    ),
+                                )
+                            },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TvMediaChips(mediaChips)
+                    }
+                }
+            }
+            sectionIndex++
+
+            // 2. Cast & Crew
+            if (castAndCrew.isNotEmpty()) {
+                val idx = sectionIndex++
+                item(key = "cast") {
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailCastShelf(
+                            title = "Cast & Crew",
+                            cast = castAndCrew,
+                            api = api,
+                            rowBringIntoView = rowBringIntoView,
+                            onPersonClick = { p ->
+                                p.tmdbId?.let { onNavigate(PlayerDestination.PersonDetail(it, p.name)) }
+                            },
                         )
                     }
                 }
             }
 
-            // 2. Cast & Crew Showcase
-            if (movie.cast.isNotEmpty()) {
-                item(key = "cast") {
-                    TvDetailCastShelf(
-                        title = "Cast & Characters",
-                        cast = movie.cast.take(18),
-                        api = api,
-                        rowBringIntoView = rowBringIntoView,
-                        onPersonClick = { p ->
-                            p.tmdbId?.let { onNavigate(PlayerDestination.PersonDetail(it, p.name)) }
-                        },
-                    )
+            // 3. Ratings & Reviews
+            if (reviews.isNotEmpty()) {
+                val idx = sectionIndex++
+                item(key = "reviews") {
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvReviewsShelf(reviews = reviews, rowBringIntoView = rowBringIntoView) { r ->
+                            textPanel = Triple(
+                                r.author,
+                                listOfNotNull(
+                                    DetailPresentation.prettyDate(r.created),
+                                    DetailPresentation.reviewStars(r.rating)?.let { "★ $it" },
+                                ).joinToString("  ·  "),
+                                r.content.trim(),
+                            )
+                        }
+                    }
                 }
             }
 
-            // 3. About This Film — Rich Data Bento Grid
-            item(key = "facts") {
-                val facts = buildList {
-                    movie.studio?.takeIf { it.isNotBlank() }?.let { add("Studio" to it) }
-                    movie.year?.let { add("Release Year" to it.toString()) }
-                    fmtDetailRuntime(movie.runtimeMinutes)?.let { add("Runtime" to it) }
-                    movie.contentRating?.takeIf { it.isNotBlank() }?.let { add("Rated" to it) }
-                    movie.rating?.takeIf { it > 0.0 }?.let { add("TMDB Score" to "★ ${"%.1f".format(it)} / 10") }
-                    extras?.collection?.name?.takeIf { it.isNotBlank() }?.let { add("Franchise" to it) }
-                    if (directors.isNotEmpty()) add("Director" to directors.joinToString(", ") { it.name })
-                }
-                if (facts.isNotEmpty()) {
-                    TvDetailFactsBento(
-                        title = "About This Film",
-                        facts = facts,
-                        keywords = extras?.keywords.orEmpty().take(10),
-                        onKeywordClick = { kw -> onNavigate(PlayerDestination.SearchQuery(kw)) },
-                    )
+            // 4. Trailers & Extras
+            if (extras?.videos.orEmpty().isNotEmpty()) {
+                val idx = sectionIndex++
+                item(key = "extras") {
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvExtrasShelf(videos = extras!!.videos, rowBringIntoView = rowBringIntoView) { v ->
+                            playVideoKey(v.key, v.name ?: movie.title)
+                        }
+                    }
                 }
             }
 
-            // 3b. Library-Only Discovery Rails ("More by Director", "More with Actor", "More from Studio")
+            // 5. what you own around it: the collection, more by the director, more with the leads
             val ownedDiscoveryRails = discoveryRails.mapNotNull { rail ->
                 val ownedOnly = rail.items.filter { it.libraryId != null }
                 if (ownedOnly.size >= 2) rail.copy(items = ownedOnly) else null
             }
             ownedDiscoveryRails.forEach { rail ->
+                val idx = sectionIndex++
                 item(key = "disc-${rail.key}") {
-                    TvDetailOwnedDiscoveryShelf(
-                        rail = rail,
-                        rowBringIntoView = rowBringIntoView,
-                        onOpenItem = { item ->
-                            val libId = item.libraryId ?: return@TvDetailOwnedDiscoveryShelf
-                            if (item.kind == "movie") onNavigate(PlayerDestination.MovieDetail(libId))
-                            else onNavigate(PlayerDestination.ShowDetail(libId))
-                        },
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailOwnedDiscoveryShelf(
+                            rail = rail,
+                            rowBringIntoView = rowBringIntoView,
+                            onOpenItem = { item ->
+                                val libId = item.libraryId ?: return@TvDetailOwnedDiscoveryShelf
+                                if (item.kind == "movie") onNavigate(PlayerDestination.MovieDetail(libId))
+                                else onNavigate(PlayerDestination.ShowDetail(libId))
+                            },
+                        )
+                    }
                 }
             }
 
-            // 4. Franchise Collection Rail (if part of a TMDB franchise)
+            // 6. the whole franchise, the films you don't have too (owned ones open, the rest request)
             val franchise = extras?.collection
             if (franchise != null && franchise.items.size > 1) {
+                val idx = sectionIndex++
                 item(key = "franchise") {
-                    TvDetailExtraTitlesShelf(
-                        title = franchise.name ?: "Franchise Collection",
-                        subtitle = "${franchise.items.size} films in franchise",
-                        items = franchise.items,
-                        kind = "movie",
-                        api = api,
-                        rowBringIntoView = rowBringIntoView,
-                        onOpenOwned = { id -> onNavigate(PlayerDestination.MovieDetail(id)) },
-                        onRequestUnowned = onRequestUnowned,
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailExtraTitlesShelf(
+                            title = franchise.name ?: "Franchise Collection",
+                            subtitle = "${franchise.items.size} films in franchise",
+                            items = franchise.items,
+                            kind = "movie",
+                            api = api,
+                            rowBringIntoView = rowBringIntoView,
+                            onOpenOwned = { id -> onNavigate(PlayerDestination.MovieDetail(id)) },
+                            onRequestUnowned = onRequestUnowned,
+                        )
+                    }
                 }
             }
 
-            // 5. Recommended & Similar Films
+            // 7. Recommended & Similar Films
             if (similarList.isNotEmpty()) {
+                val idx = sectionIndex++
                 item(key = "similar") {
-                    TvDetailExtraTitlesShelf(
-                        title = "More Like This",
-                        subtitle = "Recommended & similar",
-                        items = similarList,
-                        kind = "movie",
-                        api = api,
-                        rowBringIntoView = rowBringIntoView,
-                        onOpenOwned = { id -> onNavigate(PlayerDestination.MovieDetail(id)) },
-                        onRequestUnowned = onRequestUnowned,
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailExtraTitlesShelf(
+                            title = "More Like This",
+                            subtitle = "Recommended & similar",
+                            items = similarList,
+                            kind = "movie",
+                            api = api,
+                            rowBringIntoView = rowBringIntoView,
+                            onOpenOwned = { id -> onNavigate(PlayerDestination.MovieDetail(id)) },
+                            onRequestUnowned = onRequestUnowned,
+                        )
+                    }
                 }
             }
         }
@@ -664,6 +569,49 @@ internal fun TvCinemaMovieDetail(
 
         // Top-right Live Clock + Mini Music Player
         TvDetailTopRightHud(coordinator = coordinator, listState = listState, modifier = Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** the title in text, when there's no logo art */
+@Composable
+private fun TvHeroTitleText(title: String) {
+    Text(
+        text = title,
+        color = Color.White,
+        fontSize = 30.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.7).sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun TvRatingBox(rating: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    ) {
+        Text(rating, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TvWatchedTag() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0xFF22C55E).copy(alpha = 0.22f))
+            .border(1.dp, Color(0xFF22C55E).copy(alpha = 0.55f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(12.dp))
+        Text("Watched", color = Color(0xFF86EFAC), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -688,7 +636,11 @@ internal fun TvCinemaShowDetail(
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
     val density = LocalDensity.current
-    val trailerAction = rememberTrailerAction(extras?.trailer?.key)
+    val trailerAction = rememberTrailerAction(extras?.trailer?.key, show.title)
+    val playVideoKey = rememberVideoKeyLauncher()
+    val reviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
+    var textPanel by remember(show.id) { mutableStateOf<Triple<String, String?, String>?>(null) }
+    textPanel?.let { (t, sub, body) -> TvTextPanel(title = t, subtitle = sub, body = body, onDismiss = { textPanel = null }) }
 
     val posterUrl = api.artwork.showPoster(show.id, width = 600)
     val backdropUrl = if (show.hasBackdrop) api.artwork.showBackdrop(show.id, width = 1920) else posterUrl
@@ -785,10 +737,9 @@ internal fun TvCinemaShowDetail(
     )
 
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(show.id) {
-        delay(80L)
-        runCatching { playFocus.requestFocus() }
-    }
+    var heroButtonFocused by remember(show.id) { mutableStateOf(false) }
+    var userActed by remember(show.id) { mutableStateOf(false) }
+    FocusOnOpen(show.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed })
 
     val creators = remember(show.crew) {
         show.crew.filter {
@@ -813,31 +764,20 @@ internal fun TvCinemaShowDetail(
         }
     }
 
-    val verticalBringIntoView = remember(density) {
-        val topPad = with(density) { 24.dp.toPx() }
-        val bottomPad = with(density) { 32.dp.toPx() }
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                if (containerSize <= 0f) return 0f
-                return when {
-                    offset < topPad -> offset - topPad
-                    offset + size > containerSize - bottomPad -> (offset + size) - (containerSize - bottomPad)
-                    else -> 0f
-                }
-            }
-        }
-    }
-
     val similarList = remember(extras) {
         (extras?.recommendations.orEmpty() + extras?.similar.orEmpty()).distinctBy { it.tmdbId }.take(18)
     }
 
+    val listState = rememberLazyListState()
+    val backdropAlpha = rememberBackdropAlpha(listState)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) userActed = true; false }
             .background(animatedAmbient),
     ) {
-        // Feathered full-bleed backdrop
+        // the backdrop sits behind the hero and fades as the page scrolls past it
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(backdropUrl)
@@ -852,7 +792,8 @@ internal fun TvCinemaShowDetail(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .fillMaxWidth(0.78f)
-                .fillMaxHeight(0.74f),
+                .fillMaxHeight(0.80f)
+                .graphicsLayer { alpha = backdropAlpha },
         )
         Box(
             modifier = Modifier
@@ -881,269 +822,174 @@ internal fun TvCinemaShowDetail(
                 ),
         )
 
-        val listState = rememberLazyListState()
-        var heroHasFocus by remember { mutableStateOf(false) }
-        var heroFocusTick by remember { mutableIntStateOf(0) }
-        LaunchedEffect(heroFocusTick) {
-            if (heroFocusTick > 0) {
-                delay(60L)
-                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                    listState.animateScrollToItem(0, 0)
-                }
-                delay(140L)
-                if (heroHasFocus && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                    listState.animateScrollToItem(0, 0)
-                }
-            }
-        }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides verticalBringIntoView) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides TvNoAutoScroll) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 28.dp, bottom = 52.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(top = 28.dp, bottom = 300.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            // 1. Theatrical Hero Stage
+            var sectionIndex = 0
+            // 1. the hero: title, facts, scores, synopsis, buttons
             item(key = "hero") {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged {
-                            heroHasFocus = it.hasFocus
-                            if (it.hasFocus) heroFocusTick++
-                        }
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                                heroFocusTick++
-                            }
-                            false
-                        }
-                        .padding(start = 78.dp, end = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(32.dp),
-                    verticalAlignment = Alignment.Bottom,
+                        .tvSnapOnFocus(listState, 0, TvSnap.PAGE_TOP)
+                        .padding(start = TvDetailGutter, end = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (!logoUrl.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(logoUrl)
-                                    .size(960)
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(true)
-                                    .build(),
-                                imageLoader = imageLoader,
-                                contentDescription = show.title,
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.BottomStart,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.78f)
-                                    .height(74.dp),
-                                error = {
-                                    Text(
-                                        text = show.title,
-                                        color = Color.White,
-                                        fontSize = 28.sp,
-                                        lineHeight = 40.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.7).sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        } else {
-                            Text(
-                                text = show.title,
-                                color = Color.White,
-                                fontSize = 28.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.7).sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (!show.tagline.isNullOrBlank()) {
-                            Text(
-                                text = "“${show.tagline}”",
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 15.sp,
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val meta = listOfNotNull(
-                                show.year?.toString(),
-                                "${orderedSeasons.size} ${if (orderedSeasons.size == 1) "Season" else "Seasons"}",
-                                if (totalEpisodes > 0) "$totalEpisodes Episodes" else null,
-                                show.network?.takeIf { it.isNotBlank() },
-                            ).joinToString("  ·  ")
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            if (show.rating != null && show.rating!! > 0.0) {
-                                Text(
-                                    text = "★ ${"%.1f".format(show.rating)}",
-                                    color = Color(0xFFFBBF24),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            if (!show.contentRating.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                ) {
-                                    Text(show.contentRating!!, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        if (show.genres.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                show.genres.take(5).forEach { g ->
-                                    TvClickableTagChip(
-                                        label = g,
-                                        onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!show.overview.isNullOrBlank()) {
-                            Text(
-                                text = show.overview!!,
-                                color = Color.White.copy(alpha = 0.88f),
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (creators.isNotEmpty()) {
-                            Text(
-                                text = "Created & Produced by ${creators.joinToString(", ") { it.name }}",
-                                color = Color.White.copy(alpha = 0.62f),
-                                fontSize = 12.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (firstPlayable != null) {
-                                val (sNum, ep) = firstPlayable
-                                TvDetailActionButton(
-                                    label = (if (show.nextUp?.resume == true && show.nextUp?.episodeNumber == ep.episodeNumber &&
-                                        show.nextUp?.seasonNumber == sNum) "Resume" else "Play") + " S${sNum} E${ep.episodeNumber}",
-                                    icon = Icons.Default.PlayArrow,
-                                    primary = true,
-                                    modifier = Modifier.focusRequester(playFocus),
-                                    onClick = { onPlayEpisode(ep, sNum) },
-                                )
-                            }
-                            TvDetailActionButton(
-                                label = if (inWatchlist) "In Watchlist" else "Watchlist",
-                                icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
-                                active = inWatchlist,
-                                modifier = if (firstPlayable == null) Modifier.focusRequester(playFocus) else Modifier,
-                                onClick = onToggleWatchlist,
-                            )
-                            TvDetailActionButton(
-                                label = if (showWatched) "Watched" else "Mark Watched",
-                                icon = if (showWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
-                                active = showWatched,
-                                onClick = {
-                                    val next = !showWatched
-                                    allShowEps.forEach { epWatchedOverrides[it.id] = next }
-                                    showScope.launch {
-                                        api.markWatched("show", show.id.toString(), watched = next)
-                                    }
-                                },
-                            )
-                            trailerAction?.let { play ->
-                                TvDetailActionButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
-                            }
-                            TvDetailActionButton(
-                                label = "Watch Party",
-                                icon = Icons.Default.Group,
-                                onClick = onStartWatchParty,
-                            )
-                            // send to a phone, info and report live behind one ⋯
-                            val openContext = LocalMediaContextMenu.current
-                            TvDetailIconAction(
-                                icon = Icons.Default.MoreHoriz,
-                                contentDescription = "More actions",
-                                onClick = {
-                                    openContext(
-                                        MediaContextItem(
-                                            itemType = "show",
-                                            itemId = show.id.toString(),
-                                            title = show.title,
-                                            artworkUrl = posterUrl,
-                                            isVideo = true,
-                                            owned = firstPlayable != null,
-                                            actionsOnly = true,
-                                            groupTitle = show.title,
-                                            onReport = onReportIssue,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
+                    Spacer(Modifier.height(10.dp))
+                    if (!logoUrl.isNullOrBlank()) {
+                        SubcomposeAsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(logoUrl)
+                                .size(960)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build(),
+                            imageLoader = imageLoader,
+                            contentDescription = show.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.BottomStart,
+                            modifier = Modifier
+                                .fillMaxWidth(0.42f)
+                                .height(76.dp),
+                            error = { TvHeroTitleText(show.title) },
+                        )
+                    } else {
+                        TvHeroTitleText(show.title)
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 36.dp)
-                            .width(126.dp)
-                            .height(189.dp)
-                            .shadow(22.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val meta = listOfNotNull(
+                            show.year?.toString(),
+                            "${orderedSeasons.count { it.seasonNumber > 0 }.coerceAtLeast(1)} ${if (orderedSeasons.count { it.seasonNumber > 0 } == 1) "Season" else "Seasons"}",
+                            show.network?.takeIf { it.isNotBlank() },
+                            show.genres.take(3).joinToString(", ").takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, color = Color.White.copy(alpha = 0.88f), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        show.contentRating?.takeIf { it.isNotBlank() }?.let { TvRatingBox(it) }
+                        if (showWatched) TvWatchedTag()
+                    }
+
+                    TvScoresRow(imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating)
+
+                    if (!show.overview.isNullOrBlank()) {
+                        TvFocusableSynopsis(
+                            text = show.overview!!,
+                            modifier = Modifier.fillMaxWidth(0.56f),
+                            downTo = playFocus,
+                            onOpen = {
+                                textPanel = Triple(
+                                    show.title,
+                                    listOfNotNull(show.year?.toString(), show.network, show.tagline?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                                    show.overview!!,
+                                )
+                            },
+                        )
+                    }
+
+                    if (creators.isNotEmpty()) {
+                        Text(
+                            text = "Created & produced by ${creators.joinToString(", ") { it.name }}",
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(0.62f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    val toggleShowWatched: () -> Unit = {
+                        val next = !showWatched
+                        allShowEps.forEach { epWatchedOverrides[it.id] = next }
+                        showScope.launch { api.markWatched("show", show.id.toString(), watched = next) }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SoulSyncArtwork(
-                            url = posterUrl,
-                            contentDescription = show.title,
-                            fallbackIcon = Icons.Default.Tv,
-                            maxPx = 600,
-                            modifier = Modifier.fillMaxSize(),
+                        if (firstPlayable != null) {
+                            val (sNum, ep) = firstPlayable
+                            val resume = show.nextUp?.resume == true && show.nextUp?.episodeNumber == ep.episodeNumber &&
+                                show.nextUp?.seasonNumber == sNum
+                            TvHeroButton(
+                                label = (if (resume) "Resume" else "Play") + " S$sNum E${ep.episodeNumber}",
+                                icon = Icons.Default.PlayArrow,
+                                primary = true,
+                                modifier = Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
+                                onClick = { onPlayEpisode(ep, sNum) },
+                            )
+                        }
+                        trailerAction?.let { play ->
+                            TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
+                        }
+                        TvHeroButton(
+                            label = if (inWatchlist) "In Watchlist" else "Watchlist",
+                            icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                            active = inWatchlist,
+                            modifier = if (firstPlayable == null) {
+                                Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus }
+                            } else {
+                                Modifier
+                            },
+                            onClick = onToggleWatchlist,
+                        )
+                        TvHeroButton(
+                            label = if (showWatched) "Watched" else "Mark watched",
+                            icon = if (showWatched) Icons.Default.CheckCircle else Icons.Default.Check,
+                            active = showWatched,
+                            onClick = toggleShowWatched,
+                        )
+                        val openContext = LocalMediaContextMenu.current
+                        TvHeroButton(
+                            label = "More",
+                            icon = Icons.Default.MoreHoriz,
+                            onClick = {
+                                openContext(
+                                    MediaContextItem(
+                                        itemType = "show",
+                                        itemId = show.id.toString(),
+                                        title = show.title,
+                                        artworkUrl = posterUrl,
+                                        isVideo = true,
+                                        owned = firstPlayable != null,
+                                        actionsOnly = true,
+                                        groupTitle = show.title,
+                                        onReport = onReportIssue,
+                                        extraActions = buildList {
+                                            trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
+                                            add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
+                                            add(
+                                                ContextExtraAction(
+                                                    if (showWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
+                                                    if (showWatched) "Mark the show unwatched" else "Mark the show watched",
+                                                    onClick = toggleShowWatched,
+                                                ),
+                                            )
+                                        },
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
             }
+            sectionIndex++
 
             // 2. Interactive Season Selector + Large 16:9 Episode Cards
             if (orderedSeasons.isNotEmpty()) {
+                val idx = sectionIndex++
                 item(key = "seasons-episodes") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.tvSnapOnFocus(listState, idx, TvSnap.SECTION_BOTTOM),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                             LazyRow(
                                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
@@ -1201,73 +1047,93 @@ internal fun TvCinemaShowDetail(
                 }
             }
 
-            // 3. Cast Showcase
+            // 3. Cast
             if (show.cast.isNotEmpty()) {
+                val idx = sectionIndex++
                 item(key = "cast") {
-                    TvDetailCastShelf(
-                        title = "Series Cast",
-                        cast = show.cast.take(18),
-                        api = api,
-                        rowBringIntoView = rowBringIntoView,
-                        onPersonClick = { p ->
-                            p.tmdbId?.let { onNavigate(PlayerDestination.PersonDetail(it, p.name)) }
-                        },
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailCastShelf(
+                            title = "Cast & Crew",
+                            cast = show.cast.take(18),
+                            api = api,
+                            rowBringIntoView = rowBringIntoView,
+                            onPersonClick = { p ->
+                                p.tmdbId?.let { onNavigate(PlayerDestination.PersonDetail(it, p.name)) }
+                            },
+                        )
+                    }
                 }
             }
 
-            // 4. About This Series — Bento Fact Grid
-            item(key = "facts") {
-                val facts = buildList {
-                    show.network?.takeIf { it.isNotBlank() }?.let { add("Network" to it) }
-                    show.year?.let { add("First Aired" to it.toString()) }
-                    add("Seasons" to "${orderedSeasons.size}")
-                    if (totalEpisodes > 0) add("Episodes" to "$totalEpisodes")
-                    show.contentRating?.takeIf { it.isNotBlank() }?.let { add("Rated" to it) }
-                    show.rating?.takeIf { it > 0.0 }?.let { add("TMDB Score" to "★ ${"%.1f".format(it)} / 10") }
-                }
-                if (facts.isNotEmpty()) {
-                    TvDetailFactsBento(
-                        title = "About This Series",
-                        facts = facts,
-                        keywords = extras?.keywords.orEmpty().take(10),
-                        onKeywordClick = { kw -> onNavigate(PlayerDestination.SearchQuery(kw)) },
-                    )
+            // 4. Ratings & Reviews
+            if (reviews.isNotEmpty()) {
+                val idx = sectionIndex++
+                item(key = "reviews") {
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvReviewsShelf(reviews = reviews, rowBringIntoView = rowBringIntoView) { r ->
+                            textPanel = Triple(
+                                r.author,
+                                listOfNotNull(
+                                    DetailPresentation.prettyDate(r.created),
+                                    DetailPresentation.reviewStars(r.rating)?.let { "★ $it" },
+                                ).joinToString("  ·  "),
+                                r.content.trim(),
+                            )
+                        }
+                    }
                 }
             }
 
-            // 4b. Library-Only Discovery Rails ("More with Actor", "More from Network", "More by Creator")
+            // 5. Trailers & Extras
+            if (extras?.videos.orEmpty().isNotEmpty()) {
+                val idx = sectionIndex++
+                item(key = "extras") {
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvExtrasShelf(videos = extras!!.videos, rowBringIntoView = rowBringIntoView) { v ->
+                            playVideoKey(v.key, v.name ?: show.title)
+                        }
+                    }
+                }
+            }
+
+            // 6. what you own around it ("More with Actor", "More on Network", "More by Creator")
             val ownedShowRails = discoveryRails.mapNotNull { rail ->
                 val ownedOnly = rail.items.filter { it.libraryId != null }
                 if (ownedOnly.size >= 2) rail.copy(items = ownedOnly) else null
             }
             ownedShowRails.forEach { rail ->
+                val idx = sectionIndex++
                 item(key = "disc-${rail.key}") {
-                    TvDetailOwnedDiscoveryShelf(
-                        rail = rail,
-                        rowBringIntoView = rowBringIntoView,
-                        onOpenItem = { item ->
-                            val libId = item.libraryId ?: return@TvDetailOwnedDiscoveryShelf
-                            if (item.kind == "movie") onNavigate(PlayerDestination.MovieDetail(libId))
-                            else onNavigate(PlayerDestination.ShowDetail(libId))
-                        },
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailOwnedDiscoveryShelf(
+                            rail = rail,
+                            rowBringIntoView = rowBringIntoView,
+                            onOpenItem = { item ->
+                                val libId = item.libraryId ?: return@TvDetailOwnedDiscoveryShelf
+                                if (item.kind == "movie") onNavigate(PlayerDestination.MovieDetail(libId))
+                                else onNavigate(PlayerDestination.ShowDetail(libId))
+                            },
+                        )
+                    }
                 }
             }
 
             // 5. Recommended & Similar Shows
             if (similarList.isNotEmpty()) {
+                val idx = sectionIndex++
                 item(key = "similar") {
-                    TvDetailExtraTitlesShelf(
-                        title = "More Like This",
-                        subtitle = "Recommended & similar series",
-                        items = similarList,
-                        kind = "show",
-                        api = api,
-                        rowBringIntoView = rowBringIntoView,
-                        onOpenOwned = { id -> onNavigate(PlayerDestination.ShowDetail(id)) },
-                        onRequestUnowned = onRequestUnowned,
-                    )
+                    Box(Modifier.tvSnapOnFocus(listState, idx)) {
+                        TvDetailExtraTitlesShelf(
+                            title = "More Like This",
+                            subtitle = "Recommended & similar series",
+                            items = similarList,
+                            kind = "show",
+                            api = api,
+                            rowBringIntoView = rowBringIntoView,
+                            onOpenOwned = { id -> onNavigate(PlayerDestination.ShowDetail(id)) },
+                            onRequestUnowned = onRequestUnowned,
+                        )
+                    }
                 }
             }
         }
@@ -1382,44 +1248,6 @@ private fun TvDetailActionButton(
     ) {
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
         Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
-@Composable
-private fun TvDetailIconAction(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.08f else 1f,
-        animationSpec = tween(160),
-        label = "tvIconActScale",
-    )
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(if (focused) Color.White else Color.Black.copy(alpha = 0.42f))
-            .then(
-                if (focused) Modifier
-                else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
-            )
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (focused) Color(0xFF0B0D14) else Color.White,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }
 
@@ -1717,66 +1545,6 @@ private fun TvDetailCastShelf(
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TvDetailFactsBento(
-    title: String,
-    facts: List<Pair<String, String>>,
-    keywords: List<String>,
-    onKeywordClick: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 78.dp, end = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text = title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            facts.forEach { (k, v) ->
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.34f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = k.uppercase(),
-                        color = Color.White.copy(alpha = 0.52f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp,
-                    )
-                    Text(
-                        text = v,
-                        color = Color.White,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-        if (keywords.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                keywords.forEach { kw ->
-                    TvClickableTagChip(
-                        label = "#$kw",
-                        onClick = { onKeywordClick(kw) },
-                    )
                 }
             }
         }

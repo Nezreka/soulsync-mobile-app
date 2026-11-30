@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,8 +125,12 @@ fun SearchField(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    /** where down goes from the bar and its ✕ (the filter chips): the ✕ sits right of them and
+     *  down went past them to the first result */
+    downTo: FocusRequester? = null,
 ) {
     val focus = remember { FocusRequester() }
+    val downProps = Modifier.focusProperties { if (downTo != null) down = downTo }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isTv = LocalIsTv.current
@@ -157,6 +162,7 @@ fun SearchField(
                     .background(SoulSyncColors.PanelSolid)
                     .border(1.dp, SoulSyncColors.LineStrong, CircleShape)
                     .focusRequester(tvBarFocus)
+                    .then(downProps)
                     .dpadFocusable(CircleShape)
                     .clickable {
                         draft = value
@@ -184,6 +190,7 @@ fun SearchField(
                         .clip(CircleShape)
                         .background(SoulSyncColors.PanelSolid)
                         .border(1.dp, SoulSyncColors.LineStrong, CircleShape)
+                        .then(downProps)
                         .dpadFocusable(CircleShape)
                         .clickable { onValueChange("") },
                     contentAlignment = Alignment.Center,

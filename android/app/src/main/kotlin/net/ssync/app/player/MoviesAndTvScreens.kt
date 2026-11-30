@@ -81,6 +81,7 @@ import kotlinx.coroutines.delay
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.DetailPresentation
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogShow
 import net.ssync.player.DetailEpisode
@@ -231,6 +232,10 @@ fun MovieDetailScreen(
             },
         )
     } else {
+    val playVideoKey = rememberVideoKeyLauncher()
+    var openReview by remember(movie.id) { mutableStateOf<net.ssync.player.TitleReview?>(null) }
+    openReview?.let { ReviewSheet(it) { openReview = null } }
+    val movieReviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -247,7 +252,7 @@ fun MovieDetailScreen(
                 ).joinToString("  •  "),
                 backdropUrl = api.artwork.movieBackdrop(movie.id),
                 inWatchlist = inWatchlist,
-                onTrailer = rememberTrailerAction(extras?.trailer?.key),
+                onTrailer = rememberTrailerAction(extras?.trailer?.key, movie.title),
                 onPlay = {
                     coordinator.playVideo(
                         ActivePlayable(
@@ -287,6 +292,15 @@ fun MovieDetailScreen(
                     Text(text = movie.overview.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                 }
             }
+        }
+        item(key = "facts") {
+            PhoneDetailFacts(
+                imdb = movie.imdbRating,
+                rt = movie.rtRating,
+                metacritic = movie.metacritic,
+                tmdb = movie.rating,
+                chips = remember(movie.files, movie.subtitleLangs) { DetailPresentation.mediaChips(movie.files, movie.subtitleLangs) },
+            )
         }
         item {
             LazyRow(
@@ -393,6 +407,8 @@ fun MovieDetailScreen(
                 }
             }
         }
+        phoneReviewsRail(movieReviews) { openReview = it }
+        phoneExtrasRail(extras?.videos.orEmpty()) { v -> playVideoKey(v.key, v.name ?: movie.title) }
         relatedDiscoveryRails(
             rails = discoveryRails,
             onNavigate = onNavigate,
@@ -1485,6 +1501,10 @@ fun ShowDetailScreen(
             },
         )
     } else {
+    val playVideoKey = rememberVideoKeyLauncher()
+    var openReview by remember(show.id) { mutableStateOf<net.ssync.player.TitleReview?>(null) }
+    openReview?.let { ReviewSheet(it) { openReview = null } }
+    val showReviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
     LazyColumn(
         state = showListState,
         modifier = Modifier.fillMaxSize(),
@@ -1614,6 +1634,10 @@ fun ShowDetailScreen(
                     )
                 }
             }
+        }
+
+        item(key = "facts") {
+            PhoneDetailFacts(imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating, chips = emptyList())
         }
 
         // 2. Genre pills + Expandable Tagline / Overview
@@ -1983,6 +2007,9 @@ fun ShowDetailScreen(
                 }
             }
         }
+
+        phoneReviewsRail(showReviews) { openReview = it }
+        phoneExtrasRail(extras?.videos.orEmpty()) { v -> playVideoKey(v.key, v.name ?: show.title) }
 
         // 6b. Plex-style Discovery Rails (Collections, Cast/Creator, Network)
         relatedDiscoveryRails(

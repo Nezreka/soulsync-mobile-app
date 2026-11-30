@@ -41,3 +41,24 @@ object LenientLongSerializer : KSerializer<Long?> {
         if (value == null) encoder.encodeNull() else encoder.encodeLong(value)
     }
 }
+
+object LenientDoubleSerializer : KSerializer<Double?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LenientDouble", PrimitiveKind.DOUBLE)
+    override fun deserialize(decoder: Decoder): Double? = lenientNumber(decoder)
+    override fun serialize(encoder: Encoder, value: Double?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeDouble(value)
+    }
+}
+
+/** a value the server may send as a number or a string ("1080" or 1080): read as text */
+object LenientStringSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LenientString", PrimitiveKind.STRING)
+    override fun deserialize(decoder: Decoder): String? {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return null
+        if (element is JsonNull || element !is JsonPrimitive) return null
+        return element.content.trim().takeIf { it.isNotEmpty() }
+    }
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}

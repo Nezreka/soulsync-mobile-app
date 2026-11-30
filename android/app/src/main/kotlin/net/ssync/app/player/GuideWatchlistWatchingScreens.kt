@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -75,6 +76,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadCardFocusable
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.SearchRank
 import net.ssync.player.GuideChannel
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicChannel
@@ -376,31 +378,33 @@ fun SearchScreen(
             api = api,
         )
     }
-    val channelHits = if (q.isEmpty()) emptyList() else liveChannels.filter {
+    // every row best match first (SearchRank): catalogue order put "The Animatrix" before "The Matrix"
+    val channelHits = if (q.isEmpty()) emptyList() else SearchRank.rank(liveChannels.filter {
         matchesTokens(it.channelName, "ch ${it.channelNumber}", it.channelNumber.toString(), it.programTitle)
-    }.take(24)
-    val videoPlaylistHits = if (q.isEmpty()) emptyList() else videoPlaylists.filter {
+    }, q) { it.channelName }.take(24)
+    val videoPlaylistHits = if (q.isEmpty()) emptyList() else SearchRank.rank(videoPlaylists.filter {
         matchesTokens(it.name, it.description, "video playlist")
-    }.take(16)
-    val musicPlaylistHits = if (q.isEmpty()) emptyList() else musicPlaylists.filter {
+    }, q) { it.name }.take(16)
+    val musicPlaylistHits = if (q.isEmpty()) emptyList() else SearchRank.rank(musicPlaylists.filter {
         matchesTokens(it.name, "music playlist")
-    }.take(16)
+    }, q) { it.name }.take(16)
     val playlistCount = videoPlaylistHits.size + musicPlaylistHits.size
-    val movieHits = if (q.isEmpty()) emptyList() else catalog.movies.filter {
+    // a film in two libraries (Movies and 4K Movies) is one result
+    val movieHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.movies.filter {
         matchesTokens(it.title, it.studio, it.year?.toString(), it.genres.joinToString(" "))
-    }.take(24)
-    val showHits = if (q.isEmpty()) emptyList() else catalog.shows.filter {
+    }, q) { it.title }.distinctBy { it.tmdbId ?: -it.id }.take(24)
+    val showHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.shows.filter {
         matchesTokens(it.title, it.network, it.year?.toString(), it.genres.joinToString(" "))
-    }.take(24)
-    val ytHits = if (q.isEmpty()) emptyList() else catalog.youtube.filter {
+    }, q) { it.title }.distinctBy { it.tmdbId ?: -it.id }.take(24)
+    val ytHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.youtube.filter {
         matchesTokens(it.title, it.channelTitle)
-    }.take(20)
-    val podcastHits = if (q.isEmpty()) emptyList() else podcasts.filter {
+    }, q) { it.title }.take(20)
+    val podcastHits = if (q.isEmpty()) emptyList() else SearchRank.rank(podcasts.filter {
         matchesTokens(it.title, it.author)
-    }.take(12)
-    val bookHits = if (q.isEmpty()) emptyList() else books.filter {
+    }, q) { it.title }.take(12)
+    val bookHits = if (q.isEmpty()) emptyList() else SearchRank.rank(books.filter {
         matchesTokens(it.title, it.author)
-    }.take(12)
+    }, q) { it.title }.take(12)
 
     val musicCount = artists.size + albums.size + songs.size
     val totalCount = channelHits.size + playlistCount + movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size
@@ -419,18 +423,9 @@ fun SearchScreen(
 
     val bestTop = remember(q, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
         if (q.isEmpty()) return@remember null
-        // Pick the single strongest match across all categories (exact or prefix match first)
-        fun scoreOf(t: String): Int {
-            // "The Floor (US)", "Dune (2021)": the bracket is not part of what you type
-            val low = t.lowercase().replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim()
-            return when {
-                low == q -> 100
-                low.startsWith(q) -> 85
-                low.split(" ").any { it.startsWith(q) } -> 70
-                low.contains(q) -> 50
-                else -> 0
-            }
-        }
+        // Pick the single strongest match across all categories (exact or prefix match first);
+        // each row is already best first, so its first hit is its best
+        fun scoreOf(t: String): Int = SearchRank.score(t, q)
         val candidates = mutableListOf<SearchTopCandidate>()
         channelHits.firstOrNull()?.let { ch ->
             candidates += SearchTopCandidate(
@@ -490,7 +485,7 @@ fun SearchScreen(
                 onActivate = { onNavigate(PlayerDestination.ShowDetail(s.id)) },
             )
         }
-        artists.firstOrNull()?.let { ar ->
+        SearchRank.rank(artists, q) { it.name }.firstOrNull()?.let { ar ->
             candidates += SearchTopCandidate(
                 kindLabel = "ARTIST",
                 title = ar.name,
@@ -501,7 +496,7 @@ fun SearchScreen(
                 onActivate = { onNavigate(PlayerDestination.ArtistDetail(ar.id)) },
             )
         }
-        albums.firstOrNull()?.let { al ->
+        SearchRank.rank(albums, q) { it.title }.firstOrNull()?.let { al ->
             candidates += SearchTopCandidate(
                 kindLabel = "ALBUM",
                 title = al.title,
@@ -512,7 +507,7 @@ fun SearchScreen(
                 onActivate = { onNavigate(PlayerDestination.AlbumDetail(al.id)) },
             )
         }
-        songs.firstOrNull()?.let { song ->
+        SearchRank.rank(songs, q) { it.title }.firstOrNull()?.let { song ->
             candidates += SearchTopCandidate(
                 kindLabel = "SONG",
                 title = song.title,
@@ -543,6 +538,7 @@ fun SearchScreen(
     val topResult = lockedTop ?: bestTop
 
     val isTv = LocalIsTv.current
+    val chipsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = if (isTv) 24.dp else 16.dp, vertical = 10.dp)) {
         SearchField(
             value = query,
@@ -553,6 +549,7 @@ fun SearchScreen(
             onSubmit = { recent = SearchHistory.remember(context, query) },
             autoFocus = !isTv,
             modifier = Modifier.fillMaxWidth(),
+            downTo = if (q.isNotEmpty() && tabs.size > 1) chipsFocus else null,
         )
 
         if (q.isNotEmpty() && tabs.size > 1) {
@@ -565,6 +562,7 @@ fun SearchScreen(
                             .clip(CircleShape)
                             .background(if (on) Color.White else Color.White.copy(alpha = 0.07f))
                             .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.12f), CircleShape)
+                            .then(if (on) Modifier.focusRequester(chipsFocus) else Modifier)
                             .dpadFocusable(CircleShape, onLightSurface = on)
                             .clickable { filter = key }
                             .padding(horizontal = 14.dp, vertical = 7.dp),

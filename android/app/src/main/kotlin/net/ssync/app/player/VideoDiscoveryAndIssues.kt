@@ -54,6 +54,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.player.DetailPresentation
 import net.ssync.player.CastMember
 import net.ssync.player.CrewMember
 import net.ssync.player.FranchiseCollection
@@ -278,6 +279,12 @@ internal data class DiscoveryCardItem(
     val artworkUrl: String?,
 )
 
+/** each title once (by tmdb id; a library copy without one stays), and not the page's own title */
+internal fun sameTitleOnce(cards: List<DiscoveryCardItem>, selfTmdbId: Int?): List<DiscoveryCardItem> =
+    cards
+        .filter { selfTmdbId == null || it.tmdbId <= 0 || it.tmdbId != selfTmdbId }
+        .distinctBy { if (it.tmdbId > 0) "${it.kind}:${it.tmdbId}" else it.key }
+
 internal data class DiscoveryRail(
     val key: String,
     val title: String,
@@ -420,6 +427,8 @@ internal fun rememberRelatedDiscoveryRails(
                                 )
                             }
                         }
+                        // a second copy (the 4K library's) is the same film: once each, and never this one
+                        .let { sameTitleOnce(it, selfTmdbId) }
                         .take(20)
                     if (cards.isNotEmpty()) {
                         built += DiscoveryRail(
@@ -438,12 +447,15 @@ internal fun rememberRelatedDiscoveryRails(
                 val seenKeys = mutableSetOf<String>()
                 val cards = mutableListOf<DiscoveryCardItem>()
                 for (c in credits) {
+                    // a talk show or the news, as themselves: not a role worth a row
+                    if (DetailPresentation.isSelfCredit(c.role)) continue
                     val cKind = if (c.kind == "show" || c.kind == "tv") "show" else "movie"
                     val libId = c.libraryId
                         ?: if (cKind == "movie") ownedMovieByTmdb[c.tmdbId] else ownedShowByTmdb[c.tmdbId]
                     if (libId == null) continue
-                    if (cKind == kind && libId == selfId) continue
-                    val dedupeKey = "$cKind:$libId"
+                    if (cKind == kind && (libId == selfId || (selfTmdbId != null && c.tmdbId == selfTmdbId))) continue
+                    // by tmdb id: two library copies of one film are one card
+                    val dedupeKey = "$cKind:${c.tmdbId.takeIf { it > 0 } ?: "lib$libId"}"
                     if (!seenKeys.add(dedupeKey)) continue
                     val artwork = if (cKind == "movie") api.artwork.moviePoster(libId) else api.artwork.showPoster(libId)
                     cards += DiscoveryCardItem(
@@ -471,7 +483,8 @@ internal fun rememberRelatedDiscoveryRails(
                 val needle = makerLabel.lowercase()
                 if (kind == "movie") {
                     val matches = catalog?.movies.orEmpty()
-                        .filter { it.id != selfId && it.studio?.trim()?.lowercase() == needle }
+                        .filter { it.id != selfId && (selfTmdbId == null || it.tmdbId != selfTmdbId) && it.studio?.trim()?.lowercase() == needle }
+                        .distinctBy { it.tmdbId ?: -it.id }
                         .sortedWith(compareByDescending<net.ssync.player.CatalogMovie> { it.rating ?: 0.0 }.thenByDescending { it.year ?: 0 })
                         .take(18)
                         .map { m ->
@@ -494,7 +507,8 @@ internal fun rememberRelatedDiscoveryRails(
                     }
                 } else {
                     val matches = catalog?.shows.orEmpty()
-                        .filter { it.id != selfId && it.network?.trim()?.lowercase() == needle }
+                        .filter { it.id != selfId && (selfTmdbId == null || it.tmdbId != selfTmdbId) && it.network?.trim()?.lowercase() == needle }
+                        .distinctBy { it.tmdbId ?: -it.id }
                         .sortedWith(compareByDescending<net.ssync.player.CatalogShow> { it.rating ?: 0.0 }.thenByDescending { it.year ?: 0 })
                         .take(18)
                         .map { sh ->
