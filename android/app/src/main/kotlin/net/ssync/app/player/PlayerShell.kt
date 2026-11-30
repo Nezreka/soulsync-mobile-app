@@ -427,10 +427,20 @@ fun PlayerShell(
                 showExitConfirm = true
             }
             backStack.size > 1 -> popBack()
+            // a top-level page (Movies, TV, Music...) backs out to Home first, like
+            // plex: only Home's Back opens the sidebar, and the sidebar's asks to leave
+            isTv && current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)
             isTv -> {
-                // Standard Android TV root Back: focus & glide open the navigation sidebar
-                tvSidebarForcedOpen = true
-                runCatching { sidebarFocusRequester.requestFocus() }
+                // Home's Back opens the sidebar the way Left does: focus goes to the
+                // collapsed pill and the sidebar opens around it. asking for a drawer
+                // item first (not composed while collapsed) dropped the focus into the
+                // page, which scrolled up a row, and the sidebar never opened
+                lastLeftKeyAt = System.currentTimeMillis()
+                val onPill = !tvSidebarHidden && runCatching { sidebarPillFocus.requestFocus() }.isSuccess
+                if (!onPill) {
+                    tvSidebarForcedOpen = true
+                    runCatching { sidebarFocusRequester.requestFocus() }
+                }
             }
         }
     }
