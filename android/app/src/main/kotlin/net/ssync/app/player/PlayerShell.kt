@@ -1072,6 +1072,10 @@ fun PlayerShell(
                                 null
                             },
                             onPlayItem = { next -> coordinator.playVideo(next) },
+                            onOpenPage = { dest ->
+                                coordinator.minimizeVideo(coordinator.positionMs, coordinator.durationMs)
+                                navigateTo(dest)
+                            },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }

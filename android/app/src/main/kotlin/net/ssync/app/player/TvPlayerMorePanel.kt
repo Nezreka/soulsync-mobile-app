@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package net.ssync.app.player
 
@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +78,13 @@ private data class MorePanelData(
     val showTitle: String? = null,
     val season: DetailSeason? = null,
     val currentEpisodeId: Int? = null,
+    /** the title the rows are about: "movie" + its id, or "show" + the show's */
+    val kind: String = "movie",
+    val selfId: Int = 0,
+    val crew: List<net.ssync.player.CrewMember> = emptyList(),
+    val studio: String? = null,
+    val extras: net.ssync.player.TitleExtras? = null,
+    val notes: List<net.ssync.player.PlayerNote> = emptyList(),
 )
 
 /**
@@ -87,6 +98,8 @@ internal fun TvPlayerMorePanel(
     item: ActivePlayable,
     api: PlayerApiClient,
     onPlay: (ActivePlayable) -> Unit,
+    /** a page from the panel (a person, a title): the video tucks away and it opens */
+    onOpen: (PlayerDestination) -> Unit,
     onClose: () -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -111,76 +124,111 @@ internal fun TvPlayerMorePanel(
                 ),
             ),
     ) {
-        Column(
+        val density = LocalDensity.current
+        val rowSpec = remember(density) {
+            val lead = with(density) { 78.dp.toPx() }
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                    val right = containerSize - with(density) { 32.dp.toPx() }
+                    return when {
+                        offset < lead -> offset - lead
+                        offset + size > right -> offset + size - right
+                        else -> 0f
+                    }
+                }
+            }
+        }
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.66f)
                 .align(Alignment.BottomStart)
                 .graphicsLayer { alpha = shown }
-                .padding(start = 56.dp, end = 40.dp, bottom = 28.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                // leaving the panel upward puts it away (the player's buttons are behind it)
+                .focusProperties {
+                    exit = { dir -> if (dir == FocusDirection.Up) { onClose(); FocusRequester.Cancel } else FocusRequester.Default }
+                }
+                .focusGroup(),
+            contentPadding = PaddingValues(bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             val d = data
-            when {
-                d == null && failed -> Text("Nothing more to show for this one.", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
-                d == null -> Text("Loading…", color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
-                else -> {
-                    val season = d.season
-                    if (season != null && season.episodes.isNotEmpty() && d.showId != null) {
-                        Text(
-                            "${d.showTitle ?: ""} · ${season.title ?: "Season ${season.seasonNumber}"}",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        MorePanelEpisodes(
-                            season = season,
-                            currentId = d.currentEpisodeId,
-                            api = api,
-                            firstFocus = firstFocus,
-                            onUp = onClose,
-                            onPick = { ep ->
-                                if (ep.owned && ep.id != d.currentEpisodeId) {
-                                    onPlay(
-                                        ActivePlayable(
-                                            itemType = "episode",
-                                            itemId = ep.id.toString(),
-                                            title = ep.title ?: "Episode ${ep.episodeNumber}",
-                                            subtitle = "${d.showTitle ?: ""} • S${season.seasonNumber}E${ep.episodeNumber}",
-                                            artworkUrl = api.artwork.showPoster(d.showId),
-                                            streamUrl = api.streamUrl("episode", ep.id.toString()),
-                                            isVideo = true,
-                                            durationMs = (ep.runtimeMinutes ?: 0) * 60_000L,
-                                            parentId = d.showId.toString(),
-                                        ),
-                                    )
-                                }
-                            },
-                        )
+            if (d == null) {
+                item(key = "state") {
+                    Text(
+                        if (failed) "Nothing more to show for this one." else "Loading…",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(start = 78.dp),
+                    )
+                }
+            } else {
+                val season = d.season
+                if (season != null && season.episodes.isNotEmpty() && d.showId != null) {
+                    item(key = "episodes") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 78.dp)) {
+                            Text(
+                                "${d.showTitle ?: ""} · ${season.title ?: "Season ${season.seasonNumber}"}",
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            MorePanelEpisodes(
+                                season = season,
+                                currentId = d.currentEpisodeId,
+                                api = api,
+                                firstFocus = firstFocus,
+                                onPick = { ep ->
+                                    if (ep.owned && ep.id != d.currentEpisodeId) {
+                                        onPlay(
+                                            ActivePlayable(
+                                                itemType = "episode",
+                                                itemId = ep.id.toString(),
+                                                title = ep.title ?: "Episode ${ep.episodeNumber}",
+                                                subtitle = "${d.showTitle ?: ""} • S${season.seasonNumber}E${ep.episodeNumber}",
+                                                artworkUrl = api.artwork.showPoster(d.showId),
+                                                streamUrl = api.streamUrl("episode", ep.id.toString()),
+                                                isVideo = true,
+                                                durationMs = (ep.runtimeMinutes ?: 0) * 60_000L,
+                                                parentId = d.showId.toString(),
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
-                    MorePanelAbout(d, focus = if (season == null) firstFocus else null, onUp = if (season == null) onClose else null)
-                    if (d.cast.isNotEmpty()) {
-                        Text("Cast", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            itemsIndexed(d.cast.take(16)) { _, p ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(96.dp),
-                                ) {
-                                    SoulSyncArtwork(
-                                        url = api.artwork.resolve(p.photo),
-                                        contentDescription = p.name,
-                                        fallbackIcon = Icons.Default.Tv,
-                                        maxPx = 200,
-                                        modifier = Modifier.width(72.dp).height(72.dp).clip(RoundedCornerShape(50)),
-                                    )
-                                    Text(p.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    p.character?.let { Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                item(key = "about") {
+                    Box(Modifier.padding(start = 68.dp)) {
+                        MorePanelAbout(d, focus = if (season == null) firstFocus else null)
+                    }
+                }
+                if (d.notes.isNotEmpty()) {
+                    item(key = "notes") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Notes", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
+                            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 78.dp, end = 40.dp)) {
+                                    itemsIndexed(d.notes.take(20), key = { _, n -> n.id }) { _, n -> MorePanelNote(n.body) }
                                 }
                             }
                         }
                     }
+                }
+                if (d.cast.isNotEmpty()) {
+                    item(key = "cast") {
+                        TvDetailCastShelf(
+                            title = "Cast",
+                            cast = d.cast.take(18),
+                            api = api,
+                            rowBringIntoView = rowSpec,
+                            onPersonClick = { p -> p.tmdbId?.let { onOpen(PlayerDestination.PersonDetail(it, p.name)) } },
+                        )
+                    }
+                }
+                item(key = "related") {
+                    MorePanelRelated(d, api, rowSpec, onOpen)
                 }
             }
         }
@@ -194,20 +242,13 @@ internal fun TvPlayerMorePanel(
 }
 
 @Composable
-private fun MorePanelAbout(d: MorePanelData, focus: FocusRequester?, onUp: (() -> Unit)?) {
+private fun MorePanelAbout(d: MorePanelData, focus: FocusRequester?) {
     var focused by remember { mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .fillMaxWidth(0.62f)
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
-            .then(
-                if (onUp != null) {
-                    Modifier.upCloses(onUp)
-                } else {
-                    Modifier
-                },
-            )
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
@@ -222,24 +263,12 @@ private fun MorePanelAbout(d: MorePanelData, focus: FocusRequester?, onUp: (() -
     }
 }
 
-/** Up from the panel's top row puts it away (the player's buttons are above) */
-private fun Modifier.upCloses(onUp: () -> Unit): Modifier =
-    this.onPreviewKeyEvent { ev ->
-        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-            onUp()
-            true
-        } else {
-            false
-        }
-    }
-
 @Composable
 private fun MorePanelEpisodes(
     season: DetailSeason,
     currentId: Int?,
     api: PlayerApiClient,
     firstFocus: FocusRequester,
-    onUp: () -> Unit,
     onPick: (DetailEpisode) -> Unit,
 ) {
     val startIndex = remember(season.seasonNumber, currentId) {
@@ -274,7 +303,6 @@ private fun MorePanelEpisodes(
                     modifier = Modifier
                         .width(236.dp)
                         .then(if (i == startIndex) Modifier.focusRequester(firstFocus) else Modifier)
-                        .upCloses(onUp)
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
                         .clickable { onPick(ep) },
                 ) {
@@ -329,6 +357,76 @@ private fun MorePanelEpisodes(
     }
 }
 
+/** a note left on the title (Notes on its page), as a card */
+@Composable
+private fun MorePanelNote(body: String) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .width(300.dp)
+            .height(110.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.07f))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { }
+            .padding(12.dp),
+    ) {
+        Text(body, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** what the title's page has around it: more with its people, its franchise, more like it */
+@Composable
+private fun MorePanelRelated(
+    d: MorePanelData,
+    api: PlayerApiClient,
+    rowSpec: BringIntoViewSpec,
+    onOpen: (PlayerDestination) -> Unit,
+) {
+    val leads = remember(d.crew) { d.crew.filter { it.job == "Director" || it.job == "Creator" } }
+    val rails = rememberRelatedDiscoveryRails(
+        kind = d.kind,
+        selfId = d.selfId,
+        cast = d.cast,
+        leadCrew = leads,
+        studioOrNetwork = d.studio,
+        franchiseCollection = d.extras?.collection,
+        api = api,
+    )
+    val owned = rails.mapNotNull { r ->
+        val mine = r.items.filter { it.libraryId != null }
+        if (mine.size >= 2) r.copy(items = mine) else null
+    }
+    val similar = remember(d.extras) {
+        (d.extras?.recommendations.orEmpty() + d.extras?.similar.orEmpty()).distinctBy { it.tmdbId }.take(18)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        owned.forEach { rail ->
+            TvDetailOwnedDiscoveryShelf(
+                rail = rail,
+                rowBringIntoView = rowSpec,
+                onOpenItem = { item ->
+                    val libId = item.libraryId ?: return@TvDetailOwnedDiscoveryShelf
+                    onOpen(if (item.kind == "movie") PlayerDestination.MovieDetail(libId) else PlayerDestination.ShowDetail(libId))
+                },
+            )
+        }
+        if (similar.isNotEmpty()) {
+            TvDetailExtraTitlesShelf(
+                title = "More Like This",
+                subtitle = "Recommended & similar",
+                items = similar,
+                kind = d.kind,
+                api = api,
+                rowBringIntoView = rowSpec,
+                onOpenOwned = { id -> onOpen(if (d.kind == "show") PlayerDestination.ShowDetail(id) else PlayerDestination.MovieDetail(id)) },
+                onRequestUnowned = { x -> onOpen(extraTitleDestination(x)) },
+            )
+        }
+    }
+}
+
 private suspend fun loadMorePanel(api: PlayerApiClient, item: ActivePlayable): MorePanelData? {
     fun runtime(m: Int?): String? = m?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
     return when (item.itemType) {
@@ -340,6 +438,12 @@ private suspend fun loadMorePanel(api: PlayerApiClient, item: ActivePlayable): M
                 meta = listOfNotNull(m.year?.toString(), runtime(m.runtimeMinutes), m.contentRating).joinToString("  ·  "),
                 overview = m.overview,
                 cast = m.cast,
+                kind = "movie",
+                selfId = id,
+                crew = m.crew,
+                studio = m.studio,
+                extras = (api.fetchTitleExtras("movie", id) as? MusicApiResult.Success)?.data,
+                notes = (api.fetchNotes("movie", id.toString()) as? MusicApiResult.Success)?.data.orEmpty(),
             )
         }
         "episode" -> {
@@ -364,6 +468,12 @@ private suspend fun loadMorePanel(api: PlayerApiClient, item: ActivePlayable): M
                 showTitle = show.title,
                 season = season,
                 currentEpisodeId = id,
+                kind = "show",
+                selfId = showId,
+                crew = show.crew,
+                studio = show.network,
+                extras = (api.fetchTitleExtras("show", showId) as? MusicApiResult.Success)?.data,
+                notes = (api.fetchNotes("episode", id.toString()) as? MusicApiResult.Success)?.data.orEmpty(),
             )
         }
         else -> null

@@ -1477,7 +1477,7 @@ private fun TvClickableTagChip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvDetailOwnedDiscoveryShelf(
+internal fun TvDetailOwnedDiscoveryShelf(
     rail: DiscoveryRail,
     rowBringIntoView: BringIntoViewSpec,
     onOpenItem: (DiscoveryCardItem) -> Unit,

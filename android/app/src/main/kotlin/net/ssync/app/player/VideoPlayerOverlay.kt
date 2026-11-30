@@ -90,6 +90,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -161,6 +163,8 @@ fun VideoPlayerOverlay(
     onSaveProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
     /** another item from the panel under the picture (an episode of this season) */
     onPlayItem: ((ActivePlayable) -> Unit)? = null,
+    /** a page opened from the panel under the picture: the video tucks away first */
+    onOpenPage: ((PlayerDestination) -> Unit)? = null,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1654,6 +1658,16 @@ fun VideoPlayerOverlay(
                                             showMorePanel = true
                                         }
                                     }
+                                    // still loading, the focus is here behind the panel: Up puts it away
+                                    .onPreviewKeyEvent { ev ->
+                                        if (showMorePanel && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                            morePanelClosedAt = System.currentTimeMillis()
+                                            showMorePanel = false
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
                                     .focusable()
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1676,6 +1690,10 @@ fun VideoPlayerOverlay(
                             onPlay = { next ->
                                 showMorePanel = false
                                 onPlayItem?.invoke(next)
+                            },
+                            onOpen = { dest ->
+                                showMorePanel = false
+                                onOpenPage?.invoke(dest)
                             },
                             onClose = {
                                 morePanelClosedAt = System.currentTimeMillis()
