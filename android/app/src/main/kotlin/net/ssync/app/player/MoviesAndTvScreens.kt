@@ -1289,7 +1289,10 @@ fun ShowDetailScreen(
     onNavigate: (PlayerDestination) -> Unit,
     onDeviceRevoked: () -> Unit,
     initialSeason: Int? = null,
+    /** an episode NUMBER in [initialSeason] (calendar, notifications, home rows) */
     highlightEpisode: Int? = null,
+    /** an episode id: an episode link, which on a tv opens its season */
+    highlightEpisodeId: Int? = null,
 ) {
     val scope = rememberCoroutineScope()
     val cachedShow = remember(showId) { HomeWarmCache.showDetails[showId] }
@@ -1460,10 +1463,12 @@ fun ShowDetailScreen(
             discoveryRails = discoveryRails,
             inWatchlist = inWatchlist,
             initialSeason = initialSeason,
+            highlightEpisode = highlightEpisodeId ?: highlightEpisode?.let { n ->
+                show.seasons.firstOrNull { it.seasonNumber == initialSeason }?.episodes?.firstOrNull { it.episodeNumber == n }?.id
+            },
             api = api,
             coordinator = coordinator,
             onPlayEpisode = { ep, sNum -> playEpisode(sNum, ep) },
-            onOpenEpisodeDetail = { epId -> onNavigate(PlayerDestination.EpisodeDetail(show.id, epId)) },
             onToggleWatchlist = {
                 scope.launch {
                     if (inWatchlist) api.removeFromWatchlist("show", show.id.toString())
@@ -2689,6 +2694,10 @@ fun EpisodeDetailScreen(
     var noteDraft by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
 
+    // the episode on screen. picking another one (its card, prev, next) changes this,
+    // not the page: the show is already loaded, so nothing reloads and the row keeps its place
+    var currentEpisodeId by remember(showId, episodeId) { mutableIntStateOf(episodeId) }
+
     LaunchedEffect(showId, episodeId, api) {
         isLoading = true
         when (val res = api.fetchShowDetail(showId)) {
@@ -2696,8 +2705,11 @@ fun EpisodeDetailScreen(
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
             is MusicApiResult.Error -> Unit
         }
-        (api.fetchNotes("episode", episodeId.toString()) as? MusicApiResult.Success)?.let { notes = it.data }
         isLoading = false
+    }
+    LaunchedEffect(currentEpisodeId, api) {
+        notes = emptyList()
+        (api.fetchNotes("episode", currentEpisodeId.toString()) as? MusicApiResult.Success)?.let { notes = it.data }
     }
 
     val show = detail
@@ -2718,7 +2730,7 @@ fun EpisodeDetailScreen(
             se.episodes.sortedBy { it.episodeNumber }.map { se to it }
         }
     }
-    val currentIndex = flat.indexOfFirst { it.second.id == episodeId }
+    val currentIndex = flat.indexOfFirst { it.second.id == currentEpisodeId }
     if (currentIndex < 0) {
         EmptyBox("Episode not found.")
         return
@@ -2746,20 +2758,7 @@ fun EpisodeDetailScreen(
         )
     }
 
-    if (LocalIsTv.current) {
-        TvCinemaEpisodeDetail(
-            show = show,
-            season = season,
-            ep = ep,
-            prev = prev,
-            next = next,
-            api = api,
-            coordinator = coordinator,
-            onNavigate = onNavigate,
-            onPlayEpisode = ::playEpisode,
-        )
-        return
-    }
+    // a tv never lands here: PlayerShell opens the season view for an episode link
 
     val epListState = rememberLazyListState()
     var epHeroHasFocus by remember { mutableStateOf(false) }

@@ -196,7 +196,7 @@ internal fun TvHeroButton(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(40.dp)
+            .height(34.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -209,9 +209,9 @@ internal fun TvHeroButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.5.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(17.dp))
         AnimatedVisibility(
             visible = alwaysLabelled || focused,
             enter = fadeIn(tween(120)) + expandHorizontally(tween(160)),
@@ -220,10 +220,10 @@ internal fun TvHeroButton(
             Text(
                 text = label,
                 color = fg,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+                modifier = Modifier.padding(start = 5.dp, end = 3.dp),
             )
         }
     }

@@ -452,6 +452,8 @@ fun PosterCard(
     contextItem: MediaContextItem? = null,
     /** a small label top left, like "4K" when another copy is 4K */
     chip: String? = null,
+    /** this profile has watched it: a small check top right (the home rows) */
+    watched: Boolean = false,
     onClick: () -> Unit,
 ) {
     val openContext = LocalMediaContextMenu.current
@@ -515,7 +517,9 @@ fun PosterCard(
                 if (!chip.isNullOrBlank()) {
                     TitleChip(chip, Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
-                if (inLibrary != null) {
+                if (watched) {
+                    WatchedCornerCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
+                } else if (inLibrary != null) {
                     LibraryCornerBadge(
                         inLibrary = inLibrary,
                         modifier = Modifier
@@ -777,6 +781,20 @@ fun LibraryCornerBadge(
             tint = if (inLibrary) Color.White else Color(0xFF14110A),
             modifier = Modifier.size(if (inLibrary) 13.dp else 14.dp),
         )
+    }
+}
+
+/** watched: a small white check on a dark circle (Plex's corner mark) */
+@Composable
+fun WatchedCornerCheck(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(19.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.66f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Check, contentDescription = "Watched", tint = Color.White, modifier = Modifier.size(12.dp))
     }
 }
 

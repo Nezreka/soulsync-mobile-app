@@ -271,9 +271,28 @@ data class VideoCatalog(
     val libraries: List<PlayerLibrary> = emptyList(),
     /** home videos in the guide's pool (guide=1 only) */
     val home: List<CatalogHome> = emptyList(),
+    /** what this profile has watched, for the cards' check (core/player/watched_overlay.py) */
+    val watched: CatalogWatched = CatalogWatched(),
 ) {
     /** the ids of the libraries that have a page of their own */
     val ownPageLibraryIds: Set<Int> get() = libraries.filter { it.hasOwnPage }.map { it.id }.toSet()
+}
+
+/** the watched titles among the catalog's: every movie, the recent episodes, the youtube downloads */
+@Serializable
+data class CatalogWatched(
+    val movie: List<String> = emptyList(),
+    val episode: List<String> = emptyList(),
+    val youtube: List<String> = emptyList(),
+) {
+    @kotlinx.serialization.Transient
+    val movies: Set<String> = movie.toSet()
+
+    @kotlinx.serialization.Transient
+    val episodes: Set<String> = episode.toSet()
+
+    @kotlinx.serialization.Transient
+    val youtubeIds: Set<String> = youtube.toSet()
 }
 
 @Serializable
@@ -1350,6 +1369,9 @@ data class PlayerSettings(
     val showTvEpisodeCount: Boolean = true,
     @SerialName("show_year_on_cards")
     val showYearOnCards: Boolean = true,
+    /** resolution, runtime and rating on episode cards; off, a card shows only its number */
+    @SerialName("show_episode_badges")
+    val showEpisodeBadges: Boolean = false,
     @SerialName("accent_color")
     val accentColor: String = "emerald",
     @SerialName("commercials_enabled")

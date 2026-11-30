@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
@@ -121,6 +122,8 @@ internal data class TvSpotlightCard(
     val fallbackIcon: ImageVector = Icons.Default.Movie,
     val progress: Float? = null,
     val badge: String? = null,
+    /** a small check in the corner, Plex's way: this profile has watched it */
+    val watched: Boolean = false,
     val isLive: Boolean = false,
     val detailKind: String? = null, // "movie" | "show"
     val detailId: Int? = null,
@@ -251,6 +254,8 @@ internal fun TvSpotlightHome(
             backdropUrl = if (m.hasBackdrop) api.artwork.movieBackdrop(m.id, width = 1280) else api.artwork.moviePoster(m.id, width = 780),
             fallbackIcon = Icons.Default.Movie,
             progress = progress,
+            // a part-watched card shows its bar instead
+            watched = progress == null && m.id.toString() in catalog.watched.movies,
             detailKind = "movie",
             detailId = m.id,
             tmdbId = m.tmdbId,
@@ -563,10 +568,12 @@ internal fun TvSpotlightHome(
                             backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
                             fallbackIcon = Icons.Default.Tv,
                             badge = epTag,
+                            watched = ep.id.toString() in catalog.watched.episodes,
                             detailKind = if (show != null) "show" else null,
                             detailId = show?.id,
                             tmdbId = show?.tmdbId,
-                            onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
+                            // its season, with it focused (Plex's way)
+                            onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId, initialSeason = ep.seasonNumber, highlightEpisode = ep.episodeNumber)) },
                         )
                     }
                     out += TvSpotlightShelf("new-episodes", "Recently Added Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
@@ -676,6 +683,7 @@ internal fun TvSpotlightHome(
                             posterUrl = channelCover,
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
+                            watched = yt.id in catalog.watched.youtubeIds,
                             onClick = {
                                 coordinator.playVideo(
                                     ActivePlayable(
@@ -1503,6 +1511,21 @@ private fun TvCinemaPosterTile(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                 )
+            }
+        }
+
+        // watched: a small check in the top-right corner
+        if (card.watched) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.66f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Check, contentDescription = "Watched", tint = Color.White, modifier = Modifier.size(12.dp))
             }
         }
 

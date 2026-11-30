@@ -1357,6 +1357,8 @@ fun HomeScreen(
                                     subtitle = "S${ep.seasonNumber} E${ep.episodeNumber}" +
                                         (ep.title?.let { " · $it" } ?: ""),
                                     artworkUrl = art,
+                                    inLibrary = null,
+                                    watched = ep.id.toString() in catalog.watched.episodes,
                                     contextItem = MediaContextItem(
                                         itemType = "episode",
                                         itemId = ep.id.toString(),
@@ -1479,6 +1481,8 @@ fun HomeScreen(
                                         width = cardWidth,
                                         contextItem = mCtx,
                                         chip = movie4k(m.id),
+                                        inLibrary = null,
+                                        watched = m.id.toString() in catalog.watched.movies,
                                         onClick = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
                                     )
                                 }
@@ -1547,6 +1551,8 @@ fun HomeScreen(
                                     title = yt.title,
                                     subtitle = yt.channelTitle,
                                     artworkUrl = ytArt,
+                                    inLibrary = null,
+                                    watched = yt.id in catalog.watched.youtubeIds,
                                     contextItem = MediaContextItem(
                                         itemType = "youtube",
                                         itemId = yt.id,

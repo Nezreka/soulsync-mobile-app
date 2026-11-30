@@ -452,6 +452,14 @@ fun SettingsScreen(
                     enabled = loadedProfile,
                     onCheckedChange = { saveProfile(profileSettings.copy(showYearOnCards = it)) },
                 )
+                SettingsDivider()
+                SettingsToggleRow(
+                    label = "Show badges on episode cards",
+                    help = "Resolution, runtime and rating on episode cards. Off, a card shows only its number.",
+                    checked = profileSettings.showEpisodeBadges,
+                    enabled = loadedProfile,
+                    onCheckedChange = { saveProfile(profileSettings.copy(showEpisodeBadges = it)) },
+                )
             }
         }
         }

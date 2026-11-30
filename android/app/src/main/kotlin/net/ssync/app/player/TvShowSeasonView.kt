@@ -1,0 +1,586 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package net.ssync.app.player
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.player.DetailEpisode
+import net.ssync.player.DetailPresentation
+import net.ssync.player.DetailSeason
+import net.ssync.player.MusicApiResult
+import net.ssync.player.PlayerApiClient
+import net.ssync.player.ShowDetail
+import net.ssync.player.VideoRequestResult
+
+/* the tv show page's two views, Plex's way: the show (hero, a row of season
+   posters, cast...) and a season (the hero follows the focused episode, the
+   episodes in a strip under it, that episode's buttons under the strip).
+   no separate episode page on a tv: opening an episode lands on its season. */
+
+internal fun seasonLabel(s: DetailSeason): String =
+    s.title?.takeIf { it.isNotBlank() } ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}"
+
+/** Show | Season 1 | Season 2 ... at the top of the page */
+@Composable
+internal fun TvShowTabs(
+    seasons: List<DetailSeason>,
+    selected: Int?,
+    onSelect: (Int?) -> Unit,
+    rowBringIntoView: BringIntoViewSpec,
+    modifier: Modifier = Modifier,
+) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
+        LazyRow(
+            modifier = modifier,
+            contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            item(key = "tab-show") { TvTab("Show", selected == null) { onSelect(null) } }
+            items(seasons, key = { "tab-${it.seasonNumber}" }) { s ->
+                TvTab(seasonLabel(s), selected == s.seasonNumber) { onSelect(s.seasonNumber) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                when {
+                    focused -> Color.White
+                    selected -> Color.White.copy(alpha = 0.16f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(if (selected && !focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape) else Modifier)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    ) {
+        Text(
+            label,
+            color = if (focused) Color(0xFF0B0D14) else if (selected) Color.White else Color.White.copy(alpha = 0.66f),
+            fontSize = 12.5.sp,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/** "5 Seasons": a poster per season, select opens it */
+@Composable
+internal fun TvSeasonsShelf(
+    show: ShowDetail,
+    seasons: List<DetailSeason>,
+    api: PlayerApiClient,
+    isWatched: (DetailEpisode) -> Boolean,
+    rowBringIntoView: BringIntoViewSpec,
+    onOpen: (DetailSeason) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TvSectionTitle(if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons")
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
+            LazyRow(
+                contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(seasons, key = { it.seasonNumber }) { s ->
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "seasonScale")
+                    val shape = RoundedCornerShape(10.dp)
+                    val eps = s.episodes
+                    val allWatched = eps.isNotEmpty() && eps.all(isWatched)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(118.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { onOpen(s) },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(177.dp)
+                                .clip(shape)
+                                .background(Color(0xFF141622))
+                                .border(if (focused) 2.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape),
+                        ) {
+                            SoulSyncArtwork(
+                                url = if (s.hasPoster) api.artwork.seasonPoster(s.id, width = 400) else api.artwork.showPoster(show.id, width = 400),
+                                contentDescription = seasonLabel(s),
+                                fallbackIcon = Icons.Default.Tv,
+                                maxPx = 400,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (allWatched) TvTinyCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
+                        }
+                        Text(seasonLabel(s), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        val count = eps.size.takeIf { it > 0 } ?: s.episodeTotal
+                        if (count > 0) {
+                            Text(
+                                "$count ${if (count == 1) "Episode" else "Episodes"}",
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TvTinyCheck(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(15.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.6f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Check, contentDescription = "Watched", tint = Color.White, modifier = Modifier.size(11.dp))
+    }
+}
+
+/** a small tag without a border: "E4", "1080", "Missing" */
+@Composable
+private fun TvTinyTag(text: String, color: Color = Color.White, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color.Black.copy(alpha = 0.6f))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    ) {
+        Text(text, color = color, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/**
+ * one episode in the season strip. the picture says it all: the number in a
+ * corner, a small check once watched, a word when it's missing or not aired.
+ * resolution, runtime and rating show only with the "episode badges" setting.
+ * the focused one is bright, the rest are dimmed, Plex's way.
+ */
+@Composable
+internal fun TvSeasonEpisodeCard(
+    ep: DetailEpisode,
+    stillUrl: String?,
+    watched: Boolean,
+    badges: Boolean,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(150), label = "seasonEpScale")
+    val state = remember(ep.owned, ep.airDate) { episodeState(ep) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .width(208.dp)
+            .height(117.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(Color(0xFF141622))
+            .border(if (focused) 2.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
+            .onFocusChanged {
+                focused = it.isFocused || it.hasFocus
+                if (focused) onFocused()
+            }
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        SoulSyncArtwork(
+            url = stillUrl,
+            contentDescription = ep.title ?: "Episode ${ep.episodeNumber}",
+            fallbackIcon = Icons.Default.Tv,
+            maxPx = 520,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(
+                    when {
+                        state == EpisodeState.UPCOMING -> 0.3f
+                        state == EpisodeState.MISSING -> 0.45f
+                        focused -> 1f
+                        else -> 0.62f
+                    },
+                ),
+        )
+        TvTinyTag("E${ep.episodeNumber}", modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
+        if (watched) TvTinyCheck(Modifier.align(Alignment.TopStart).padding(5.dp))
+        val word = when (state) {
+            EpisodeState.UPCOMING -> prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet"
+            EpisodeState.MISSING -> "Missing"
+            EpisodeState.OWNED -> null
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(5.dp),
+        ) {
+            if (word != null) {
+                TvTinyTag(word, if (state == EpisodeState.MISSING) Color(0xFFFCD34D) else Color(0xFF93C5FD))
+            }
+            if (badges) {
+                ep.resolution?.takeIf { it.isNotBlank() }?.let { TvTinyTag(DetailPresentation.resolutionLabel(it) ?: it) }
+                ep.runtimeMinutes?.takeIf { it > 0 }?.let { TvTinyTag("${it}m") }
+                ep.rating?.takeIf { it > 0.0 }?.let { TvTinyTag("★ ${"%.1f".format(it)}") }
+            }
+        }
+    }
+}
+
+/** the focused episode, where the show's hero was: logo, title, date, synopsis */
+@Composable
+internal fun TvSeasonHero(
+    show: ShowDetail,
+    logoUrl: String?,
+    season: DetailSeason,
+    ep: DetailEpisode?,
+    watched: Boolean,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val imageLoader = LocalSoulSyncImageLoader.current
+    Column(
+        modifier = Modifier.padding(start = TvDetailGutter, end = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (!logoUrl.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = coil.request.ImageRequest.Builder(context).data(logoUrl).size(720).crossfade(true).build(),
+                imageLoader = imageLoader,
+                contentDescription = show.title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomStart,
+                modifier = Modifier.fillMaxWidth(0.3f).height(52.dp),
+                error = { Text(show.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) },
+            )
+        } else {
+            Text(show.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (ep == null) {
+            Text(seasonLabel(season), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            return@Column
+        }
+        Text(
+            ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.episodeNumber}",
+            color = Color.White,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(0.62f),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val meta = listOfNotNull(
+                "S${season.seasonNumber} · E${ep.episodeNumber}",
+                prettyEpisodeDay(ep.airDate),
+                ep.runtimeMinutes?.takeIf { it > 0 }?.let { "${it}m" },
+            ).joinToString("   ")
+            Text(meta, color = Color.White.copy(alpha = 0.82f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            show.contentRating?.takeIf { it.isNotBlank() }?.let {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 0.dp),
+                ) { Text(it, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            }
+            ep.rating?.takeIf { it > 0.0 }?.let { TvScoresRow(imdb = null, rt = null, metacritic = null, tmdb = it) }
+            if (watched) Text("Watched", color = Color(0xFF86EFAC), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            text = ep.overview?.takeIf { it.isNotBlank() } ?: " ",
+            color = Color.White.copy(alpha = 0.86f),
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp,
+            minLines = 3,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(0.56f),
+        )
+    }
+}
+
+/**
+ * a season's episodes in a strip. it opens on [startEpisodeId] (the next one up, or the one
+ * you came for) and focuses it when [focusOnOpen]; focusing a card tells the hero.
+ */
+@Composable
+internal fun TvSeasonStrip(
+    season: DetailSeason,
+    startEpisodeId: Int?,
+    focusOnOpen: Boolean,
+    api: PlayerApiClient,
+    fallbackStill: String?,
+    isWatched: (DetailEpisode) -> Boolean,
+    badges: Boolean,
+    rowBringIntoView: BringIntoViewSpec,
+    onFocusEpisode: (DetailEpisode) -> Unit,
+    onActivate: (DetailEpisode) -> Unit,
+    onLongPress: (DetailEpisode) -> Unit,
+) {
+    val eps = remember(season) { season.episodes.sortedBy { it.episodeNumber } }
+    val state = rememberLazyListState()
+    val startFocus = remember(season.seasonNumber) { FocusRequester() }
+    val startIndex = eps.indexOfFirst { it.id == startEpisodeId }.coerceAtLeast(0)
+    LaunchedEffect(season.seasonNumber, startEpisodeId) {
+        state.scrollToItem((startIndex - 1).coerceAtLeast(0))
+        if (focusOnOpen) {
+            delay(120L)
+            runCatching { startFocus.requestFocus() }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
+        LazyRow(
+            state = state,
+            contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(eps, key = { it.id }) { ep ->
+                TvSeasonEpisodeCard(
+                    ep = ep,
+                    stillUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 520) else fallbackStill,
+                    watched = isWatched(ep),
+                    badges = badges,
+                    onFocused = { onFocusEpisode(ep) },
+                    onClick = { onActivate(ep) },
+                    onLongClick = { onLongPress(ep) },
+                    modifier = if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * get or ask for an episode the library doesn't have, from the season view's
+ * buttons: the request choice the server allows (download / ask / none).
+ */
+@Composable
+internal fun TvEpisodeRequestButton(
+    show: ShowDetail,
+    seasonNumber: Int,
+    ep: DetailEpisode,
+    api: PlayerApiClient,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var showTmdbId by remember(show.id) { mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == show.id }?.tmdbId) }
+    var requestMode by remember(show.id) { mutableStateOf("ask") }
+    var busy by remember(ep.id) { mutableStateOf(false) }
+    var result by remember(ep.id) { mutableStateOf<VideoRequestResult?>(null) }
+    LaunchedEffect(show.id) {
+        (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.show }
+        if (showTmdbId == null) {
+            (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { cat ->
+                showTmdbId = cat.data.shows.firstOrNull { it.id == show.id }?.tmdbId
+            }
+        }
+    }
+    val tid = showTmdbId
+    val canRequest = tid != null && tid > 0 && (requestMode == "download" || requestMode == "ask")
+    val done = result is VideoRequestResult.Got || result is VideoRequestResult.Asked ||
+        result is VideoRequestResult.OnTheWay || result is VideoRequestResult.Owned
+    val label = when (val r = result) {
+        VideoRequestResult.Got -> "Added to wishlist"
+        is VideoRequestResult.Asked -> if (r.already) "Already requested" else "Requested"
+        VideoRequestResult.OnTheWay -> "On the way"
+        VideoRequestResult.Owned -> "In library"
+        is VideoRequestResult.Error -> r.message
+        else -> when {
+            !canRequest -> "Not available"
+            busy -> "Requesting…"
+            requestMode == "download" -> "Get episode"
+            else -> "Request episode"
+        }
+    }
+    TvHeroButton(
+        label = label,
+        icon = if (done) Icons.Default.Check else Icons.Default.Download,
+        primary = canRequest && !done,
+        active = done,
+        alwaysLabelled = true,
+        modifier = modifier,
+        onClick = {
+            val t = tid ?: return@TvHeroButton
+            if (!canRequest || busy || done) return@TvHeroButton
+            busy = true
+            scope.launch {
+                when (
+                    val res = api.requestVideoTitle(
+                        kind = "episode", tmdbId = t, title = show.title,
+                        season = seasonNumber, episode = ep.episodeNumber, get = requestMode == "download",
+                    )
+                ) {
+                    is MusicApiResult.Success -> result = res.data
+                    is MusicApiResult.Error -> result = VideoRequestResult.Error(res.message)
+                    MusicApiResult.DeviceRevoked -> Unit
+                }
+                busy = false
+            }
+        },
+    )
+}
+
+/** the focused episode's buttons, under the strip */
+@Composable
+internal fun TvSeasonButtons(
+    show: ShowDetail,
+    season: DetailSeason,
+    ep: DetailEpisode?,
+    resume: Boolean,
+    watched: Boolean,
+    seasonWatched: Boolean,
+    api: PlayerApiClient,
+    posterUrl: String?,
+    actionFocus: FocusRequester,
+    onPlay: (DetailEpisode) -> Unit,
+    onToggleWatched: (DetailEpisode) -> Unit,
+    onToggleSeasonWatched: () -> Unit,
+    onStartWatchParty: () -> Unit,
+    onReportIssue: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = TvDetailGutter, end = 36.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (ep == null) return@Row
+        if (ep.owned) {
+            TvHeroButton(
+                label = if (resume) "Resume" else "Play",
+                icon = Icons.Default.PlayArrow,
+                primary = true,
+                modifier = Modifier.focusRequester(actionFocus),
+                onClick = { onPlay(ep) },
+            )
+        } else {
+            TvEpisodeRequestButton(show, season.seasonNumber, ep, api, Modifier.focusRequester(actionFocus))
+        }
+        TvHeroButton(
+            label = if (watched) "Watched" else "Mark watched",
+            icon = if (watched) Icons.Default.CheckCircle else Icons.Default.Check,
+            active = watched,
+            onClick = { onToggleWatched(ep) },
+        )
+        val openContext = LocalMediaContextMenu.current
+        TvHeroButton(
+            label = "More",
+            icon = Icons.Default.MoreHoriz,
+            onClick = {
+                openContext(
+                    MediaContextItem(
+                        itemType = "episode",
+                        itemId = ep.id.toString(),
+                        title = ep.title ?: "Episode ${ep.episodeNumber}",
+                        subtitle = "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}",
+                        artworkUrl = posterUrl,
+                        isVideo = true,
+                        parentId = show.id.toString(),
+                        owned = ep.owned,
+                        actionsOnly = true,
+                        groupTitle = show.title,
+                        onReport = onReportIssue,
+                        extraActions = listOf(
+                            ContextExtraAction(
+                                if (seasonWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
+                                if (seasonWatched) "Mark ${seasonLabel(season).lowercase()} unwatched" else "Mark ${seasonLabel(season).lowercase()} watched",
+                                onClick = onToggleSeasonWatched,
+                            ),
+                            ContextExtraAction(Icons.Default.Tv, "Start a watch party", onClick = onStartWatchParty),
+                        ),
+                    ),
+                )
+            },
+        )
+        Spacer(Modifier.weight(1f))
+        ep.resolution?.takeIf { it.isNotBlank() }?.let { res ->
+            TvMediaChips(listOfNotNull(DetailPresentation.resolutionLabel(res)))
+        }
+    }
+}

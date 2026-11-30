@@ -532,6 +532,8 @@ fun PlayerShell(
                     current is PlayerDestination.Library ||
                     current is PlayerDestination.MovieDetail ||
                     current is PlayerDestination.ShowDetail ||
+                    // the episode page too: the shell's top bar covered the top of its hero
+                    current is PlayerDestination.EpisodeDetail ||
                     current is PlayerDestination.CollectionDetail ||
                     current is PlayerDestination.Music ||
                     current is PlayerDestination.ArtistDetail ||
@@ -685,7 +687,8 @@ fun PlayerShell(
                                         current is PlayerDestination.Tv ||
                                         current is PlayerDestination.Library ||
                                         current is PlayerDestination.MovieDetail ||
-                                        current is PlayerDestination.ShowDetail
+                                        current is PlayerDestination.ShowDetail ||
+                                        current is PlayerDestination.EpisodeDetail
                                     if (isTv && tvIsSpotlightHome && !drawsItsOwn && tvAudio != null &&
                                         !castController.isCastingMedia
                                     ) {
@@ -2359,7 +2362,19 @@ private fun PlayerContent(
             initialSeason = current.initialSeason,
             highlightEpisode = current.highlightEpisode,
         )
-        is PlayerDestination.EpisodeDetail -> EpisodeDetailScreen(current.showId, current.episodeId, api, coordinator, onNavigate, onDeviceRevoked)
+        // a tv has no episode page (Plex's way): an episode opens its season with it focused
+        is PlayerDestination.EpisodeDetail -> if (LocalIsTv.current) {
+            ShowDetailScreen(
+                showId = current.showId,
+                api = api,
+                coordinator = coordinator,
+                onNavigate = onNavigate,
+                onDeviceRevoked = onDeviceRevoked,
+                highlightEpisodeId = current.episodeId,
+            )
+        } else {
+            EpisodeDetailScreen(current.showId, current.episodeId, api, coordinator, onNavigate, onDeviceRevoked)
+        }
         is PlayerDestination.PersonDetail -> PersonDetailScreen(current.tmdbId, current.name, api, onNavigate, onDeviceRevoked)
         PlayerDestination.Music -> MusicScreen(api, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.Playlists -> MusicScreen(api, coordinator, onNavigate, onDeviceRevoked, startOnPlaylists = true)
