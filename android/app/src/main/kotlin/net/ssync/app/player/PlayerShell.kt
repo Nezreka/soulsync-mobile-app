@@ -1037,6 +1037,21 @@ fun PlayerShell(
                     target = target,
                     phoneItem = coordinator.activeItem,
                     phonePositionMs = coordinator.positionMs,
+                    onBringBack = { now ->
+                        val isVideo = now.itemType != "track" && now.itemType != "podcast_episode" && now.itemType != "audiobook"
+                        val item = ActivePlayable(
+                            itemType = now.itemType,
+                            itemId = now.itemId,
+                            title = now.title,
+                            subtitle = now.subtitle.orEmpty(),
+                            artworkUrl = api.artwork.resolve(now.artwork) ?: api.artwork.forItem(now.itemType, now.itemId, preferBackdrop = isVideo),
+                            streamUrl = api.streamUrl(now.itemType, now.itemId),
+                            isVideo = isVideo,
+                            resumePositionMs = (now.position * 1000).toLong(),
+                            parentId = now.parentId,
+                        )
+                        if (isVideo) coordinator.playVideo(item) else coordinator.playAudio(item)
+                    },
                     onHandedOff = {
                         // it's on the TV now: stop it here
                         if (coordinator.showVideoOverlay || coordinator.isVideoMinimized) {

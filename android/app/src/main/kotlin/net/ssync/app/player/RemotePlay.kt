@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -62,6 +63,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.RemoteCommand
+import net.ssync.player.RemoteNow
 import net.ssync.player.RemoteTarget
 
 /**
@@ -204,6 +206,8 @@ internal fun RemoteControlSheet(
     phonePositionMs: Long,
     onHandedOff: () -> Unit,
     onDismiss: () -> Unit,
+    /** take what the TV is playing onto this phone, from where it is */
+    onBringBack: ((RemoteNow) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(target) }
@@ -309,6 +313,28 @@ internal fun RemoteControlSheet(
                 }
                 RemoteButton(Icons.Default.Forward10, "Forward 10 seconds") { send("seek_by", buildJsonObject { put("ms", 10_000L) }) }
                 RemoteButton(Icons.Default.SkipNext, "Next") { send("next") }
+            }
+            if (onBringBack != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SoulSyncColors.Accent)
+                        .clickable {
+                            // the tv's place right now, then the tv stops
+                            val at = now.position + if (now.playing) 0.5 else 0.0
+                            onBringBack(now.copy(position = at))
+                            send("stop")
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp),
+                ) {
+                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Watch on this phone", color = Color.White, fontWeight = FontWeight.Bold)
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,

@@ -26,6 +26,7 @@ data class RemoteNow(
     val title: String = "",
     val subtitle: String? = null,
     val artwork: String? = null,
+    @SerialName("parent_id") val parentId: String? = null,
     val position: Double = 0.0,
     val duration: Double? = null,
     val playing: Boolean = false,
