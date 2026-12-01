@@ -92,7 +92,17 @@ internal fun WhoIsWatching(
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(api) {
-        when (val r = api.fetchSwitchProfiles()) {
+        // right after the phone unlocks the network can take a moment: a
+        // first failure skipped the picker straight into the last profile.
+        // a few tries first; still nothing means offline (downloads only)
+        var r = api.fetchSwitchProfiles()
+        var tries = 0
+        while (r is MusicApiResult.Error && tries < 4) {
+            delay(1_200L)
+            r = api.fetchSwitchProfiles()
+            tries += 1
+        }
+        when (r) {
             is MusicApiResult.Success -> {
                 if (r.data.isEmpty()) onSkip() else profiles = r.data
             }
