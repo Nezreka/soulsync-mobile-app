@@ -24,11 +24,33 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # every release is signed with the same key, so an installed app updates
+      # in place. without it the runner made a fresh debug key each run and
+      # every release needed an uninstall (which wipes pairing and downloads).
+      # the release build signs with the debug config, so the key goes there.
+      - name: Install the release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ANDROID_SIGNING_KEYSTORE_B64 is missing: refusing to sign with a throwaway key" >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+
       - name: Build prod release APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew :core:player:test :app:assembleProdRelease
+
+      - name: Check the APK is signed with the release key
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          GOT=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/prod/release/app-prod-release.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "signed with $GOT"
+          test "$GOT" = "7be2ae16b4aa6fc22c9f3fe41361f3c04eb1fb67863427d008de4902c4f080e2"
 
       - name: Rename APK for release
         run: |
