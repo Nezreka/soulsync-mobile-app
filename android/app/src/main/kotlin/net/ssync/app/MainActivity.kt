@@ -241,6 +241,9 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         revokedNotice
                     },
                     onPaired = { saved ->
+                        // the profile was just picked while pairing: who's
+                        // watching asking again straight after read as a second sign-in
+                        net.ssync.app.player.ProfileGate.pickedThisLaunch = true
                         revokedNotice = null
                         repairing = false
                         pairedRecord = saved

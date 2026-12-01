@@ -791,7 +791,10 @@ class PlaybackCoordinator(
             .setArtist(item.subtitle)
             .setExtras(extras)
         if (!item.artworkUrl.isNullOrBlank()) {
-            runCatching { metaBuilder.setArtworkUri(android.net.Uri.parse(item.artworkUrl)) }
+            // the lock screen draws it across the whole screen: the full cover,
+            // not the 256 px thumbnail the lists use
+            val full = net.ssync.player.PlayerArtwork.full(item.artworkUrl) ?: item.artworkUrl
+            runCatching { metaBuilder.setArtworkUri(android.net.Uri.parse(full)) }
         }
         return MediaItem.Builder()
             .setMediaId(item.itemId)

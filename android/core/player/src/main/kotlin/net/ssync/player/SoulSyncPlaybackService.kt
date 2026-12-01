@@ -180,9 +180,13 @@ class SoulSyncPlaybackService : MediaSessionService() {
         // music streams on (the stock loader had no token and got nothing), and a
         // tap on the card opens the app
         val artLoader = androidx.media3.session.CacheBitmapLoader(
+            // the full cover now (the lock screen fills the screen with it),
+            // decoded no bigger than 1024 px: some originals are 3000 px
             androidx.media3.datasource.DataSourceBitmapLoader(
                 androidx.media3.datasource.DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get(),
                 upstreamFactory,
+                null,
+                1024,
             ),
         )
         val openApp = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->

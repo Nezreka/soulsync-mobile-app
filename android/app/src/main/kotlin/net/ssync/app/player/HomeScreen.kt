@@ -269,6 +269,7 @@ fun HomeScreen(
                 is MusicApiResult.Success -> {
                     continueItems = c.data
                     HomeWarmCache.continueItems = c.data
+                    ContinueWatchingWidget.refresh(layoutContext)
                 }
                 MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                 is MusicApiResult.Error -> Unit
@@ -297,6 +298,7 @@ fun HomeScreen(
             (cDef.await() as? MusicApiResult.Success)?.let {
                 continueItems = it.data
                 HomeWarmCache.continueItems = it.data
+                ContinueWatchingWidget.refresh(layoutContext)
             }
             (lDef.await() as? MusicApiResult.Success)?.let { resp ->
                 if (resp.data.catalog.rows.isNotEmpty()) layoutCatalog = resp.data.catalog
