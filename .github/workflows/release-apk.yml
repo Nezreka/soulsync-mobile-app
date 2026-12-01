@@ -27,7 +27,8 @@ jobs:
       # every release is signed with the same key, so an installed app updates
       # in place. without it the runner made a fresh debug key each run and
       # every release needed an uninstall (which wipes pairing and downloads).
-      # the release build signs with the debug config, so the key goes there.
+      # the build signs with the file SOULSYNC_KEYSTORE names (build.gradle.kts):
+      # the default debug key path wasn't the one gradle read on the runner.
       - name: Install the release signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
@@ -36,8 +37,8 @@ jobs:
             echo "ANDROID_SIGNING_KEYSTORE_B64 is missing: refusing to sign with a throwaway key" >&2
             exit 1
           fi
-          mkdir -p "$HOME/.android"
-          echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "SOULSYNC_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
       - name: Build prod release APK
         working-directory: android

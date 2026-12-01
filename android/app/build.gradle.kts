@@ -16,10 +16,25 @@ android {
         versionName = "0.6.2"
     }
 
+    // releases are signed with one key so an installed app updates in place.
+    // ci hands that key over as a file (SOULSYNC_KEYSTORE); a local build
+    // without it uses this pc's debug key, which is the same key.
+    val releaseKeystore = System.getenv("SOULSYNC_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
