@@ -744,6 +744,9 @@ internal fun TvCinemaShowDetail(
     // the season view keeps focus in the strip once you're in it: entering a season focuses its episode
     var enteredByTab by remember(show.id) { mutableStateOf(false) }
     val seasonActionFocus = remember { FocusRequester() }
+    val castFocus = remember { FocusRequester() }
+    // the cast row's place in the list, set as the list is built
+    val castIndex = remember { intArrayOf(-1) }
     val badges = LocalPlayerSettings.current.showEpisodeBadges
     var focusStripOnOpen by remember(show.id) { mutableStateOf(highlightEpisode != null || initialSeason != null) }
     androidx.activity.compose.BackHandler(enabled = seasonTab != null) {
@@ -895,6 +898,7 @@ internal fun TvCinemaShowDetail(
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             var sectionIndex = 0
+            castIndex[0] = -1
             // 0. Show | Season 1 | Season 2 ...
             if (orderedSeasons.isNotEmpty()) {
                 sectionIndex++
@@ -1121,6 +1125,18 @@ internal fun TvCinemaShowDetail(
                             },
                             onLongPress = { ep -> infoEpisode = ep to tabSeason.seasonNumber },
                         )
+                        // the season fills the screen, so cast isn't laid out
+                            // yet and Down from the buttons found nothing: scroll
+                            // it in, then focus its first face
+                            Box(Modifier.onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && castIndex[0] >= 0) {
+                                    showScope.launch {
+                                        listState.animateScrollToItem(castIndex[0])
+                                        runCatching { castFocus.requestFocus() }
+                                    }
+                                    true
+                                } else false
+                            }) {
                         TvSeasonButtons(
                             show = show,
                             season = tabSeason,
@@ -1147,6 +1163,7 @@ internal fun TvCinemaShowDetail(
                             onStartWatchParty = onStartWatchParty,
                             onReportIssue = onReportIssue,
                         )
+                            }
                     }
                 }
             }
@@ -1154,6 +1171,7 @@ internal fun TvCinemaShowDetail(
             // 3. Cast
             if (show.cast.isNotEmpty()) {
                 val idx = sectionIndex++
+                castIndex[0] = idx
                 item(key = "cast") {
                     Box(Modifier.tvSnapOnFocus(listState, idx)) {
                         TvDetailCastShelf(
@@ -1161,6 +1179,7 @@ internal fun TvCinemaShowDetail(
                             cast = show.cast.take(18),
                             api = api,
                             rowBringIntoView = rowBringIntoView,
+                            firstFocus = castFocus,
                             onPersonClick = { p ->
                                 p.tmdbId?.let { onNavigate(PlayerDestination.PersonDetail(it, p.name)) }
                             },
@@ -1380,6 +1399,7 @@ internal fun TvDetailCastShelf(
     cast: List<CastMember>,
     api: PlayerApiClient,
     rowBringIntoView: BringIntoViewSpec,
+    firstFocus: FocusRequester? = null,
     onPersonClick: (CastMember) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1395,7 +1415,7 @@ internal fun TvDetailCastShelf(
                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                itemsIndexed(cast, key = { i, c -> "${c.tmdbId ?: i}-${c.name}" }) { _, person ->
+                itemsIndexed(cast, key = { i, c -> "${c.tmdbId ?: i}-${c.name}" }) { i, person ->
                     var focused by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
                         targetValue = if (focused) 1.06f else 1f,
@@ -1406,6 +1426,7 @@ internal fun TvDetailCastShelf(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .width(104.dp)
+                            .then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
