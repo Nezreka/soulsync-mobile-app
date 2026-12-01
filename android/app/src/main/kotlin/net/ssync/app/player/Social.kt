@@ -709,7 +709,9 @@ fun ShareSheet(
             onDismiss()
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // decorFitsSystemWindows off: the dialog gets the bars' insets, so the Send button
+    // clears the navigation bar and the keyboard (navigationBarsPadding, imePadding)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(
             Modifier
                 .fillMaxSize()
