@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -220,6 +222,8 @@ private fun ProfileTile(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // a phone has no remote focus: every tile full strength there
+    val isTv = net.ssync.pairing.ui.LocalIsTv.current
     // in one after another, a beat apart
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -235,7 +239,7 @@ private fun ProfileTile(
         modifier = modifier
             .width(190.dp)
             .graphicsLayer {
-                alpha = enter * (0.62f + 0.38f * maxOf(ring, 0f))
+                alpha = enter * (if (isTv) 0.62f + 0.38f * maxOf(ring, 0f) else 1f)
                 translationY = (1f - enter) * 40f
                 scaleX = scale
                 scaleY = scale
@@ -381,12 +385,7 @@ private fun PinPad(
 ) {
     androidx.activity.compose.BackHandler(onBack = onBack)
     val firstKey = remember { FocusRequester() }
-    // side by side on a tv (who and the slots, then the keys): stacked, the
-    // last row of keys ran off the bottom of the screen
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(110.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.onPreviewKeyEvent { ev ->
+    val keys = Modifier.onPreviewKeyEvent { ev ->
             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             // the remote's number keys (and a keyboard's numpad). Key.keyCode is
             // compose's own (shifted) code, so the digit comes from android's
@@ -401,8 +400,8 @@ private fun PinPad(
                 ev.key == Key.Backspace || ev.key == Key.Delete -> { onDelete(); true }
                 else -> false
             }
-        },
-    ) {
+        }
+    val left: @Composable () -> Unit = {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -459,8 +458,19 @@ private fun PinPad(
             }
         }
         Text(error ?: " ", color = Color(0xFFFCA5A5), fontSize = 14.sp)
-        Text("Back to go to profiles", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+        Text(
+            "‹  Other profiles",
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onBack)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
         }
+    }
+    val pad: @Composable () -> Unit = {
         val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("del", "0", "ok"))
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             rows.forEachIndexed { r, row ->
@@ -482,6 +492,29 @@ private fun PinPad(
                         )
                     }
                 }
+            }
+        }
+    }
+    // side by side where there's room (a tv, an open fold): stacked on a
+    // phone, where side by side pushed the keys off the right edge; and on a
+    // tv stacked ran the last row off the bottom
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxSize().then(keys),
+    ) {
+        if (maxWidth > 720.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(110.dp), verticalAlignment = Alignment.CenterVertically) {
+                left()
+                pad()
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(26.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            ) {
+                left()
+                pad()
             }
         }
     }
