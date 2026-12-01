@@ -39,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.storage.KeystoreServerVault
 import okhttp3.OkHttpClient
@@ -80,6 +81,9 @@ object SoulSyncAudioCache {
  *   consecutive tracks from the same album)
  * - Streams FLAC / Opus / MP3 / AAC over the cert-pinned, device-token-authenticated OkHttpClient
  */
+private const val ACTION_LIKE = "net.ssync.player.LIKE"
+private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
+
 class SoulSyncPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
@@ -90,6 +94,9 @@ class SoulSyncPlaybackService : MediaSessionService() {
     private var prefetchJob: Job? = null
     private val prefetchedKeys = ConcurrentHashMap.newKeySet<String>()
     private var lastCrossfadeMediaId: String? = null
+    private var apiClient: okhttp3.Call.Factory? = null
+    /** songs liked from the lock screen this run: the button shows it filled */
+    private val likedHere = ConcurrentHashMap.newKeySet<String>()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -98,6 +105,7 @@ class SoulSyncPlaybackService : MediaSessionService() {
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
 
         val httpClient = buildPinnedPlaybackClient()
+        apiClient = httpClient
         val upstreamFactory = OkHttpDataSource.Factory(httpClient)
         val audioCache = SoulSyncAudioCache.get(this)
         val cacheDataSourceFactory = CacheDataSource.Factory()
@@ -187,8 +195,124 @@ class SoulSyncPlaybackService : MediaSessionService() {
         }
         mediaSession = MediaSession.Builder(this, player)
             .setBitmapLoader(artLoader)
+            .setCallback(LockScreenActions())
             .apply { if (openApp != null) setSessionActivity(openApp) }
             .build()
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshLockScreenButtons()
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshLockScreenButtons()
+        })
+        refreshLockScreenButtons()
+    }
+
+    // ── like and shuffle on the lock screen and the media notification ──
+
+    private val likeCommand = androidx.media3.session.SessionCommand(ACTION_LIKE, android.os.Bundle.EMPTY)
+    private val shuffleCommand = androidx.media3.session.SessionCommand(ACTION_SHUFFLE, android.os.Bundle.EMPTY)
+
+    private fun currentSong(): MediaItem? = mediaSession?.player?.currentMediaItem?.takeIf {
+        it.mediaMetadata.extras?.getString("itemType") == "track"
+    }
+
+    /** a song: like and shuffle. anything else: shuffle only when there's a queue */
+    @OptIn(UnstableApi::class)
+    private fun refreshLockScreenButtons() {
+        val session = mediaSession ?: return
+        val player = session.player
+        val song = currentSong()
+        val buttons = buildList {
+            if (song != null) {
+                val liked = song.mediaId in likedHere
+                add(
+                    androidx.media3.session.CommandButton.Builder()
+                        .setDisplayName(if (liked) "Liked" else "Like")
+                        .setIconResId(if (liked) R.drawable.ic_ss_heart_filled else R.drawable.ic_ss_heart)
+                        .setSessionCommand(likeCommand)
+                        .build(),
+                )
+            }
+            if (player.mediaItemCount > 1) {
+                val on = player.shuffleModeEnabled
+                add(
+                    androidx.media3.session.CommandButton.Builder()
+                        .setDisplayName(if (on) "Shuffle on" else "Shuffle off")
+                        .setIconResId(if (on) R.drawable.ic_ss_shuffle_on else R.drawable.ic_ss_shuffle)
+                        .setSessionCommand(shuffleCommand)
+                        .build(),
+                )
+            }
+        }
+        session.setCustomLayout(buttons)
+    }
+
+    /** like or unlike the playing song, the way the app's heart does
+     * (/api/user-playlists/liked), over the same signed-in client */
+    private fun toggleLike() {
+        val song = currentSong() ?: return
+        val id = song.mediaId
+        val trackId = id.toIntOrNull()
+        val uri = song.localConfiguration?.uri ?: return
+        if (uri.scheme != "http" && uri.scheme != "https") return  // a downloaded file: no server here
+        val path = uri.path.orEmpty()
+        val base = "${uri.scheme}://${uri.encodedAuthority}" + path.substringBefore("/api/", "")
+        val liked = id in likedHere
+        if (liked) likedHere.remove(id) else likedHere.add(id)
+        refreshLockScreenButtons()
+        val payload = org.json.JSONObject().put(
+            "tracks",
+            org.json.JSONArray().put(
+                org.json.JSONObject()
+                    .put("title", song.mediaMetadata.title?.toString().orEmpty())
+                    .put("artist", song.mediaMetadata.artist?.toString().orEmpty())
+                    .apply { if (trackId != null) put("lib2_track_id", trackId) },
+            ),
+        ).toString()
+        val client = apiClient ?: return
+        serviceScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url("$base/api/user-playlists/liked" + if (liked) "/remove" else "")
+                    .post(okhttp3.RequestBody.create("application/json".toMediaTypeOrNull(), payload))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (!ok) {
+                // the server said no: the button goes back
+                if (liked) likedHere.add(id) else likedHere.remove(id)
+                launch(Dispatchers.Main) { refreshLockScreenButtons() }
+            }
+        }
+    }
+
+    private inner class LockScreenActions : MediaSession.Callback {
+        @OptIn(UnstableApi::class)
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(likeCommand)
+                .add(shuffleCommand)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: androidx.media3.session.SessionCommand,
+            args: android.os.Bundle,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> {
+            when (customCommand.customAction) {
+                ACTION_LIKE -> toggleLike()
+                ACTION_SHUFFLE -> session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
+            }
+            return com.google.common.util.concurrent.Futures.immediateFuture(
+                androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS),
+            )
+        }
     }
 
     @OptIn(UnstableApi::class)
