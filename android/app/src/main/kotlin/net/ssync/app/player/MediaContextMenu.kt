@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -145,6 +146,9 @@ fun MoreActionsButton(
     }
 }
 
+/** what a phone can put on a tv with play on */
+internal val REMOTE_PLAYABLE = setOf("movie", "episode", "youtube", "track")
+
 /** what can be sent to someone: what the server keeps notes on */
 internal val SHAREABLE_KINDS = setOf("movie", "show", "episode", "track", "album", "audiobook", "youtube", "podcast_episode")
 
@@ -172,6 +176,13 @@ fun MediaContextMenuSheet(
     var reportOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { SocialHub.ensure(api) }
+    // the tvs this phone can drive (play on): play it there, or up next there
+    var screens by remember { mutableStateOf<List<net.ssync.player.RemoteTarget>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        if (!isTv && item.itemType in REMOTE_PLAYABLE) {
+            screens = (api.fetchRemoteTargets() as? net.ssync.player.MusicApiResult.Success)?.data.orEmpty()
+        }
+    }
     // a guest plays and opens things, and keeps or asks for nothing
     val guest = LocalIsGuest.current
     val canReport = !guest && (item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
@@ -466,6 +477,40 @@ fun MediaContextMenuSheet(
                         item.onOpenDetails.invoke()
                     },
                 )
+            }
+
+            screens.take(2).forEach { tv ->
+                val name = tv.name.ifBlank { "TV" }
+                fun args(withStart: Boolean) = kotlinx.serialization.json.buildJsonObject {
+                    put("item_type", kotlinx.serialization.json.JsonPrimitive(item.itemType))
+                    put("item_id", kotlinx.serialization.json.JsonPrimitive(item.itemId))
+                    put("title", kotlinx.serialization.json.JsonPrimitive(item.title))
+                    put("subtitle", kotlinx.serialization.json.JsonPrimitive(item.subtitle))
+                    item.parentId?.let { put("parent_id", kotlinx.serialization.json.JsonPrimitive(it)) }
+                    if (withStart) put("position_ms", kotlinx.serialization.json.JsonPrimitive(0L))
+                }
+                ContextMenuRow(
+                    icon = Icons.Default.Tv,
+                    label = "Play on $name",
+                    onClick = {
+                        scope.launch {
+                            api.sendRemoteCommand(tv.deviceId, "play_item", args(true))
+                            statusBanner = "Playing on $name"
+                        }
+                    },
+                )
+                if (tv.now != null) {
+                    ContextMenuRow(
+                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                        label = "Play next on $name",
+                        onClick = {
+                            scope.launch {
+                                api.sendRemoteCommand(tv.deviceId, "enqueue", args(false))
+                                statusBanner = "Up next on $name"
+                            }
+                        },
+                    )
+                }
             }
 
             // send it to someone on this server, with a note

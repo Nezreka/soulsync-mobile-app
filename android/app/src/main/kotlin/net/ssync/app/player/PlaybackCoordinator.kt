@@ -183,6 +183,16 @@ class PlaybackCoordinator(
     }
 
     /** Append a track to the active playback queue (or start playing if nothing is active). */
+    /** up next after the video playing now (play on's enqueue); nothing playing: it plays */
+    fun queueVideoNext(item: ActivePlayable) {
+        val cur = videoQueue.firstOrNull()
+        if (cur == null || !(showVideoOverlay || isVideoMinimized)) {
+            playVideo(item)
+            return
+        }
+        videoQueue = listOf(cur, item) + videoQueue.drop(1).filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
+    }
+
     fun enqueueAudio(item: ActivePlayable) {
         if (activeItem == null) {
             playAudio(item)

@@ -127,6 +127,24 @@ private fun handle(api: PlayerApiClient, coordinator: PlaybackCoordinator, cmd: 
             )
             if (isVideo) coordinator.playVideo(item) else coordinator.playAudio(item)
         }
+        "enqueue" -> {
+            val type = a.str("item_type") ?: return
+            val id = a.str("item_id") ?: return
+            val part = a.str("part")
+            val isVideo = type != "track" && type != "podcast" && type != "audiobook"
+            val item = ActivePlayable(
+                itemType = type,
+                itemId = id,
+                title = a.str("title").orEmpty(),
+                subtitle = a.str("subtitle").orEmpty(),
+                artworkUrl = api.artwork.resolve(a.str("artwork")) ?: api.artwork.forItem(type, id, preferBackdrop = isVideo),
+                streamUrl = if (part != null) api.streamUrl(type, id, part) else api.streamUrl(type, id),
+                isVideo = isVideo,
+                parentId = a.str("parent_id"),
+                part = part,
+            )
+            if (isVideo) coordinator.queueVideoNext(item) else coordinator.enqueueAudio(item)
+        }
         "play", "pause", "toggle" -> if (video) {
             RemoteVideoBus.commands.tryEmit(cmd.action to 0L)
         } else {
