@@ -76,6 +76,19 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- the Now Playing home screen widget (core/player NowPlayingWidget) -->
+        <receiver
+            android:name="net.ssync.player.NowPlayingWidget"
+            android:exported="false"
+            android:label="@string/widget_now_playing_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_now_playing_info" />
+        </receiver>
+
         <!-- the SoulSync tile in Quick Settings: play/pause and what's playing -->
         <service
             android:name=".player.PlaybackTileService"

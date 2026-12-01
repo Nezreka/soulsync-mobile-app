@@ -1,0 +1,135 @@
+package net.ssync.player
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.widget.RemoteViews
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import java.io.File
+
+/**
+ * the Now Playing home screen widget: the cover, the song or video and who
+ * made it, and previous / play-pause / next.
+ *
+ * the playback service tells it what's playing ([push]); it keeps that in
+ * prefs and a small cover file so a widget added later, or after a reboot,
+ * shows the last thing. a button reaches the player through a
+ * MediaController (binding the service is allowed from the background,
+ * starting it isn't), and a tap anywhere else opens the app.
+ */
+class NowPlayingWidget : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        render(context)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        val action = intent.action ?: return
+        if (action !in BUTTONS) return
+        val pending = goAsync()
+        val token = SessionToken(context, ComponentName(context, SoulSyncPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener({
+            val controller = runCatching { future.get() }.getOrNull()
+            try {
+                if (controller != null) {
+                    when (action) {
+                        ACTION_TOGGLE -> if (controller.isPlaying) controller.pause() else {
+                            if (controller.mediaItemCount > 0) controller.play()
+                        }
+                        ACTION_NEXT -> if (controller.hasNextMediaItem()) controller.seekToNextMediaItem()
+                        ACTION_PREV -> controller.seekToPrevious()
+                    }
+                }
+            } finally {
+                MediaController.releaseFuture(future)
+                pending.finish()
+            }
+        }, java.util.concurrent.Executor { android.os.Handler(android.os.Looper.getMainLooper()).post(it) })
+    }
+
+    companion object {
+        private const val PREFS = "soulsync_now_playing_widget"
+        private const val ART_FILE = "widget_now_playing_art.png"
+        const val ACTION_TOGGLE = "net.ssync.player.widget.TOGGLE"
+        const val ACTION_NEXT = "net.ssync.player.widget.NEXT"
+        const val ACTION_PREV = "net.ssync.player.widget.PREV"
+        private val BUTTONS = setOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREV)
+
+        /** the service says what's playing. art null keeps the last cover
+         * when it's the same item (the cover arrives a moment later) */
+        fun push(context: Context, key: String?, title: String?, subtitle: String?, playing: Boolean, art: Bitmap?) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val sameItem = key != null && key == prefs.getString("key", null)
+            prefs.edit()
+                .putString("key", key)
+                .putString("title", title)
+                .putString("subtitle", subtitle)
+                .putBoolean("playing", playing)
+                .apply()
+            val file = File(context.cacheDir, ART_FILE)
+            if (art != null) {
+                runCatching {
+                    // small: a widget's whole update has to fit one binder call
+                    val scaled = Bitmap.createScaledBitmap(art, 240, 240 * art.height / art.width.coerceAtLeast(1), true)
+                    file.outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                }
+            } else if (!sameItem) {
+                file.delete()
+            }
+            render(context)
+        }
+
+        fun render(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
+            if (ids.isEmpty()) return
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val title = prefs.getString("title", null)
+            val playing = prefs.getBoolean("playing", false)
+            val views = RemoteViews(context.packageName, R.layout.widget_now_playing)
+            if (title.isNullOrBlank()) {
+                views.setTextViewText(R.id.w_title, "Nothing playing")
+                views.setTextViewText(R.id.w_subtitle, "Tap to open SoulSync")
+                views.setImageViewBitmap(R.id.w_art, null)
+            } else {
+                views.setTextViewText(R.id.w_title, title)
+                views.setTextViewText(R.id.w_subtitle, prefs.getString("subtitle", null).orEmpty())
+                val art = File(context.cacheDir, ART_FILE)
+                    .takeIf { it.isFile }
+                    ?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+                views.setImageViewBitmap(R.id.w_art, art)
+            }
+            views.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+            views.setContentDescription(R.id.w_play, if (playing) "Pause" else "Play")
+            views.setOnClickPendingIntent(R.id.w_play, button(context, ACTION_TOGGLE, 1))
+            views.setOnClickPendingIntent(R.id.w_next, button(context, ACTION_NEXT, 2))
+            views.setOnClickPendingIntent(R.id.w_prev, button(context, ACTION_PREV, 3))
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+                views.setOnClickPendingIntent(
+                    R.id.w_root,
+                    PendingIntent.getActivity(
+                        context, 0, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                )
+            }
+            manager.updateAppWidget(ids, views)
+        }
+
+        private fun button(context: Context, action: String, code: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                code,
+                Intent(context, NowPlayingWidget::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+    }
+}

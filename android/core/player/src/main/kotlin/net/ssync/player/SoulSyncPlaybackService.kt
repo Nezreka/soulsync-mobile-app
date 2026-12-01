@@ -199,10 +199,39 @@ class SoulSyncPlaybackService : MediaSessionService() {
             .apply { if (openApp != null) setSessionActivity(openApp) }
             .build()
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshLockScreenButtons()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                refreshLockScreenButtons()
+                pushWidget(withArt = true)
+            }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshLockScreenButtons()
+            override fun onIsPlayingChanged(isPlaying: Boolean) = pushWidget(withArt = false)
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = pushWidget(withArt = true)
         })
         refreshLockScreenButtons()
+        pushWidget(withArt = true)
+    }
+
+    /** the Now Playing widget follows the player: the item, playing or not,
+     * and its cover (loaded the way the lock screen loads it) */
+    @OptIn(UnstableApi::class)
+    private fun pushWidget(withArt: Boolean) {
+        val session = mediaSession ?: return
+        val player = session.player
+        val item = player.currentMediaItem
+        val meta = player.mediaMetadata
+        val title = meta.title?.toString()
+        val subtitle = meta.artist?.toString()
+        val key = item?.mediaId
+        val playing = player.isPlaying
+        NowPlayingWidget.push(applicationContext, key, title, subtitle, playing, null)
+        if (!withArt || item == null) return
+        val future = runCatching { session.bitmapLoader.loadBitmapFromMetadata(meta) }.getOrNull() ?: return
+        future.addListener({
+            val art = runCatching { future.get() }.getOrNull() ?: return@addListener
+            // still the same item by the time the cover came
+            if (mediaSession?.player?.currentMediaItem?.mediaId != key) return@addListener
+            NowPlayingWidget.push(applicationContext, key, title, subtitle, mediaSession?.player?.isPlaying == true, art)
+        }, java.util.concurrent.Executor { android.os.Handler(android.os.Looper.getMainLooper()).post(it) })
     }
 
     // ── like and shuffle on the lock screen and the media notification ──

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_label">SoulSync Now Playing</string>
+    <string name="widget_now_playing_desc">What\'s playing, with play, pause and skip</string>
+</resources>
