@@ -2086,7 +2086,15 @@ internal data class AlbumsEnvelope(val albums: List<LibAlbum> = emptyList())
 internal data class AlbumDetailEnvelope(val album: LibAlbumDetail? = null)
 
 @Serializable
-internal data class SongsEnvelope(val songs: List<LibSong> = emptyList())
+internal data class SongsEnvelope(
+    val songs: List<LibSong> = emptyList(),
+    val pagination: SongsPagination? = null,
+)
+
+@Serializable
+internal data class SongsPagination(
+    @SerialName("total_pages") val totalPages: Int = 0,
+)
 
 @Serializable
 internal data class PlaylistDetailEnvelope(val playlist: PlaylistDetail? = null)

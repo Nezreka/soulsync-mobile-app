@@ -518,6 +518,8 @@ class SoulSyncPlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        // the queue goes with the service: the widget offers a shuffle instead
+        runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         prefetchJob?.cancel()

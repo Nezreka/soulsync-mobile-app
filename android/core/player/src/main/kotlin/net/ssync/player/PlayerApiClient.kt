@@ -1,6 +1,8 @@
 package net.ssync.player
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -262,6 +264,33 @@ class PlayerApiClient(
             }
         }
     }
+
+    /**
+     * songs from the whole library in a random order, for "shuffle my
+     * library". a random sort would scan the whole song table (an 11 GB
+     * library), so it reads a few title-ordered pages from random places
+     * across it (each on the index) and shuffles them together
+     */
+    suspend fun fetchLibraryShuffle(pages: Int = 4, perPage: Int = 50): MusicApiResult<List<LibSong>> =
+        withContext(Dispatchers.IO) {
+            val first = "$base/api/library/v2/songs?page=1&limit=$perPage&sort=title"
+            val head = getJson(first) { body -> json.decodeFromString<SongsEnvelope>(body) }
+            if (head !is MusicApiResult.Success) {
+                @Suppress("UNCHECKED_CAST")
+                return@withContext head as MusicApiResult<List<LibSong>>
+            }
+            val total = head.data.pagination?.totalPages ?: 1
+            val picks = if (total <= pages) (1..total).toList() else (1..total).shuffled().take(pages)
+            val songs = kotlinx.coroutines.coroutineScope {
+                picks.map { p ->
+                    async {
+                        if (p == 1) head.data.songs
+                        else (fetchSongs(limit = perPage, page = p) as? MusicApiResult.Success)?.data.orEmpty()
+                    }
+                }.awaitAll().flatten()
+            }
+            MusicApiResult.Success(songs.distinctBy { it.id }.shuffled())
+        }
 
     suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1): MusicApiResult<List<LibSong>> {
         val url = "$base/api/library/v2/songs".toHttpUrl().newBuilder()

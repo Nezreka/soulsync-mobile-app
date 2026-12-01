@@ -61,6 +61,8 @@ class NowPlayingWidget : AppWidgetProvider() {
         const val ACTION_TOGGLE = "net.ssync.player.widget.TOGGLE"
         const val ACTION_NEXT = "net.ssync.player.widget.NEXT"
         const val ACTION_PREV = "net.ssync.player.widget.PREV"
+        /** the link the app reads to start a library shuffle (PlayerShell) */
+        const val SHUFFLE_LINK = "/player/shuffle-library"
         private val BUTTONS = setOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREV)
 
         /** the service says what's playing. art null keeps the last cover
@@ -109,7 +111,17 @@ class NowPlayingWidget : AppWidgetProvider() {
             }
             views.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
             views.setContentDescription(R.id.w_play, if (playing) "Pause" else "Play")
-            views.setOnClickPendingIntent(R.id.w_play, button(context, ACTION_TOGGLE, 1))
+            // nothing loaded (the player closed): play starts a shuffle of the
+            // library in the app, where a profile's pin is still asked
+            views.setOnClickPendingIntent(
+                R.id.w_play,
+                if (title.isNullOrBlank()) shuffleInApp(context) ?: button(context, ACTION_TOGGLE, 1)
+                else button(context, ACTION_TOGGLE, 1),
+            )
+            if (title.isNullOrBlank()) {
+                views.setTextViewText(R.id.w_subtitle, "Tap play to shuffle your library")
+                views.setContentDescription(R.id.w_play, "Shuffle your library")
+            }
             views.setOnClickPendingIntent(R.id.w_next, button(context, ACTION_NEXT, 2))
             views.setOnClickPendingIntent(R.id.w_prev, button(context, ACTION_PREV, 3))
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
@@ -122,6 +134,18 @@ class NowPlayingWidget : AppWidgetProvider() {
                 )
             }
             manager.updateAppWidget(ids, views)
+        }
+
+        private fun shuffleInApp(context: Context): PendingIntent? {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+            val intent = Intent(launch).apply {
+                action = "net.ssync.app.OPEN_NOTIFICATION"
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("ssn_link", SHUFFLE_LINK)
+            }
+            return PendingIntent.getActivity(
+                context, 4, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         }
 
         private fun button(context: Context, action: String, code: Int): PendingIntent =

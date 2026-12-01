@@ -136,6 +136,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.R
@@ -389,6 +390,13 @@ fun PlayerShell(
     LaunchedEffect(notifyTap, api) {
         if (notifyTap == null) return@LaunchedEffect
         val tap = NotificationCenter.consumeTap() ?: return@LaunchedEffect
+        if (tap.link == net.ssync.player.NowPlayingWidget.SHUFFLE_LINK) {
+            // the widget's play with nothing loaded: shuffle the library, once
+            // who's watching is done (music never starts ahead of a pin)
+            androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
+            shuffleLibrary(api, coordinator, context)
+            return@LaunchedEffect
+        }
         if (NotificationRoutes.opensNotificationSettings(tap.link)) NotificationsSettingsJump.request()
         navigateTo(NotificationRoutes.destinationFor(tap.link) ?: PlayerDestination.Notifications)
         if (tap.ids.isNotEmpty()) {

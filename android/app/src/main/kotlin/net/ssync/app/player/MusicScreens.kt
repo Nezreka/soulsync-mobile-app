@@ -1277,7 +1277,23 @@ fun MusicScreen(
     }
 }
 
-private fun List<LibSong>.toPlayables(api: PlayerApiClient): List<ActivePlayable> = map { s ->
+/** "shuffle my library": songs from all over it (the home screen widget's
+ * play with nothing loaded) */
+internal suspend fun shuffleLibrary(api: PlayerApiClient, coordinator: PlaybackCoordinator, context: android.content.Context) {
+    when (val r = api.fetchLibraryShuffle()) {
+        is MusicApiResult.Success -> {
+            val queue = r.data.toPlayables(api)
+            if (queue.isEmpty()) {
+                android.widget.Toast.makeText(context, "No songs in your library yet", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                coordinator.playAudio(queue.first(), queue.drop(1))
+            }
+        }
+        else -> android.widget.Toast.makeText(context, "Couldn't reach your library to shuffle it", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+internal fun List<LibSong>.toPlayables(api: PlayerApiClient): List<ActivePlayable> = map { s ->
     ActivePlayable(
         itemType = "track",
         itemId = s.id.toString(),
