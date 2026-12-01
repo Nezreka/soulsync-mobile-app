@@ -23,9 +23,12 @@ import net.ssync.storage.KeystoreServerVault
 internal class CarLibrary(private val context: Context) {
 
     @Volatile private var api: PlayerApiClient? = null
+    @Volatile private var pickedAt = 0L
 
+    /** the address is picked again every couple of minutes: a drive starts on
+     * the home wifi and carries on over mobile data */
     private suspend fun client(): PlayerApiClient? {
-        api?.let { return it }
+        api?.takeIf { System.currentTimeMillis() - pickedAt < 120_000L }?.let { return it }
         val record = runCatching { KeystoreServerVault(context).load() }.getOrNull() ?: return null
         val http = CertPinningOkHttp.createPinnedClient(
             expectedCertFingerprintSha256 = record.certFingerprintSha256,
@@ -39,15 +42,11 @@ internal class CarLibrary(private val context: Context) {
             val candidate = PlayerApiClient(baseUrl = base, pinnedAuthenticatedClient = http)
             if (candidate.fetchRecentAlbums(limit = 1) is MusicApiResult.Success) {
                 api = candidate
+                pickedAt = System.currentTimeMillis()
                 return candidate
             }
         }
         return null
-    }
-
-    /** a network change can leave the cached address dead: the next ask re-picks */
-    fun forget() {
-        api = null
     }
 
     fun root(): MediaItem = folder(ROOT, "SoulSync", gridChildren = false)

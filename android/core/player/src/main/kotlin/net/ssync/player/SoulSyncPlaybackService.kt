@@ -371,7 +371,13 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             params: androidx.media3.session.MediaLibraryService.LibraryParams?,
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<MediaItem>> =
             com.google.common.util.concurrent.Futures.immediateFuture(
-                androidx.media3.session.LibraryResult.ofItem(car.root(), params),
+                // the car's "recently played" suggestions at start: there's no
+                // such list yet, and the whole menu would show up as one
+                if (params?.isRecent == true) {
+                    androidx.media3.session.LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED)
+                } else {
+                    androidx.media3.session.LibraryResult.ofItem(car.root(), params)
+                },
             )
 
         override fun onGetChildren(
@@ -435,12 +441,16 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             if (picked == null || picked.localConfiguration != null) {
                 return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
             }
-            val query = picked.requestMetadata.searchQuery
+            // "hey google, play soulsync" names nothing: that's a shuffle
+            val query = picked.requestMetadata.searchQuery?.trim()?.takeIf { it.isNotEmpty() }
             return later {
-                val resolved = if (picked.mediaId.isNotBlank()) car.resolve(picked.mediaId) else null
-                    ?: query?.let { q -> car.search(q).firstOrNull()?.let { car.resolve(it.mediaId) } }
-                    ?: car.resolve(CarLibrary.SHUFFLE)
-                val (items, start) = resolved ?: (emptyList<MediaItem>() to 0)
+                val byId = picked.mediaId.takeIf { it.isNotBlank() }?.let { car.resolve(it) }
+                val bySearch = if (byId == null && query != null) {
+                    car.search(query).firstOrNull()?.let { car.resolve(it.mediaId) }
+                } else {
+                    null
+                }
+                val (items, start) = byId ?: bySearch ?: car.resolve(CarLibrary.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
                 MediaSession.MediaItemsWithStartPosition(items, start, C.TIME_UNSET)
             }
         }
