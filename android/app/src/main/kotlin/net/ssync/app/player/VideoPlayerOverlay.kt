@@ -640,6 +640,7 @@ fun VideoPlayerOverlay(
         }
     }
 
+    var videoSession by remember { mutableStateOf<androidx.media3.session.MediaSession?>(null) }
     // the video's own media session (music has the service's): play/pause in
     // the picture-in-picture window, headphone and bluetooth buttons, the
     // assistant. declared after the player's effect, so it lets go first
@@ -660,7 +661,25 @@ fun VideoPlayerOverlay(
                 .setId("soulsync-video-" + System.identityHashCode(exoPlayer))
                 .build()
         }.getOrNull()
-        onDispose { runCatching { session?.release() } }
+        videoSession = session
+        onDispose {
+            videoSession = null
+            VideoMediaNotification.clear(context)
+            runCatching { session?.release() }
+        }
+    }
+    // the shade and the lock screen show what's playing, with its poster
+    val imageLoaderForNote = LocalSoulSyncImageLoader.current
+    var noteArt by remember(item.artworkUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(item.artworkUrl) {
+        val url = item.artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val req = coil.request.ImageRequest.Builder(context).data(url).size(512).allowHardware(false).build()
+        noteArt = (imageLoaderForNote.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+    }
+    LaunchedEffect(videoSession, isPlaying, noteArt, item.title, item.isLiveGuide) {
+        val s = videoSession ?: return@LaunchedEffect
+        if (isTv || item.itemType == "trailer") return@LaunchedEffect
+        VideoMediaNotification.show(context, s, item.title, item.subtitle, noteArt, isPlaying)
     }
 
     // the server's subtitles (sidecars and ai ones too), drawn by the app so a delay can move them

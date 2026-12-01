@@ -94,6 +94,9 @@
 
         <!-- the Now Playing home screen widget (core/player NowPlayingWidget) -->
         <receiver
+            android:name=".player.VideoControlReceiver"
+            android:exported="false" />
+        <receiver
             android:name="net.ssync.player.NowPlayingWidget"
             android:exported="false"
             android:label="@string/widget_now_playing_label">
