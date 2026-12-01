@@ -129,6 +129,23 @@ private data class SyncedLyricLine(
 private val LRC_TIME_RE = Regex("^\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,3}))?]\\s*(.*)$")
 private val SLEEP_PRESETS_MIN = listOf(0, 15, 30, 45, 60)
 
+/** the sleep button: off, 15, 30, 45, 60 minutes, end of this one, off */
+private fun nextSleep(coordinator: PlaybackCoordinator, secondsLeft: Int) {
+    if (coordinator.sleepAtEndOfItem) {
+        coordinator.setSleepTimer(0)
+        return
+    }
+    val curMin = if (secondsLeft > 0) (secondsLeft + 59) / 60 else 0
+    val idx = SLEEP_PRESETS_MIN.indexOfFirst { it > curMin }
+    if (idx >= 0) coordinator.setSleepTimer(SLEEP_PRESETS_MIN[idx]) else coordinator.sleepAtEndOfThisItem()
+}
+
+private fun sleepLabel(coordinator: PlaybackCoordinator, secondsLeft: Int): String = when {
+    coordinator.sleepAtEndOfItem -> "End"
+    secondsLeft > 0 -> "${(secondsLeft + 59) / 60}m"
+    else -> "Sleep"
+}
+
 private fun parseSyncedLyrics(raw: String?): List<SyncedLyricLine> {
     if (raw.isNullOrBlank()) return emptyList()
     return raw.lines().mapNotNull { line ->
@@ -205,15 +222,13 @@ fun AudioNowPlayingSheet(
     val liked = isTrack && likedState.isLiked(songRef.lib2TrackId, songRef.artist, songRef.title)
     val isOfflineLocal = item.streamUrl.startsWith("file://")
 
-    LaunchedEffect(sleepSecondsLeft) {
-        if (sleepSecondsLeft > 0) {
+    // the timer lives in the coordinator: this only reads it, once a second
+    LaunchedEffect(coordinator.sleepEndsAtMs) {
+        while (coordinator.sleepEndsAtMs > 0L) {
+            sleepSecondsLeft = ((coordinator.sleepEndsAtMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
             delay(1_000L)
-            val next = sleepSecondsLeft - 1
-            sleepSecondsLeft = next
-            if (next == 0 && coordinator.isPlaying) {
-                coordinator.togglePlayPause()
-            }
         }
+        sleepSecondsLeft = 0
     }
 
     val hasDuration = coordinator.durationMs > 0L
@@ -522,13 +537,10 @@ fun AudioNowPlayingSheet(
                         Spacer(modifier = Modifier.weight(1f))
                         DockTab(
                             icon = Icons.Default.Bedtime,
-                            label = if (sleepSecondsLeft > 0) "${(sleepSecondsLeft + 59) / 60}m" else "Sleep",
-                            active = sleepSecondsLeft > 0,
+                            label = sleepLabel(coordinator, sleepSecondsLeft),
+                            active = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
                             onClick = {
-                                val curMin = if (sleepSecondsLeft > 0) (sleepSecondsLeft + 59) / 60 else 0
-                                val idx = SLEEP_PRESETS_MIN.indexOfFirst { it > curMin }
-                                val nextMin = if (idx >= 0) SLEEP_PRESETS_MIN[idx] else 0
-                                sleepSecondsLeft = nextMin * 60
+                                nextSleep(coordinator, sleepSecondsLeft)
                             },
                         )
                     }
@@ -1152,13 +1164,10 @@ fun AudioNowPlayingSheet(
                     )
                     DockTab(
                         icon = Icons.Default.Bedtime,
-                        label = if (sleepSecondsLeft > 0) "${(sleepSecondsLeft + 59) / 60}m" else "Sleep",
-                        active = sleepSecondsLeft > 0,
+                        label = sleepLabel(coordinator, sleepSecondsLeft),
+                        active = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
                         onClick = {
-                            val curMin = if (sleepSecondsLeft > 0) (sleepSecondsLeft + 59) / 60 else 0
-                            val idx = SLEEP_PRESETS_MIN.indexOfFirst { it > curMin }
-                            val nextMin = if (idx >= 0) SLEEP_PRESETS_MIN[idx] else 0
-                            sleepSecondsLeft = nextMin * 60
+                            nextSleep(coordinator, sleepSecondsLeft)
                         },
                     )
                 }

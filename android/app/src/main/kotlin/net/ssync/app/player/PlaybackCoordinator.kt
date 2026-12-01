@@ -529,6 +529,70 @@ class PlaybackCoordinator(
         }
     }
 
+    // ── the sleep timer: here, not in the now playing sheet, so closing the
+    // sheet (or the screen going off) doesn't cancel it ────────────────────
+    /** when it stops, epoch ms; 0 is off */
+    var sleepEndsAtMs by mutableStateOf(0L)
+        private set
+    /** stop when the song or episode playing now ends */
+    var sleepAtEndOfItem by mutableStateOf(false)
+        private set
+    private var sleepJob: kotlinx.coroutines.Job? = null
+
+    /** minutes > 0 starts it (or moves it), 0 turns it off */
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        sleepAtEndOfItem = false
+        restoreVolume()
+        if (minutes <= 0) {
+            sleepEndsAtMs = 0L
+            return
+        }
+        sleepEndsAtMs = System.currentTimeMillis() + minutes * 60_000L
+        sleepJob = scope.launch {
+            while (true) {
+                val left = sleepEndsAtMs - System.currentTimeMillis()
+                if (left <= 0L) break
+                // the last ten seconds fade out instead of a sudden stop
+                if (left < 10_000L) controllerProvider()?.volume = (left / 10_000f).coerceIn(0f, 1f)
+                kotlinx.coroutines.delay(if (left < 10_000L) 200L else 1_000L)
+            }
+            sleepNow()
+        }
+    }
+
+    /** stop at the end of what's playing now */
+    fun sleepAtEndOfThisItem() {
+        sleepJob?.cancel()
+        restoreVolume()
+        sleepEndsAtMs = 0L
+        sleepAtEndOfItem = true
+        val key = activeItem?.let { "${it.itemType}:${it.itemId}" }
+        sleepJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(250L)
+                val now = activeItem?.let { "${it.itemType}:${it.itemId}" }
+                val dur = durationMs
+                val nearEnd = dur > 0L && positionMs >= dur - 900L
+                // it ended, or the next one already started
+                if (nearEnd || (now != key && now != null)) break
+                if (now == null) break
+            }
+            sleepNow()
+        }
+    }
+
+    private fun sleepNow() {
+        if (isPlaying) togglePlayPause()
+        restoreVolume()
+        sleepEndsAtMs = 0L
+        sleepAtEndOfItem = false
+    }
+
+    private fun restoreVolume() {
+        runCatching { controllerProvider()?.volume = 1f }
+    }
+
     fun togglePlayPause() {
         val controller = controllerProvider() ?: return
         if (controller.isPlaying) {
