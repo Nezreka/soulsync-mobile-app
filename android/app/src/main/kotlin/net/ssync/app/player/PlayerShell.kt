@@ -281,6 +281,8 @@ fun PlayerShell(
         createPinnedImageLoader(context.applicationContext, activeBaseUrl, pinnedClient)
     }
     var showCastSheet by remember { mutableStateOf(false) }
+    // "play on": the TV this phone is driving (RemotePlay)
+    var remoteTarget by remember { mutableStateOf<net.ssync.player.RemoteTarget?>(null) }
     val castController = rememberCastController()
     val latestMediaController by rememberUpdatedState(mediaController)
     val latestBaseUrl by rememberUpdatedState(activeBaseUrl)
@@ -1024,6 +1026,27 @@ fun PlayerShell(
                 )
             }
 
+            // a TV waits for a phone's commands while the app is open
+            if (isTv) RemoteInbox(api, coordinator)
+
+            remoteTarget?.let { target ->
+                RemoteControlSheet(
+                    api = api,
+                    target = target,
+                    phoneItem = coordinator.activeItem,
+                    phonePositionMs = coordinator.positionMs,
+                    onHandedOff = {
+                        // it's on the TV now: stop it here
+                        if (coordinator.showVideoOverlay || coordinator.isVideoMinimized) {
+                            coordinator.hideLocalVideoForCast()
+                        } else if (coordinator.isPlaying) {
+                            coordinator.togglePlayPause()
+                        }
+                    },
+                    onDismiss = { remoteTarget = null },
+                )
+            }
+
             if (showCastSheet) {
                 CastDeviceSheet(
                     castController = castController,
@@ -1041,6 +1064,10 @@ fun PlayerShell(
                         }
                     },
                     onDismiss = { showCastSheet = false },
+                    onRemoteTarget = if (isTv) null else { t ->
+                        showCastSheet = false
+                        remoteTarget = t
+                    },
                 )
             }
 

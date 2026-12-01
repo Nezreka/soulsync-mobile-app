@@ -809,6 +809,8 @@ fun CastDeviceSheet(
     onPlayNext: (() -> Unit)? = null,
     onCastStarted: () -> Unit,
     onDismiss: () -> Unit,
+    /** a SoulSync screen picked: the phone drives it (RemotePlay) */
+    onRemoteTarget: ((net.ssync.player.RemoteTarget) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -848,6 +850,10 @@ fun CastDeviceSheet(
                     }
                 }
             }
+
+            // your own SoulSync screens first: the TV app itself plays, with
+            // everything it does, and this phone is its remote
+            if (onRemoteTarget != null) RemoteTargetsSection(api, onRemoteTarget)
 
             if (castController.isConnected) {
                 HorizontalDivider(color = SoulSyncColors.Line)

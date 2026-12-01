@@ -300,6 +300,34 @@ class PlayerApiClient(
             MusicApiResult.Success(songs.distinctBy { it.id }.shuffled())
         }
 
+    // ── play on: drive another SoulSync screen through the server ──
+
+    /** this profile's other screens that can be driven, and what each is playing */
+    suspend fun fetchRemoteTargets(): MusicApiResult<List<RemoteTarget>> =
+        getJson("$base/api/player/remote/targets") { body ->
+            json.decodeFromString<RemoteTargetsEnvelope>(body).targets
+        }
+
+    /** this screen waits for commands (up to [waitSeconds]); none is an empty list */
+    suspend fun pollRemoteInbox(waitSeconds: Int = 25): MusicApiResult<List<RemoteCommand>> =
+        getJson("$base/api/player/remote/inbox?wait=$waitSeconds") { body ->
+            json.decodeFromString<RemoteInboxEnvelope>(body).commands
+        }
+
+    /** send [action] to [deviceId]: play_item, play, pause, toggle, seek, seek_by, next, prev, stop */
+    suspend fun sendRemoteCommand(deviceId: String, action: String, args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap())): MusicApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("action", kotlinx.serialization.json.JsonPrimitive(action))
+                put("args", args)
+            }.toString()
+            val req = Request.Builder()
+                .url("$base/api/player/remote/${encodeSeg(deviceId)}/command")
+                .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            execute(req) { }
+        }
+
     suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1): MusicApiResult<List<LibSong>> {
         val url = "$base/api/library/v2/songs".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())

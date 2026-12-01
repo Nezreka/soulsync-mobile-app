@@ -237,6 +237,19 @@ fun VideoPlayerOverlay(
         onDispose { PipState.canEnter = false }
     }
     LaunchedEffect(inPip) { if (inPip) showHud = false }
+    // "play on": a phone driving this screen through the server (RemotePlay)
+    LaunchedEffect(exoPlayer) {
+        RemoteVideoBus.commands.collect { (action, ms) ->
+            when (action) {
+                "play" -> exoPlayer.play()
+                "pause" -> exoPlayer.pause()
+                "toggle" -> if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                "seek" -> exoPlayer.seekTo(ms.coerceAtLeast(0L))
+                "seek_by" -> exoPlayer.seekTo((exoPlayer.currentPosition + ms).coerceAtLeast(0L))
+                "stop" -> latestOnClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            }
+        }
+    }
     var speedIndex by remember { mutableStateOf(1) }
     var showTracksSheet by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
