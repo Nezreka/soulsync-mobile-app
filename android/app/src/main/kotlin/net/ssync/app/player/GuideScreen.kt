@@ -1866,6 +1866,14 @@ fun GuideScreen(
             isLoading = true
         }
 
+        // the slowest reads (music channels: 13 s the first time after a
+        // server restart) start now, beside phase 1, not after it
+        val musicEarly = async {
+            (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
+                ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
+        }
+        val songsEarly = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
+
         // Phase 1: fetch catalog (cached 5m in PlayerApiClient), saved channels, lineup, favorites, collections, shared commercials config
         val revoked = coroutineScope {
             // the day's frozen pool, the same one the web guide schedules from
@@ -1927,11 +1935,8 @@ fun GuideScreen(
         // in parallel, then refresh once when ready so we don't rebuild 4 times.
         val phase2 = coroutineScope {
             // a slow first answer here was a visit with ~90 fewer channels: one retry
-            val mcDef = async {
-                (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
-                    ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
-            }
-            val songsDef = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
+            val mcDef = musicEarly
+            val songsDef = songsEarly
             val plsDef = async {
                 val pls = api.fetchPlaylists()
                 val candidatePlaylists = (pls as? MusicApiResult.Success)?.data
