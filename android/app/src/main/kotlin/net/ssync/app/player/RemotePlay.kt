@@ -86,8 +86,14 @@ private fun JsonObject.long(key: String): Long? = this[key]?.jsonPrimitive?.long
 internal fun RemoteInbox(api: PlayerApiClient, coordinator: PlaybackCoordinator) {
     LaunchedEffect(api) {
         while (isActive) {
+            val asked = System.currentTimeMillis()
             when (val r = api.pollRemoteInbox(waitSeconds = 25)) {
-                is MusicApiResult.Success -> r.data.forEach { runCatching { handle(api, coordinator, it) } }
+                is MusicApiResult.Success -> {
+                    r.data.forEach { runCatching { handle(api, coordinator, it) } }
+                    // nothing, and at once (the server holds only so many
+                    // waits): a short rest instead of a tight loop
+                    if (r.data.isEmpty() && System.currentTimeMillis() - asked < 2_000L) delay(4_000L)
+                }
                 // an older server has no inbox: ask again much later
                 is MusicApiResult.Error -> delay(if (r.message.contains("404")) 300_000L else 5_000L)
                 MusicApiResult.DeviceRevoked -> return@LaunchedEffect
