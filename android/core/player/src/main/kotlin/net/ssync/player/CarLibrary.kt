@@ -61,7 +61,7 @@ internal class CarLibrary(private val context: Context) {
             )
             parentId == RECENT ->
                 (api.fetchRecentAlbums(limit = 40) as? MusicApiResult.Success)?.data.orEmpty().map { al ->
-                    folder("album:${al.id}", al.title, subtitle = al.artistName, gridChildren = false)
+                    folder("album:${al.id}", al.title, subtitle = al.artistName, gridChildren = false, art = cover(al.id))
                 }
             parentId == PLAYLISTS ->
                 (api.fetchPlaylists() as? MusicApiResult.Success)?.data.orEmpty()
@@ -84,7 +84,7 @@ internal class CarLibrary(private val context: Context) {
         val api = client() ?: return emptyList()
         val songs = (api.fetchSongs(search = query, limit = 40) as? MusicApiResult.Success)?.data.orEmpty()
         return songs.map { s ->
-            trackItem("track:${s.id}", s.title, s.artistName, s.albumTitle)
+            trackItem("track:${s.id}", s.title, s.artistName, s.albumTitle, s.albumId?.let { cover(it) })
         }
     }
 
@@ -126,7 +126,7 @@ internal class CarLibrary(private val context: Context) {
             id to if (playable) {
                 playableTrack(api, id, t.title, artist, albumId)
             } else {
-                trackItem("track:$id@album:$albumId", t.title, artist, album.title)
+                trackItem("track:$id@album:$albumId", t.title, artist, album.title, cover(albumId))
             }
         }
     }
@@ -139,7 +139,7 @@ internal class CarLibrary(private val context: Context) {
             id to if (playable) {
                 playableTrack(api, id, t.title, t.artist, t.albumId)
             } else {
-                trackItem("track:$id@playlist:$playlistId", t.title, t.artist, t.album)
+                trackItem("track:$id@playlist:$playlistId", t.title, t.artist, t.album, t.albumId?.let { cover(it) })
             }
         }
     }
@@ -164,7 +164,11 @@ internal class CarLibrary(private val context: Context) {
             .build()
     }
 
-    private fun trackItem(id: String, title: String?, artist: String?, album: String?): MediaItem =
+    /** an album cover the car can read (ArtworkProvider) */
+    private fun cover(albumId: Int): android.net.Uri =
+        ArtworkProvider.albumUri(context, albumId).also { ArtworkProvider.grantToCar(context, it) }
+
+    private fun trackItem(id: String, title: String?, artist: String?, album: String?, art: android.net.Uri? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
             .setMediaMetadata(
@@ -172,6 +176,7 @@ internal class CarLibrary(private val context: Context) {
                     .setTitle(title)
                     .setArtist(artist)
                     .setAlbumTitle(album)
+                    .setArtworkUri(art)
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -193,13 +198,14 @@ internal class CarLibrary(private val context: Context) {
             )
             .build()
 
-    private fun folder(id: String, title: String, subtitle: String? = null, gridChildren: Boolean): MediaItem =
+    private fun folder(id: String, title: String, subtitle: String? = null, gridChildren: Boolean, art: android.net.Uri? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setSubtitle(subtitle)
+                    .setArtworkUri(art)
                     .setIsPlayable(false)
                     .setIsBrowsable(true)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
