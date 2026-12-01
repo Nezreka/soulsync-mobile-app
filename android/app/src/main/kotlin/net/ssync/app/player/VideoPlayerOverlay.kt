@@ -1458,6 +1458,26 @@ fun VideoPlayerOverlay(
             )
         }
 
+        // the social controls' actions, made here and passed in: the HUD block
+        // below is one huge lambda, and older android (the shield's) refuses
+        // to load a method past its register limit (a VerifyError on play)
+        val onSocialReact: () -> Unit = {
+            reactOpen = !reactOpen
+            reactPoke++
+            hudPoke++
+        }
+        val onSocialSend: () -> Unit = {
+            resumeAfterShare = exoPlayer.isPlaying
+            exoPlayer.pause()
+            shareMomentAt = effectivePositionMs() / 1000.0
+            hudPoke++
+        }
+        val onHeatSeek: (Long) -> Unit = { ms ->
+            seekOrTranscode(ms)
+            hudPoke++
+        }
+        val showSocial = socialPlayback != null && SocialHub.enabled
+
         // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
         AnimatedVisibility(
             visible = showHud,
@@ -1614,13 +1634,7 @@ fun VideoPlayerOverlay(
                         else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                         else 0f
                         var tvScrubberFocused by remember { mutableStateOf(false) }
-                        if (socialPlayback?.sees == true) {
-                            MomentHeatStrip(
-                                moments = socialPlayback.moments,
-                                durationMs = durationMs,
-                                modifier = Modifier.padding(horizontal = 18.dp),
-                            )
-                        }
+                        SocialHeat(socialPlayback, durationMs, 18.dp, null)
 
                         val tvPreviewMs = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
                         val tpManifest = trickplayManifest
@@ -1832,27 +1846,7 @@ fun VideoPlayerOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (socialPlayback != null && SocialHub.enabled) {
-                                    CinemaPill(
-                                        icon = Icons.Outlined.AddReaction,
-                                        label = "React",
-                                        onClick = {
-                                            reactOpen = !reactOpen
-                                            reactPoke++
-                                            hudPoke++
-                                        },
-                                    )
-                                    CinemaPill(
-                                        icon = Icons.AutoMirrored.Filled.Send,
-                                        label = "Send",
-                                        onClick = {
-                                            resumeAfterShare = exoPlayer.isPlaying
-                                            exoPlayer.pause()
-                                            shareMomentAt = effectivePositionMs() / 1000.0
-                                            hudPoke++
-                                        },
-                                    )
-                                }
+                                if (showSocial) SocialPills(onSocialReact, onSocialSend)
                                 CinemaPill(
                                     icon = Icons.Default.Subtitles,
                                     label = "Audio & Subs",
@@ -2286,17 +2280,7 @@ fun VideoPlayerOverlay(
                         )
                     }
 
-                    if (socialPlayback?.sees == true) {
-                        MomentHeatStrip(
-                            moments = socialPlayback.moments,
-                            durationMs = durationMs,
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            onSeek = { ms ->
-                                seekOrTranscode(ms)
-                                hudPoke++
-                            },
-                        )
-                    }
+                    SocialHeat(socialPlayback, durationMs, 14.dp, onHeatSeek)
                     var scrubberFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
@@ -2392,31 +2376,7 @@ fun VideoPlayerOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (socialPlayback != null && SocialHub.enabled) {
-                            item {
-                                CinemaPill(
-                                    icon = Icons.Outlined.AddReaction,
-                                    label = "React",
-                                    onClick = {
-                                        reactOpen = !reactOpen
-                                        reactPoke++
-                                        hudPoke++
-                                    },
-                                )
-                            }
-                            item {
-                                CinemaPill(
-                                    icon = Icons.AutoMirrored.Filled.Send,
-                                    label = "Send",
-                                    onClick = {
-                                        resumeAfterShare = exoPlayer.isPlaying
-                                        exoPlayer.pause()
-                                        shareMomentAt = effectivePositionMs() / 1000.0
-                                        hudPoke++
-                                    },
-                                )
-                            }
-                        }
+                        if (showSocial) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SocialPills(onSocialReact, onSocialSend) } }
                         item {
                             CinemaPill(
                                 icon = Icons.Default.Speed,
@@ -2880,6 +2840,30 @@ fun VideoPlayerOverlay(
             }
         }
     }
+}
+
+/** React and Send, under the picture: their own function, not more of the HUD's lambda */
+@Composable
+private fun SocialPills(onReact: () -> Unit, onSend: () -> Unit) {
+    CinemaPill(icon = Icons.Outlined.AddReaction, label = "React", onClick = onReact)
+    CinemaPill(icon = Icons.AutoMirrored.Filled.Send, label = "Send", onClick = onSend)
+}
+
+/** the reactions' heat over the seek bar, when this viewer sees reactions */
+@Composable
+private fun SocialHeat(
+    social: SocialPlayback?,
+    durationMs: Long,
+    sidePadding: androidx.compose.ui.unit.Dp,
+    onSeek: ((Long) -> Unit)?,
+) {
+    if (social?.sees != true) return
+    MomentHeatStrip(
+        moments = social.moments,
+        durationMs = durationMs,
+        modifier = Modifier.padding(horizontal = sidePadding),
+        onSeek = onSeek,
+    )
 }
 
 @Composable
