@@ -511,7 +511,7 @@ internal fun TvYoutubeChannelDetail(
 }
 
 /** 1:02:03, 14:05 */
-private fun ytClock(seconds: Int): String {
+internal fun ytClock(seconds: Int): String {
     val h = seconds / 3600
     val m = (seconds % 3600) / 60
     val s = seconds % 60
@@ -519,7 +519,7 @@ private fun ytClock(seconds: Int): String {
 }
 
 /** 194K views */
-private fun ytViews(n: Long): String = when {
+internal fun ytViews(n: Long): String = when {
     n >= 1_000_000 -> "%.1fM views".format(n / 1_000_000.0).replace(".0M", "M")
     n >= 1_000 -> "%.1fK views".format(n / 1_000.0).replace(".0K", "K")
     else -> "$n views"

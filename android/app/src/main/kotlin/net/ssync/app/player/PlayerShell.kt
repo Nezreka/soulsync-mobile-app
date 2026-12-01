@@ -2595,7 +2595,7 @@ private fun PlayerContent(
                 onDeviceRevoked = onDeviceRevoked,
             )
         } else {
-            YouTubeChannelScreen(
+            PhoneYoutubeChannel(
                 current.channelId, current.title, api, coordinator, onDeviceRevoked,
                 focusVideoId = current.focusVideoId,
             )
