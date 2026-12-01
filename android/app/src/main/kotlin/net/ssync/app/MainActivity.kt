@@ -56,6 +56,25 @@ class MainActivity : ComponentActivity() {
         if (PairingLink.isPairingLink(raw)) incomingLink = raw
     }
 
+    /** home or a swipe away with a phone video playing: keep watching in a window */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!net.ssync.app.player.PipState.canEnter) return
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching {
+            enterPictureInPictureMode(
+                android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational(16, 9))
+                    .build(),
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        net.ssync.app.player.PipState.inPip = isInPictureInPictureMode
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -229,6 +229,14 @@ fun VideoPlayerOverlay(
     var scrubValue by remember { mutableFloatStateOf(0f) }
     var showHud by remember { mutableStateOf(true) }
     var hudPoke by remember { mutableStateOf(0) }
+    // picture in picture on a phone: leaving the app with a video playing
+    // shrinks it to a window (MainActivity.onUserLeaveHint), just the picture
+    val inPip = PipState.inPip
+    DisposableEffect(isTv, minimized, isPlaying) {
+        PipState.canEnter = !isTv && !minimized && isPlaying
+        onDispose { PipState.canEnter = false }
+    }
+    LaunchedEffect(inPip) { if (inPip) showHud = false }
     var speedIndex by remember { mutableStateOf(1) }
     var showTracksSheet by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
@@ -3696,4 +3704,12 @@ private fun TrickplayPreviewBubble(
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
+}
+
+/** picture in picture, between the video overlay and MainActivity */
+internal object PipState {
+    /** a phone's full-screen video is playing: leaving the app shrinks it */
+    var canEnter by androidx.compose.runtime.mutableStateOf(false)
+    /** the activity is the small window now: only the picture shows */
+    var inPip by androidx.compose.runtime.mutableStateOf(false)
 }
