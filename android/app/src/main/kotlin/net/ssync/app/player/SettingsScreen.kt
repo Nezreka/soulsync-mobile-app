@@ -1407,6 +1407,9 @@ fun SettingsScreen(
         item {
             NotificationsSettingsSection(record = record, api = api, onSaved = { flashSaved() })
         }
+        item {
+            SocialSettingsCard(api = api, onSaved = { flashSaved() })
+        }
         }
 
         if (activeCategory == SettingsCategory.SERVER) {

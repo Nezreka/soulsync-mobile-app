@@ -1085,6 +1085,14 @@ fun HomeScreen(
                 QuickJumpStrip(onNavigate = onNavigate)
             }
         }
+        // what people sent this profile, while it hasn't played it through
+        item(key = "row-sent") {
+            SentToYouRow(
+                api = api,
+                onOpen = { onNavigate(PlayerDestination.ShareDetail(it.id)) },
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+            )
+        }
 
         // Dynamic customizable rows driven by HomeLayout (order, visibility, style, genre rows)
         homeLayout.rows.filter { it.on }.forEach { row ->

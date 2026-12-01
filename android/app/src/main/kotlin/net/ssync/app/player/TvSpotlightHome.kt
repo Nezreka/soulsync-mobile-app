@@ -1319,6 +1319,13 @@ internal fun TvSpotlightHome(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
+                    item(key = "sent-to-you") {
+                        SentToYouRow(
+                            api = api,
+                            onOpen = { onNavigate(PlayerDestination.ShareDetail(it.id)) },
+                            startPadding = 76.dp,
+                        )
+                    }
                     itemsIndexed(shelves, key = { _, s -> s.id }) { shelfIdx, shelf ->
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(

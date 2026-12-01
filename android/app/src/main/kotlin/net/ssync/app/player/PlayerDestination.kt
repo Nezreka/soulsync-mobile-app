@@ -74,6 +74,8 @@ sealed interface PlayerDestination {
     data object Settings : PlayerDestination
     /** the bell's list: this profile's notifications */
     data object Notifications : PlayerDestination
+    /** something someone sent this profile (or it sent), as a card */
+    data class ShareDetail(val shareId: Int) : PlayerDestination
 }
 
 enum class BottomTab(val label: String) {

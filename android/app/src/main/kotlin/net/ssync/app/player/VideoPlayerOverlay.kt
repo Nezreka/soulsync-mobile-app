@@ -45,6 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Brightness6
@@ -213,6 +215,30 @@ fun VideoPlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var positionMs by remember(item.streamUrl) { mutableLongStateOf(item.resumePositionMs.coerceAtLeast(0L)) }
     var durationMs by remember(item.streamUrl) { mutableLongStateOf(item.durationMs.coerceAtLeast(0L)) }
+
+    // the social layer: reactions at moments, others' floating up as they
+    // pass, the heat on the seek bar, and sending this moment to someone.
+    // a watch party has its own live reactions; the guide and trailers none
+    val socialPlayback = if (item.partyId.isNullOrBlank() && !item.isLiveGuide && item.itemType != "trailer") {
+        rememberSocialPlayback(api, item.itemType, item.itemId, durationMs)
+    } else null
+    var reactOpen by remember(item.streamUrl) { mutableStateOf(false) }
+    var reactPoke by remember { mutableStateOf(0) }
+    var shareMomentAt by remember { mutableStateOf<Double?>(null) }
+    var resumeAfterShare by remember { mutableStateOf(false) }
+    val socialHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(socialPlayback) {
+        val sp = socialPlayback ?: return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { positionMs to isPlaying }.collect { (p, playing) -> sp.tick(p, playing) }
+    }
+    // the tray tucks itself away after a few quiet seconds on a phone. on a
+    // tv it holds the focus, so it stays until Back (or Up past it)
+    LaunchedEffect(reactOpen, reactPoke) {
+        if (reactOpen && !isTv) {
+            kotlinx.coroutines.delay(5_000L)
+            reactOpen = false
+        }
+    }
     var usingTranscode by remember(item.streamUrl) { mutableStateOf(false) }
     var transcodeOffsetMs by remember(item.streamUrl) { mutableLongStateOf(0L) }
     var selectedQuality by remember(item.streamUrl) { mutableStateOf("direct") } // "direct" | "original" | "1080p" | ...
@@ -1050,6 +1076,20 @@ fun VideoPlayerOverlay(
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val scrubberFocus = remember { FocusRequester() }
+    // the reaction tray held the focus on a tv: give it back before the
+    // tray's buttons leave, or the remote would point at nothing
+    var trayHadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(reactOpen) {
+        if (reactOpen) {
+            trayHadFocus = true
+        } else if (trayHadFocus) {
+            trayHadFocus = false
+            if (isTv) {
+                kotlinx.coroutines.delay(40L)
+                if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+            }
+        }
+    }
     var skipFeedbackText by remember { mutableStateOf<String?>(null) }
     var skipFeedbackNonce by remember { mutableStateOf(0) }
 
@@ -1546,6 +1586,13 @@ fun VideoPlayerOverlay(
                         else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                         else 0f
                         var tvScrubberFocused by remember { mutableStateOf(false) }
+                        if (socialPlayback?.sees == true) {
+                            MomentHeatStrip(
+                                moments = socialPlayback.moments,
+                                durationMs = durationMs,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
 
                         val tvPreviewMs = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
                         val tpManifest = trickplayManifest
@@ -1757,6 +1804,27 @@ fun VideoPlayerOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                if (socialPlayback != null && SocialHub.enabled) {
+                                    CinemaPill(
+                                        icon = Icons.Outlined.AddReaction,
+                                        label = "React",
+                                        onClick = {
+                                            reactOpen = !reactOpen
+                                            reactPoke++
+                                            hudPoke++
+                                        },
+                                    )
+                                    CinemaPill(
+                                        icon = Icons.AutoMirrored.Filled.Send,
+                                        label = "Send",
+                                        onClick = {
+                                            resumeAfterShare = exoPlayer.isPlaying
+                                            exoPlayer.pause()
+                                            shareMomentAt = effectivePositionMs() / 1000.0
+                                            hudPoke++
+                                        },
+                                    )
+                                }
                                 CinemaPill(
                                     icon = Icons.Default.Subtitles,
                                     label = "Audio & Subs",
@@ -2190,6 +2258,17 @@ fun VideoPlayerOverlay(
                         )
                     }
 
+                    if (socialPlayback?.sees == true) {
+                        MomentHeatStrip(
+                            moments = socialPlayback.moments,
+                            durationMs = durationMs,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            onSeek = { ms ->
+                                seekOrTranscode(ms)
+                                hudPoke++
+                            },
+                        )
+                    }
                     var scrubberFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
@@ -2285,6 +2364,31 @@ fun VideoPlayerOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (socialPlayback != null && SocialHub.enabled) {
+                            item {
+                                CinemaPill(
+                                    icon = Icons.Outlined.AddReaction,
+                                    label = "React",
+                                    onClick = {
+                                        reactOpen = !reactOpen
+                                        reactPoke++
+                                        hudPoke++
+                                    },
+                                )
+                            }
+                            item {
+                                CinemaPill(
+                                    icon = Icons.AutoMirrored.Filled.Send,
+                                    label = "Send",
+                                    onClick = {
+                                        resumeAfterShare = exoPlayer.isPlaying
+                                        exoPlayer.pause()
+                                        shareMomentAt = effectivePositionMs() / 1000.0
+                                        hudPoke++
+                                    },
+                                )
+                            }
+                        }
                         item {
                             CinemaPill(
                                 icon = Icons.Default.Speed,
@@ -2369,6 +2473,49 @@ fun VideoPlayerOverlay(
                     fontWeight = FontWeight.Bold,
                 )
             }
+        }
+
+        // reactions rising over the picture, and the tray to make one
+        socialPlayback?.let { sp ->
+            ReactionBurstLayer(sp.bursts)
+            if (reactOpen) {
+                // composed after the player's own Back, so Back closes the tray first
+                BackHandler {
+                    if (isTv && runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+                    reactOpen = false
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    ReactionTray(
+                        onPick = { e ->
+                            reactPoke++
+                            hudPoke++
+                            socialHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            scope.launch { sp.react(e, effectivePositionMs()) }
+                        },
+                        requestFocus = isTv,
+                        modifier = Modifier.padding(bottom = if (isTv) 220.dp else 176.dp),
+                    )
+                }
+            }
+        }
+        shareMomentAt?.let { at ->
+            ShareSheet(
+                api = api,
+                item = net.ssync.player.ShareItem(
+                    itemType = item.itemType,
+                    itemId = item.itemId,
+                    title = item.title,
+                    subtitle = item.subtitle.ifBlank { null },
+                    artwork = shareArtwork(api, item.artworkUrl),
+                    parentId = item.parentId,
+                ),
+                atSeconds = at,
+                onDismiss = {
+                    shareMomentAt = null
+                    if (resumeAfterShare) exoPlayer.play()
+                    resumeAfterShare = false
+                },
+            )
         }
 
         // Fullscreen Watch Party Curtain Unfurl, Live Sync, Pee Break Alert, 5s Resume Countdown & Dual-Side Emoji Reactions

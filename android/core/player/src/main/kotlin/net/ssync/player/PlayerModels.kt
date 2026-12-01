@@ -2027,6 +2027,13 @@ data class PlayerNote(
     /** epoch seconds (the server stores a REAL) */
     @SerialName("created_at")
     val createdAt: Double? = null,
+    @SerialName("profile_id") val profileId: Int? = null,
+    val mine: Boolean = false,
+    /** a reply: the comment it answers */
+    @SerialName("parent_id") val parentId: Int? = null,
+    /** a comment's reactions, {reaction id: count}, and the viewer's own */
+    val reactions: Map<String, Int> = emptyMap(),
+    @SerialName("my_reactions") val myReactions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -2047,7 +2054,12 @@ data class DiscoverPlaylistSummary(
 internal data class NotesEnvelope(val notes: List<PlayerNote> = emptyList())
 
 @Serializable
-internal data class NoteCreateRequest(val body: String, val at: Double? = null, val shared: Boolean? = null)
+internal data class NoteCreateRequest(
+    val body: String,
+    val at: Double? = null,
+    val shared: Boolean? = null,
+    @SerialName("parent_id") val parentId: Int? = null,
+)
 
 /** who left a note */
 @Serializable

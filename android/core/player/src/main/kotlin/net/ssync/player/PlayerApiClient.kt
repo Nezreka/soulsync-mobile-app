@@ -1349,6 +1349,130 @@ class PlayerApiClient(
         execute(req) { }
     }
 
+    /** a reply to a comment (one level) */
+    suspend fun replyToNote(itemType: String, itemId: String, parentId: Int, text: String): MusicApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = NoteCreateRequest(body = text, parentId = parentId)
+            val req = Request.Builder()
+                .url("$base/api/player/notes/$itemType/$itemId")
+                .post(json.encodeToString(NoteCreateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            executeSaying(req) { }
+        }
+
+    // ── the social layer: reactions, moments, send to ───────────────────────
+
+    suspend fun fetchSocial(): MusicApiResult<SocialHome> =
+        getJson("$base/api/player/social") { body -> json.decodeFromString<SocialHome>(body) }
+
+    suspend fun saveSocialPrefs(see: String? = null, tellSender: Boolean? = null): MusicApiResult<SocialPrefs> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                see?.let { put("see", kotlinx.serialization.json.JsonPrimitive(it)) }
+                tellSender?.let { put("tell_sender", kotlinx.serialization.json.JsonPrimitive(it)) }
+            }.toString()
+            val req = Request.Builder().url("$base/api/player/social/prefs")
+                .put(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeSaying(req) { b ->
+                json.decodeFromString<SocialPrefsEnvelope>(b).prefs
+            }
+        }
+
+    suspend fun fetchMoments(itemType: String, itemId: String, durationSeconds: Double? = null, buckets: Int = 120): MusicApiResult<Moments> {
+        val url = "$base/api/player/social/moments/$itemType/${encodeSeg(itemId)}".toHttpUrl().newBuilder()
+            .apply { if (durationSeconds != null && durationSeconds > 0) addQueryParameter("duration", durationSeconds.toString()) }
+            .addQueryParameter("buckets", buckets.toString())
+            .build()
+        return getJson(url.toString()) { body ->
+            val e = json.decodeFromString<MomentsEnvelope>(body)
+            Moments(e.see, e.reactions, e.heat, e.peaks, e.activity, e.line)
+        }
+    }
+
+    suspend fun reactAt(itemType: String, itemId: String, atSeconds: Double, emoji: String): MusicApiResult<MomentReaction> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("at", kotlinx.serialization.json.JsonPrimitive(atSeconds))
+                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
+            }.toString()
+            val req = Request.Builder().url("$base/api/player/social/react/$itemType/${encodeSeg(itemId)}")
+                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeSaying(req) { b -> json.decodeFromString<ReactionEnvelope>(b).reaction }
+        }
+
+    /** add or take back a reaction on a comment; the new counts and the viewer's own */
+    suspend fun toggleNoteReaction(noteId: Int, emoji: String): MusicApiResult<Pair<Map<String, Int>, List<String>>> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
+            }.toString()
+            val req = Request.Builder().url("$base/api/player/note/$noteId/react")
+                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeSaying(req) { b ->
+                val e = json.decodeFromString<NoteReactEnvelope>(b)
+                e.reactions to e.myReactions
+            }
+        }
+
+    suspend fun fetchSharePeople(): MusicApiResult<List<SocialPerson>> =
+        getJson("$base/api/player/social/people") { body -> json.decodeFromString<PeopleEnvelope>(body).people }
+
+    suspend fun sendShare(
+        to: List<Int>,
+        item: ShareItem,
+        atSeconds: Double? = null,
+        message: String = "",
+        emoji: String? = null,
+    ): MusicApiResult<SendResult> = withContext(Dispatchers.IO) {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("to", kotlinx.serialization.json.JsonArray(to.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            put("item", kotlinx.serialization.json.buildJsonObject {
+                put("item_type", kotlinx.serialization.json.JsonPrimitive(item.itemType))
+                put("item_id", kotlinx.serialization.json.JsonPrimitive(item.itemId))
+                put("title", kotlinx.serialization.json.JsonPrimitive(item.title))
+                item.subtitle?.let { put("subtitle", kotlinx.serialization.json.JsonPrimitive(it)) }
+                item.artwork?.let { put("artwork", kotlinx.serialization.json.JsonPrimitive(it)) }
+                item.parentId?.let { put("parent_id", kotlinx.serialization.json.JsonPrimitive(it)) }
+            })
+            atSeconds?.let { put("at", kotlinx.serialization.json.JsonPrimitive(it)) }
+            if (message.isNotBlank()) put("message", kotlinx.serialization.json.JsonPrimitive(message.trim()))
+            emoji?.let { put("emoji", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }.toString()
+        val req = Request.Builder().url("$base/api/player/social/send")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+        executeSaying(req) { b ->
+            val e = json.decodeFromString<SendEnvelope>(b)
+            SendResult(e.sent, e.to.filterNotNull(), e.skipped)
+        }
+    }
+
+    /** what people sent this profile and it hasn't played through yet */
+    suspend fun fetchShareInbox(all: Boolean = false): MusicApiResult<List<Share>> =
+        getJson("$base/api/player/social/inbox" + if (all) "?all=1" else "") { body ->
+            json.decodeFromString<SharesEnvelope>(body).shares
+        }
+
+    suspend fun fetchShare(shareId: Int): MusicApiResult<Pair<Share, Boolean>> =
+        getJson("$base/api/player/social/share/$shareId") { body ->
+            val e = json.decodeFromString<ShareEnvelope>(body)
+            e.share to e.mine
+        }
+
+    suspend fun replyToShare(shareId: Int, emoji: String): MusicApiResult<Share> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
+            }.toString()
+            val req = Request.Builder().url("$base/api/player/social/share/$shareId/reply")
+                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeSaying(req) { b -> json.decodeFromString<ShareEnvelope>(b).share }
+        }
+
+    suspend fun hideShare(shareId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("$base/api/player/social/share/$shareId").delete().build()
+        executeSaying(req) { }
+    }
+
     suspend fun saveGuideFavorites(channels: List<String>): MusicApiResult<Unit> =
         withContext(Dispatchers.IO) {
             val payload = GuideFavoritesPutRequest(channels = channels)
@@ -2179,6 +2303,26 @@ class PlayerApiClient(
                     response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
                     response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
                     else -> MusicApiResult.Error("Server returned HTTP ${response.code}")
+                }
+            }
+        } catch (e: Exception) {
+            MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")
+        }
+    }
+
+    /** like [execute], but a refusal reads as the server's own words */
+    private fun <T> executeSaying(request: Request, parser: (String) -> T): MusicApiResult<T> {
+        return try {
+            pinnedAuthenticatedClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful -> MusicApiResult.Success(parser(body))
+                    response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
+                    response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
+                    else -> MusicApiResult.Error(
+                        runCatching { json.decodeFromString<ErrorEnvelope>(body).message }.getOrNull()
+                            ?.takeIf { it.isNotBlank() } ?: "Server returned HTTP ${response.code}",
+                    )
                 }
             }
         } catch (e: Exception) {

@@ -41,6 +41,8 @@ class NotificationRoutesTest {
         assertEquals(PlayerDestination.Downloads, dest("/player/downloads"))
         assertEquals(PlayerDestination.Settings, dest("/player/settings/you"))
         assertEquals(PlayerDestination.Notifications, dest("/player/notifications"))
+        assertEquals(PlayerDestination.ShareDetail(12), dest("/player/shares/12"))
+        assertEquals(PlayerDestination.Home, dest("/player/shares/x"))
         assertEquals(PlayerDestination.Calendar, dest("/player/calendar"))
         assertEquals(PlayerDestination.Guide, dest("/player/guide"))
     }

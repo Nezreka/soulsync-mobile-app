@@ -507,6 +507,14 @@ fun MovieDetailScreen(
         }
         item {
             NotesSection(
+                api = api,
+                itemType = "movie",
+                itemId = movie.id.toString(),
+                onReload = {
+                    scope.launch {
+                        (api.fetchNotes("movie", movie.id.toString()) as? MusicApiResult.Success)?.let { notes = it.data }
+                    }
+                },
                 notes = notes,
                 draft = noteDraft,
                 onDraftChange = { noteDraft = it },
@@ -556,7 +564,15 @@ private fun NotesSection(
     onDraftChange: (String) -> Unit,
     onAdd: () -> Unit,
     onDelete: (Int) -> Unit,
+    api: PlayerApiClient? = null,
+    itemType: String? = null,
+    itemId: String? = null,
+    onReload: () -> Unit = {},
 ) {
+    if (api != null && itemType != null && itemId != null) {
+        CommentThread(api, itemType, itemId, notes, draft, onDraftChange, onAdd, onDelete, onReload)
+        return
+    }
     val isTv = LocalIsTv.current
     var tvEditingNote by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
@@ -2131,6 +2147,14 @@ fun ShowDetailScreen(
         // 8. Personal Notes
         item {
             NotesSection(
+                api = api,
+                itemType = "show",
+                itemId = show.id.toString(),
+                onReload = {
+                    scope.launch {
+                        (api.fetchNotes("show", show.id.toString()) as? MusicApiResult.Success)?.let { notes = it.data }
+                    }
+                },
                 notes = notes,
                 draft = noteDraft,
                 onDraftChange = { noteDraft = it },
@@ -2964,6 +2988,14 @@ fun EpisodeDetailScreen(
 
         item {
             NotesSection(
+                api = api,
+                itemType = "episode",
+                itemId = ep.id.toString(),
+                onReload = {
+                    scope.launch {
+                        (api.fetchNotes("episode", ep.id.toString()) as? MusicApiResult.Success)?.let { notes = it.data }
+                    }
+                },
                 notes = notes,
                 draft = noteDraft,
                 onDraftChange = { noteDraft = it },

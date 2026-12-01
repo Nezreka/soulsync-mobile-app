@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -40,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +145,9 @@ fun MoreActionsButton(
     }
 }
 
+/** what can be sent to someone: what the server keeps notes on */
+internal val SHAREABLE_KINDS = setOf("movie", "show", "episode", "track", "album", "audiobook", "youtube", "podcast_episode")
+
 val LocalMediaContextMenu = staticCompositionLocalOf<(MediaContextItem) -> Unit> { {} }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -165,6 +170,8 @@ fun MediaContextMenuSheet(
     var showVideoPlaylistSheet by remember { mutableStateOf(false) }
     var infoSheet by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { SocialHub.ensure(api) }
     // a guest plays and opens things, and keeps or asks for nothing
     val guest = LocalIsGuest.current
     val canReport = !guest && (item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
@@ -461,6 +468,15 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // send it to someone on this server, with a note
+            if (!guest && SocialHub.enabled && item.itemType in SHAREABLE_KINDS) {
+                ContextMenuRow(
+                    icon = Icons.AutoMirrored.Filled.Send,
+                    label = "Send to\u2026",
+                    onClick = { shareOpen = true },
+                )
+            }
+
             // 8. Info: metadata and file details
             if (net.ssync.player.ItemInfoTypes.supports(item.itemType)) {
                 ContextMenuRow(
@@ -537,6 +553,23 @@ fun MediaContextMenuSheet(
         )
     }
 
+    if (shareOpen) {
+        ShareSheet(
+            api = api,
+            item = net.ssync.player.ShareItem(
+                itemType = item.itemType,
+                itemId = item.itemId,
+                title = item.title,
+                subtitle = item.subtitle.ifBlank { null },
+                artwork = shareArtwork(api, item.artworkUrl),
+                parentId = item.parentId,
+            ),
+            onDismiss = {
+                shareOpen = false
+                onDismiss()
+            },
+        )
+    }
     if (infoSheet) {
         ItemInfoSheet(
             api = api,

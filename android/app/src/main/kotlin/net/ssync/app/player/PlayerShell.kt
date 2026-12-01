@@ -569,6 +569,8 @@ fun PlayerShell(
                 // (its continue watching, its watchlist) until a restart
                 HomeWarmCache.forgetProfile()
                 forgetGuideForProfileSwitch()
+                SocialHub.forget()
+                ShareInbox.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1
                 navigateTo(PlayerDestination.Home, clearToRoot = true)
@@ -2621,6 +2623,17 @@ private fun PlayerContent(
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.SearchQuery -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked, initialQuery = current.query)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
+        is PlayerDestination.ShareDetail -> {
+            val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+            ShareDetailScreen(
+                api = api,
+                shareId = current.shareId,
+                onPlay = { share, fromMoment -> playShare(api, coordinator, share, fromMoment, onNavigate) },
+                onNavigate = onNavigate,
+            ) {
+                back?.onBackPressedDispatcher?.onBackPressed() ?: onNavigate(PlayerDestination.Home)
+            }
+        }
         PlayerDestination.Settings -> SettingsScreen(
             record = record,
             api = api,
