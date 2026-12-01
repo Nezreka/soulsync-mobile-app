@@ -1741,41 +1741,12 @@ fun ShowDetailScreen(
                         }
                     }
                     if (!show.overview.isNullOrBlank()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(SoulSyncColors.Card)
-                                .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(14.dp))
-                                .clickable { overviewExpanded = !overviewExpanded }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (!show.tagline.isNullOrBlank()) {
-                                Text(
-                                    text = show.tagline.orEmpty(),
-                                    color = SoulSyncColors.AccentLight,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Text(
-                                text = show.overview.orEmpty(),
-                                color = SoulSyncColors.TextSoft,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                maxLines = if (overviewExpanded) Int.MAX_VALUE else 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (show.overview.orEmpty().length > 140) {
-                                Text(
-                                    text = if (overviewExpanded) "Show less" else "Read more",
-                                    color = SoulSyncColors.AccentLight,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
+                        PhoneOverviewCard(
+                            tagline = show.tagline,
+                            overview = show.overview.orEmpty(),
+                            expanded = overviewExpanded,
+                            onToggle = { overviewExpanded = !overviewExpanded },
+                        )
                     }
                 }
             }
@@ -1784,135 +1755,12 @@ fun ShowDetailScreen(
         // 3. Visual Season Poster Strip (Apple TV+ / Plex-grade)
         if (seasons.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (seasons.size == 1) "Season" else "Seasons (${seasons.size})",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val totalOwnedAll = seasons.sumOf { se -> se.episodes.count { it.owned } }
-                        val totalAll = seasons.sumOf { it.episodes.size }
-                        if (totalAll > 0) {
-                            Text(
-                                text = "$totalOwnedAll / $totalAll episodes",
-                                color = SoulSyncColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(seasons.indices.toList(), key = { seasons[it].seasonNumber }) { idx ->
-                            val s = seasons[idx]
-                            val selected = idx == safeSeasonIndex
-                            val sOwned = s.episodes.count { it.owned }
-                            val sTotal = s.episodes.size.coerceAtLeast(s.episodeTotal)
-                            val frac = if (sTotal > 0) (sOwned.toFloat() / sTotal.toFloat()).coerceIn(0f, 1f) else 0f
-                            val seasonName = s.title?.takeIf { it.isNotBlank() }
-                                ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}"
-                            val posterUrl = if (s.hasPoster && s.id > 0) {
-                                api.artwork.seasonPoster(s.id)
-                            } else {
-                                api.artwork.showPoster(show.id)
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .width(104.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedSeasonIndex = idx }
-                                    .dpadFocusable(RoundedCornerShape(12.dp)),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(2f / 3f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(SoulSyncColors.Card)
-                                        .border(
-                                            width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) SoulSyncColors.Accent else SoulSyncColors.Line,
-                                            shape = RoundedCornerShape(12.dp),
-                                        ),
-                                ) {
-                                    SoulSyncArtwork(
-                                        url = posterUrl,
-                                        contentDescription = seasonName,
-                                        fallbackIcon = Icons.Default.Movie,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .alpha(if (selected) 1f else 0.72f),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(40.dp)
-                                            .align(Alignment.BottomCenter)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
-                                                ),
-                                            ),
-                                    )
-                                    // Owned count pill
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(start = 6.dp, bottom = 8.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(
-                                                if (selected) SoulSyncColors.Accent else Color.Black.copy(alpha = 0.72f),
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = "$sOwned/$sTotal",
-                                            color = if (selected) Color.Black else Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
-                                    }
-                                    // Thin bottom completion bar
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(3.dp)
-                                            .align(Alignment.BottomCenter)
-                                            .background(Color.White.copy(alpha = 0.16f)),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(frac)
-                                                .height(3.dp)
-                                                .background(SoulSyncColors.Accent),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = seasonName,
-                                    color = if (selected) Color.White else SoulSyncColors.TextSoft,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
+                PhoneSeasonPosterStrip(
+                    seasons = seasons,
+                    selectedIndex = safeSeasonIndex,
+                    onSelect = { selectedSeasonIndex = it },
+                    posterOf = { s -> if (s.hasPoster && s.id > 0) api.artwork.seasonPoster(s.id) else api.artwork.showPoster(show.id) },
+                )
             }
         }
 
@@ -1921,61 +1769,23 @@ fun ShowDetailScreen(
             item {
                 val seasonHeading = activeSeason.title?.takeIf { it.isNotBlank() }
                     ?: if (activeSeason.seasonNumber == 0) "Specials" else "Season ${activeSeason.seasonNumber}"
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = seasonHeading,
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "$ownedSeasonEps of $totalSeasonEps episodes in your library",
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    if (activeSeason.id > 0 && activeSeason.episodes.isNotEmpty()) {
-                        val seasonWatched = activeSeason.episodes.all { isEpWatched(it) }
-                        FilterChip(
-                            selected = seasonWatched,
-                            onClick = {
-                                val next = !seasonWatched
-                                activeSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
-                                showWatchedScope.launch {
-                                    api.markWatched("season", activeSeason.id.toString(), watched = next)
-                                }
-                            },
-                            label = { Text(if (seasonWatched) "✓ Watched" else "Mark Season", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SoulSyncColors.Accent,
-                                selectedLabelColor = SoulSyncColors.OnAccent,
-                                containerColor = SoulSyncColors.Card,
-                                labelColor = SoulSyncColors.TextSoft,
-                            ),
-                            modifier = Modifier.padding(end = 6.dp).dpadFocusable(),
-                        )
-                    }
-                    if (hasMissingInSeason) {
-                        FilterChip(
-                            selected = ownedOnly,
-                            onClick = { ownedOnly = !ownedOnly },
-                            label = { Text("In library", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SoulSyncColors.Accent,
-                                selectedLabelColor = SoulSyncColors.OnAccent,
-                                containerColor = SoulSyncColors.Card,
-                                labelColor = SoulSyncColors.TextSoft,
-                            ),
-                            modifier = Modifier.dpadFocusable(),
-                        )
-                    }
-                }
+                val seasonWatched = activeSeason.episodes.isNotEmpty() && activeSeason.episodes.all { isEpWatched(it) }
+                PhoneSeasonHeader(
+                    heading = seasonHeading,
+                    ownedCount = ownedSeasonEps,
+                    total = totalSeasonEps,
+                    seasonWatched = seasonWatched.takeIf { activeSeason.id > 0 && activeSeason.episodes.isNotEmpty() },
+                    onToggleSeasonWatched = {
+                        val next = !seasonWatched
+                        activeSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
+                        showWatchedScope.launch {
+                            api.markWatched("season", activeSeason.id.toString(), watched = next)
+                        }
+                    },
+                    hasMissing = hasMissingInSeason,
+                    ownedOnly = ownedOnly,
+                    onToggleOwnedOnly = { ownedOnly = !ownedOnly },
+                )
             }
 
             // the selected season in one go (or send it to a phone from a tv)
@@ -2197,9 +2007,256 @@ fun ShowDetailScreen(
     }
 }
 
+/** the tagline and synopsis, three lines until tapped */
+@Composable
+internal fun PhoneOverviewCard(
+    tagline: String?,
+    overview: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SoulSyncColors.Card)
+            .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (!tagline.isNullOrBlank()) {
+            Text(
+                text = tagline,
+                color = SoulSyncColors.AccentLight,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = overview,
+            color = SoulSyncColors.TextSoft,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (overview.length > 140) {
+            Text(
+                text = if (expanded) "Show less" else "Read more",
+                color = SoulSyncColors.AccentLight,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+/** the open season's name, how much of it you have, mark it watched, only what's in the library */
+@Composable
+internal fun PhoneSeasonHeader(
+    heading: String,
+    ownedCount: Int,
+    total: Int,
+    /** null hides the chip */
+    seasonWatched: Boolean?,
+    onToggleSeasonWatched: () -> Unit,
+    hasMissing: Boolean,
+    ownedOnly: Boolean,
+    onToggleOwnedOnly: () -> Unit,
+    countWord: String = "episodes",
+    markLabel: String = "Mark Season",
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = heading,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "$ownedCount of $total $countWord in your library",
+                color = SoulSyncColors.TextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        if (seasonWatched != null) {
+            FilterChip(
+                selected = seasonWatched,
+                onClick = onToggleSeasonWatched,
+                label = { Text(if (seasonWatched) "✓ Watched" else markLabel, fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = SoulSyncColors.Accent,
+                    selectedLabelColor = SoulSyncColors.OnAccent,
+                    containerColor = SoulSyncColors.Card,
+                    labelColor = SoulSyncColors.TextSoft,
+                ),
+                modifier = Modifier.padding(end = 6.dp).dpadFocusable(),
+            )
+        }
+        if (hasMissing) {
+            FilterChip(
+                selected = ownedOnly,
+                onClick = onToggleOwnedOnly,
+                label = { Text("In library", fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = SoulSyncColors.Accent,
+                    selectedLabelColor = SoulSyncColors.OnAccent,
+                    containerColor = SoulSyncColors.Card,
+                    labelColor = SoulSyncColors.TextSoft,
+                ),
+                modifier = Modifier.dpadFocusable(),
+            )
+        }
+    }
+}
+
+/** a show's seasons as posters, each with how much of it is in the library; a youtube channel's years too */
+@Composable
+internal fun PhoneSeasonPosterStrip(
+    seasons: List<net.ssync.player.DetailSeason>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    posterOf: (net.ssync.player.DetailSeason) -> String?,
+    heading: String? = null,
+    countWord: String = "episodes",
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = heading ?: if (seasons.size == 1) "Season" else "Seasons (${seasons.size})",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            val totalOwnedAll = seasons.sumOf { se -> se.episodes.count { it.owned } }
+            val totalAll = seasons.sumOf { it.episodes.size }
+            if (totalAll > 0) {
+                Text(
+                    text = "$totalOwnedAll / $totalAll $countWord",
+                    color = SoulSyncColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(seasons.indices.toList(), key = { seasons[it].seasonNumber }) { idx ->
+                val s = seasons[idx]
+                val selected = idx == selectedIndex
+                val sOwned = s.episodes.count { it.owned }
+                val sTotal = s.episodes.size.coerceAtLeast(s.episodeTotal)
+                val frac = if (sTotal > 0) (sOwned.toFloat() / sTotal.toFloat()).coerceIn(0f, 1f) else 0f
+                val seasonName = s.title?.takeIf { it.isNotBlank() }
+                    ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}"
+                val posterUrl = posterOf(s)
+
+                Column(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(idx) }
+                        .dpadFocusable(RoundedCornerShape(12.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SoulSyncColors.Card)
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) SoulSyncColors.Accent else SoulSyncColors.Line,
+                                shape = RoundedCornerShape(12.dp),
+                            ),
+                    ) {
+                        SoulSyncArtwork(
+                            url = posterUrl,
+                            contentDescription = seasonName,
+                            fallbackIcon = Icons.Default.Movie,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (selected) 1f else 0.72f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+                                    ),
+                                ),
+                        )
+                        // Owned count pill
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 6.dp, bottom = 8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (selected) SoulSyncColors.Accent else Color.Black.copy(alpha = 0.72f),
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "$sOwned/$sTotal",
+                                color = if (selected) Color.Black else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        // Thin bottom completion bar
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Color.White.copy(alpha = 0.16f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(3.dp)
+                                    .background(SoulSyncColors.Accent),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = seasonName,
+                        color = if (selected) Color.White else SoulSyncColors.TextSoft,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ShowEpisodeCard(
+internal fun ShowEpisodeCard(
     episode: net.ssync.player.DetailEpisode,
     showId: Int,
     showTitle: String,
@@ -2216,18 +2273,23 @@ private fun ShowEpisodeCard(
     onStartWatchParty: () -> Unit = {},
     onReportIssue: () -> Unit = {},
     onPersonClick: (Int, String) -> Unit = { _, _ -> },
+    /** a youtube video is an episode too: its own request, menu and words */
+    youtube: YtEpisodeCardHooks? = null,
 ) {
     val scope = rememberCoroutineScope()
     var expanded by remember(episode.id, initialExpanded) { mutableStateOf(initialExpanded) }
     var extra by remember(episode.id) { mutableStateOf<net.ssync.player.EpisodeExtra?>(null) }
     var extraLoading by remember(episode.id) { mutableStateOf(false) }
     var reqBusy by remember(episode.id) { mutableStateOf(false) }
-    var reqResult by remember(episode.id) { mutableStateOf<VideoRequestResult?>(null) }
+    var reqResult by remember(episode.id) {
+        mutableStateOf<VideoRequestResult?>(if (youtube != null) ytInitialResult(episode.wanted) else null)
+    }
     var reqError by remember(episode.id) { mutableStateOf<String?>(null) }
 
-    val canRequest = !episode.owned && showTmdbId != null && showTmdbId > 0 && requestMode != "none"
+    val canRequest = !episode.owned && requestMode != "none" &&
+        (youtube != null || (showTmdbId != null && showTmdbId > 0))
     // download, info and report: the ⋯ and a long press on the header
-    val menuItem = MediaContextItem(
+    val menuItem = youtube?.menuItem ?: MediaContextItem(
         itemType = "episode",
         itemId = episode.id.toString(),
         title = "$showTitle · S${seasonNumber}E${episode.episodeNumber}",
@@ -2253,21 +2315,22 @@ private fun ShowEpisodeCard(
         VideoRequestResult.Owned -> "In library ✓"
         else -> when {
             reqBusy -> "Requesting…"
-            requestMode == "download" -> "Get Episode"
-            else -> "Request Episode"
+            requestMode == "download" -> if (youtube != null) "Get Video" else "Get Episode"
+            else -> if (youtube != null) "Request Video" else "Request Episode"
         }
     }
 
     fun triggerEpisodeRequest() {
-        val tid = showTmdbId ?: return
         if (!canRequest || reqBusy || reqDone) return
+        val tid = showTmdbId
+        if (youtube == null && tid == null) return
         reqBusy = true
         reqError = null
         scope.launch {
             when (
-                val res = api.requestVideoTitle(
+                val res = youtube?.request?.invoke() ?: api.requestVideoTitle(
                     kind = "episode",
-                    tmdbId = tid,
+                    tmdbId = tid ?: 0,
                     title = showTitle,
                     season = seasonNumber,
                     episode = episode.episodeNumber,
@@ -2276,6 +2339,7 @@ private fun ShowEpisodeCard(
             ) {
                 is MusicApiResult.Success -> {
                     reqResult = res.data
+                    youtube?.onRequested?.invoke(res.data)
                     if (res.data is VideoRequestResult.Error) {
                         reqError = (res.data as VideoRequestResult.Error).message
                     }
@@ -2419,7 +2483,7 @@ private fun ShowEpisodeCard(
                         }
                     } else {
                         // not aired yet reads differently from aired-but-missing
-                        val upcoming = phoneEpisodeUpcoming(episode.airDate)
+                        val upcoming = phoneEpisodeUpcoming(episode.airDate) && !(youtube != null && episode.airDate == null)
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -2431,7 +2495,7 @@ private fun ShowEpisodeCard(
                                 text = if (upcoming) {
                                     phoneEpisodeDay(episode.airDate)?.let { "AIRS ${it.uppercase()}" } ?: "NOT AIRED YET"
                                 } else {
-                                    "MISSING"
+                                    (if (youtube != null) wantedWord(episode)?.uppercase() else null) ?: "MISSING"
                                 },
                                 color = if (upcoming) Color(0xFF93C5FD) else Color(0xFFFCD34D),
                                 fontSize = 9.sp,
@@ -2473,12 +2537,14 @@ private fun ShowEpisodeCard(
                         maxLines = if (expanded) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val upcomingEp = !episode.owned && phoneEpisodeUpcoming(episode.airDate)
+                    val upcomingEp = !episode.owned && phoneEpisodeUpcoming(episode.airDate) &&
+                        !(youtube != null && episode.airDate == null)
                     val meta = listOfNotNull(
                         phoneEpisodeDay(episode.airDate)?.let { if (upcomingEp) "Airs $it" else it },
                         episode.rating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" },
                         episode.resolution?.takeIf { it.isNotBlank() }?.uppercase(),
                         if (!episode.owned && !upcomingEp) "Not in library" else null,
+                        youtube?.extraMeta,
                     ).joinToString(" • ")
                     if (meta.isNotBlank()) {
                         Text(
@@ -2590,7 +2656,7 @@ private fun ShowEpisodeCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Play", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
+                        if (youtube == null) OutlinedButton(
                             onClick = onStartWatchParty,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f)),
@@ -2759,6 +2825,15 @@ private fun ShowEpisodeCard(
         }
     }
 }
+
+/** what turns a show's episode card into a youtube video's */
+internal class YtEpisodeCardHooks(
+    val menuItem: MediaContextItem,
+    val request: suspend () -> MusicApiResult<VideoRequestResult>,
+    val onRequested: (VideoRequestResult) -> Unit,
+    /** views, after the date */
+    val extraMeta: String?,
+)
 
 @Composable
 fun EpisodeDetailScreen(

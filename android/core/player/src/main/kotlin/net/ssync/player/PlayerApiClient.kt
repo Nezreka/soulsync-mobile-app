@@ -1756,7 +1756,8 @@ class PlayerApiClient(
             val modes = root["modes"] as? JsonObject
             val movie = (modes?.get("movie") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val show = (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            VideoRequestModes(movie = movie, show = show)
+            val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
+            VideoRequestModes(movie = movie, show = show, youtube = youtube)
         }
 
     suspend fun requestVideoTitle(
@@ -1779,14 +1780,49 @@ class PlayerApiClient(
             episode = episode,
             get = get,
         )
+        postVideoRequest(json.encodeToString(VideoRequestPayload.serializer(), payload))
+    }
+
+    /**
+     * get or ask for one youtube video a channel page lists but the library
+     * doesn't have, the way an episode is asked for. [get] on a profile that
+     * downloads right away puts it on the youtube wishlist now.
+     */
+    suspend fun requestYoutubeVideo(
+        videoId: String,
+        title: String,
+        channelId: String?,
+        channelTitle: String?,
+        get: Boolean,
+    ): MusicApiResult<VideoRequestResult> = withContext(Dispatchers.IO) {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("kind", kotlinx.serialization.json.JsonPrimitive("youtube"))
+            put("youtube_id", kotlinx.serialization.json.JsonPrimitive(videoId))
+            put("title", kotlinx.serialization.json.JsonPrimitive(title))
+            put("get", kotlinx.serialization.json.JsonPrimitive(get))
+            if (!channelId.isNullOrBlank()) {
+                put(
+                    "channel",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("youtube_id", kotlinx.serialization.json.JsonPrimitive(channelId))
+                        put("title", kotlinx.serialization.json.JsonPrimitive(channelTitle ?: ""))
+                    },
+                )
+            }
+        }
+        postVideoRequest(body.toString())
+    }
+
+    /** POST /api/video/requests and read what came of it */
+    private fun postVideoRequest(bodyJson: String): MusicApiResult<VideoRequestResult> {
         val req = Request.Builder()
             .url("$base/api/video/requests")
-            .post(json.encodeToString(VideoRequestPayload.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        try {
+        return try {
             pinnedAuthenticatedClient.newCall(req).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (response.code == 401 && net.ssync.network.isRevocation(body)) return@withContext MusicApiResult.DeviceRevoked
+                if (response.code == 401 && net.ssync.network.isRevocation(body)) return MusicApiResult.DeviceRevoked
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 val success = (root?.get("success") as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content?.toBooleanStrictOrNull() ?: false

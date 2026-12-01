@@ -142,6 +142,11 @@ internal fun TvYoutubeChannelDetail(
     var videos by remember(channelId) { mutableStateOf<List<YtVideo>>(emptyList()) }
     var loading by remember(channelId) { mutableStateOf(true) }
     var watchedIds by remember(channelId) { mutableStateOf<Set<String>>(emptySet()) }
+    // what this profile may do about a video without a file: download / ask / none
+    var requestMode by remember(channelId) { mutableStateOf("ask") }
+    LaunchedEffect(channelId) {
+        (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.youtube }
+    }
     LaunchedEffect(channelId) {
         when (val r = api.fetchYoutubeChannel(channelId)) {
             is MusicApiResult.Success -> {
@@ -167,29 +172,11 @@ internal fun TvYoutubeChannelDetail(
     fun watched(v: YtVideo): Boolean = watchedOverrides[v.id] ?: (v.id in watchedIds)
     fun watchedEp(ep: DetailEpisode): Boolean = videoOf[ep.id]?.let { watched(it) } == true
 
-    val seasons = remember(videos, watchedIds) {
-        videos.groupBy { it.publishedAt?.take(4)?.toIntOrNull() ?: 0 }
-            .toSortedMap(compareByDescending { it })
-            .map { (year, vids) ->
-                DetailSeason(
-                    id = year,
-                    seasonNumber = year,
-                    title = if (year == 0) "Undated" else year.toString(),
-                    episodeTotal = vids.size,
-                    episodes = vids.sortedBy { it.publishedAt ?: "" }.mapIndexed { i, v ->
-                        DetailEpisode(
-                            id = intIdOf.getValue(v.id),
-                            episodeNumber = i + 1,
-                            title = v.title,
-                            airDate = v.publishedAt,
-                            runtimeMinutes = v.durationSeconds?.let { (it + 59) / 60 },
-                            hasStill = true,
-                            owned = true,
-                            watched = v.id in watchedIds,
-                        )
-                    },
-                )
-            }
+    // a video asked for on this visit: its tag says so before the page reloads
+    val wantedOverrides = remember(channelId) { mutableStateMapOf<String, String>() }
+    val wantedNow = wantedOverrides.toMap()
+    val seasons = remember(videos, watchedIds, wantedNow) {
+        ytChannelSeasons(videos, intIdOf, { it.id in watchedIds }, { wantedNow[it.id] ?: it.wanted })
     }
     val show = remember(channelId, title) { ShowDetail(id = 0, title = title) }
     val newest = remember(videos) { videos.maxByOrNull { it.publishedAt ?: "" } }
@@ -220,6 +207,20 @@ internal fun TvYoutubeChannelDetail(
     }
 
     val scope = rememberCoroutineScope()
+    // the season view's first button: play, or the request for a missing video
+    val videoActionFocus = remember { FocusRequester() }
+    val onActivateVideo: (DetailEpisode) -> Unit = { ep ->
+        val v = videoOf[ep.id]
+        if (v != null && v.downloaded) play(v) else runCatching { videoActionFocus.requestFocus() }
+    }
+    val onToggleVideoWatched: (YtVideo) -> Unit = { v ->
+        val w = watched(v)
+        watchedOverrides[v.id] = !w
+        scope.launch { api.markWatched("youtube", v.id, watched = !w) }
+    }
+    val onVideoRequested: (YtVideo, VideoRequestResult) -> Unit = { v, r ->
+        ytWantedAfter(r)?.let { wantedOverrides[v.id] = it }
+    }
     val focusYear = remember(focusVideoId, videos) {
         focusVideoId?.let { id -> videos.firstOrNull { it.id == id } }?.publishedAt?.take(4)?.toIntOrNull()
     }
@@ -229,6 +230,7 @@ internal fun TvYoutubeChannelDetail(
         mutableStateOf(
             tabSeason?.let { s ->
                 (focusVideoId?.let { intIdOf[it] }?.takeIf { id -> s.episodes.any { it.id == id } })
+                    ?: s.episodes.firstOrNull { it.owned && !watchedEp(it) }?.id
                     ?: s.episodes.firstOrNull { !watchedEp(it) }?.id
                     ?: s.episodes.lastOrNull()?.id
             },
@@ -395,7 +397,8 @@ internal fun TvYoutubeChannelDetail(
                             }
                             Spacer(Modifier.height(2.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val next = videos.sortedByDescending { it.publishedAt ?: "" }.firstOrNull { !watched(it) } ?: newest
+                                // only a video with a file plays, like a show's owned episodes
+                                val next = nextYtVideo(videos, ::watched)
                                 if (next != null) {
                                     TvHeroButton(
                                         label = "Play " + next.title.take(28) + if (next.title.length > 28) "…" else "",
@@ -409,6 +412,8 @@ internal fun TvYoutubeChannelDetail(
                                     label = if (allWatched) "Watched" else "Mark watched",
                                     icon = if (allWatched) Icons.Default.CheckCircle else Icons.Default.Check,
                                     active = allWatched,
+                                    // nothing to play yet: the page opens here instead
+                                    modifier = if (next == null) Modifier.focusRequester(playFocus) else Modifier,
                                     onClick = {
                                         val nextState = !allWatched
                                         videos.forEach { watchedOverrides[it.id] = nextState }
@@ -472,34 +477,26 @@ internal fun TvYoutubeChannelDetail(
                                 badges = false,
                                 rowBringIntoView = rowBringIntoView,
                                 onFocusEpisode = { focusedEpisodeId = it.id },
-                                onActivate = { ep -> videoOf[ep.id]?.let { play(it) } },
+                                onActivate = onActivateVideo,
                                 onLongPress = { },
                                 stillOf = thumbOf,
                                 cornerTagOf = { ep -> videoOf[ep.id]?.durationSeconds?.takeIf { it > 0 }?.let { ytClock(it) } },
+                                undatedIsMissing = true,
                             )
-                            Row(
-                                modifier = Modifier.padding(start = TvDetailGutter, end = 36.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (focusedVideo != null) {
-                                    TvHeroButton(
-                                        label = "Play",
-                                        icon = Icons.Default.PlayArrow,
-                                        primary = true,
-                                        onClick = { play(focusedVideo) },
-                                    )
-                                    val w = watched(focusedVideo)
-                                    TvHeroButton(
-                                        label = if (w) "Watched" else "Mark watched",
-                                        icon = if (w) Icons.Default.CheckCircle else Icons.Default.Check,
-                                        active = w,
-                                        onClick = {
-                                            watchedOverrides[focusedVideo.id] = !w
-                                            scope.launch { api.markWatched("youtube", focusedVideo.id, watched = !w) }
-                                        },
-                                    )
-                                }
+                            if (focusedVideo != null && focusedEp != null) {
+                                TvYoutubeVideoButtons(
+                                    video = focusedVideo,
+                                    ep = focusedEp,
+                                    watched = watched(focusedVideo),
+                                    channelId = channelId,
+                                    channelTitle = title,
+                                    requestMode = requestMode,
+                                    api = api,
+                                    actionFocus = videoActionFocus,
+                                    onPlay = ::play,
+                                    onToggleWatched = onToggleVideoWatched,
+                                    onRequested = onVideoRequested,
+                                )
                             }
                         }
                     }
@@ -507,6 +504,63 @@ internal fun TvYoutubeChannelDetail(
             }
         }
         TvDetailTopRightHud(coordinator = coordinator, listState = listState, modifier = Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** the newest unwatched video with a file, else the newest with one; null when none has */
+private fun nextYtVideo(videos: List<YtVideo>, watched: (YtVideo) -> Boolean): YtVideo? {
+    val have = videos.filter { it.downloaded }.sortedByDescending { it.publishedAt ?: "" }
+    return have.firstOrNull { !watched(it) } ?: have.firstOrNull()
+}
+
+/** the focused video's buttons under the strip: play it, or ask for it when it has no file */
+@Composable
+private fun TvYoutubeVideoButtons(
+    video: YtVideo,
+    ep: DetailEpisode,
+    watched: Boolean,
+    channelId: String,
+    channelTitle: String,
+    requestMode: String,
+    api: PlayerApiClient,
+    actionFocus: FocusRequester,
+    onPlay: (YtVideo) -> Unit,
+    onToggleWatched: (YtVideo) -> Unit,
+    onRequested: (YtVideo, VideoRequestResult) -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(start = TvDetailGutter, end = 36.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (video.downloaded) {
+            TvHeroButton(
+                label = "Play",
+                icon = Icons.Default.PlayArrow,
+                primary = true,
+                modifier = Modifier.focusRequester(actionFocus),
+                onClick = { onPlay(video) },
+            )
+        } else {
+            TvYoutubeRequestButton(
+                video = video,
+                ep = ep,
+                channelId = channelId,
+                channelTitle = channelTitle,
+                mode = requestMode,
+                api = api,
+                onRequested = { onRequested(video, it) },
+                modifier = Modifier.focusRequester(actionFocus),
+            )
+        }
+        if (!LocalIsGuest.current) {
+            TvHeroButton(
+                label = if (watched) "Watched" else "Mark watched",
+                icon = if (watched) Icons.Default.CheckCircle else Icons.Default.Check,
+                active = watched,
+                onClick = { onToggleWatched(video) },
+            )
+        }
     }
 }
 

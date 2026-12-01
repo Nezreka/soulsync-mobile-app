@@ -1003,6 +1003,8 @@ data class YtVideo(
     val publishedAt: String? = null,
     val downloaded: Boolean = false,
     val views: Long? = null,
+    /** a video not on disk already asked for: "downloading", its wishlist status, or "requested" */
+    val wanted: String? = null,
 )
 
 @Serializable
@@ -1656,6 +1658,8 @@ internal data class SubtitleDownloadRequest(
 data class VideoRequestModes(
     val movie: String = "none", // "download" | "ask" | "none"
     val show: String = "none",
+    /** one youtube video, from a channel page */
+    val youtube: String = "none",
 )
 
 sealed class VideoRequestResult {

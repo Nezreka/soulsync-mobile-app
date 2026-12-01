@@ -262,10 +262,14 @@ internal fun TvSeasonEpisodeCard(
     modifier: Modifier = Modifier,
     /** the corner tag: "E4" for an episode, a length for a youtube video */
     cornerTag: String? = "E${ep.episodeNumber}",
+    /** a youtube video with no date and no file is missing, not "not aired yet" */
+    undatedIsMissing: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(150), label = "seasonEpScale")
-    val state = remember(ep.owned, ep.airDate) { episodeState(ep) }
+    val state = remember(ep.owned, ep.airDate, undatedIsMissing) {
+        episodeState(ep).let { if (undatedIsMissing && it == EpisodeState.UPCOMING && ep.airDate == null) EpisodeState.MISSING else it }
+    }
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
@@ -422,6 +426,7 @@ internal fun TvSeasonStrip(
     /** a card's picture; null asks the library for the episode still */
     stillOf: ((DetailEpisode) -> String?)? = null,
     cornerTagOf: ((DetailEpisode) -> String?)? = null,
+    undatedIsMissing: Boolean = false,
 ) {
     val eps = remember(season) { season.episodes.sortedBy { it.episodeNumber } }
     val state = rememberLazyListState()
@@ -452,6 +457,7 @@ internal fun TvSeasonStrip(
                     onLongClick = { onLongPress(ep) },
                     modifier = if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier,
                     cornerTag = if (cornerTagOf != null) cornerTagOf(ep) else "E${ep.episodeNumber}",
+                    undatedIsMissing = undatedIsMissing,
                 )
             }
         }
