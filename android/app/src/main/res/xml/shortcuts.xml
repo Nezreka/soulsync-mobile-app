@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- long-press the app icon: straight to a page. each opens like a tapped
+     notification (NotificationCenter.ACTION_OPEN with a /player link) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="continue" android:enabled="true" android:icon="@drawable/ic_shortcut_continue"
+        android:shortcutShortLabel="@string/shortcut_continue" android:shortcutLongLabel="@string/shortcut_continue_long">
+        <intent android:action="net.ssync.app.OPEN_NOTIFICATION" android:targetPackage="net.ssync.app" android:targetClass="net.ssync.app.MainActivity">
+            <extra android:name="ssn_link" android:value="/player/home" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search" android:shortcutLongLabel="@string/shortcut_search">
+        <intent android:action="net.ssync.app.OPEN_NOTIFICATION" android:targetPackage="net.ssync.app" android:targetClass="net.ssync.app.MainActivity">
+            <extra android:name="ssn_link" android:value="/player/search" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="guide" android:enabled="true" android:icon="@drawable/ic_shortcut_guide"
+        android:shortcutShortLabel="@string/shortcut_guide" android:shortcutLongLabel="@string/shortcut_guide">
+        <intent android:action="net.ssync.app.OPEN_NOTIFICATION" android:targetPackage="net.ssync.app" android:targetClass="net.ssync.app.MainActivity">
+            <extra android:name="ssn_link" android:value="/player/guide" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="music" android:enabled="true" android:icon="@drawable/ic_shortcut_music"
+        android:shortcutShortLabel="@string/shortcut_music" android:shortcutLongLabel="@string/shortcut_music">
+        <intent android:action="net.ssync.app.OPEN_NOTIFICATION" android:targetPackage="net.ssync.app" android:targetClass="net.ssync.app.MainActivity">
+            <extra android:name="ssn_link" android:value="/player/music" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -54,6 +54,10 @@
                     android:host="pair"
                     android:scheme="soulsync" />
             </intent-filter>
+            <!-- long-press the app icon: continue, search, the guide, music -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <service
@@ -70,6 +74,18 @@
             android:name=".player.NotificationCheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- the SoulSync tile in Quick Settings: play/pause and what's playing -->
+        <service
+            android:name=".player.PlaybackTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_play"
+            android:label="SoulSync"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".player.DownloadService"
