@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
@@ -339,8 +340,55 @@ fun SearchField(
                 Icon(Icons.Default.Close, contentDescription = "Clear", tint = SoulSyncColors.TextSoft, modifier = Modifier.size(18.dp))
             }
         } else {
-            Spacer(Modifier.width(10.dp))
+            VoiceSearchButton(onHeard = { said ->
+                onValueChange(said)
+                onSubmit()
+            })
         }
+    }
+}
+
+/**
+ * say it instead of typing: the system's speech recognizer, when the phone
+ * has one. what it heard goes in the box and searches
+ */
+@Composable
+private fun VoiceSearchButton(onHeard: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val canListen = remember {
+        runCatching {
+            context.packageManager.queryIntentActivities(
+                android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0,
+            ).isNotEmpty()
+        }.getOrDefault(false)
+    }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let(onHeard)
+    }
+    if (!canListen) {
+        Spacer(Modifier.width(10.dp))
+        return
+    }
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .dpadFocusable(CircleShape)
+            .clickable {
+                runCatching {
+                    launcher.launch(
+                        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "What do you want to watch or hear?"),
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Mic, contentDescription = "Search by voice", tint = SoulSyncColors.TextSoft, modifier = Modifier.size(20.dp))
     }
 }
 
