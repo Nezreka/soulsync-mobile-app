@@ -133,12 +133,22 @@ internal fun NotificationBellButton(
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                // the font's own padding sat the digit low in the pill:
+                // trimmed, it centers on the glyph
                 Text(
                     text = if (count > 99) "99+" else "$count",
                     color = Color.White,
-                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                        ),
+                    ),
                 )
             }
         }

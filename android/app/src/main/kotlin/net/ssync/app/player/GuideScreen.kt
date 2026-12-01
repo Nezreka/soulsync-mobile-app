@@ -1665,10 +1665,13 @@ internal fun buildAllLiveGuideChannels(
 internal fun forgetGuideForProfileSwitch() {
     GuideWarmCache.baseUrl = null
     GuideWarmCache.hasLoadedOnce = false
+    GuideWarmCache.settled = false
 }
 
 private object GuideWarmCache {
     var baseUrl: String? = null
+    /** the cached channels are a full build (every source answered), not the quick first paint */
+    var settled: Boolean = false
     var catalog: VideoCatalog = VideoCatalog()
     var musicPoolSongs: List<LibSong> = emptyList()
     var playlistDetails: List<PlaylistDetail> = emptyList()
@@ -1725,6 +1728,10 @@ fun GuideScreen(
         GuideWarmCache.baseUrl == api.baseUrl &&
         GuideWarmCache.allChannels.isNotEmpty() &&
         GuideWarmCache.windowStartSec == windowStartSec
+    // the count shows once every source has answered: the quick first paint
+    // builds from home's catalog, not the guide's own pool, so it read 970
+    // channels one visit and 1061 the next
+    var settled by remember(api.baseUrl) { mutableStateOf(warmHit && GuideWarmCache.settled) }
     val homeSeedHit = !warmHit && HomeWarmCache.hasLoadedOnce && HomeWarmCache.baseUrl == api.baseUrl &&
         (HomeWarmCache.catalog.movies.isNotEmpty() || HomeWarmCache.catalog.shows.isNotEmpty())
 
@@ -1795,6 +1802,7 @@ fun GuideScreen(
         GuideWarmCache.windowStartSec = windowStartSec
         GuideWarmCache.builtAtSec = nowSec
         GuideWarmCache.hasLoadedOnce = channels.isNotEmpty()
+        GuideWarmCache.settled = settled
     }
 
     // Rebuild channel program slices whenever the user browses Earlier/Later or a new 30-min boundary ticks
@@ -1918,7 +1926,11 @@ fun GuideScreen(
         // Phase 2 (progressive, non-blocking): stream in music channels, songs & playlists
         // in parallel, then refresh once when ready so we don't rebuild 4 times.
         val phase2 = coroutineScope {
-            val mcDef = async { (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
+            // a slow first answer here was a visit with ~90 fewer channels: one retry
+            val mcDef = async {
+                (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
+                    ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
+            }
             val songsDef = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
             val plsDef = async {
                 val pls = api.fetchPlaylists()
@@ -2007,6 +2019,7 @@ fun GuideScreen(
         liveTvEpgChannels = builtLiveTv
         val combined = builtLiveTv + phase2Channels
         allChannels = combined
+        settled = true
         saveGuideWarmCache(combined)
     }
 
@@ -2243,7 +2256,11 @@ fun GuideScreen(
             ) {
                 Column {
                     Text("Guide", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("$shownCount of ${allChannels.size} channels", color = SoulSyncColors.TextSecondary, fontSize = 11.sp)
+                    Text(
+                        if (settled) "$shownCount of ${allChannels.size} channels" else "Tuning in…",
+                        color = SoulSyncColors.TextSecondary,
+                        fontSize = 11.sp,
+                    )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2343,7 +2360,7 @@ fun GuideScreen(
                 OutlinedTextField(
                     value = channelQuery,
                     onValueChange = { channelQuery = it },
-                    placeholder = { Text("Filter ${allChannels.size} channels or shows…", fontSize = 13.sp) },
+                    placeholder = { Text(if (settled) "Filter ${allChannels.size} channels or shows…" else "Filter channels or shows…", fontSize = 13.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
