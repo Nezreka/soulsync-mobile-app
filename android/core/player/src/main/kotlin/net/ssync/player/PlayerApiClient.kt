@@ -1360,6 +1360,12 @@ class PlayerApiClient(
             executeSaying(req) { }
         }
 
+    /** the skip markers of a video (intro, recap, credits), best source first */
+    suspend fun fetchMarkers(itemType: String, itemId: String): MusicApiResult<List<VideoMarker>> =
+        getJson("$base/api/player/markers/$itemType/${encodeSeg(itemId)}") { body ->
+            json.decodeFromString<MarkersEnvelope>(body).markers
+        }
+
     // ── the social layer: reactions, moments, send to ───────────────────────
 
     suspend fun fetchSocial(): MusicApiResult<SocialHome> =

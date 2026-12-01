@@ -1379,6 +1379,11 @@ data class PlayerSettings(
     val shareActivity: Boolean = true,
     @SerialName("autoplay_next")
     val autoplayNext: Boolean = true,
+    /** at an intro, recap or the credits: "ask" (a button), "auto" (skipped, with an undo) or "never" */
+    @SerialName("skip_intro") val skipIntro: String = "ask",
+    @SerialName("skip_credits") val skipCredits: String = "ask",
+    @SerialName("skip_recap") val skipRecap: String = "ask",
+    @SerialName("next_at_credits") val nextAtCredits: Boolean = true,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -2748,3 +2753,21 @@ data class MusicQuickSearch(
     val albums: List<LibAlbum> = emptyList(),
     val songs: List<LibSong> = emptyList(),
 )
+
+
+/** a span the server found in a video: an intro, a recap, the credits */
+@Serializable
+data class VideoMarker(
+    val kind: String = "",
+    val start: Double = 0.0,
+    val end: Double = 0.0,
+    val source: String = "",
+    val label: String? = null,
+    @SerialName("post_credits") val postCredits: MarkerSpan? = null,
+)
+
+@Serializable
+data class MarkerSpan(val start: Double = 0.0, val end: Double = 0.0)
+
+@Serializable
+internal data class MarkersEnvelope(val markers: List<VideoMarker> = emptyList())

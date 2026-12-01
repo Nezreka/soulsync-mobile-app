@@ -222,6 +222,15 @@ fun VideoPlayerOverlay(
     val socialPlayback = if (item.partyId.isNullOrBlank() && !item.isLiveGuide && item.itemType != "trailer") {
         rememberSocialPlayback(api, item.itemType, item.itemId, durationMs)
     } else null
+    // skip intro, recap and credits, from the server's markers (Settings > Playback)
+    var skipMarkers by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.VideoMarker>>(emptyList()) }
+    LaunchedEffect(item.itemType, item.itemId) {
+        if (item.itemType != "trailer") SkipSitting.videosStarted++
+        if (item.itemType in setOf("movie", "episode") && !item.isLiveGuide) {
+            skipMarkers = (api.fetchMarkers(item.itemType, item.itemId) as? MusicApiResult.Success)?.data.orEmpty()
+        }
+    }
+    val playerSettings = LocalPlayerSettings.current
     var reactOpen by remember(item.streamUrl) { mutableStateOf(false) }
     var reactPoke by remember { mutableStateOf(0) }
     var shareMomentAt by remember { mutableStateOf<Double?>(null) }
@@ -2490,6 +2499,27 @@ fun VideoPlayerOverlay(
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // skip intro / recap / credits, bottom right over the picture
+        if (skipMarkers.isNotEmpty() && !minimized) {
+            val skipNow = net.ssync.player.VideoSkips.at(skipMarkers, positionMs / 1000.0, durationMs / 1000.0)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                VideoSkipButton(
+                    skip = skipNow,
+                    mode = skipNow?.let { net.ssync.player.VideoSkips.mode(playerSettings, it.kind) } ?: "ask",
+                    hudVisible = showHud,
+                    onSkip = { sk ->
+                        seekOrTranscode((sk.toSeconds * 1000).toLong())
+                        hudPoke++
+                    },
+                    onWatchIt = { sk -> seekOrTranscode((sk.fromSeconds * 1000).toLong()) },
+                    onReleaseFocus = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } },
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(end = if (isTv) 56.dp else 20.dp, bottom = if (showHud) (if (isTv) 230.dp else 190.dp) else (if (isTv) 72.dp else 40.dp)),
                 )
             }
         }

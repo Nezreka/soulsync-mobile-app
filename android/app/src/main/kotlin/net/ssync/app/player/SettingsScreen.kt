@@ -905,6 +905,30 @@ fun SettingsScreen(
                     onCheckedChange = { saveProfile(profileSettings.copy(autoplayNext = it)) },
                 )
                 SettingsDivider()
+                // skip intro, recap and credits: a button, on its own, or never
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Intros, recaps and credits", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Ask shows a Skip button. Skip does it on its own after three seconds, with a way back. The first intro of a sitting always plays.",
+                        color = SoulSyncColors.TextSecondary, fontSize = 13.sp,
+                    )
+                    listOf(
+                        Triple("Intro", profileSettings.skipIntro) { v: String -> profileSettings.copy(skipIntro = v) },
+                        Triple("Recap", profileSettings.skipRecap) { v: String -> profileSettings.copy(skipRecap = v) },
+                        Triple("Credits", profileSettings.skipCredits) { v: String -> profileSettings.copy(skipCredits = v) },
+                    ).forEach { (label, current, change) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(label, color = SoulSyncColors.TextSoft, fontSize = 14.sp, modifier = Modifier.width(64.dp))
+                            listOf("ask" to "Ask", "auto" to "Skip", "never" to "Never").forEach { (key, word) ->
+                                MomentChoicePublic(word, current == key) { if (loadedProfile) saveProfile(change(key)) }
+                            }
+                        }
+                    }
+                }
+                SettingsDivider()
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
