@@ -876,7 +876,10 @@ fun HomeScreen(
                         val chId = item.meta?.parentId ?: ytMatch?.channelId
                         val chTitle = item.meta?.subtitle?.takeIf { it.isNotBlank() }
                             ?: ytMatch?.channelTitle.orEmpty()
-                        coordinator.playVideo(
+                        // its channel, on this video, the way an episode opens its show
+                        if (!chId.isNullOrBlank()) {
+                            onNavigate(PlayerDestination.YouTubeChannel(chId, chTitle.ifBlank { "Channel" }, item.itemId))
+                        } else coordinator.playVideo(
                             ActivePlayable(
                                 itemType = "youtube",
                                 itemId = item.itemId,

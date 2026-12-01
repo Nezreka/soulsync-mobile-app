@@ -547,7 +547,9 @@ fun PlayerShell(
         (current is PlayerDestination.Home && homeHasHero) ||
             current is PlayerDestination.MovieDetail ||
             current is PlayerDestination.ShowDetail ||
-            current is PlayerDestination.EpisodeDetail
+            current is PlayerDestination.EpisodeDetail ||
+            // a channel is a show: its hero runs under the header the same way
+            current is PlayerDestination.YouTubeChannel
         )
 
     // the device now acts as this profile: what the menu's switch and
@@ -1123,7 +1125,7 @@ fun PlayerShell(
                             onOpenCast = { showCastSheet = true },
                             onOpenChannel = { channelId ->
                                 coordinator.minimizeVideo(coordinator.positionMs, coordinator.durationMs)
-                                navigateTo(PlayerDestination.YouTubeChannel(channelId, videoItem.subtitle.ifBlank { "Channel" }))
+                                navigateTo(PlayerDestination.YouTubeChannel(channelId, videoItem.subtitle.ifBlank { "Channel" }, videoItem.itemId))
                             },
                             onMinimize = { pos, dur -> coordinator.minimizeVideo(pos, dur) },
                             onExpand = { coordinator.expandVideo() },
@@ -2590,7 +2592,10 @@ private fun PlayerContent(
         is PlayerDestination.PlaylistDetail -> PlaylistDetailScreen(current.playlistId, api, coordinator, onDeviceRevoked)
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
-        PlayerDestination.YouTube -> YouTubeScreen(api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked)
+        PlayerDestination.YouTube -> YouTubeScreen(
+            api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked,
+            onVideoClick = { id, title, video -> onNavigate(PlayerDestination.YouTubeChannel(id, title, video)) },
+        )
         is PlayerDestination.UnownedTitle -> UnownedTitleScreen(
             dest = current,
             api = api,

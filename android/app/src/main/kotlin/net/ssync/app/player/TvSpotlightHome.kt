@@ -416,7 +416,12 @@ internal fun TvSpotlightHome(
                     fallbackIcon = Icons.Default.SmartDisplay,
                     progress = frac,
                     onClick = {
-                        coordinator.playVideo(
+                        // its channel, on this video (its year open, the video focused),
+                        // the way an episode opens its season; play is one more press
+                        val channel = yt?.channelId ?: item.meta?.parentId
+                        if (!channel.isNullOrBlank()) {
+                            onNavigate(PlayerDestination.YouTubeChannel(channel, channelName ?: "Channel", item.itemId))
+                        } else coordinator.playVideo(
                             ActivePlayable(
                                 itemType = "youtube",
                                 itemId = item.itemId,
@@ -687,8 +692,7 @@ internal fun TvSpotlightHome(
                             watched = yt.id in catalog.watched.youtubeIds,
                             onClick = {
                                 // its channel, on this video, like an episode opens its
-                                // season: browse first, one more press plays it. only
-                                // continue watching starts playback straight away
+                                // season: browse first, one more press plays it
                                 val channel = yt.channelId
                                 if (channel != null) {
                                     onNavigate(PlayerDestination.YouTubeChannel(channel, yt.channelTitle ?: "Channel", yt.id))

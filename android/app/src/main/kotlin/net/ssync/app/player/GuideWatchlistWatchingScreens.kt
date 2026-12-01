@@ -952,7 +952,11 @@ fun SearchScreen(
                                     artworkUrl = api.artwork.resolve(y.thumbnailUrl),
                                     width = wideWidth,
                                     onClick = {
-                                        coordinator.playVideo(
+                                        // its channel, on this video, like a show result opens the show
+                                        val cid = y.channelId
+                                        if (!cid.isNullOrBlank()) {
+                                            onNavigate(PlayerDestination.YouTubeChannel(cid, y.channelTitle ?: "Channel", y.id))
+                                        } else coordinator.playVideo(
                                             ActivePlayable(
                                                 itemType = "youtube",
                                                 itemId = y.id,

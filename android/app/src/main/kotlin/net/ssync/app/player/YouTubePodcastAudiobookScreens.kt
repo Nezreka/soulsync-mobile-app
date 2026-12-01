@@ -83,6 +83,8 @@ fun YouTubeScreen(
     coordinator: PlaybackCoordinator,
     onChannelClick: (String, String) -> Unit,
     onDeviceRevoked: () -> Unit,
+    /** a video opens its channel on it (channel id, channel title, video id), like an episode opens its show */
+    onVideoClick: ((String, String, String) -> Unit)? = null,
 ) {
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl &&
         (HomeWarmCache.ytChannels.isNotEmpty() || HomeWarmCache.ytDownloads.isNotEmpty() || HomeWarmCache.ytLatest.isNotEmpty())
@@ -152,6 +154,12 @@ fun YouTubeScreen(
         )
     }
 
+    // a card opens the video on its channel page; play is one more press there
+    fun openYt(v: YtVideo) {
+        val cid = v.channelId
+        if (!cid.isNullOrBlank() && onVideoClick != null) onVideoClick(cid, v.channelTitle ?: "Channel", v.id) else playYt(v)
+    }
+
     val isTv = LocalIsTv.current
     Column(
         modifier = Modifier
@@ -195,7 +203,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -212,16 +220,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v, owned = v.downloaded),
-                                        onClick = {
-                                            val cid = v.channelId
-                                            if (v.downloaded) {
-                                                playYt(v)
-                                            } else if (!cid.isNullOrBlank()) {
-                                                onChannelClick(cid, v.channelTitle ?: "Channel")
-                                            } else {
-                                                playYt(v)
-                                            }
-                                        },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -263,7 +262,7 @@ fun YouTubeScreen(
                                         subtitle = ch.title,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -303,7 +302,7 @@ fun YouTubeScreen(
                                                 subtitle = v.channelTitle,
                                                 artworkUrl = thumbOf(v),
                                                 contextItem = ytContext(v),
-                                                onClick = { playYt(v) },
+                                                onClick = { openYt(v) },
                                             )
                                         }
                                     }
@@ -328,7 +327,7 @@ fun YouTubeScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 5.dp)
                                     .dpadFocusable(RoundedCornerShape(12.dp))
-                                    .clickable { playYt(v) },
+                                    .clickable { openYt(v) },
                                 colors = CardDefaults.cardColors(containerColor = SoulSyncColors.Card),
                                 border = BorderStroke(1.dp, SoulSyncColors.Line),
                             ) {
@@ -400,7 +399,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -415,7 +414,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -430,7 +429,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
@@ -445,7 +444,7 @@ fun YouTubeScreen(
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
                                         contextItem = ytContext(v),
-                                        onClick = { playYt(v) },
+                                        onClick = { openYt(v) },
                                     )
                                 }
                             }
