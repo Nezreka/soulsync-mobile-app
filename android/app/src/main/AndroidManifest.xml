@@ -29,6 +29,11 @@
         <!-- lets a developer profile the release build over adb (simpleperf, perfetto); the app is not debuggable -->
         <profileable android:shell="true" />
 
+        <!-- android auto: a media app -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="net.ssync.app.player.SoulSyncCastOptionsProvider" />
@@ -65,8 +70,12 @@
             android:name="net.ssync.player.SoulSyncPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
+            <!-- a media library too: android auto and other media browsers list
+                 the music and play from it (core/player CarLibrary) -->
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 

@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,9 +85,23 @@ object SoulSyncAudioCache {
 private const val ACTION_LIKE = "net.ssync.player.LIKE"
 private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
 
-class SoulSyncPlaybackService : MediaSessionService() {
+class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
+    /** android auto and other media browsers: the library as folders (CarLibrary) */
+    private val car by lazy { CarLibrary(applicationContext) }
+    @Volatile private var lastSearch: Pair<String, List<MediaItem>>? = null
+
+    /** a suspend answer as the future media3 wants, run on the service's scope */
+    private fun <T> later(block: suspend () -> T): com.google.common.util.concurrent.ListenableFuture<T> {
+        val future = com.google.common.util.concurrent.SettableFuture.create<T>()
+        serviceScope.launch {
+            runCatching { block() }
+                .onSuccess { future.set(it) }
+                .onFailure { future.setException(it) }
+        }
+        return future
+    }
     private var fadeOutPlayer: ExoPlayer? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
@@ -197,9 +212,8 @@ class SoulSyncPlaybackService : MediaSessionService() {
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaLibrarySession.Builder(this, player, LockScreenActions())
             .setBitmapLoader(artLoader)
-            .setCallback(LockScreenActions())
             .apply { if (openApp != null) setSessionActivity(openApp) }
             .build()
         player.addListener(object : Player.Listener {
@@ -317,13 +331,15 @@ class SoulSyncPlaybackService : MediaSessionService() {
         }
     }
 
-    private inner class LockScreenActions : MediaSession.Callback {
+    /** the session's callback: like and shuffle on the lock screen, and the
+     * library a car browses, searches and plays from */
+    private inner class LockScreenActions : MediaLibrarySession.Callback {
         @OptIn(UnstableApi::class)
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(likeCommand)
                 .add(shuffleCommand)
                 .build()
@@ -345,6 +361,104 @@ class SoulSyncPlaybackService : MediaSessionService() {
             return com.google.common.util.concurrent.Futures.immediateFuture(
                 androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS),
             )
+        }
+
+        // ── the library a car browses (CarLibrary) ──
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<MediaItem>> =
+            com.google.common.util.concurrent.Futures.immediateFuture(
+                androidx.media3.session.LibraryResult.ofItem(car.root(), params),
+            )
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
+            later {
+                val all = car.children(parentId)
+                val from = (page * pageSize).coerceAtMost(all.size)
+                val to = (from + pageSize).coerceAtMost(all.size)
+                androidx.media3.session.LibraryResult.ofItemList(
+                    com.google.common.collect.ImmutableList.copyOf(if (pageSize > 0) all.subList(from, to) else all),
+                    params,
+                )
+            }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<Void>> {
+            serviceScope.launch {
+                val hits = runCatching { car.search(query) }.getOrDefault(emptyList())
+                lastSearch = query to hits
+                session.notifySearchResultChanged(browser, query, hits.size, params)
+            }
+            return com.google.common.util.concurrent.Futures.immediateFuture(
+                androidx.media3.session.LibraryResult.ofVoid(),
+            )
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
+            later {
+                val hits = lastSearch?.takeIf { it.first == query }?.second ?: car.search(query)
+                androidx.media3.session.LibraryResult.ofItemList(com.google.common.collect.ImmutableList.copyOf(hits), params)
+            }
+
+        /** a car (or the assistant) picks an item by id: it becomes its whole
+         * queue. the app's own items arrive with their stream already set */
+        @OptIn(UnstableApi::class)
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val picked = mediaItems.singleOrNull()
+            if (picked == null || picked.localConfiguration != null) {
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            val query = picked.requestMetadata.searchQuery
+            return later {
+                val resolved = if (picked.mediaId.isNotBlank()) car.resolve(picked.mediaId) else null
+                    ?: query?.let { q -> car.search(q).firstOrNull()?.let { car.resolve(it.mediaId) } }
+                    ?: car.resolve(CarLibrary.SHUFFLE)
+                val (items, start) = resolved ?: (emptyList<MediaItem>() to 0)
+                MediaSession.MediaItemsWithStartPosition(items, start, C.TIME_UNSET)
+            }
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): com.google.common.util.concurrent.ListenableFuture<MutableList<MediaItem>> {
+            if (mediaItems.all { it.localConfiguration != null }) {
+                return com.google.common.util.concurrent.Futures.immediateFuture(mediaItems)
+            }
+            return later {
+                mediaItems.flatMap { item ->
+                    if (item.localConfiguration != null) listOf(item)
+                    else car.resolve(item.mediaId)?.let { (items, start) -> items.drop(start).take(1) }.orEmpty()
+                }.toMutableList()
+            }
         }
     }
 
@@ -514,7 +628,7 @@ class SoulSyncPlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
     override fun onDestroy() {
