@@ -1286,7 +1286,10 @@ private fun FloatingTopHeader(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            if (!minimizedVideoTitle.isNullOrBlank()) {
+            // a phone shows the minimized video in the mini player at the
+            // bottom: a pill here too squeezed the profile photo into an
+            // oval and pushed the bell off. the tv keeps it
+            if (isTv && !minimizedVideoTitle.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
                         .height(36.dp)
@@ -1323,8 +1326,7 @@ private fun FloatingTopHeader(
                 Spacer(modifier = Modifier.width(10.dp))
             }
 
-            // a phone has no room for the bell beside a resume pill; the drawer still has Notifications
-            if (onNotifications != null && (isTv || minimizedVideoTitle.isNullOrBlank())) {
+            if (onNotifications != null) {
                 NotificationBellButton(count = notifyCount, onClick = onNotifications)
                 Spacer(modifier = Modifier.width(8.dp))
             }

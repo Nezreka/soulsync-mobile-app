@@ -30,6 +30,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
+import android.os.Build
+import androidx.lifecycle.lifecycleScope
 import net.ssync.app.player.PlayerShell
 import net.ssync.connect.PairingLink
 import net.ssync.connect.PairingLinkDecision
@@ -56,18 +58,33 @@ class MainActivity : ComponentActivity() {
         if (PairingLink.isPairingLink(raw)) incomingLink = raw
     }
 
-    /** home or a swipe away with a phone video playing: keep watching in a window */
+    private fun pipParams(auto: Boolean): android.app.PictureInPictureParams =
+        android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 9))
+            .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(auto) }
+            .build()
+
+    /** android 12+: the system shrinks the video itself on home or a swipe
+     * (gesture navigation never reliably called onUserLeaveHint), so the
+     * window is told ahead whenever a phone video is playing full screen */
+    private fun watchPip() {
+        if (Build.VERSION.SDK_INT < 31) return
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { net.ssync.app.player.PipState.canEnter }.collect { can ->
+                android.util.Log.i("SoulSyncPip", "auto enter $can")
+                runCatching { setPictureInPictureParams(pipParams(can)) }
+            }
+        }
+    }
+
+    /** older android: home with a phone video playing keeps it in a window */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= 31) return
         if (!net.ssync.app.player.PipState.canEnter) return
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        runCatching {
-            enterPictureInPictureMode(
-                android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(android.util.Rational(16, 9))
-                    .build(),
-            )
-        }
+        runCatching { enterPictureInPictureMode(pipParams(false)) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
@@ -91,6 +108,7 @@ class MainActivity : ComponentActivity() {
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
         // a recreated activity already handled the link it started with
         if (savedInstanceState == null) takeLink(intent)
+        watchPip()
         setContent {
             val isTv = remember { isAndroidTv() }
             // a TV draws artwork large: ask for sizes to match (PlayerArtwork.largeScreen)
