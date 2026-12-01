@@ -320,6 +320,11 @@ data class HomeDiskSnapshot(
             if (snap.baseUrl == baseUrl && (snap.catalog.movies.isNotEmpty() || snap.catalog.shows.isNotEmpty())) snap else null
         }.getOrNull()
 
+        /** another profile: its home isn't this one's */
+        fun clear(cacheDir: java.io.File) {
+            runCatching { java.io.File(cacheDir, "home_snapshot_v1.json").delete() }
+        }
+
         fun write(cacheDir: java.io.File, snap: HomeDiskSnapshot) {
             runCatching {
                 val tmp = java.io.File(cacheDir, "home_snapshot_v1.json.tmp")
@@ -1596,6 +1601,8 @@ data class DeviceProfileInfo(
     val isAdmin: Boolean = false,
     val needs: String? = null, // "pin" | "password" | null
     val active: Boolean = false,
+    /** the built-in Guest: watches and listens, keeps nothing */
+    val guest: Boolean = false,
 )
 
 data class CastTokenResponse(

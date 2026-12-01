@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,6 +214,9 @@ internal fun WhoIsWatching(
     }
 }
 
+/** this device is the Guest: hide what a guest can't do (core/guest.py on the server) */
+internal val LocalIsGuest = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 private fun ProfileTile(
     profile: DeviceProfileInfo,
@@ -271,12 +275,26 @@ private fun ProfileTile(
                     .clip(CircleShape)
                     .background(Brush.sweepGradient(listOf(SoulSyncColors.AccentLight, Color.White, SoulSyncColors.Accent, SoulSyncColors.AccentLight))),
             )
-            ProfileAvatarCircle(
-                avatarUrl = api.artwork.resolve(profile.avatarUrl) ?: api.artwork.profileAvatar(profile.id.toString()),
-                name = profile.name,
-                size = 138.dp,
-                fontSize = 50.sp,
-            )
+            if (profile.guest && profile.avatarUrl == null) {
+                // the guest: a quiet figure, not a letter
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(138.dp)
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFF3A4152), Color(0xFF1C212C))))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(70.dp))
+                }
+            } else {
+                ProfileAvatarCircle(
+                    avatarUrl = api.artwork.resolve(profile.avatarUrl) ?: api.artwork.profileAvatar(profile.id.toString()),
+                    name = profile.name,
+                    size = 138.dp,
+                    fontSize = 50.sp,
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -291,7 +309,9 @@ private fun ProfileTile(
                 Icon(Icons.Default.Lock, contentDescription = if (profile.needs == "password") "Password" else "PIN", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
             }
         }
-        if (profile.active) {
+        if (profile.guest) {
+            Text("Watch and listen", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+        } else if (profile.active) {
             Text("Last here", color = SoulSyncColors.AccentLight.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }

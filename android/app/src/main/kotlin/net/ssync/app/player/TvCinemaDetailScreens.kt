@@ -428,6 +428,9 @@ internal fun TvCinemaMovieDetail(
                                 onClick = { showVersions = true },
                             )
                         }
+                        // a guest watches and keeps nothing
+                        val guest = LocalIsGuest.current
+                        if (!guest) {
                         TvHeroButton(
                             label = if (inWatchlist) "In Watchlist" else "Watchlist",
                             icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
@@ -440,6 +443,7 @@ internal fun TvCinemaMovieDetail(
                             active = movieWatched,
                             onClick = toggleWatched,
                         )
+                        }
                         // the rest live behind one ⋯, in the side panel
                         val openContext = LocalMediaContextMenu.current
                         TvHeroButton(
@@ -458,7 +462,7 @@ internal fun TvCinemaMovieDetail(
                                         onReport = onReportIssue,
                                         extraActions = buildList {
                                             trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
-                                            add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
+                                            if (!guest) add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
                                             add(
                                                 ContextExtraAction(
                                                     if (movieWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
@@ -1018,6 +1022,8 @@ internal fun TvCinemaShowDetail(
                         trailerAction?.let { play ->
                             TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
                         }
+                        val guest = LocalIsGuest.current
+                        if (!guest) {
                         TvHeroButton(
                             label = if (inWatchlist) "In Watchlist" else "Watchlist",
                             icon = if (inWatchlist) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
@@ -1035,9 +1041,16 @@ internal fun TvCinemaShowDetail(
                             active = showWatched,
                             onClick = toggleShowWatched,
                         )
+                        }
                         val openContext = LocalMediaContextMenu.current
                         TvHeroButton(
                             label = "More",
+                            // with nothing to play and no watchlist, the page's first stop
+                            modifier = if (guest && firstPlayable == null) {
+                                Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus }
+                            } else {
+                                Modifier
+                            },
                             icon = Icons.Default.MoreHoriz,
                             onClick = {
                                 openContext(
@@ -1053,8 +1066,8 @@ internal fun TvCinemaShowDetail(
                                         onReport = onReportIssue,
                                         extraActions = buildList {
                                             trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
-                                            add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
-                                            add(
+                                            if (!guest) add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
+                                            if (!guest) add(
                                                 ContextExtraAction(
                                                     if (showWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
                                                     if (showWatched) "Mark the show unwatched" else "Mark the show watched",

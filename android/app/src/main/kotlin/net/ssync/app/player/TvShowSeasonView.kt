@@ -660,12 +660,16 @@ internal fun TvSeasonButtons(
         } else {
             TvEpisodeRequestButton(show, season.seasonNumber, ep, api, Modifier.focusRequester(actionFocus))
         }
-        TvHeroButton(
-            label = if (watched) "Watched" else "Mark watched",
-            icon = if (watched) Icons.Default.CheckCircle else Icons.Default.Check,
-            active = watched,
-            onClick = { onToggleWatched(ep) },
-        )
+        // a guest watches and keeps nothing
+        val guest = LocalIsGuest.current
+        if (!guest) {
+            TvHeroButton(
+                label = if (watched) "Watched" else "Mark watched",
+                icon = if (watched) Icons.Default.CheckCircle else Icons.Default.Check,
+                active = watched,
+                onClick = { onToggleWatched(ep) },
+            )
+        }
         val openContext = LocalMediaContextMenu.current
         TvHeroButton(
             label = "More",
@@ -684,7 +688,7 @@ internal fun TvSeasonButtons(
                         actionsOnly = true,
                         groupTitle = show.title,
                         onReport = onReportIssue,
-                        extraActions = listOf(
+                        extraActions = if (guest) emptyList() else listOf(
                             ContextExtraAction(
                                 if (seasonWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
                                 if (seasonWatched) "Mark ${seasonLabel(season).lowercase()} unwatched" else "Mark ${seasonLabel(season).lowercase()} watched",
@@ -697,7 +701,7 @@ internal fun TvSeasonButtons(
             },
         )
         // the whole season's gaps at once, beside the one episode's
-        TvSeasonMissingButton(show, season, api)
+        if (!guest) TvSeasonMissingButton(show, season, api)
         Spacer(Modifier.weight(1f))
         ep.resolution?.takeIf { it.isNotBlank() }?.let { res ->
             TvMediaChips(listOfNotNull(DetailPresentation.resolutionLabel(res)))

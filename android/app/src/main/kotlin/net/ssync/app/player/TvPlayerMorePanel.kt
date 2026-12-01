@@ -275,11 +275,13 @@ internal fun TvPlayerMorePanel(
                 // marks: moments in this video. the first card saves one where it is now
                 item(key = "marks") {
                     val marks = allNotes.filter { it.at != null }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // a guest sees others' shared marks and adds none
+                    val guest = LocalIsGuest.current
+                    if (!guest || marks.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Marks", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 78.dp))
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 78.dp, end = 40.dp)) {
-                                item(key = "add-mark") {
+                                if (!guest) item(key = "add-mark") {
                                     val now = remember(markSaved) { positionMs() }
                                     MorePanelNote(
                                         head = markSaved ?: "Add a mark at ${clockText(now / 1000.0)}",

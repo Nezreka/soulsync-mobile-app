@@ -1377,7 +1377,8 @@ class PlayerApiClient(
                 ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
             val avatarUrl = (prof["avatar_url"] as? kotlinx.serialization.json.JsonPrimitive)
                 ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
-            DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl)
+            val guest = (prof["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+            DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, guest = guest)
         }
 
     suspend fun fetchDeviceAddresses(): MusicApiResult<List<String>> =
@@ -1408,7 +1409,8 @@ class PlayerApiClient(
                     ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
                 val isAdmin = (obj["is_admin"] as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content?.toBooleanStrictOrNull() ?: false
-                DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, isAdmin = isAdmin)
+                DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, isAdmin = isAdmin,
+                    guest = (obj["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false)
             }
         }
 
@@ -1447,6 +1449,7 @@ class PlayerApiClient(
                     avatarUrl = avatarUrl,
                     needs = needs,
                     active = active,
+                    guest = (obj["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
                 )
             }
         }
@@ -1478,7 +1481,8 @@ class PlayerApiClient(
                         ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
                     val avatar = (prof?.get("avatar_url") as? kotlinx.serialization.json.JsonPrimitive)
                         ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
-                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, active = true))
+                    val guest = (prof?.get("guest") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, active = true, guest = guest))
                 } else {
                     val msg = (root?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
                         ?: (root?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content

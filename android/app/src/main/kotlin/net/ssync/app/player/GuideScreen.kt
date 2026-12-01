@@ -1661,6 +1661,12 @@ internal fun buildAllLiveGuideChannels(
 
 // ── Guide Warm Cache (0ms repeat opens + instant seeding from HomeWarmCache) ──
 
+/** the device switched profile: the guide was built for the last one */
+internal fun forgetGuideForProfileSwitch() {
+    GuideWarmCache.baseUrl = null
+    GuideWarmCache.hasLoadedOnce = false
+}
+
 private object GuideWarmCache {
     var baseUrl: String? = null
     var catalog: VideoCatalog = VideoCatalog()

@@ -340,6 +340,7 @@ fun PlayerShell(
     var homeHasHero by remember { mutableStateOf(false) }
     var watchingOthersCount by remember { mutableIntStateOf(0) }
     var activeAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var isGuest by remember { mutableStateOf(false) }
     var contextMenuItem by remember { mutableStateOf<MediaContextItem?>(null) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
@@ -353,6 +354,7 @@ fun PlayerShell(
     LaunchedEffect(api, currentRecord.profileId, profileEpoch) {
         val fallback = api.artwork.profileAvatar(currentRecord.profileId)
         val activeProf = (api.fetchActiveDeviceProfile() as? MusicApiResult.Success)?.data
+        isGuest = activeProf?.guest == true
         val fetched = activeProf?.avatarUrl
             ?: (api.fetchDeviceProfiles() as? MusicApiResult.Success)?.data
                 ?.firstOrNull { it.id.toString() == currentRecord.profileId }
@@ -549,6 +551,11 @@ fun PlayerShell(
             KeystoreServerVault(context.applicationContext).save(updated)
             showProfileSheet = false
             if (changed) {
+                // the last profile's home and guide stayed on screen
+                // (its continue watching, its watchlist) until a restart
+                HomeWarmCache.forgetProfile()
+                forgetGuideForProfileSwitch()
+                net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1
                 navigateTo(PlayerDestination.Home, clearToRoot = true)
             }
@@ -558,6 +565,7 @@ fun PlayerShell(
     CompositionLocalProvider(
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
+        LocalIsGuest provides isGuest,
         LocalMediaContextMenu provides { contextMenuItem = it },
         // "not in your library" opens the title's page, wherever it was tapped
         LocalOpenUnownedTitle provides { t ->
@@ -2197,7 +2205,7 @@ private fun PlayerSidebar(
             val leftOut = PlayerNavPrefs.hidden.value
             if ("/player/guide" !in leftOut) SidebarItem(Icons.Default.LiveTv, "Live Guide", isGuideSel, collapsed, itemModifier = activeMod(isGuideSel)) { onNavigate(PlayerDestination.Guide) }
             if ("/player/calendar" !in leftOut) SidebarItem(Icons.Default.CalendarMonth, "Calendar", isCalendarSel, collapsed, itemModifier = activeMod(isCalendarSel)) { onNavigate(PlayerDestination.Calendar) }
-            if ("/player/watchlist" !in leftOut) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
+            if ("/player/watchlist" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
             if ("/player/watching" !in leftOut) SidebarItem(
                 icon = Icons.Default.Group,
                 label = "Watching now",

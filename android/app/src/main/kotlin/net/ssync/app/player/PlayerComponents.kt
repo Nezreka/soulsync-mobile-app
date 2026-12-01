@@ -330,7 +330,8 @@ fun HeroSpotlight(
                 if (onDetails != null) {
                     HeroPillButton(label = "Details", icon = Icons.Default.Info, onClick = onDetails)
                 }
-                if (onToggleWatchlist != null) {
+                // a guest keeps no watchlist
+                if (onToggleWatchlist != null && !LocalIsGuest.current) {
                     var watchlistFocused by remember { mutableStateOf(false) }
                     val watchlistScale by androidx.compose.animation.core.animateFloatAsState(
                         targetValue = if (watchlistFocused) 1.07f else 1f,

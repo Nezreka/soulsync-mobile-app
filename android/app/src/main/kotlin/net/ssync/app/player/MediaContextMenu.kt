@@ -165,7 +165,9 @@ fun MediaContextMenuSheet(
     var showVideoPlaylistSheet by remember { mutableStateOf(false) }
     var infoSheet by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
-    val canReport = item.onReport != null || item.itemType in PLAIN_REPORT_TYPES
+    // a guest plays and opens things, and keeps or asks for nothing
+    val guest = LocalIsGuest.current
+    val canReport = !guest && (item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
 
     val kindLabel = when (item.itemType) {
         "movie" -> "Movie"
@@ -182,7 +184,7 @@ fun MediaContextMenuSheet(
     }
 
     // single items and whole groups; a tv sends them to a phone instead
-    val canDownload = item.owned &&
+    val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
     if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet) AdaptiveTvSheet(
@@ -252,7 +254,7 @@ fun MediaContextMenuSheet(
             }
 
             // 0. Request (for missing / unowned items only — never Play or Download!)
-            if (!item.owned && item.onRequest != null) {
+            if (!guest && !item.owned && item.onRequest != null) {
                 ContextMenuRow(
                     icon = Icons.Default.Add,
                     label = "Request ${kindLabel.lowercase()}",
@@ -375,7 +377,7 @@ fun MediaContextMenuSheet(
             }
 
             // 4. Add to Playlist (owned tracks only)
-            if (item.owned && item.songRef != null) {
+            if (!guest && item.owned && item.songRef != null) {
                 ContextMenuRow(
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                     label = "Add to playlist",
@@ -384,7 +386,7 @@ fun MediaContextMenuSheet(
             }
 
             // 4b. Add to Video Playlist (owned movies, episodes, YouTube, home videos)
-            if (item.owned && item.itemType in setOf("movie", "episode", "youtube", "home")) {
+            if (!guest && item.owned && item.itemType in setOf("movie", "episode", "youtube", "home")) {
                 ContextMenuRow(
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                     label = "Add to video playlist",
@@ -393,7 +395,7 @@ fun MediaContextMenuSheet(
             }
 
             // 5. Watchlist (Movies & Shows)
-            if (!item.actionsOnly && item.owned && (item.itemType == "movie" || item.itemType == "show")) {
+            if (!guest && !item.actionsOnly && item.owned && (item.itemType == "movie" || item.itemType == "show")) {
                 ContextMenuRow(
                     icon = Icons.Default.BookmarkAdd,
                     label = "Add to Watchlist",

@@ -163,6 +163,29 @@ internal object HomeWarmCache {
     var ytDownloads: List<net.ssync.player.YtVideo> = emptyList()
     var ytLatest: List<net.ssync.player.YtVideo> = emptyList()
 
+    /** the device switched profile: everything here was the last one's
+     * (continue watching, watchlist, layout, even which titles it may see) */
+    fun forgetProfile() {
+        baseUrl = null
+        continueItems = emptyList()
+        catalog = VideoCatalog()
+        catalogFetchedAtMs = 0L
+        secondaryFetchedAtMs = 0L
+        tvShelves = emptyList()
+        watchlist = emptyList()
+        homeLayout = HomeLayout()
+        memories = emptyList()
+        hasLoadedOnce = false
+        movieDetails.clear()
+        showDetails.clear()
+        titleExtras.clear()
+        musicPlaylists = emptyList()
+        musicStations = emptyList()
+        musicStats30d = net.ssync.player.ListeningStatsSnapshot()
+        musicStatsAll = net.ssync.player.ListeningStatsSnapshot()
+        musicRecentTracks = emptyList()
+    }
+
     fun isCatalogFresh(url: String, maxAgeMs: Long = 90_000L): Boolean =
         baseUrl == url &&
             (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) &&
@@ -1784,13 +1807,14 @@ private data class QuickChip(val label: String, val icon: ImageVector, val dest:
 
 @Composable
 private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
-    val chips = remember {
-        listOf(
+    val guest = LocalIsGuest.current
+    val chips = remember(guest) {
+        listOfNotNull(
             QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies),
             QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv),
             QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music),
             QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide),
-            QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist),
+            if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist),
             QuickChip("Watching Now", Icons.Default.Group, PlayerDestination.WatchingNow),
             QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube),
             QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts),
