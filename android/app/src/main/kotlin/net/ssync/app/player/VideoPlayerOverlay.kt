@@ -601,6 +601,29 @@ fun VideoPlayerOverlay(
         }
     }
 
+    // the video's own media session (music has the service's): play/pause in
+    // the picture-in-picture window, headphone and bluetooth buttons, the
+    // assistant. declared after the player's effect, so it lets go first
+    DisposableEffect(exoPlayer) {
+        val named = object : androidx.media3.common.ForwardingPlayer(exoPlayer) {
+            override fun getMediaMetadata(): androidx.media3.common.MediaMetadata =
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(latestItem.title)
+                    .setArtist(latestItem.subtitle)
+                    .apply {
+                        latestItem.artworkUrl?.takeIf { it.isNotBlank() }
+                            ?.let { runCatching { setArtworkUri(android.net.Uri.parse(it)) } }
+                    }
+                    .build()
+        }
+        val session = runCatching {
+            androidx.media3.session.MediaSession.Builder(context, named)
+                .setId("soulsync-video-" + System.identityHashCode(exoPlayer))
+                .build()
+        }.getOrNull()
+        onDispose { runCatching { session?.release() } }
+    }
+
     // the server's subtitles (sidecars and ai ones too), drawn by the app so a delay can move them
     val serverSubs = remember(item.itemType, item.itemId) {
         ServerSubtitleState(
