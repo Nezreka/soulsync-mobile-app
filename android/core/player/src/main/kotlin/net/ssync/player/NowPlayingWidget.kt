@@ -34,8 +34,11 @@ class NowPlayingWidget : AppWidgetProvider() {
         val action = intent.action ?: return
         if (action !in BUTTONS) return
         val pending = goAsync()
-        val token = SessionToken(context, ComponentName(context, SoulSyncPlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        // a receiver's own context may not bind a service (it crashed:
+        // ReceiverCallNotAllowedException); the application's may
+        val app = context.applicationContext
+        val token = SessionToken(app, ComponentName(app, SoulSyncPlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
             val controller = runCatching { future.get() }.getOrNull()
             try {
@@ -101,6 +104,7 @@ class NowPlayingWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.w_title, "Nothing playing")
                 views.setTextViewText(R.id.w_subtitle, "Tap to open SoulSync")
                 views.setImageViewBitmap(R.id.w_art, null)
+                views.setImageViewBitmap(R.id.w_backdrop, null)
             } else {
                 views.setTextViewText(R.id.w_title, title)
                 views.setTextViewText(R.id.w_subtitle, prefs.getString("subtitle", null).orEmpty())
@@ -108,8 +112,9 @@ class NowPlayingWidget : AppWidgetProvider() {
                     .takeIf { it.isFile }
                     ?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
                 views.setImageViewBitmap(R.id.w_art, art)
+                views.setImageViewBitmap(R.id.w_backdrop, art?.let { soften(it) })
             }
-            views.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+            views.setImageViewResource(R.id.w_play, if (playing) R.drawable.ic_w_pause_dark else R.drawable.ic_w_play_dark)
             views.setContentDescription(R.id.w_play, if (playing) "Pause" else "Play")
             // nothing loaded (the player closed): play starts a shuffle of the
             // library in the app, where a profile's pin is still asked
@@ -135,6 +140,13 @@ class NowPlayingWidget : AppWidgetProvider() {
             }
             manager.updateAppWidget(ids, views)
         }
+
+        /** the cover, blurred for the background: down to a few pixels and
+         * back up with filtering (no RenderScript), soft and cheap */
+        private fun soften(art: Bitmap): Bitmap? = runCatching {
+            val tiny = Bitmap.createScaledBitmap(art, 12, 12, true)
+            Bitmap.createScaledBitmap(tiny, 240, 240, true)
+        }.getOrNull()
 
         private fun shuffleInApp(context: Context): PendingIntent? {
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null

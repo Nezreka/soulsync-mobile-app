@@ -393,8 +393,12 @@ fun PlayerShell(
         if (tap.link == net.ssync.player.NowPlayingWidget.SHUFFLE_LINK) {
             // the widget's play with nothing loaded: shuffle the library, once
             // who's watching is done (music never starts ahead of a pin)
-            androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
-            shuffleLibrary(api, coordinator, context)
+            // on the shell's scope: taking the tap clears it, which restarts
+            // this effect, and the wait for who's watching was cancelled with it
+            scope.launch {
+                androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
+                shuffleLibrary(api, coordinator, context)
+            }
             return@LaunchedEffect
         }
         if (NotificationRoutes.opensNotificationSettings(tap.link)) NotificationsSettingsJump.request()

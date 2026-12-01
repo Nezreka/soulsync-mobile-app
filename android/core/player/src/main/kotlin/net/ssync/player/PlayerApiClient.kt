@@ -273,6 +273,14 @@ class PlayerApiClient(
      */
     suspend fun fetchLibraryShuffle(pages: Int = 4, perPage: Int = 50): MusicApiResult<List<LibSong>> =
         withContext(Dispatchers.IO) {
+            // the server's own shuffle (random ids, primary-key reads): a
+            // moment, where reading pages took ~25 s on a big library. an
+            // older server answers 404 and the pages below run instead
+            val quick = getJson("$base/api/library/v2/songs/shuffle?count=150") { body ->
+                json.decodeFromString<SongsEnvelope>(body).songs
+            }
+            if (quick is MusicApiResult.Success && quick.data.isNotEmpty()) return@withContext quick
+            if (quick is MusicApiResult.DeviceRevoked) return@withContext quick
             val first = "$base/api/library/v2/songs?page=1&limit=$perPage&sort=title"
             val head = getJson(first) { body -> json.decodeFromString<SongsEnvelope>(body) }
             if (head !is MusicApiResult.Success) {
