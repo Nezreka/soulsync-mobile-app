@@ -223,7 +223,22 @@ data class CatalogYoutube(
     val quality: String? = null,
     @SerialName("added_at")
     val addedAt: String? = null,
-)
+    /** where this profile is in it, 0 when not started or finished (core/player/youtube.with_progress) */
+    @SerialName("position_seconds")
+    val positionSeconds: Double = 0.0,
+    val watched: Boolean = false,
+) {
+    /** the card's bar, like a movie's */
+    val progress: Float? get() = ytProgress(positionSeconds, durationSeconds, watched)
+}
+
+/** a youtube card's bar: part watched only. a finished one gets the check
+ *  instead, and no length means no bar rather than a wrong one */
+fun ytProgress(positionSeconds: Double, durationSeconds: Int?, watched: Boolean): Float? {
+    if (watched || positionSeconds <= 0.0) return null
+    val dur = durationSeconds?.takeIf { it > 0 } ?: return null
+    return (positionSeconds / dur).toFloat().coerceIn(0f, 1f)
+}
 
 @Serializable
 data class VideoCatalogKinds(
@@ -439,6 +454,9 @@ data class DetailEpisode(
     val rating: Double? = null,
     val watched: Boolean? = null,
     val resolution: String? = null,
+    /** the card's watched bar (a youtube video's place); not from the server */
+    @kotlinx.serialization.Transient
+    val progress: Float? = null,
 )
 
 @Serializable
@@ -1005,7 +1023,14 @@ data class YtVideo(
     val views: Long? = null,
     /** a video not on disk already asked for: "downloading", its wishlist status, or "requested" */
     val wanted: String? = null,
-)
+    /** where this profile is in it, 0 when not started or finished (core/player/youtube.with_progress) */
+    @SerialName("position_seconds")
+    val positionSeconds: Double = 0.0,
+    val watched: Boolean = false,
+) {
+    /** the card's bar, like a movie's */
+    val progress: Float? get() = ytProgress(positionSeconds, durationSeconds, watched)
+}
 
 @Serializable
 data class YtOverviewResponse(
@@ -2438,6 +2463,8 @@ internal object VideoCatalogDecoder {
                 viewCount = obj["view_count"].strOrNull()?.toLongOrNull(),
                 quality = obj["quality"].strOrNull(),
                 addedAt = obj["added_at"].strOrNull(),
+                positionSeconds = obj["position_seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                watched = obj["watched"].boolOrNull() ?: false,
             )
         }
     }

@@ -950,6 +950,7 @@ fun SearchScreen(
                                     title = y.title,
                                     subtitle = y.channelTitle.orEmpty(),
                                     artworkUrl = api.artwork.resolve(y.thumbnailUrl),
+                                    progress = y.progress,
                                     width = wideWidth,
                                     onClick = {
                                         // its channel, on this video, like a show result opens the show
