@@ -1957,6 +1957,8 @@ data class StudioCollection(
     val memberPosters: List<String> = emptyList(),
     val pinned: Boolean = false,
     val members: List<Int> = emptyList(),
+    /** franchise, chart, studio, network, theme, list, other or people. older servers leave it out */
+    val group: String? = null,
 )
 
 @Serializable

@@ -604,11 +604,9 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "collections" && studioCollections.isNotEmpty() -> {
-                    val cards = studioCollections.mapNotNull { c ->
-                        val members = c.members.filter { id ->
-                            if (c.mediaType == "movie") moviesById.containsKey(id) else showsById.containsKey(id)
-                        }
-                        if (members.isEmpty()) return@mapNotNull null
+                    // the first 30 in the server's order, the last card opens every one
+                    val shown = CollectionShelves.homeRow(studioCollections, moviesById.keys, showsById.keys)
+                    val cards = shown.map { (c, members) ->
                         val safePoster = c.poster?.takeIf { !it.startsWith("/api/video/collections/") }
                         val art = api.artwork.resolve(safePoster ?: c.memberPosters.firstOrNull())
                             ?: api.artwork.forItem(
@@ -634,7 +632,10 @@ internal fun TvSpotlightHome(
                         )
                     }
                     if (cards.isNotEmpty()) {
-                        out += TvSpotlightShelf("collections", "Collections", cardStyle = TvCardStyle.POSTER, items = cards)
+                        out += TvSpotlightShelf(
+                            "collections", "Collections", cardStyle = TvCardStyle.POSTER,
+                            items = cards + allCollectionsCard(onNavigate),
+                        )
                     }
                 }
 

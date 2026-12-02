@@ -23,6 +23,8 @@ sealed interface PlayerDestination {
     data class CollectionDetail(
         val collection: net.ssync.player.StudioCollection,
     ) : PlayerDestination
+    /** every collection studio shelf, home's see all, grouped like the web page */
+    data object AllCollections : PlayerDestination
     data object Tv : PlayerDestination
     data class ShowDetail(
         val showId: Int,
