@@ -35,6 +35,9 @@ object AudioDelay {
         else -> null
     }
 
+    /** the Sync pill next to Audio & Subs: "Sync", or the set offset like "+150" */
+    fun pillLabel(ms: Int): String = badge(ms) ?: "Sync"
+
     /**
      * where a delay is kept: per file, since a 1080p and a 4k copy of one movie
      * can be out by different amounts. the item only when the server didn't

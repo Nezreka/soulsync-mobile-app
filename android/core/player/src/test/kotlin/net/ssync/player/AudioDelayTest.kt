@@ -157,4 +157,11 @@ class AudioDelayTest {
         assertEquals("Audio 3", audio[2].label)
         assertTrue(ServerSubtitleParser.audio("""{"success":true,"subtitles":[]}""").isEmpty())
     }
+
+    @Test
+    fun syncPillSaysSyncOrTheOffset() {
+        assertEquals("Sync", AudioDelay.pillLabel(0))
+        assertEquals("+150", AudioDelay.pillLabel(150))
+        assertEquals("-50", AudioDelay.pillLabel(-50))
+    }
 }

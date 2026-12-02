@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -141,14 +142,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import net.ssync.player.SubtitleCandidate
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlin.math.roundToInt
 
 private val VIDEO_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-private val SUB_LANGS = listOf("en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "nl", "pl", "ru")
-
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @OptIn(UnstableApi::class)
 @Composable
@@ -290,6 +288,8 @@ fun VideoPlayerOverlay(
     }
     var speedIndex by remember { mutableStateOf(1) }
     var showTracksSheet by remember { mutableStateOf(false) }
+    // the audio sync control, opened from its own pill next to Audio & Subs
+    var showSyncSheet by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var hasRenderedFirstFrame by remember(item.streamUrl) { mutableStateOf(false) }
 
@@ -622,12 +622,62 @@ fun VideoPlayerOverlay(
         val at = effectivePositionMs()
         if (activeHlsSessionId != null && selectedQuality != "direct") startHlsQualityAt(selectedQuality, at) else startTranscodeAt(at)
     }
-    val onPickServerAudio = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { pickServerAudio(it) }.value
+    val onPickServerAudioRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { pickServerAudio(it) }
     val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { applyAudioDelay(it) }
     val audioDelaySteps = remember(item.streamUrl) {
         AudioDelaySteps(scope) { applyAudioDelayRef.value(it) }
     }
     DisposableEffect(audioDelaySteps) { onDispose { audioDelaySteps.cancel() } }
+
+    // the Audio & Subtitles panel's actions, made here once: the panel is its
+    // own function now, so it skips while the player recomposes around it
+    val latestPickQuality = androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { q ->
+        startHlsQualityAt(q, effectivePositionMs())
+        showTracksSheet = false
+    }
+    val latestPickPlayerAudio = androidx.compose.runtime.rememberUpdatedState<(Int, androidx.media3.common.Tracks.Group) -> Unit> { gIdx, group ->
+        if (!usingTranscode) audioIndex = gIdx
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+            .build()
+        showTracksSheet = false
+    }
+    val latestReloadStream = androidx.compose.runtime.rememberUpdatedState<() -> Unit> {
+        val resumeAt = effectivePositionMs()
+        if (usingTranscode) {
+            startTranscodeAt(resumeAt)
+        } else {
+            exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+            exoPlayer.seekTo(resumeAt)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }
+    }
+    val audioSubsActions = remember(canAudioSync) {
+        AudioSubsActions(
+            pickQuality = { latestPickQuality.value(it) },
+            pickPlayerAudio = { i, g -> latestPickPlayerAudio.value(i, g) },
+            pickServerAudio = { onPickServerAudioRef.value(it) },
+            reloadStream = { latestReloadStream.value() },
+            openSync = if (canAudioSync) {
+                {
+                    showTracksSheet = false
+                    showSyncSheet = true
+                }
+            } else {
+                null
+            },
+            dismiss = { showTracksSheet = false },
+        )
+    }
+    val openSyncSheet: () -> Unit = remember {
+        {
+            showSyncSheet = true
+            hudPoke++
+        }
+    }
+    val closeSyncSheet: () -> Unit = remember { { showSyncSheet = false } }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -907,8 +957,8 @@ fun VideoPlayerOverlay(
     // plex's "more" under the picture (tv): Down past the buttons
     var showMorePanel by remember(item.itemId) { mutableStateOf(false) }
     var morePanelClosedAt by remember(item.itemId) { mutableStateOf(0L) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, minimized, isTv, showMorePanel) {
-        if (!minimized && showHud && isPlaying && !showTracksSheet && !showMorePanel) {
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel) {
+        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel) {
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
@@ -1225,8 +1275,8 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(showHud, isTv, showTracksSheet) {
-        if (isTv && !showTracksSheet) {
+    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet) {
+        if (isTv && !showTracksSheet && !showSyncSheet) {
             if (showHud) {
                 delay(60L)
                 runCatching { playPauseFocus.requestFocus() }
@@ -1947,12 +1997,12 @@ fun VideoPlayerOverlay(
                                 CinemaPill(
                                     icon = Icons.Default.Subtitles,
                                     label = "Audio & Subs",
-                                    badge = AudioDelay.badge(audioDelayMs),
                                     onClick = {
                                         showTracksSheet = true
                                         hudPoke++
                                     },
                                 )
+                                if (canAudioSync) SyncPill(audioDelayMs, openSyncSheet)
                                 CinemaPill(
                                     icon = Icons.Default.Speed,
                                     label = "${VIDEO_SPEEDS[speedIndex]}x",
@@ -2490,13 +2540,13 @@ fun VideoPlayerOverlay(
                             CinemaPill(
                                 icon = Icons.Default.Subtitles,
                                 label = "Audio & Subs",
-                                badge = AudioDelay.badge(audioDelayMs),
                                 onClick = {
                                     showTracksSheet = true
                                     hudPoke++
                                 },
                             )
                         }
+                        if (canAudioSync) item { SyncPill(audioDelayMs, openSyncSheet) }
                         if (!isTv) item {
                             CinemaPill(
                                 icon = Icons.Default.AspectRatio,
@@ -2650,303 +2700,30 @@ fun VideoPlayerOverlay(
         }
 
         if (showTracksSheet) {
-            AdaptiveTvSheet(
-                onDismissRequest = { showTracksSheet = false },
-                containerColor = SoulSyncColors.Surface,
-                contentColor = Color.White,
-            ) {
-                val tracks = exoPlayer.currentTracks
-                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                val canSearchSubs = (item.itemType == "movie" || item.itemType == "episode") && item.itemId.toIntOrNull() != null
-                var sheetTab by remember { mutableStateOf("tracks") } // "tracks" | "search"
-                var subLang by remember { mutableStateOf("en") }
-                var subCandidates by remember { mutableStateOf<List<SubtitleCandidate>>(emptyList()) }
-                var searchingSubs by remember { mutableStateOf(false) }
-                var subStatus by remember { mutableStateOf<String?>(null) }
-
-                LaunchedEffect(sheetTab, subLang) {
-                    if (sheetTab == "search" && canSearchSubs) {
-                        searchingSubs = true
-                        subStatus = null
-                        val idInt = item.itemId.toInt()
-                        when (val res = api.searchSubtitles(item.itemType, idInt, subLang)) {
-                            is MusicApiResult.Success -> subCandidates = res.data
-                            is MusicApiResult.Error -> subStatus = res.message
-                            MusicApiResult.DeviceRevoked -> Unit
-                        }
-                        searchingSubs = false
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 28.dp)
-                        .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Audio & Subtitles", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        if (canSearchSubs) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.4f))
-                                    .border(1.dp, SoulSyncColors.Line, CircleShape)
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                listOf("tracks" to "Tracks", "search" to "Find Subtitles").forEach { (key, label) ->
-                                    val on = sheetTab == key
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.25f) else Color.Transparent)
-                                            .clickable { sheetTab = key }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (on) Color.White else SoulSyncColors.TextSecondary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (sheetTab == "tracks") {
-                        if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null && hlsQualities.isNotEmpty()) {
-                            Text("VIDEO QUALITY", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            TrackOptionRow(
-                                label = "Direct Play (Original)",
-                                selected = selectedQuality == "direct" && !usingTranscode,
-                            ) {
-                                val resumeAt = effectivePositionMs()
-                                startHlsQualityAt("direct", resumeAt)
-                                showTracksSheet = false
-                            }
-                            hlsQualities.forEach { q ->
-                                val qLabel = if (q.id == "original") "${q.label} (HLS)" else q.label
-                                TrackOptionRow(
-                                    label = qLabel,
-                                    selected = selectedQuality == q.id,
-                                ) {
-                                    val resumeAt = effectivePositionMs()
-                                    startHlsQualityAt(q.id, resumeAt)
-                                    showTracksSheet = false
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                        Text("AUDIO TRACKS", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        if (usingTranscode && serverSubs.audio.size > 1) {
-                            // a converted stream carries one track: the file's list comes from the server
-                            ServerAudioRows(serverSubs.audio, audioIndex, onPickServerAudio)
-                        } else if (audioGroups.isEmpty()) {
-                            Text("Default audio stream", color = SoulSyncColors.TextSoft, fontSize = 13.sp)
-                        } else {
-                            audioGroups.forEachIndexed { gIdx, group ->
-                                val fmt = group.getTrackFormat(0)
-                                val label = listOfNotNull(fmt.label, fmt.language?.uppercase()).joinToString(" · ")
-                                    .ifBlank { "Audio Track ${gIdx + 1}" }
-                                TrackOptionRow(label = label, selected = group.isSelected) {
-                                    if (!usingTranscode) audioIndex = gIdx
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                        .buildUpon()
-                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-                                        .build()
-                                    showTracksSheet = false
-                                }
-                            }
-                        }
-                        if (canAudioSync) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            AudioSyncControl(applied = audioDelayMs, steps = audioDelaySteps)
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("SUBTITLES", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        TrackOptionRow(
-                            label = "Off",
-                            selected = textGroups.none { it.isSelected } && serverSubs.selected == null,
-                        ) {
-                            serverSubs.select(null)
-                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                .buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                .build()
-                            showTracksSheet = false
-                        }
-                        // the server's text subtitles, drawn by the app (works on a converted stream too)
-                        val serverText = serverSubs.textSubtitles
-                        serverText.forEach { sub ->
-                            ServerSubtitleRow(sub = sub, selected = serverSubs.selected?.id == sub.id) {
-                                serverSubs.select(sub)
-                                showTracksSheet = false
-                            }
-                        }
-                        // the player's own ones: all of them, or only picture ones the server can't send as text
-                        val imageMimes = setOf(MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB, MimeTypes.APPLICATION_DVBSUBS)
-                        val ownGroups = if (serverText.isEmpty()) {
-                            textGroups
-                        } else {
-                            textGroups.filter { it.getTrackFormat(0).sampleMimeType in imageMimes }
-                        }
-                        ownGroups.forEachIndexed { gIdx, group ->
-                            val fmt = group.getTrackFormat(0)
-                            val label = listOfNotNull(fmt.label, fmt.language?.uppercase()).joinToString(" · ")
-                                .ifBlank { "Subtitle ${gIdx + 1}" }
-                            TrackOptionRow(label = label, selected = group.isSelected && serverSubs.selected == null) {
-                                serverSubs.select(null)
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                    .buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-                                    .build()
-                                showTracksSheet = false
-                            }
-                        }
-                        if (serverSubs.selected != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            when {
-                                serverSubs.loadingCues -> Text("Loading subtitle…", color = SoulSyncColors.TextSoft, fontSize = 12.sp)
-                                serverSubs.cueError != null -> Text(serverSubs.cueError.orEmpty(), color = SoulSyncColors.AccentLight, fontSize = 12.sp)
-                            }
-                            SubtitleDelayControl(serverSubs)
-                        }
-                    } else {
-                        // Find Subtitles via SoulSync's subtitle providers
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(SUB_LANGS, key = { it }) { code ->
-                                val on = subLang == code
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
-                                        .border(1.dp, if (on) SoulSyncColors.Accent.copy(alpha = 0.6f) else SoulSyncColors.Line, CircleShape)
-                                        .clickable { subLang = code }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(code.uppercase(), color = if (on) Color.White else SoulSyncColors.TextSoft, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        if (serverSubs.canAi) {
-                            AiSubtitleRow(state = serverSubs, lang = subLang) { made ->
-                                serverSubs.select(made)
-                                showTracksSheet = false
-                            }
-                        }
-                        if (subStatus != null) {
-                            Text(subStatus!!, color = SoulSyncColors.AccentLight, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (searchingSubs) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(color = SoulSyncColors.AccentLight, modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("Searching subtitle providers…", color = SoulSyncColors.TextSoft, fontSize = 13.sp)
-                            }
-                        } else if (subCandidates.isEmpty()) {
-                            Text("No subtitle matches found for ${subLang.uppercase()}.", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(subCandidates, key = { it.candidateId }) { cand ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.04f))
-                                            .border(
-                                                1.dp,
-                                                if (cand.hashMatch) SoulSyncColors.Accent.copy(alpha = 0.5f) else SoulSyncColors.Line,
-                                                RoundedCornerShape(10.dp),
-                                            )
-                                            .clickable {
-                                                val idInt = item.itemId.toIntOrNull() ?: return@clickable
-                                                subStatus = "Downloading subtitle…"
-                                                scope.launch {
-                                                    when (val r = api.downloadSubtitle(item.itemType, idInt, subLang, cand.candidateId)) {
-                                                        is MusicApiResult.Success -> {
-                                                            // the new file sits beside the video: show it from the server, no reload
-                                                            if (serverSubs.loaded && serverSubs.refreshTracks()) {
-                                                                val saved = serverSubs.textSubtitles.lastOrNull {
-                                                                    it.external && !it.ai && net.ssync.player.SubtitleLanguages.same(it.language, subLang)
-                                                                }
-                                                                if (saved != null) {
-                                                                    subStatus = "Subtitle saved."
-                                                                    serverSubs.select(saved)
-                                                                    showTracksSheet = false
-                                                                    return@launch
-                                                                }
-                                                            }
-                                                            subStatus = "Subtitle saved! Reloading stream…"
-                                                            val resumeAt = effectivePositionMs()
-                                                            if (usingTranscode) {
-                                                                startTranscodeAt(resumeAt)
-                                                            } else {
-                                                                exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
-                                                                exoPlayer.seekTo(resumeAt)
-                                                                exoPlayer.prepare()
-                                                                exoPlayer.playWhenReady = true
-                                                            }
-                                                            showTracksSheet = false
-                                                        }
-                                                        is MusicApiResult.Error -> subStatus = r.message
-                                                        MusicApiResult.DeviceRevoked -> Unit
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = cand.title.ifBlank { "${cand.provider} (${cand.language})" },
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = buildString {
-                                                    append(cand.provider)
-                                                    if (cand.hashMatch) append(" · HASH MATCH")
-                                                    if (cand.hi) append(" · HI")
-                                                    if (cand.forced) append(" · Forced")
-                                                    if (cand.score > 0) append(" · ${cand.score.roundToInt()}%")
-                                                },
-                                                color = if (cand.hashMatch) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary,
-                                                fontSize = 11.sp,
-                                            )
-                                        }
-                                        Icon(Icons.Default.Download, contentDescription = "Download subtitle", tint = SoulSyncColors.AccentLight, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            AudioSubsSheet(
+                player = exoPlayer,
+                api = api,
+                serverSubs = serverSubs,
+                itemType = item.itemType,
+                itemId = item.itemId,
+                qualities = if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null) hlsQualities else emptyList(),
+                selectedQuality = selectedQuality,
+                usingTranscode = usingTranscode,
+                audioIndex = audioIndex,
+                syncMs = audioDelayMs,
+                actions = audioSubsActions,
+            )
+        }
+        if (showSyncSheet) {
+            AudioSyncSheet(applied = audioDelayMs, steps = audioDelaySteps, onDismiss = closeSyncSheet)
         }
     }
+}
+
+/** "Sync", or the set offset like "+150". its own function, not more of the HUD's lambda */
+@Composable
+private fun SyncPill(ms: Int, onClick: () -> Unit) {
+    CinemaPill(icon = Icons.Default.GraphicEq, label = AudioDelay.pillLabel(ms), onClick = onClick)
 }
 
 /** React and Send, under the picture: their own function, not more of the HUD's lambda */
@@ -2978,7 +2755,6 @@ private fun CinemaPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
-    badge: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -2993,44 +2769,6 @@ private fun CinemaPill(
     ) {
         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
         Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        if (badge != null) PillBadge(badge)
-    }
-}
-
-/** the audio sync on the audio button, "+150" like the web. just text, never focusable */
-@Composable
-private fun PillBadge(text: String) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(SoulSyncColors.Accent.copy(alpha = 0.55f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-    )
-}
-
-@Composable
-private fun TrackOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
-            .border(1.dp, if (selected) SoulSyncColors.Accent.copy(alpha = 0.55f) else SoulSyncColors.Line, RoundedCornerShape(10.dp))
-            .dpadFocusable(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.White else SoulSyncColors.TextSoft,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        )
     }
 }
 

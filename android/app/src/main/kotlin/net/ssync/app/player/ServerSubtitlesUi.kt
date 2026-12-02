@@ -115,6 +115,11 @@ class ServerSubtitleState(
         val res = client.allTracks(itemType, itemId)
         if (res is MusicApiResult.Success) {
             val (subs, audioTracks) = res.data
+            // the language names, looked up now and off the main thread, so
+            // the Audio & Subtitles panel opens without doing it
+            kotlinx.coroutines.withContext(Dispatchers.Default) {
+                net.ssync.player.SubtitleLanguages.warm(subs.map { it.language } + audioTracks.map { it.language })
+            }
             subtitles = subs
             audio = audioTracks
             loaded = true

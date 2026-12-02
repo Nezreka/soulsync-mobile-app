@@ -862,8 +862,9 @@ fun AdaptiveTvSheet(
 ) {
     val isTv = LocalIsTv.current
     if (isTv) {
-        var visible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { visible = true }
+        // starts sliding in on the first frame, content and all (a flag set
+        // from an effect cost a frame before anything showed)
+        val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
         // the panel opens with its first row focused (Plex's way); a panel that
         // focuses something itself keeps its choice
         val panelFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -883,7 +884,7 @@ fun AdaptiveTvSheet(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = visible,
+                    visibleState = visible,
                     enter = androidx.compose.animation.fadeIn(
                         androidx.compose.animation.core.tween(200),
                     ) + androidx.compose.animation.slideInHorizontally(

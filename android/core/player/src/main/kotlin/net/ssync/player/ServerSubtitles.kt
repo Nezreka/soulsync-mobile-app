@@ -279,12 +279,24 @@ object SubtitleLanguages {
         return x == normalize(b)
     }
 
+    // names already looked up. the first lookup builds the code table and
+    // loads the locale data, slow on a tv, so the player does it in the
+    // background when the tracks arrive (warm) and the panel only reads
+    private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** "English", or the code itself when the phone doesn't know it */
     fun name(code: String?): String {
         val c = normalize(code) ?: return "Unknown language"
         if (c == "und") return "Unknown language"
-        val n = runCatching { java.util.Locale(c).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull()
-        return if (n.isNullOrBlank() || n.equals(c, ignoreCase = true)) c.uppercase() else n
+        return names.getOrPut(c) {
+            val n = runCatching { java.util.Locale(c).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull()
+            if (n.isNullOrBlank() || n.equals(c, ignoreCase = true)) c.uppercase() else n
+        }
+    }
+
+    /** looks the names up ahead of time, off the main thread */
+    fun warm(codes: Iterable<String?>) {
+        codes.forEach { name(it) }
     }
 
     /** "English (AI)", "English · Commentary" */

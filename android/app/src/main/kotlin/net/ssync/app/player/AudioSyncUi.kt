@@ -9,29 +9,47 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.delay
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -51,19 +69,61 @@ fun audioDelayStore(context: Context): AudioDelayStore {
 }
 
 /**
- * audio sync under the audio tracks: the sound earlier or later in 50 ms
- * steps, the stream reopens once you stop pressing. on a tv it's one row,
- * left and right step it. its own function so the player's big lambda
- * doesn't grow (the shield's verifier chokes on that).
+ * the Sync pill's control, small and over the picture so you can watch the
+ * lips while you set it. a card bottom right on a tv (focus starts on the
+ * stepper), a light bottom sheet on a phone. no dimming: you need to see it
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioSyncSheet(applied: Int, steps: AudioDelaySteps, onDismiss: () -> Unit) {
+    if (LocalIsTv.current) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect { window?.setDimAmount(0f) }
+            Box(
+                modifier = Modifier.fillMaxSize().padding(end = 48.dp, bottom = 120.dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(SoulSyncColors.Surface.copy(alpha = 0.96f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                        .padding(18.dp),
+                ) {
+                    AudioSyncControl(applied, steps)
+                }
+            }
+        }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SoulSyncColors.Surface,
+            contentColor = Color.White,
+            scrimColor = Color.Black.copy(alpha = 0.15f),
+        ) {
+            Box(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                AudioSyncControl(applied, steps)
+            }
+        }
+    }
+}
+
+/**
+ * the sound earlier or later in 50 ms steps, the stream reopens once you
+ * stop pressing. on a tv it's one row, left and right step it, and it takes
+ * the focus when it opens.
  */
 @Composable
-fun AudioSyncControl(applied: Int, steps: AudioDelaySteps) {
+private fun AudioSyncControl(applied: Int, steps: AudioDelaySteps) {
     val pending by steps.pending.collectAsState()
     val ms = pending ?: applied
     val isTv = LocalIsTv.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("AUDIO SYNC", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Audio sync", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = AudioDelay.describe(ms),
@@ -101,9 +161,22 @@ fun AudioSyncControl(applied: Int, steps: AudioDelaySteps) {
 /** one focusable row: left is earlier, right is later, focus stays put */
 @Composable
 private fun TvSyncRow(ms: Int, steps: AudioDelaySteps, applied: Int) {
+    // focus lands here when the card opens. the dialog's window takes a
+    // moment to get the focus, so ask again until it holds
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        repeat(12) {
+            if (focused) return@LaunchedEffect
+            runCatching { focus.requestFocus() }
+            delay(25L)
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White.copy(alpha = 0.05f))
             .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(10.dp))
@@ -148,37 +221,5 @@ private fun SyncPill(label: String, modifier: Modifier, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-/** the file's audio tracks from the server, for a converted stream (it carries just the one picked) */
-@Composable
-fun ServerAudioRows(tracks: List<net.ssync.player.ServerAudioTrack>, picked: Int, onPick: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tracks.forEach { t ->
-            val selected = t.index == picked
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
-                    .border(1.dp, if (selected) SoulSyncColors.Accent.copy(alpha = 0.55f) else SoulSyncColors.Line, RoundedCornerShape(10.dp))
-                    .dpadFocusable(RoundedCornerShape(10.dp))
-                    .clickable { onPick(t.index) }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = t.label,
-                    color = if (selected) Color.White else SoulSyncColors.TextSoft,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (t.detail.isNotEmpty()) {
-                    Text(t.detail, color = SoulSyncColors.TextSecondary, fontSize = 11.sp)
-                }
-            }
-        }
     }
 }

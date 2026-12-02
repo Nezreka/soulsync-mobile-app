@@ -181,4 +181,14 @@ class ServerSubtitlesTest {
         runCurrent()
         assertEquals(3, saved.size)
     }
+
+    @Test
+    fun warmedNamesReadTheSameAsColdOnes() {
+        SubtitleLanguages.warm(listOf("eng", "fre", null, "und", "pt-BR"))
+        assertEquals("English", SubtitleLanguages.name("eng"))
+        assertEquals("English", SubtitleLanguages.name("en"))
+        assertEquals("French", SubtitleLanguages.name("fre"))
+        assertEquals("Portuguese", SubtitleLanguages.name("pt"))
+        assertEquals("Unknown language", SubtitleLanguages.name("und"))
+    }
 }
