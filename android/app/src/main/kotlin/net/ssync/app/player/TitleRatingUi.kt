@@ -97,60 +97,15 @@ internal fun ScoresWithServer(
     }
 }
 
-/** YOUR RATING ☆☆☆☆☆ Rate it. nothing for a profile the server says can't rate */
-@Composable
-internal fun YourRatingRow(
-    api: PlayerApiClient,
-    t: RateTarget,
-    label: String = "Your rating",
-    size: androidx.compose.ui.unit.Dp = if (LocalIsTv.current) 22.dp else 24.dp,
-    modifier: Modifier = Modifier,
-) {
-    val state = rememberTitleRating(api, t) ?: return
-    if (!state.can.rate) return
-    val isTv = LocalIsTv.current
-    var focused by remember { mutableStateOf(false) }
-    val v = state.rating
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label.uppercase(),
-            color = SoulSyncColors.TextSecondary,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-        )
-        Spacer(Modifier.width(6.dp))
-        StarPicker(
-            value = v,
-            onChange = { RatingsHub.rate(api, t, it) },
-            size = size,
-            gap = if (isTv) 5.dp else 6.dp,
-            label = label,
-            onFocus = { focused = it },
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            when {
-                isTv && focused -> if (v == null) "◀ ▶ to rate" else "${StarMath.text(v)}  ◀ ▶"
-                v != null -> StarMath.text(v)
-                else -> "Rate it"
-            },
-            color = if (v != null) Color.White else SoulSyncColors.TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
 /**
  * both, for a page with no outside scores (an album, an episode, a book):
  * the server's score, then yours
  */
 @Composable
-internal fun HeroRating(api: PlayerApiClient, t: RateTarget, modifier: Modifier = Modifier, label: String = "Your rating") {
+internal fun HeroRating(api: PlayerApiClient, t: RateTarget, modifier: Modifier = Modifier) {
+    // yours is the Rate button with the page's buttons, so only the server's score here
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ServerScoreBadge(api, t)
-        YourRatingRow(api, t, label = label)
     }
 }
 

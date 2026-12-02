@@ -64,10 +64,9 @@ internal fun PhoneDetailFacts(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // the server's own score sits first, then yours under the row
+        // the server's own score sits first; yours is the Rate button with the others
         if (api != null && rate != null) {
             ScoresWithServer(api, rate, imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
-            YourRatingRow(api, rate)
         } else if (hasScores) {
             TvScoresRow(imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
         }

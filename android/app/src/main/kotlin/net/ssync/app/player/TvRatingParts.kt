@@ -18,11 +18,7 @@ import net.ssync.player.PlayerApiClient
  * lambdas (big compose lambdas fail the shield's verifier).
  */
 
-/**
- * under the title: the server's score beside the outside scores, then your
- * stars. the star row sits between the synopsis and the buttons, so up from
- * Play lands on it, left and right rate, up again goes on to the synopsis
- */
+/** under the title: the server's score beside the outside scores. yours is the Rate button */
 @Composable
 internal fun TvTitleStars(
     api: PlayerApiClient,
@@ -37,7 +33,6 @@ internal fun TvTitleStars(
             ServerScoreBadge(api, t)
             TvScoresRow(imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
         }
-        YourRatingRow(api, t)
     }
 }
 
