@@ -92,4 +92,23 @@ class PlayerApiClientTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"start":60.0,"seek":59.0}"""))
         assertEquals(null, client.transcodeStart("movie", "7", 61.0))
     }
+
+    @Test
+    fun playableSaysWhichFilePlaysAndCarriesTheDelay() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"mode":"stream","url":"/api/player/stream/movie/7","file_id":42,"duration":60}"""))
+        val plain = client.fetchPlayable("movie", "7") as MusicApiResult.Success
+        assertEquals("42", plain.data.fileId)
+        assertEquals(false, plain.data.needsTranscode)
+        assertEquals("/api/player/playable/movie/7?q=original", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"mode":"stream","url":"/api/player/transcode/movie/7?q=original&delay=150","transcode":{"quality":"original"}}"""))
+        val delayed = client.fetchPlayable("movie", "7", delayMs = 150) as MusicApiResult.Success
+        assertEquals(null, delayed.data.fileId)
+        assertEquals(true, delayed.data.needsTranscode)
+        assertEquals("/api/player/playable/movie/7?q=original&delay=150", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"start":10.0,"seek":10.0}"""))
+        client.transcodeStart("movie", "7", 10.0, delayMs = -200)
+        assertTrue(server.takeRequest().path.orEmpty().endsWith("&delay=-200"))
+    }
 }

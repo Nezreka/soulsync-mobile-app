@@ -85,6 +85,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,6 +126,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.player.AudioDelay
+import net.ssync.player.AudioDelaySteps
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.HlsQualityOption
 import net.ssync.player.MusicApiResult
@@ -292,6 +295,14 @@ fun VideoPlayerOverlay(
 
     val canTranscode = item.itemType == "movie" || item.itemType == "episode" || item.itemType == "youtube" || item.itemType == "home"
 
+    // audio sync: kept per file on this device, played through the server's
+    // converter (exoplayer can't move the sound). the web player does the same
+    val canAudioSync = isRemoteStream && canTranscode
+    val audioDelays = remember { audioDelayStore(context) }
+    var playingFileId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
+    var fileNeedsServer by remember(item.streamUrl) { mutableStateOf(false) }
+    var audioDelayMs by remember(item.streamUrl) { mutableIntStateOf(0) }
+
     fun effectivePositionMs(): Long {
         val raw = exoPlayer.currentPosition.coerceAtLeast(0L)
         return when {
@@ -334,8 +345,12 @@ fun VideoPlayerOverlay(
             // seconds early: the server says where, so the clock, the progress bar
             // and the subtitles match the picture (the web player does the same)
             var startSec = clamped / 1000.0
+            // a delay can ride a picked quality (hls has no delay, so it comes here)
+            val transcodeQuality = if (audioDelayMs != 0 && selectedQuality != "direct") selectedQuality else "original"
             if (clamped > 500L) {
-                val point = api.transcodeStart(item.itemType, item.itemId, startSec, part = item.part)
+                val point = api.transcodeStart(
+                    item.itemType, item.itemId, startSec, quality = transcodeQuality, part = item.part, delayMs = audioDelayMs,
+                )
                 if (point != null) {
                     startSec = point.seek
                     transcodeOffsetMs = (point.start * 1000.0).toLong()
@@ -347,7 +362,9 @@ fun VideoPlayerOverlay(
                 itemId = item.itemId,
                 startSec = startSec,
                 screenId = transcodeScreenId,
+                quality = transcodeQuality,
                 part = item.part,
+                delayMs = audioDelayMs,
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -376,7 +393,10 @@ fun VideoPlayerOverlay(
                 if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
                     durationMs = decision.durationMs
                 }
-                if (decision.needsTranscode) {
+                playingFileId = decision.fileId
+                fileNeedsServer = decision.needsTranscode
+                audioDelayMs = audioDelays.load(AudioDelay.key(decision.fileId, item.itemType, item.itemId))
+                if (decision.needsTranscode || audioDelayMs != 0) {
                     startTranscodeAt(item.resumePositionMs)
                     return@LaunchedEffect
                 }
@@ -453,6 +473,15 @@ fun VideoPlayerOverlay(
 
     fun startHlsQualityAt(quality: String, targetMs: Long) {
         val idInt = item.itemId.toIntOrNull()
+        if (audioDelayMs != 0) {
+            // hls and direct play can't move the sound: the converter at this quality can
+            val prevSid = activeHlsSessionId
+            activeHlsSessionId = null
+            if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
+            selectedQuality = quality
+            startTranscodeAt(targetMs)
+            return
+        }
         if (quality == "direct" || idInt == null) {
             val prevSid = activeHlsSessionId
             activeHlsSessionId = null
@@ -548,6 +577,30 @@ fun VideoPlayerOverlay(
         seekOrTranscode(if (total > 0L) target.coerceAtMost(total) else target)
     }
 
+    /** a new audio sync: kept for this file, then the stream reopens at the same spot */
+    fun applyAudioDelay(ms: Int) {
+        val v = AudioDelay.clamp(ms)
+        if (v == audioDelayMs) return
+        audioDelays.save(AudioDelay.key(playingFileId, item.itemType, item.itemId), v)
+        audioDelayMs = v
+        val at = effectivePositionMs()
+        when (val route = AudioDelay.route(v, selectedQuality, fileNeedsServer)) {
+            is AudioDelay.Route.Converted -> {
+                val prevSid = activeHlsSessionId
+                activeHlsSessionId = null
+                if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
+                startTranscodeAt(at)
+            }
+            is AudioDelay.Route.Hls -> startHlsQualityAt(route.quality, at)
+            AudioDelay.Route.Direct -> startHlsQualityAt("direct", at)
+        }
+    }
+    val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { applyAudioDelay(it) }
+    val audioDelaySteps = remember(item.streamUrl) {
+        AudioDelaySteps(scope) { applyAudioDelayRef.value(it) }
+    }
+    DisposableEffect(audioDelaySteps) { onDispose { audioDelaySteps.cancel() } }
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -571,6 +624,7 @@ fun VideoPlayerOverlay(
                     val videoUnsupported = videoGroups.isNotEmpty() && videoGroups.none { it.isSupported }
                     val audioUnsupported = audioGroups.isNotEmpty() && audioGroups.none { it.isSupported }
                     if (videoUnsupported || audioUnsupported) {
+                        fileNeedsServer = true
                         val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs
                         startTranscodeAt(resumeAt)
                     }
@@ -627,6 +681,7 @@ fun VideoPlayerOverlay(
                         msg.contains("audio/ac3", ignoreCase = true) ||
                         msg.contains("Decoder", ignoreCase = true)
                 if (!usingTranscode && curCanTranscode && isCodecOrRendererError) {
+                    fileNeedsServer = true
                     val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: cur.resumePositionMs
                     startTranscodeAt(resumeAt)
                     return
@@ -2664,6 +2719,10 @@ fun VideoPlayerOverlay(
                                     showTracksSheet = false
                                 }
                             }
+                        }
+                        if (canAudioSync) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            AudioSyncControl(applied = audioDelayMs, steps = audioDelaySteps)
                         }
 
                         Spacer(modifier = Modifier.height(4.dp))

@@ -59,8 +59,10 @@ class PlayerApiClient(
         itemId: String,
         quality: String = "original",
         part: String? = null,
+        delayMs: Int = 0,
     ): MusicApiResult<PlayableDecision> = getJson(
-        "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: ""),
+        "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: "") +
+            AudioDelay.param(delayMs),
     ) { body ->
         val root = json.parseToJsonElement(body).jsonObject
         val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
@@ -71,6 +73,7 @@ class PlayerApiClient(
             url = if (url.startsWith("/")) "$base$url" else url,
             needsTranscode = needsTranscode,
             durationMs = durationSec?.let { (it * 1000.0).toLong() } ?: 0L,
+            fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -81,9 +84,11 @@ class PlayerApiClient(
         screenId: String? = null,
         quality: String = "original",
         part: String? = null,
+        delayMs: Int = 0,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
+        append(AudioDelay.param(delayMs))
         if (startSec > 0.5) {
             // three places: the server's seek point sits a fraction past a keyframe
             append("&t=${String.format(java.util.Locale.US, "%.3f", startSec)}")
@@ -106,9 +111,10 @@ class PlayerApiClient(
         atSec: Double,
         quality: String = "original",
         part: String? = null,
+        delayMs: Int = 0,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = part?.let { "&part=$it" } ?: ""
+        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.param(delayMs)
         val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()

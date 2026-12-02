@@ -57,6 +57,8 @@ data class PlayableDecision(
     val url: String,
     val needsTranscode: Boolean,
     val durationMs: Long = 0L,
+    /** the library file that plays (two copies of one movie are two files), null when the server doesn't say */
+    val fileId: String? = null,
 )
 
 // ── Video Catalog (Movies, TV, Recent Episodes, YouTube) ─────────────────────
