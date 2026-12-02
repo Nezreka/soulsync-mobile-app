@@ -44,6 +44,40 @@ data class ServerSubtitle(
     val isText: Boolean get() = kind == "text"
 }
 
+/**
+ * one of the file's audio tracks as the server counts them: [index] is its
+ * number among the audio (ffmpeg's 0:a:N), what the converter's audio= takes
+ */
+data class ServerAudioTrack(
+    val index: Int,
+    val language: String? = null,
+    val title: String? = null,
+    val codec: String = "",
+    val channels: Int? = null,
+    val isDefault: Boolean = false,
+) {
+    /** "English · Commentary" */
+    val label: String
+        get() {
+            val lang = if (language == null) "Audio ${index + 1}" else SubtitleLanguages.name(language)
+            return if (!title.isNullOrBlank()) "$lang · $title" else lang
+        }
+
+    /** "5.1 · AC3" */
+    val detail: String
+        get() = listOfNotNull(
+            when (channels) {
+                null, 0 -> null
+                1 -> "Mono"
+                2 -> "Stereo"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> "$channels ch"
+            },
+            codec.takeIf { it.isNotBlank() }?.uppercase(),
+        ).joinToString(" · ")
+}
+
 /** one ai subtitle job on the server (whisper) */
 data class AiSubtitleJob(
     val id: Long,
@@ -157,6 +191,23 @@ object ServerSubtitleParser {
             lowConfidence = o.bool("low_confidence"),
             delayMs = SubtitleDelay.clamp((o.long("delay_ms") ?: 0L).toInt()),
         )
+    }
+
+    /** the audio tracks of `GET /api/player/tracks/...`, in the file's order */
+    fun audio(body: String): List<ServerAudioTrack> {
+        val root = json.parseToJsonElement(body).jsonObject
+        val arr = root["audio"] as? JsonArray ?: return emptyList()
+        return arr.mapIndexedNotNull { i, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            ServerAudioTrack(
+                index = o.long("index")?.toInt() ?: i,
+                language = o.str("language")?.takeUnless { it == "und" },
+                title = o.str("title"),
+                codec = o.str("codec").orEmpty(),
+                channels = o.long("channels")?.toInt(),
+                isDefault = o.bool("default"),
+            )
+        }
     }
 
     /** endpoint 1: the subtitles of `GET /api/player/tracks/...` */
@@ -398,6 +449,16 @@ class SubtitleApiClient(
     suspend fun tracks(itemType: String, itemId: String, part: String? = null): MusicApiResult<List<ServerSubtitle>> =
         call(Request.Builder().url(subUrl("tracks", itemType, itemId, part, null)).get().build()) {
             ServerSubtitleParser.tracks(it)
+        }
+
+    /** the same answer, subtitles and the file's audio tracks */
+    suspend fun allTracks(
+        itemType: String,
+        itemId: String,
+        part: String? = null,
+    ): MusicApiResult<Pair<List<ServerSubtitle>, List<ServerAudioTrack>>> =
+        call(Request.Builder().url(subUrl("tracks", itemType, itemId, part, null)).get().build()) {
+            ServerSubtitleParser.tracks(it) to ServerSubtitleParser.audio(it)
         }
 
     /** the subtitle as WebVTT; never a cached copy, a subtitle file can change */

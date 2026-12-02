@@ -302,6 +302,11 @@ fun VideoPlayerOverlay(
     var playingFileId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
     var fileNeedsServer by remember(item.streamUrl) { mutableStateOf(false) }
     var audioDelayMs by remember(item.streamUrl) { mutableIntStateOf(0) }
+    // the picked audio track by its number among the file's audio (the
+    // converter's audio=, ffmpeg 0:a:N). exoplayer lists a file's audio in the
+    // same order, so a pick in direct play carries over and back
+    var audioIndex by remember(item.streamUrl) { mutableIntStateOf(0) }
+    var directAudioPending by remember(item.streamUrl) { mutableStateOf(false) }
 
     fun effectivePositionMs(): Long {
         val raw = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -349,7 +354,8 @@ fun VideoPlayerOverlay(
             val transcodeQuality = if (audioDelayMs != 0 && selectedQuality != "direct") selectedQuality else "original"
             if (clamped > 500L) {
                 val point = api.transcodeStart(
-                    item.itemType, item.itemId, startSec, quality = transcodeQuality, part = item.part, delayMs = audioDelayMs,
+                    item.itemType, item.itemId, startSec, quality = transcodeQuality, part = item.part,
+                    delayMs = audioDelayMs, audioIndex = audioIndex,
                 )
                 if (point != null) {
                     startSec = point.seek
@@ -365,6 +371,7 @@ fun VideoPlayerOverlay(
                 quality = transcodeQuality,
                 part = item.part,
                 delayMs = audioDelayMs,
+                audioIndex = audioIndex,
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -471,8 +478,17 @@ fun VideoPlayerOverlay(
         }
     }
 
+    /** leaving direct play: the track exoplayer plays now is the one to keep */
+    fun keepDirectAudioTrack() {
+        if (usingTranscode) return
+        val groups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val playing = groups.indexOfFirst { it.isSelected }
+        if (playing >= 0) audioIndex = playing
+    }
+
     fun startHlsQualityAt(quality: String, targetMs: Long) {
         val idInt = item.itemId.toIntOrNull()
+        keepDirectAudioTrack()
         if (audioDelayMs != 0) {
             // hls and direct play can't move the sound: the converter at this quality can
             val prevSid = activeHlsSessionId
@@ -488,6 +504,7 @@ fun VideoPlayerOverlay(
             if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
             selectedQuality = "direct"
             usingTranscode = false
+            directAudioPending = audioIndex > 0
             transcodeOffsetMs = 0L
             playbackError = null
             isBuffering = true
@@ -517,6 +534,7 @@ fun VideoPlayerOverlay(
                 itemId = idInt,
                 quality = quality,
                 startS = clamped / 1000.0,
+                audioIndex = audioIndex,
                 replaceSessionId = activeHlsSessionId,
             )
             when (res) {
@@ -583,6 +601,7 @@ fun VideoPlayerOverlay(
         if (v == audioDelayMs) return
         audioDelays.save(AudioDelay.key(playingFileId, item.itemType, item.itemId), v)
         audioDelayMs = v
+        keepDirectAudioTrack()
         val at = effectivePositionMs()
         when (val route = AudioDelay.route(v, selectedQuality, fileNeedsServer)) {
             is AudioDelay.Route.Converted -> {
@@ -595,6 +614,15 @@ fun VideoPlayerOverlay(
             AudioDelay.Route.Direct -> startHlsQualityAt("direct", at)
         }
     }
+    /** another of the file's tracks while converted: the converter again, same spot */
+    fun pickServerAudio(index: Int) {
+        showTracksSheet = false
+        if (index == audioIndex) return
+        audioIndex = index
+        val at = effectivePositionMs()
+        if (activeHlsSessionId != null && selectedQuality != "direct") startHlsQualityAt(selectedQuality, at) else startTranscodeAt(at)
+    }
+    val onPickServerAudio = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { pickServerAudio(it) }.value
     val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { applyAudioDelay(it) }
     val audioDelaySteps = remember(item.streamUrl) {
         AudioDelaySteps(scope) { applyAudioDelayRef.value(it) }
@@ -613,6 +641,18 @@ fun VideoPlayerOverlay(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (directAudioPending && !usingTranscode) {
+                    val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    if (groups.isNotEmpty()) {
+                        directAudioPending = false
+                        groups.getOrNull(audioIndex)?.let { g ->
+                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                .buildUpon()
+                                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0))
+                                .build()
+                        }
+                    }
+                }
                 // If direct play reached READY and selected no supported video or audio track
                 // (e.g. Dolby E-AC-3/DTS/TrueHD or 10-bit HEVC/AV1 where ExoPlayer silently drops
                 // the unsupported track without throwing PlaybackException, resulting in a black
@@ -625,6 +665,7 @@ fun VideoPlayerOverlay(
                     val audioUnsupported = audioGroups.isNotEmpty() && audioGroups.none { it.isSupported }
                     if (videoUnsupported || audioUnsupported) {
                         fileNeedsServer = true
+                        keepDirectAudioTrack()
                         val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs
                         startTranscodeAt(resumeAt)
                     }
@@ -682,6 +723,7 @@ fun VideoPlayerOverlay(
                         msg.contains("Decoder", ignoreCase = true)
                 if (!usingTranscode && curCanTranscode && isCodecOrRendererError) {
                     fileNeedsServer = true
+                    keepDirectAudioTrack()
                     val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: cur.resumePositionMs
                     startTranscodeAt(resumeAt)
                     return
@@ -1905,6 +1947,7 @@ fun VideoPlayerOverlay(
                                 CinemaPill(
                                     icon = Icons.Default.Subtitles,
                                     label = "Audio & Subs",
+                                    badge = AudioDelay.badge(audioDelayMs),
                                     onClick = {
                                         showTracksSheet = true
                                         hudPoke++
@@ -2447,6 +2490,7 @@ fun VideoPlayerOverlay(
                             CinemaPill(
                                 icon = Icons.Default.Subtitles,
                                 label = "Audio & Subs",
+                                badge = AudioDelay.badge(audioDelayMs),
                                 onClick = {
                                     showTracksSheet = true
                                     hudPoke++
@@ -2704,7 +2748,10 @@ fun VideoPlayerOverlay(
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                         Text("AUDIO TRACKS", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        if (audioGroups.isEmpty()) {
+                        if (usingTranscode && serverSubs.audio.size > 1) {
+                            // a converted stream carries one track: the file's list comes from the server
+                            ServerAudioRows(serverSubs.audio, audioIndex, onPickServerAudio)
+                        } else if (audioGroups.isEmpty()) {
                             Text("Default audio stream", color = SoulSyncColors.TextSoft, fontSize = 13.sp)
                         } else {
                             audioGroups.forEachIndexed { gIdx, group ->
@@ -2712,6 +2759,7 @@ fun VideoPlayerOverlay(
                                 val label = listOfNotNull(fmt.label, fmt.language?.uppercase()).joinToString(" · ")
                                     .ifBlank { "Audio Track ${gIdx + 1}" }
                                 TrackOptionRow(label = label, selected = group.isSelected) {
+                                    if (!usingTranscode) audioIndex = gIdx
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                         .buildUpon()
                                         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
@@ -2930,6 +2978,7 @@ private fun CinemaPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    badge: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -2944,7 +2993,23 @@ private fun CinemaPill(
     ) {
         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
         Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        if (badge != null) PillBadge(badge)
     }
+}
+
+/** the audio sync on the audio button, "+150" like the web. just text, never focusable */
+@Composable
+private fun PillBadge(text: String) {
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(SoulSyncColors.Accent.copy(alpha = 0.55f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

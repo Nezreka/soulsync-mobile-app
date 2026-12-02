@@ -85,9 +85,11 @@ class PlayerApiClient(
         quality: String = "original",
         part: String? = null,
         delayMs: Int = 0,
+        audioIndex: Int = 0,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
+        append(AudioDelay.audioParam(audioIndex))
         append(AudioDelay.param(delayMs))
         if (startSec > 0.5) {
             // three places: the server's seek point sits a fraction past a keyframe
@@ -112,9 +114,10 @@ class PlayerApiClient(
         quality: String = "original",
         part: String? = null,
         delayMs: Int = 0,
+        audioIndex: Int = 0,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.param(delayMs)
+        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs)
         val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()

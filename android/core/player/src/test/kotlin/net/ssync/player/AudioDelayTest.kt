@@ -121,4 +121,40 @@ class AudioDelayTest {
         assertTrue(url, url.contains("&delay=250"))
         assertFalse(client.transcodeUrl("movie", "7", delayMs = 0).contains("delay"))
     }
+
+    @Test
+    fun theBadgeReadsLikeTheWeb() {
+        assertEquals("+150", AudioDelay.badge(150))
+        assertEquals("-50", AudioDelay.badge(-50))
+        assertNull(AudioDelay.badge(0))
+    }
+
+    @Test
+    fun thePickedAudioTrackRidesTheConverter() {
+        val client = PlayerApiClient("https://box", OkHttpClient())
+        val url = client.transcodeUrl("movie", "7", delayMs = 200, audioIndex = 2)
+        assertTrue(url, url.contains("&audio=2"))
+        assertTrue(url, url.contains("&delay=200"))
+        // the first track is the converter's default: left off, like the web
+        assertFalse(client.transcodeUrl("movie", "7", audioIndex = 0).contains("audio="))
+        // a pick sticks with the delay back at 0 too
+        assertTrue(client.transcodeUrl("movie", "7", audioIndex = 1).contains("&audio=1"))
+    }
+
+    @Test
+    fun readsTheFilesAudioTracksInOrder() {
+        val body = """{"success":true,"audio":[
+            {"index":0,"language":"eng","title":null,"codec":"truehd","channels":8,"default":true},
+            {"index":1,"language":"jpn","title":"Commentary","codec":"aac","channels":2},
+            {"index":2,"language":"und","codec":"ac3","channels":6}
+        ],"subtitles":[]}"""
+        val audio = ServerSubtitleParser.audio(body)
+        assertEquals(listOf(0, 1, 2), audio.map { it.index })
+        assertEquals("7.1 · TRUEHD", audio[0].detail)
+        assertTrue(audio[0].isDefault)
+        assertTrue(audio[1].label, audio[1].label.endsWith("· Commentary"))
+        assertEquals("Stereo · AAC", audio[1].detail)
+        assertEquals("Audio 3", audio[2].label)
+        assertTrue(ServerSubtitleParser.audio("""{"success":true,"subtitles":[]}""").isEmpty())
+    }
 }

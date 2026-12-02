@@ -150,3 +150,35 @@ private fun SyncPill(label: String, modifier: Modifier, onClick: () -> Unit) {
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
+
+/** the file's audio tracks from the server, for a converted stream (it carries just the one picked) */
+@Composable
+fun ServerAudioRows(tracks: List<net.ssync.player.ServerAudioTrack>, picked: Int, onPick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tracks.forEach { t ->
+            val selected = t.index == picked
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
+                    .border(1.dp, if (selected) SoulSyncColors.Accent.copy(alpha = 0.55f) else SoulSyncColors.Line, RoundedCornerShape(10.dp))
+                    .dpadFocusable(RoundedCornerShape(10.dp))
+                    .clickable { onPick(t.index) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = t.label,
+                    color = if (selected) Color.White else SoulSyncColors.TextSoft,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (t.detail.isNotEmpty()) {
+                    Text(t.detail, color = SoulSyncColors.TextSecondary, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}

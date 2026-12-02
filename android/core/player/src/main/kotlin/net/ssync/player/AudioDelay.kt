@@ -25,6 +25,16 @@ object AudioDelay {
     /** "&delay=250" for the server, nothing when in sync */
     fun param(ms: Int): String = clamp(ms).let { if (it == 0) "" else "&delay=$it" }
 
+    /** "&audio=2" for the converter, nothing for the first track */
+    fun audioParam(index: Int): String = if (index > 0) "&audio=$index" else ""
+
+    /** the small badge on the audio button, like the web's "+150"; null in sync */
+    fun badge(ms: Int): String? = when {
+        ms > 0 -> "+$ms"
+        ms < 0 -> "$ms"
+        else -> null
+    }
+
     /**
      * where a delay is kept: per file, since a 1080p and a 4k copy of one movie
      * can be out by different amounts. the item only when the server didn't

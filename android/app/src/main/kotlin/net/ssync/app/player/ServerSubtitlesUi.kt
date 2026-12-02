@@ -82,6 +82,10 @@ class ServerSubtitleState(
     var delayMs by mutableIntStateOf(0)
         private set
 
+    /** the file's audio tracks as the server counts them (the converter's audio=) */
+    var audio by mutableStateOf<List<net.ssync.player.ServerAudioTrack>>(emptyList())
+        private set
+
     var aiJob by mutableStateOf<AiSubtitleJob?>(null)
         private set
     var aiLang by mutableStateOf("en")
@@ -108,12 +112,14 @@ class ServerSubtitleState(
     private var cueJob: Job? = null
 
     suspend fun refreshTracks(): Boolean {
-        val res = client.tracks(itemType, itemId)
+        val res = client.allTracks(itemType, itemId)
         if (res is MusicApiResult.Success) {
-            subtitles = res.data
+            val (subs, audioTracks) = res.data
+            subtitles = subs
+            audio = audioTracks
             loaded = true
             // keep the picked one current (its delay may have come back from the web player)
-            selected?.let { cur -> res.data.firstOrNull { it.id == cur.id } }?.let { selected = it }
+            selected?.let { cur -> subs.firstOrNull { it.id == cur.id } }?.let { selected = it }
             return true
         }
         return false

@@ -108,7 +108,7 @@ class PlayerApiClientTest {
         assertEquals("/api/player/playable/movie/7?q=original&delay=150", server.takeRequest().path)
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"start":10.0,"seek":10.0}"""))
-        client.transcodeStart("movie", "7", 10.0, delayMs = -200)
-        assertTrue(server.takeRequest().path.orEmpty().endsWith("&delay=-200"))
+        client.transcodeStart("movie", "7", 10.0, delayMs = -200, audioIndex = 1)
+        assertTrue(server.takeRequest().path.orEmpty().endsWith("&audio=1&delay=-200"))
     }
 }
