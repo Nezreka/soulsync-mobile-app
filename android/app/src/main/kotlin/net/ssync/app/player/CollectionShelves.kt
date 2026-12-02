@@ -5,6 +5,9 @@ import net.ssync.player.StudioCollection
 /** a collection with the members this profile can see */
 internal data class VisibleCollection(val collection: StudioCollection, val members: List<Int>)
 
+/** a collection's own home row: what this profile can see of it, in the collection's order */
+internal data class CollectionHomeRow(val collection: StudioCollection, val title: String, val members: List<Int>)
+
 /** one section of the all collections page */
 internal data class CollectionSection(val id: String, val title: String, val items: List<VisibleCollection>)
 
@@ -64,10 +67,37 @@ internal object CollectionShelves {
         return out
     }
 
+    /** a collection's own home row needs this many titles the profile can see, same as the web */
+    const val HOME_ROW_MIN = 3
+
+    private val ROW_ID = Regex("""^collection:(\d{1,9})$""")
+
+    /** the home layout's row id for one collection */
+    fun rowId(id: Int) = "collection:$id"
+
+    /** the collection a home layout row names, null for any other row */
+    fun parseRow(id: String): Int? = ROW_ID.matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
+
     /**
-     * the guide's collection channels. every collection with two playable
-     * titles was hundreds of channels once the server sent the full list, so
-     * only pinned ones get a channel for now, in the server's order.
+     * the row for "collection:<id>": switched to show on home, and with at
+     * least HOME_ROW_MIN titles this profile can see. members keep the
+     * collection's own order (the server saves them that way). titled as the
+     * server titles it ("Trending movies this week" when two share a name).
      */
-    fun forGuide(cols: List<StudioCollection>): List<StudioCollection> = cols.filter { it.pinned }
+    fun collectionRow(rowId: String, cols: List<StudioCollection>, movieIds: Set<Int>, showIds: Set<Int>): CollectionHomeRow? {
+        val id = parseRow(rowId) ?: return null
+        val c = cols.firstOrNull { it.id == id } ?: return null
+        if (c.home != true) return null
+        val ids = if (c.mediaType == "movie") movieIds else showIds
+        val members = c.members.filter { it in ids }
+        if (members.size < HOME_ROW_MIN) return null
+        return CollectionHomeRow(c, c.homeTitle?.takeIf { it.isNotBlank() } ?: c.name, members)
+    }
+
+    /**
+     * the guide's collection channels: the ones switched to show in the guide,
+     * in the server's order, same as the web. an older server sends no switch,
+     * then it's the pinned ones (every collection was hundreds of channels).
+     */
+    fun forGuide(cols: List<StudioCollection>): List<StudioCollection> = cols.filter { it.guide ?: it.pinned }
 }

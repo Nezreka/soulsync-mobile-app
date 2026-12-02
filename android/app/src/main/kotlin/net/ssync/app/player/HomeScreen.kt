@@ -1335,6 +1335,23 @@ fun HomeScreen(
                         }
                     }
                 }
+                // a collection an admin put on home: its own row, titled by the server
+                CollectionShelves.parseRow(row.id) != null -> {
+                    val own = CollectionShelves.collectionRow(row.id, studioCollections, moviesById.keys, showsById.keys)
+                    if (own != null) {
+                        item(key = "row-${row.id}") {
+                            CollectionHomeRail(
+                                row = own,
+                                moviesById = moviesById,
+                                showsById = showsById,
+                                api = api,
+                                cardWidth = cardWidth,
+                                chipFor = { kind, id -> if (kind == "movie") movie4k(id) else show4k(id) },
+                                onNavigate = onNavigate,
+                            )
+                        }
+                    }
+                }
                 row.id == "collections" && studioCollections.isNotEmpty() -> {
                     // the first 30 in the server's order, see all has every one
                     val visibleCols = CollectionShelves.homeRow(studioCollections, moviesById.keys, showsById.keys)

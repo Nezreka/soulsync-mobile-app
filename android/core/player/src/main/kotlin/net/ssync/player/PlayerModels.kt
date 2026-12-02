@@ -1959,6 +1959,13 @@ data class StudioCollection(
     val members: List<Int> = emptyList(),
     /** franchise, chart, studio, network, theme, list, other or people. older servers leave it out */
     val group: String? = null,
+    /** its own row on home (an admin's switch, or the default for its kind). null on an older server */
+    val home: Boolean? = null,
+    /** a live channel in the guide. null on an older server */
+    val guide: Boolean? = null,
+    /** the home row's title: the name, with movies / shows added when two share it */
+    @SerialName("home_title")
+    val homeTitle: String? = null,
 )
 
 @Serializable

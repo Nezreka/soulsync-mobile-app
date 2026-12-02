@@ -1102,7 +1102,9 @@ internal fun buildDesktopParityChannels(
             )
         }
 
-    // 7b. SoulSync Collection Studio 24/7 Channels: pinned ones only, the full list is hundreds
+    // 7b. SoulSync Collection Studio 24/7 Channels: the ones switched to show in the guide
+    // (server order, same as the web). one switched off is just gone, a lineup entry for it
+    // matches nothing
     val guideCollections = CollectionShelves.forGuide(studioCollections)
     if (guideCollections.isNotEmpty()) {
         val moviesById = movies.associateBy { it.id }
