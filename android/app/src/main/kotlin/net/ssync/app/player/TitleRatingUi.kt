@@ -1,5 +1,8 @@
 package net.ssync.app.player
 
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +11,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import net.ssync.pairing.ui.dpadFocusable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -146,5 +151,72 @@ internal fun HeroRating(api: PlayerApiClient, t: RateTarget, modifier: Modifier 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ServerScoreBadge(api, t)
         YourRatingRow(api, t, label = label)
+    }
+}
+
+/** the Rate button's word ("Rate", "★ 4½"), or null: no button until the server says this profile rates */
+@Composable
+internal fun rateButtonLabel(api: PlayerApiClient, t: RateTarget): String? {
+    val s = rememberTitleRating(api, t) ?: return null
+    if (!s.can.rate) return null
+    return StarMath.buttonLabel(s.rating)
+}
+
+/** Rate beside Watchlist on a tv title page: opens the stars sheet, then shows yours */
+@Composable
+internal fun TvRateButton(api: PlayerApiClient, t: RateTarget, title: String, subtitle: String?, artwork: String?) {
+    val label = rateButtonLabel(api, t) ?: return
+    var open by remember { mutableStateOf(false) }
+    val rated = RatingsHub.get(t)?.rating != null
+    TvHeroButton(
+        // the icon is the star already: "4½" beside it, not "★ 4½"
+        label = label.removePrefix("★ "),
+        icon = if (rated) androidx.compose.material.icons.Icons.Default.Star else androidx.compose.material.icons.Icons.Default.StarBorder,
+        active = rated,
+        alwaysLabelled = rated,
+        onClick = { open = true },
+    )
+    if (open) RateSheet(api, t, title, subtitle, artwork) { open = false }
+}
+
+/** the phone's Rate pill, in the row with Watched */
+@Composable
+internal fun PhoneRateButton(
+    api: PlayerApiClient,
+    t: RateTarget,
+    title: String,
+    subtitle: String?,
+    artwork: String?,
+    height: androidx.compose.ui.unit.Dp = 34.dp,
+) {
+    val label = rateButtonLabel(api, t) ?: return
+    var open by remember { mutableStateOf(false) }
+    val rated = RatingsHub.get(t)?.rating != null
+    androidx.compose.material3.OutlinedButton(
+        onClick = { open = true },
+        shape = androidx.compose.foundation.shape.CircleShape,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (rated) StarGold.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.25f)),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = if (rated) StarGold.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+            contentColor = Color.White,
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.height(height).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+    ) {
+        Text(if (rated) label else "☆ Rate", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    if (open) RateSheet(api, t, title, subtitle, artwork) { open = false }
+}
+
+/** a season on the phone: its Rate pill and its score here, under the season's header */
+@Composable
+internal fun SeasonRateLine(api: PlayerApiClient, t: RateTarget, title: String) {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PhoneRateButton(api, t, title, null, null)
+        ServerScoreBadge(api, t)
     }
 }

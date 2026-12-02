@@ -34,6 +34,11 @@ data class RateTarget(val kind: String, val id: String, val meta: RateMeta? = nu
  */
 object RatingsHub {
     private val titles = mutableStateMapOf<String, TitleRating>()
+    private val failed = mutableStateMapOf<String, Boolean>()
+
+    /** false once the server showed it has no ratings routes: every rating ui stays out of the way */
+    var serverHasRatings by mutableStateOf(true)
+        private set
 
     /** bumps after any save: reviews sections and lists read again */
     var version by mutableIntStateOf(0)
@@ -50,13 +55,28 @@ object RatingsHub {
 
     fun get(t: RateTarget): TitleRating? = titles[t.key]
 
+    fun availability(t: RateTarget): net.ssync.player.RateAvailability = when {
+        titles.containsKey(t.key) -> net.ssync.player.RateAvailability.READY
+        !serverHasRatings || failed[t.key] == true -> net.ssync.player.RateAvailability.UNAVAILABLE
+        else -> net.ssync.player.RateAvailability.LOADING
+    }
+
     suspend fun load(api: PlayerApiClient, t: RateTarget, force: Boolean = false) {
         if (!force && titles.containsKey(t.key)) return
+        if (!serverHasRatings) return
         if (!loading.add(t.key)) return
         try {
-            (api.ratings.fetchRating(t.kind, t.id) as? MusicApiResult.Success)?.data?.let {
-                // a save in flight wins over a read that started before it
-                if (pending[t.key]?.isActive != true) titles[t.key] = it.copy(rating = StarMath.snap(it.rating))
+            when (val got = api.ratings.fetchRating(t.kind, t.id)) {
+                is MusicApiResult.Success -> {
+                    failed.remove(t.key)
+                    // a save in flight wins over a read that started before it
+                    if (pending[t.key]?.isActive != true) titles[t.key] = got.data.copy(rating = StarMath.snap(got.data.rating))
+                }
+                is MusicApiResult.Error -> {
+                    if (got.message == net.ssync.player.RatingsApiClient.NOT_ON_SERVER) serverHasRatings = false
+                    failed[t.key] = true
+                }
+                MusicApiResult.DeviceRevoked -> Unit
             }
         } finally {
             loading.remove(t.key)
@@ -102,6 +122,8 @@ object RatingsHub {
         pending.values.forEach { it.cancel() }
         pending.clear()
         titles.clear()
+        failed.clear()
+        serverHasRatings = true
         RatePrompts.dismiss()
         RecentReviews.forget()
         version++

@@ -50,6 +50,13 @@ object StarMath {
         return (v * 2).roundToInt().coerceIn(1, 10) / 2.0
     }
 
+    /** a button's word for your rating: 4.5 -> "★ 4½", 4 -> "★ 4", nothing yet -> "Rate" */
+    fun buttonLabel(stars: Double?): String {
+        if (stars == null || stars <= 0.0) return "Rate"
+        val whole = floor(stars).toInt()
+        return "★ ${if (whole > 0) whole.toString() else ""}${if (stars % 1.0 != 0.0) "½" else ""}"
+    }
+
     /** 4.5 -> "4.5", 4 -> "4" */
     fun text(stars: Double?): String {
         if (stars == null || stars <= 0.0) return ""
@@ -212,5 +219,29 @@ object RateLinks {
             return youtubeHref(row.itemId, row.parentId) ?: href
         }
         return row.href
+    }
+}
+
+/** where a title's stars stand: still asking, here, or the server has no ratings at all */
+enum class RateAvailability { LOADING, READY, UNAVAILABLE }
+
+/**
+ * what a star row may do and what it says under it. the row only takes keys
+ * (and only invites them) once the server answered and said this profile
+ * rates: a row that says "◀ ▶ to rate" and ignores the keys was the shield bug
+ */
+data class StarRowState(val enabled: Boolean, val hint: String) {
+    companion object {
+        fun of(availability: RateAvailability, rating: TitleRating?, isTv: Boolean): StarRowState {
+            val v = rating?.rating
+            return when {
+                availability == RateAvailability.UNAVAILABLE -> StarRowState(false, RatingsApiClient.NOT_ON_SERVER)
+                rating == null -> StarRowState(false, "Loading…")
+                !rating.can.rate -> StarRowState(false, "This profile can't rate.")
+                v != null -> StarRowState(true, "${StarMath.text(v)} stars")
+                isTv -> StarRowState(true, "◀ ▶ to rate")
+                else -> StarRowState(true, "Tap a star")
+            }
+        }
     }
 }

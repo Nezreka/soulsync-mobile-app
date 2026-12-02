@@ -439,6 +439,7 @@ internal fun TvCinemaMovieDetail(
                             active = inWatchlist,
                             onClick = onToggleWatchlist,
                         )
+                        TvRateButton(api, movieRate, movie.title, movie.year?.toString(), posterUrl)
                         TvHeroButton(
                             label = if (movieWatched) "Watched" else "Mark watched",
                             icon = if (movieWatched) Icons.Default.CheckCircle else Icons.Default.Check,
@@ -1047,6 +1048,7 @@ internal fun TvCinemaShowDetail(
                             },
                             onClick = onToggleWatchlist,
                         )
+                        TvRateButton(api, showRate, show.title, show.year?.toString(), posterUrl)
                         TvHeroButton(
                             label = if (showWatched) "Watched" else "Mark watched",
                             icon = if (showWatched) Icons.Default.CheckCircle else Icons.Default.Check,

@@ -174,6 +174,9 @@ class RatingsApiClient(
                         r.isSuccessful -> MusicApiResult.Success(parse(body))
                         r.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
                         r.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
+                        // a 404 that isn't the server's own json "Nothing here": the route itself is missing,
+                        // a server older than ratings. said once, so the app hides ratings instead of dead stars
+                        r.code == 404 && refusal(body) == null -> MusicApiResult.Error(NOT_ON_SERVER)
                         else -> MusicApiResult.Error(refusal(body) ?: "Server returned HTTP ${r.code}")
                     }
                 }
@@ -187,7 +190,10 @@ class RatingsApiClient(
         (o["message"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private companion object {
-        val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+    companion object {
+        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** the server has no ratings routes (it's older than them) */
+        const val NOT_ON_SERVER = "Ratings need a newer SoulSync on the server."
     }
 }

@@ -1,5 +1,7 @@
 package net.ssync.app.player
 
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -164,6 +166,20 @@ private fun rememberCinemaViewportSpec(): BringIntoViewSpec {
             }
         }
     }
+}
+
+/** Rate with the album's buttons: "Rate", then your stars ("★ 4½"). the music apps' stars too */
+@Composable
+private fun AlbumRatePill(api: PlayerApiClient, t: RateTarget, title: String, artist: String?, cover: String?) {
+    val label = rateButtonLabel(api, t) ?: return
+    var open by remember { mutableStateOf(false) }
+    val rated = RatingsHub.get(t)?.rating != null
+    CinemaMusicActionPill(
+        label = label.removePrefix("★ "),
+        icon = if (rated) androidx.compose.material.icons.Icons.Default.Star else androidx.compose.material.icons.Icons.Default.StarBorder,
+        onClick = { open = true },
+    )
+    if (open) RateSheet(api, t, title, artist, cover) { open = false }
 }
 
 @Composable
@@ -1426,6 +1442,7 @@ fun CinemaAlbumDetailScreen(
                                             },
                                         )
                                     }
+                                    AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                     if (artistRefId != null) {
                                         CinemaMusicActionPill(
                                             label = "Artist",
@@ -1532,6 +1549,7 @@ fun CinemaAlbumDetailScreen(
                                             coordinator.playAudio(s.first(), s.drop(1))
                                         },
                                     )
+                                    AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                 }
                                 if (unrequestedMissing.isNotEmpty()) {
                                     CinemaMusicActionPill(

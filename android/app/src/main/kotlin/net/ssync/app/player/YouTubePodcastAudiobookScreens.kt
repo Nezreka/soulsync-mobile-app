@@ -912,6 +912,7 @@ fun AudiobookDetailScreen(
             Spacer(modifier = Modifier.width(6.dp))
             Text(if (bookWatched) "Watched" else "Mark Watched", fontSize = 13.sp)
         }
+        PhoneRateButton(api, bookRate, book.title, book.author, book.coverUrl, height = 50.dp)
         // download, info and report live behind one ⋯
         MoreActionsButton(
             item = MediaContextItem(

@@ -217,4 +217,35 @@ class RatingsLogicTest {
         assertEquals("/player/youtube", RateLinks.hrefFor(bare.copy(parentId = null)))
         assertEquals("/player/movies/7", RateLinks.hrefFor(MyRating(itemType = "movie", itemId = "7", href = "/player/movies/7")))
     }
+
+    private val rates = TitleRating(can = RateCan(rate = true, review = true, words = true))
+
+    @Test
+    fun aStarRowNeverInvitesKeysItWillIgnore() {
+        // the shield bug: the server had no ratings routes, the row stayed dead and still said "◀ ▶ to rate"
+        val gone = StarRowState.of(RateAvailability.UNAVAILABLE, null, isTv = true)
+        assertFalse(gone.enabled)
+        assertFalse(gone.hint.contains("◀"))
+        val loading = StarRowState.of(RateAvailability.LOADING, null, isTv = true)
+        assertFalse(loading.enabled)
+        assertFalse(loading.hint.contains("◀"))
+        val guest = StarRowState.of(RateAvailability.READY, TitleRating(), isTv = true)
+        assertFalse(guest.enabled)
+        assertFalse(guest.hint.contains("◀"))
+    }
+
+    @Test
+    fun aRowThatRatesSaysHow() {
+        assertEquals(StarRowState(true, "◀ ▶ to rate"), StarRowState.of(RateAvailability.READY, rates, isTv = true))
+        assertEquals(StarRowState(true, "Tap a star"), StarRowState.of(RateAvailability.READY, rates, isTv = false))
+        assertEquals(StarRowState(true, "4.5 stars"), StarRowState.of(RateAvailability.READY, rates.copy(rating = 4.5), isTv = true))
+    }
+
+    @Test
+    fun theRateButtonShowsYourStars() {
+        assertEquals("Rate", StarMath.buttonLabel(null))
+        assertEquals("★ 4½", StarMath.buttonLabel(4.5))
+        assertEquals("★ 4", StarMath.buttonLabel(4.0))
+        assertEquals("★ ½", StarMath.buttonLabel(0.5))
+    }
 }

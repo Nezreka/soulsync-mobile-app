@@ -683,6 +683,8 @@ internal fun TvSeasonButtons(
             TvEpisodeRequestButton(show, season.seasonNumber, ep, api, Modifier.focusRequester(actionFocus))
         }
         // a guest watches and keeps nothing
+        // the focused episode's stars, beside Watched
+        TvRateButton(api, RateTarget("episode", ep.id.toString()), ep.title ?: "Episode ${ep.episodeNumber}", "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}", posterUrl)
         val guest = LocalIsGuest.current
         if (!guest) {
             TvHeroButton(

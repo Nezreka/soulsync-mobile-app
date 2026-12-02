@@ -1,6 +1,8 @@
 package net.ssync.app.player
 
 import android.os.Bundle
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -18,6 +20,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +49,8 @@ class RatingsSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mode = intent.getStringExtra("mode") ?: "page"
+        SLOW_MS = intent.getLongExtra("slow", 0L)
+        NO_RATINGS = intent.getBooleanExtra("old_server", false)
         val tv = intent.getBooleanExtra("tv", false)
         val http = OkHttpClient.Builder().addInterceptor(CannedRatings).build()
         val api = PlayerApiClient("http://sandbox.local", http)
@@ -59,6 +65,7 @@ class RatingsSandboxActivity : ComponentActivity() {
                             "prompt" -> Prompt(api)
                             "mine" -> YourRatingsScreen(api, onNavigate = {}, onDeviceRevoked = {})
                             "home" -> Column(Modifier.padding(top = 60.dp)) { ReviewedOnServerRow(api, onNavigate = {}) }
+                            "menu" -> Menu(api, intent.getBooleanExtra("preload", true))
                             "rate" -> RateSheet(api, RateTarget("track", "5"), "Glory Box", "Portishead · Dummy", null, onDismiss = {})
                             else -> Page(api, tv)
                         }
@@ -83,12 +90,39 @@ private fun Page(api: PlayerApiClient, tv: Boolean) {
                 Text("Heat", color = Color.White, fontSize = if (tv) 44.sp else 34.sp, fontWeight = FontWeight.ExtraBold)
                 Text("1995  ·  2h 50m  ·  Crime, Drama", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                 if (tv) TvTitleStars(api, t, imdb = 8.3, rt = 83, metacritic = 76, tmdb = 8.0)
+                // the hero's buttons as the page has them: Play, Watchlist, then Rate beside it
+                if (tv) androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvHeroButton("Play", androidx.compose.material.icons.Icons.Default.PlayArrow, primary = true, onClick = {})
+                    TvHeroButton("Watchlist", androidx.compose.material.icons.Icons.Default.BookmarkAdd, onClick = {})
+                    TvRateButton(api, t, "Heat", "1995", null)
+                }
             }
             if (!tv) PhoneDetailFacts(8.3, 83, 76, 8.0, listOf("4K · HDR10", "Dolby Atmos 7.1"), api = api, rate = t)
         }
         item {
             if (tv) TvServerReviewsItem(api, t, "Heat", list, 1) else ServerReviewsSection(api, t, "Heat")
         }
+    }
+}
+
+/** the title page's ⋯: Rate… from the real menu, with the title's numbers already loaded (as on its page) */
+@Composable
+private fun Menu(api: PlayerApiClient, preload: Boolean) {
+    val coordinator = androidx.compose.runtime.remember { PlaybackCoordinator(api, MainScope(), { null }) }
+    var ready by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // preload=false: the sheet opens before the title's numbers are here
+        if (preload) RatingsHub.load(api, RateTarget("movie", "7"))
+        ready = true
+    }
+    if (ready) {
+        MediaContextMenuSheet(
+            item = MediaContextItem(itemType = "movie", itemId = "7", title = "Heat", subtitle = "1995", isVideo = true, actionsOnly = true),
+            api = api,
+            coordinator = coordinator,
+            onNavigate = {},
+            onDismiss = {},
+        )
     }
 }
 
@@ -107,6 +141,11 @@ private fun Prompt(api: PlayerApiClient) {
 }
 
 /** the answers a server with four people on it would give */
+internal var SLOW_MS = 0L
+
+/** a server without the ratings routes (older than player-reviews): every one is a 404 */
+internal var NO_RATINGS = false
+
 private object CannedRatings : Interceptor {
     private val now = System.currentTimeMillis() / 1000
 
@@ -123,6 +162,9 @@ private object CannedRatings : Interceptor {
     fun page(): ReviewsPage = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         .decodeFromString(ReviewsPage.serializer(), body("/api/player/reviews/movie/7", "GET"))
 
+    /** the rating a PUT sent, echoed back like the server does */
+    private var sent: String? = null
+
     private fun body(path: String, method: String): String = when {
         path.startsWith("/api/player/ratings/prompt") ->
             """{"ask":true,"item_type":"movie","item_id":"7","title":"Heat","subtitle":"1995","href":"/player/movies/7"}"""
@@ -135,7 +177,7 @@ private object CannedRatings : Interceptor {
         path.startsWith("/api/player/ratings/") && method == "GET" ->
             """{"rating":null,"server":$DIST,"reviews":3,"can":$CAN}"""
         path.startsWith("/api/player/ratings/") ->
-            """{"rating":4.5,"server":$DIST}"""
+            """{"rating":${sent ?: "null"},"server":$DIST}"""
         path.startsWith("/api/player/reviews/recent") ->
             """{"reviews":[
               {"id":2,"profile":{"name":"Ada"},"item_type":"movie","item_id":"7","body":"One of the best crime films ever made.","spoiler":false,"rating":5,"created_at":${now - 5 * 3600},"title":{"title":"Heat","subtitle":"1995","href":"/player/movies/7"}},
@@ -150,7 +192,19 @@ private object CannedRatings : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
-        val text = body(req.url.encodedPath, req.method)
+        if (req.method == "PUT") {
+            val buf = okio.Buffer()
+            req.body?.writeTo(buf)
+            sent = Regex("\"rating\":([0-9.]+)").find(buf.readUtf8())?.groupValues?.get(1)?.takeIf { it != "0.0" }
+        }
+        // a real server takes a moment; the sheets must work while it answers
+        if (req.method == "GET" && req.url.encodedPath.startsWith("/api/player/ratings/")) Thread.sleep(SLOW_MS)
+        val path = req.url.encodedPath
+        if (NO_RATINGS && (path.startsWith("/api/player/ratings") || path.startsWith("/api/player/review"))) {
+            return Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                .body("<!doctype html><title>404</title>".toResponseBody("text/html".toMediaType())).build()
+        }
+        val text = body(path, req.method)
         return Response.Builder()
             .request(req)
             .protocol(Protocol.HTTP_1_1)

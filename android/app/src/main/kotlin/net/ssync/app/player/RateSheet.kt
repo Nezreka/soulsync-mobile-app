@@ -62,10 +62,23 @@ internal fun RateSheet(
         return
     }
     val state = rememberTitleRating(api, t)
-    val music = t.kind == "track" || t.kind == "album"
     val isTv = LocalIsTv.current
+    // the row takes keys only once the server said this profile rates; until then it says why
+    val row = net.ssync.player.StarRowState.of(RatingsHub.availability(t), state, isTv)
+    val music = t.kind == "track" || t.kind == "album"
     val first = remember { FocusRequester() }
-    LaunchedEffect(state != null) { if (isTv && state?.can?.rate == true) runCatching { first.requestFocus() } }
+    val starsFocused = remember { mutableStateOf(false) }
+    // the panel opens with its own first focus a beat later (AdaptiveTvSheet), and a slow
+    // shield lands the dialog late: keep asking for the stars for a moment until they hold it
+    LaunchedEffect(row.enabled) {
+        if (!isTv || !row.enabled) return@LaunchedEffect
+        repeat(12) {
+            // once they hold it, stop: never pull focus back from where you moved it
+            if (starsFocused.value) return@LaunchedEffect
+            runCatching { first.requestFocus() }
+            kotlinx.coroutines.delay(100)
+        }
+    }
     AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -76,38 +89,52 @@ internal fun RateSheet(
                 "album" -> "This album"
                 else -> null
             }, artwork)
-            val v = state?.rating
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StarPicker(
-                    value = v,
-                    onChange = { RatingsHub.rate(api, t, it) },
-                    size = 36.dp,
-                    enabled = state?.can?.rate == true,
-                    label = "Rate $title",
-                    modifier = Modifier.focusRequester(first),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        v != null -> "${StarMath.text(v)} stars"
-                        isTv -> "◀ ▶ to rate"
-                        else -> "Tap a star"
-                    },
-                    color = if (v != null) Color.White else SoulSyncColors.TextSecondary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            RateSheetStars(api, t, title, state?.rating, row, first) { starsFocused.value = it }
             val server = state?.server
             val avg = StarMath.average(server)
             if (avg.isNotEmpty()) {
                 Text("$avg on your server (${server!!.count})", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
             }
-            if (music) Text("The same stars your music apps show.", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
+            if (music && state != null) Text("The same stars your music apps show.", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
             if (state != null && (state.reviews > 0 || state.can.review)) {
                 SheetRow(if (state.reviews > 0) "Reviews · ${state.reviews}" else "Write a review") { reviews = true }
             }
         }
+    }
+}
+
+@Composable
+private fun RateSheetStars(
+    api: PlayerApiClient,
+    t: RateTarget,
+    title: String,
+    v: Double?,
+    row: net.ssync.player.StarRowState,
+    first: FocusRequester,
+    onFocus: (Boolean) -> Unit,
+) {
+    // no ratings on this server: say so, no dead stars
+    if (RatingsHub.availability(t) == net.ssync.player.RateAvailability.UNAVAILABLE) {
+        Text(row.hint, color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        StarPicker(
+            value = v,
+            onChange = { RatingsHub.rate(api, t, it) },
+            size = 36.dp,
+            enabled = row.enabled,
+            label = "Rate $title",
+            modifier = Modifier.focusRequester(first),
+            onFocus = onFocus,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            row.hint,
+            color = if (v != null) Color.White else SoulSyncColors.TextSecondary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 

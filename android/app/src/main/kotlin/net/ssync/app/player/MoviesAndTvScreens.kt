@@ -415,6 +415,7 @@ fun MovieDetailScreen(
                         )
                     }
                 }
+                item { PhoneRateButton(api, RateTarget("movie", movie.id.toString()), movie.title, movie.year?.toString(), "/api/video/poster/movie/${movie.id}") }
                 item {
                     // download, info and report live behind one ⋯
                     MoreActionsButton(
@@ -1697,6 +1698,7 @@ fun ShowDetailScreen(
                         )
                     }
                 }
+                item { PhoneRateButton(api, RateTarget("show", show.id.toString()), show.title, show.year?.toString(), "/api/video/poster/show/${show.id}") }
                 item {
                     // download, info and report live behind one ⋯
                     MoreActionsButton(
@@ -1802,11 +1804,7 @@ fun ShowDetailScreen(
             // a season has its own stars and its own score here
             if (activeSeason.id > 0) {
                 item(key = "season-rating-${activeSeason.id}") {
-                    HeroRating(
-                        api, RateTarget("season", activeSeason.id.toString()),
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        label = "Season rating",
-                    )
+                    SeasonRateLine(api, RateTarget("season", activeSeason.id.toString()), "${show.title} · ${activeSeason.title ?: "Season ${activeSeason.seasonNumber}"}")
                 }
             }
 
@@ -3059,6 +3057,7 @@ fun EpisodeDetailScreen(
                         modifier = Modifier.dpadFocusable(),
                     )
                 }
+                item { PhoneRateButton(api, RateTarget("episode", ep.id.toString()), ep.title ?: "Episode ${ep.episodeNumber}", show.title, null) }
                 item {
                     // download, info and report live behind one ⋯
                     MoreActionsButton(

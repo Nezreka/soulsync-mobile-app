@@ -236,4 +236,14 @@ class RatingsApiClientTest {
         val row = (api.fetchMine() as MusicApiResult.Success).data.ratings.single()
         assertEquals("UC1", row.parentId)
     }
+
+    @Test
+    fun aServerWithoutRatingsSaysSoNotAPlain404() = runTest {
+        // an older server: the route itself is missing, flask answers its own html 404
+        server.enqueue(MockResponse().setResponseCode(404).setBody("<!doctype html><title>404 Not Found</title>"))
+        assertEquals(RatingsApiClient.NOT_ON_SERVER, (api.fetchRating("movie", "7") as MusicApiResult.Error).message)
+        // a title this profile can't see is the server's own json 404: that's not "no ratings here"
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"success":false,"error":"not_found","message":"Nothing here."}"""))
+        assertEquals("Nothing here.", (api.fetchRating("movie", "8") as MusicApiResult.Error).message)
+    }
 }
