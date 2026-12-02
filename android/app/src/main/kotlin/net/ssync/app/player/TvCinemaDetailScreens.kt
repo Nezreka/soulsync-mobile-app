@@ -259,6 +259,7 @@ internal fun TvCinemaMovieDetail(
 
     val listState = rememberLazyListState()
     val movieRate = remember(movie.id) { RateTarget("movie", movie.id.toString()) }
+    JumpToReviews(listState)
     val backdropAlpha = rememberBackdropAlpha(listState)
 
     Box(
@@ -839,6 +840,7 @@ internal fun TvCinemaShowDetail(
 
     val listState = rememberLazyListState()
     val showRate = remember(show.id) { RateTarget("show", show.id.toString()) }
+    JumpToReviews(listState)
     val backdropAlpha = rememberBackdropAlpha(listState)
     // a view change starts at the top; back on the show, focus returns to play
     var lastTab by remember(show.id) { mutableStateOf(seasonTab) }

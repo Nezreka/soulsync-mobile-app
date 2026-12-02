@@ -130,7 +130,7 @@ fun YourRatingsScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) -> U
                 }
             }
             else -> items(rows, key = { "${it.itemType}:${it.itemId}" }) { row ->
-                MyRatingRow(api, row, gutter) { TitleLinks.open(row.href, onNavigate) }
+                MyRatingRow(api, row, gutter) { TitleLinks.open(net.ssync.player.RateLinks.hrefFor(row), onNavigate) }
             }
         }
     }
@@ -157,7 +157,7 @@ private fun MyRatingRow(api: PlayerApiClient, row: MyRating, gutter: androidx.co
             .padding(horizontal = gutter - 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .dpadFocusable(RoundedCornerShape(14.dp))
-            .clickable(enabled = row.href != null, onClick = onOpen)
+            .clickable(enabled = net.ssync.player.RateLinks.hrefFor(row) != null, onClick = onOpen)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

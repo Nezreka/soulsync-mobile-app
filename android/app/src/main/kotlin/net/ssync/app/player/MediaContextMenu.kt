@@ -615,7 +615,7 @@ fun MediaContextMenuSheet(
             api = api,
             t = RateTarget(
                 item.itemType, item.itemId,
-                net.ssync.player.RateMeta(title = item.title, subtitle = item.subtitle.ifBlank { null }, artwork = shareArtwork(api, item.artworkUrl)),
+                net.ssync.player.RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, shareArtwork(api, item.artworkUrl), item.parentId),
             ),
             title = item.title,
             subtitle = item.subtitle.ifBlank { null },

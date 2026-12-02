@@ -56,4 +56,13 @@ class RatingsLinksTest {
         assertEquals(true, ReviewJump.take(12))
         assertEquals(false, ReviewJump.take(12))
     }
+
+    @Test
+    fun aYoutubeLinkOpensTheChannelOnThatVideo() {
+        assertEquals(
+            PlayerDestination.YouTubeChannel("UC1", "Channel", focusVideoId = "abc"),
+            NotificationRoutes.destinationFor("/player/youtube/UC1?video=abc&review=3"),
+        )
+        assertEquals(PlayerDestination.YouTubeChannel("UC1", "Channel"), NotificationRoutes.destinationFor("/player/youtube/UC1?video="))
+    }
 }

@@ -113,7 +113,10 @@ internal fun ServerReviewsSection(
     val version = RatingsHub.version
     val anchor = remember { FocusRequester() }
     LaunchedEffect(Unit) { SocialHub.ensure(api) }
-    LaunchedEffect(t.key, sort, version) {
+    // a review link for one this page hasn't got yet (a new one, the page already open): read again
+    val jump = ReviewJump.reviewId
+    val missing = jump != null && page?.let { p -> p.mine?.id != jump && p.reviews.none { it.id == jump } } == true
+    LaunchedEffect(t.key, sort, version, missing) {
         (api.ratings.fetchReviews(t.kind, t.id, sort) as? MusicApiResult.Success)?.data?.let { page = it }
     }
     val p = page ?: return

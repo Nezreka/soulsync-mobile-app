@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.player.MusicApiResult
@@ -160,5 +161,30 @@ object TitleLinks {
     fun open(link: String?, onNavigate: (PlayerDestination) -> Unit) {
         note(link)
         NotificationRoutes.destinationFor(link)?.let(onNavigate)
+    }
+}
+
+/**
+ * a page's reviews sit far down a lazy list and aren't composed until they're
+ * near, so a review link scrolls the list to the section first; the card
+ * then takes the jump and lights itself
+ */
+@androidx.compose.runtime.Composable
+internal fun JumpToReviews(listState: androidx.compose.foundation.lazy.LazyListState) {
+    val want = ReviewJump.reviewId
+    androidx.compose.runtime.LaunchedEffect(want) {
+        if (want == null) return@LaunchedEffect
+        delay(350)
+        repeat(40) {
+            if (ReviewJump.reviewId != want) return@LaunchedEffect
+            val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.contains("server-reviews") == true }
+            if (hit != null) {
+                listState.animateScrollToItem(hit.index)
+                return@LaunchedEffect
+            }
+            if (!listState.canScrollForward) return@LaunchedEffect
+            listState.scrollBy(listState.layoutInfo.viewportSize.height * 0.9f)
+            delay(30)
+        }
     }
 }

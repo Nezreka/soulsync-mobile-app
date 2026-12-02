@@ -276,7 +276,10 @@ fun MovieDetailScreen(
             onDismiss = { showVersions = false },
         )
     }
+    val movieListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    JumpToReviews(movieListState)
     LazyColumn(
+        state = movieListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
@@ -1588,6 +1591,7 @@ fun ShowDetailScreen(
     var openReview by remember(show.id) { mutableStateOf<net.ssync.player.TitleReview?>(null) }
     openReview?.let { ReviewSheet(it) { openReview = null } }
     val showReviews = remember(extras) { extras?.reviews.orEmpty().ifEmpty { listOfNotNull(extras?.review) } }
+    JumpToReviews(showListState)
     LazyColumn(
         state = showListState,
         modifier = Modifier.fillMaxSize(),
@@ -2953,6 +2957,7 @@ fun EpisodeDetailScreen(
             }
         }
     }
+    JumpToReviews(epListState)
     LazyColumn(
         state = epListState,
         modifier = Modifier.fillMaxSize(),

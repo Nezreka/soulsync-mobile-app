@@ -1256,6 +1256,7 @@ fun CinemaAlbumDetailScreen(
 
     val albumListState = rememberLazyListState()
     val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
+    JumpToReviews(albumListState)
     LaunchedEffect(al.tracks, highlightTrackId) {
         if (highlightTrackId != null) {
             val idx = al.tracks.indexOfFirst { it.id == highlightTrackId }

@@ -193,4 +193,28 @@ class RatingsLogicTest {
         // a song with no album
         assertNull(AlbumListen.finished(setOf("x"), s("x", null), listOf(s("x", null))))
     }
+
+    @Test
+    fun aYoutubeRatingOpensItsChannelOnThatVideo() {
+        assertEquals("/player/youtube/UC1?video=abc", RateLinks.youtubeHref("abc", "UC1"))
+        assertNull(RateLinks.youtubeHref("abc", null))
+        assertNull(RateLinks.youtubeHref("abc", ""))
+        val m = RateLinks.meta("youtube", "abc", "Live", "KEXP", null, "UC1")
+        assertEquals("/player/youtube/UC1?video=abc", m.href)
+        assertEquals("UC1", m.parentId)
+        // other kinds send no page: the server names those itself
+        val movie = RateLinks.meta("movie", "7", "Heat", null, null, "x")
+        assertNull(movie.href)
+        assertNull(movie.parentId)
+    }
+
+    @Test
+    fun yourRatingsBuildsAYoutubeRowsLinkFromItsChannel() {
+        val bare = MyRating(itemType = "youtube", itemId = "abc", href = "/player/youtube", parentId = "UC1")
+        assertEquals("/player/youtube/UC1?video=abc", RateLinks.hrefFor(bare))
+        val linked = MyRating(itemType = "youtube", itemId = "abc", href = "/player/youtube/UC9?video=abc", parentId = "UC1")
+        assertEquals("/player/youtube/UC9?video=abc", RateLinks.hrefFor(linked))
+        assertEquals("/player/youtube", RateLinks.hrefFor(bare.copy(parentId = null)))
+        assertEquals("/player/movies/7", RateLinks.hrefFor(MyRating(itemType = "movie", itemId = "7", href = "/player/movies/7")))
+    }
 }

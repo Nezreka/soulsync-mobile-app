@@ -29,8 +29,11 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,7 +99,8 @@ internal fun ReviewCard(
     val seen = remember { BringIntoViewRequester() }
     // a notification's ?review=<id>: this one, brought into view and lit for a moment
     var lit by remember { mutableStateOf(false) }
-    LaunchedEffect(review.id) {
+    // keyed on the jump too: a link to the page you're already on still lights it
+    LaunchedEffect(review.id, ReviewJump.reviewId) {
         if (ReviewJump.take(review.id)) {
             lit = true
             delay(250)
@@ -143,7 +147,6 @@ internal fun ReviewCard(
                 onReact = { emoji -> scope.launch { react(api, rv, emoji)?.let { rv = it } } },
                 onOpenTray = { tray = !tray },
                 onReply = { replying = !replying },
-                onDelete = { confirm = true },
             )
             AnimatedVisibility(tray, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 ReactionTray(
@@ -179,6 +182,8 @@ internal fun ReviewCard(
                 )
             }
         }
+        // the rare ones (delete, an admin's take down) wait behind a ⋯ in the corner, so the card stays quiet
+        if (powers.remove(rv)) ReviewMoreMenu(if (rv.mine) "Delete review" else "Take down", danger = !rv.mine) { confirm = true }
     }
     if (confirm) {
         ConfirmSheet(
@@ -356,13 +361,11 @@ private fun ReviewActions(
     onReact: (String) -> Unit,
     onOpenTray: () -> Unit,
     onReply: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     val canHelp = powers.helpful(rv, social)
     val canReact = powers.react(rv, social)
     val canReply = powers.reply(rv, social)
-    val canRemove = powers.remove(rv)
-    val anything = canHelp || canReact || canReply || canRemove || rv.helpful > 0 || rv.reactions.isNotEmpty()
+    val anything = canHelp || canReact || canReply || rv.helpful > 0 || rv.reactions.isNotEmpty()
     if (!anything) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -385,15 +388,7 @@ private fun ReviewActions(
         }
         if (canReact) ReviewSmallAction(Icons.Outlined.AddReaction, null, reactFocus, onOpenTray)
         if (canReply) ReviewSmallAction(Icons.AutoMirrored.Filled.Reply, "Reply", replyFocus, onReply)
-        if (canRemove) {
-            ReviewSmallAction(
-                Icons.Outlined.DeleteOutline,
-                if (rv.mine) "Delete" else "Take down",
-                null,
-                onDelete,
-                tint = if (rv.mine) SoulSyncColors.TextSecondary else Color(0xFFFDA4AF),
-            )
-        }
+
     }
 }
 
@@ -421,6 +416,7 @@ private fun ReviewSmallAction(
     focus: FocusRequester?,
     onClick: () -> Unit,
     tint: Color = SoulSyncColors.TextSecondary,
+    description: String? = null,
 ) {
     Row(
         Modifier
@@ -431,7 +427,7 @@ private fun ReviewSmallAction(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = label ?: "React", tint = tint, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = label ?: description ?: "React", tint = tint, modifier = Modifier.size(17.dp))
         if (label != null) {
             Spacer(Modifier.width(4.dp))
             Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -506,6 +502,31 @@ private fun ReplyBox(to: String, onCancel: () -> Unit, onSend: (String) -> Unit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetButton("Cancel", primary = false, onClick = onCancel)
             SheetButton("Reply", primary = true, enabled = text.isNotBlank(), onClick = { onSend(text.trim()) })
+        }
+    }
+}
+
+@Composable
+private fun ReviewMoreMenu(label: String, danger: Boolean, onPick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ReviewSmallAction(Icons.Default.MoreHoriz, null, null, { open = true }, description = "More")
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = Color(0xFF1A1C26),
+        ) {
+            DropdownMenuItem(
+                text = { Text(label, color = if (danger) Color(0xFFFDA4AF) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = if (danger) Color(0xFFFDA4AF) else SoulSyncColors.TextSoft, modifier = Modifier.size(18.dp))
+                },
+                onClick = {
+                    open = false
+                    onPick()
+                },
+                modifier = Modifier.dpadFocusable(RoundedCornerShape(8.dp)),
+            )
         }
     }
 }

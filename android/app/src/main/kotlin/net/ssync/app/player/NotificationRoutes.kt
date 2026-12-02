@@ -61,7 +61,7 @@ object NotificationRoutes {
                 } ?: PlayerDestination.Music
                 else -> PlayerDestination.Music
             }
-            "youtube" -> second?.let { PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel") }
+            "youtube" -> second?.let { PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel", focusVideoId = query["video"]?.takeIf { v -> v.isNotBlank() }) }
                 ?: PlayerDestination.YouTube
             "podcasts" -> PlayerDestination.Podcasts
             "audiobooks" -> PlayerDestination.Audiobooks

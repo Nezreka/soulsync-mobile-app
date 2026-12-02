@@ -180,3 +180,37 @@ object AlbumListen {
         return if (got >= ceil(songs.size * 0.7).toInt()) album else null
     }
 }
+
+/** where a rated title opens, for the ones the app can't name from the id alone */
+object RateLinks {
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    /** a youtube video has no page of its own: its channel, on that video. no channel, no link */
+    fun youtubeHref(videoId: String, channelId: String?): String? {
+        if (videoId.isBlank() || channelId.isNullOrBlank()) return null
+        return "/player/youtube/${enc(channelId)}?video=${enc(videoId)}"
+    }
+
+    /** what the app sends when it rates something: a youtube video carries its channel and page */
+    fun meta(kind: String, id: String, title: String?, subtitle: String?, artwork: String?, parentId: String?): RateMeta {
+        val yt = kind == "youtube"
+        return RateMeta(
+            title = title?.takeIf { it.isNotBlank() },
+            subtitle = subtitle?.takeIf { it.isNotBlank() },
+            artwork = artwork?.takeIf { it.isNotBlank() },
+            href = if (yt) youtubeHref(id, parentId) else null,
+            parentId = if (yt) parentId?.takeIf { it.isNotBlank() } else null,
+        )
+    }
+
+    /** a Your ratings row's page: the server's link, else a youtube row's channel on that video */
+    fun hrefFor(row: MyRating): String? {
+        if (row.itemType == "youtube") {
+            val href = row.href
+            // an old bare /player/youtube goes nowhere useful: build it from the channel
+            if (href != null && href.startsWith("/player/youtube/")) return href
+            return youtubeHref(row.itemId, row.parentId) ?: href
+        }
+        return row.href
+    }
+}

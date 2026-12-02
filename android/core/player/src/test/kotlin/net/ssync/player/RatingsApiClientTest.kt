@@ -220,4 +220,20 @@ class RatingsApiClientTest {
         assertEquals("""{"rate_prompt":false}""", req.body.readUtf8())
         assertFalse(prefs.ratePrompt)
     }
+
+    @Test
+    fun aYoutubeRatingSendsItsChannel() = runTest {
+        ok("""{"success":true,"rating":4,"server":{"average":4,"count":1,"distribution":{"4":1}}}""")
+        api.setRating("youtube", "abc", 4.0, RateLinks.meta("youtube", "abc", "Live", null, null, "UC1"))
+        val meta = sentJson()["meta"]!!.jsonObject
+        assertEquals("UC1", meta["parent_id"]!!.jsonPrimitive.content)
+        assertEquals("/player/youtube/UC1?video=abc", meta["href"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun yourRatingsReadAYoutubeRowsChannel() = runTest {
+        ok("""{"success":true,"total":1,"counts":{"youtube":1},"ratings":[{"item_type":"youtube","item_id":"abc","rating":4,"rated_at":1,"title":"Live","href":"/player/youtube","parent_id":"UC1"}]}""")
+        val row = (api.fetchMine() as MusicApiResult.Success).data.ratings.single()
+        assertEquals("UC1", row.parentId)
+    }
 }

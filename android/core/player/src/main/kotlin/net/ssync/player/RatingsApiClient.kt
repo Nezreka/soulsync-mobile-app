@@ -160,6 +160,7 @@ class RatingsApiClient(
         m.subtitle?.takeIf { it.isNotBlank() }?.let { put("subtitle", JsonPrimitive(it)) }
         m.artwork?.takeIf { it.isNotBlank() }?.let { put("artwork", JsonPrimitive(it)) }
         m.href?.takeIf { it.isNotBlank() }?.let { put("href", JsonPrimitive(it)) }
+        m.parentId?.takeIf { it.isNotBlank() }?.let { put("parent_id", JsonPrimitive(it)) }
     }
 
     private fun JsonObject.toBody() = toString().toRequestBody(JSON_TYPE)

@@ -53,6 +53,8 @@ data class RateMeta(
     val subtitle: String? = null,
     val artwork: String? = null,
     val href: String? = null,
+    /** a youtube video's channel: its page is the channel, on that video */
+    @SerialName("parent_id") val parentId: String? = null,
 )
 
 @Serializable
@@ -137,6 +139,8 @@ data class MyRating(
     val artwork: String? = null,
     val href: String? = null,
     val review: MyReviewBrief? = null,
+    /** a youtube row's channel (the server fills it from what it knows) */
+    @SerialName("parent_id") val parentId: String? = null,
 )
 
 @Serializable

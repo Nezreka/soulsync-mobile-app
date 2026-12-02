@@ -64,6 +64,7 @@ import net.ssync.player.AlbumListen
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PROMPT_KINDS
+import net.ssync.player.RateLinks
 import net.ssync.player.RateMeta
 import net.ssync.player.RatePromptAnswer
 import net.ssync.player.StarMath
@@ -91,7 +92,7 @@ object RatePrompts {
     fun finished(api: PlayerApiClient, item: ActivePlayable) {
         if (item.itemType !in PROMPT_KINDS || item.itemType == "album") return
         if (item.isLiveGuide) return
-        ask(api, item.itemType, item.itemId, RateMeta(title = item.title, subtitle = item.subtitle.ifBlank { null }))
+        ask(api, item.itemType, item.itemId, RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, null, item.parentId))
     }
 
     /** a song played to its end: its album may just have been listened through */
