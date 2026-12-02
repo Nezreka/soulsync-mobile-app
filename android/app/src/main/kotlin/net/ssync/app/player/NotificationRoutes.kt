@@ -60,7 +60,10 @@ object NotificationRoutes {
                 } ?: PlayerDestination.Music
                 else -> PlayerDestination.Music
             }
-            "youtube" -> second?.let { PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel") }
+            // ?video= lands on the channel with that video picked, like an episode on its show
+            "youtube" -> second?.let {
+                PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel", query["video"]?.takeIf { v -> v.isNotBlank() })
+            }
                 ?: PlayerDestination.YouTube
             "podcasts" -> PlayerDestination.Podcasts
             "audiobooks" -> PlayerDestination.Audiobooks

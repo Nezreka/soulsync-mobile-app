@@ -60,6 +60,7 @@ class NotificationRoutesTest {
     fun youtubeAndSearch() {
         assertEquals(PlayerDestination.YouTubeChannel("UC123", "Channel"), dest("/player/youtube/UC123"))
         assertEquals(PlayerDestination.YouTube, dest("/player/youtube"))
+        assertEquals(PlayerDestination.YouTubeChannel("UC123", "Channel", "vid1"), dest("/player/youtube/UC123?video=vid1"))
         assertEquals(PlayerDestination.SearchQuery("blade runner"), dest("/player/search?q=blade+runner"))
         assertEquals(PlayerDestination.Search, dest("/player/search"))
     }
