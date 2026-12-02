@@ -432,16 +432,7 @@ class PlaybackCoordinator(
     }
 
     private fun buildProgressMeta(item: ActivePlayable): net.ssync.player.ProgressMeta {
-        val href = when (item.itemType) {
-            "movie" -> "/player/movies/${item.itemId}"
-            "show" -> "/player/tv/${item.itemId}"
-            "episode" -> item.parentId?.let { "/player/tv/$it" } ?: "/player/tv"
-            "youtube" -> "/player/youtube"
-            "home" -> "/player/home-videos"
-            "audiobook" -> "/player/audiobooks/${item.itemId}"
-            "podcast", "podcast_episode" -> "/player/podcasts"
-            else -> "/player/music"
-        }
+        val href = PlayerLinks.progressHref(item.itemType, item.itemId, item.parentId)
         val relArt = toRelativeArtwork(item.artworkUrl)
         return net.ssync.player.ProgressMeta(
             title = item.title.takeIf { it.isNotBlank() },
@@ -449,6 +440,7 @@ class PlaybackCoordinator(
             artwork = relArt,
             backdrop = relArt,
             href = href,
+            parentId = PlayerLinks.progressParentId(item.itemType, item.parentId),
         )
     }
 
