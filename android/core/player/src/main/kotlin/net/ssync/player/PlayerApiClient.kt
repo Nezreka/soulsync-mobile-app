@@ -954,6 +954,8 @@ class PlayerApiClient(
         category: String = "playback",
         note: String = "",
         positionSec: Int = 0,
+        // which copy (a file id); null lets the server take the main one
+        part: String? = null,
     ): MusicApiResult<PlayerIssue?> = withContext(Dispatchers.IO) {
         val payload = PlayerIssueCreateRequest(
             itemType = itemType,
@@ -963,6 +965,7 @@ class PlayerApiClient(
             category = category,
             note = note,
             positionSec = positionSec,
+            part = part,
         )
         val req = Request.Builder()
             .url("$base/api/player/issues")

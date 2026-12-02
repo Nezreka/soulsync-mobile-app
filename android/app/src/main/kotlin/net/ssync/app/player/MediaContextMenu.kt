@@ -82,6 +82,8 @@ data class MediaContextItem(
     val onRequest: (() -> Unit)? = null,
     // a page's own report flow; null uses the plain report dialog where the type has one
     val onReport: (() -> Unit)? = null,
+    // a title page's report: playback's sheet, about this title (and the copy it asks for)
+    val report: ReportIssueTarget? = null,
     // the ⋯ on a detail page: play, queue and watchlist already sit in the hero
     val actionsOnly: Boolean = false,
     val groupTitle: String = "",
@@ -185,7 +187,7 @@ fun MediaContextMenuSheet(
     }
     // a guest plays and opens things, and keeps or asks for nothing
     val guest = LocalIsGuest.current
-    val canReport = !guest && (item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
+    val canReport = !guest && (item.report != null || item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
 
     val kindLabel = when (item.itemType) {
         "movie" -> "Movie"
@@ -538,7 +540,7 @@ fun MediaContextMenuSheet(
                     label = "Report issue",
                     onClick = {
                         val own = item.onReport
-                        if (own != null) {
+                        if (item.report == null && own != null) {
                             onDismiss()
                             own()
                         } else {
@@ -631,12 +633,14 @@ fun MediaContextMenuSheet(
     }
 
     if (reportOpen) {
+        val about = item.report
         ReportIssueDialog(
             api = api,
-            itemType = item.itemType,
-            itemId = item.itemId,
-            title = item.title,
-            subtitle = item.subtitle,
+            itemType = about?.itemType ?: item.itemType,
+            itemId = about?.itemId ?: item.itemId,
+            title = about?.title ?: item.title,
+            subtitle = about?.subtitle ?: item.subtitle,
+            askCopy = about?.askCopy ?: false,
             onDismiss = {
                 reportOpen = false
                 onDismiss()

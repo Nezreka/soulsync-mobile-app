@@ -1506,6 +1506,7 @@ internal data class PlayerIssueCreateRequest(
     val note: String = "",
     @SerialName("position_sec")
     val positionSec: Int = 0,
+    val part: String? = null,
 )
 
 @Serializable

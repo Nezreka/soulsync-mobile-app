@@ -92,4 +92,17 @@ class PlayerApiClientTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"start":60.0,"seek":59.0}"""))
         assertEquals(null, client.transcodeStart("movie", "7", 61.0))
     }
+
+    @Test
+    fun aReportFromATitlePageSaysWhichCopy() = runTest {
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"success":true,"issue":{"id":3,"item_type":"movie","item_id":"5","title":"Heat"}}"""))
+        val res = client.reportIssue(itemType = "movie", itemId = "5", title = "Heat", subtitle = "1995", category = "quality", part = "9")
+        assertTrue(res is MusicApiResult.Success)
+        val sent = server.takeRequest()
+        assertEquals("/api/player/issues", sent.path)
+        val body = sent.body.readUtf8()
+        assertTrue(body, body.contains("\"item_id\":\"5\""))
+        assertTrue(body, body.contains("\"title\":\"Heat\""))
+        assertTrue(body, body.contains("\"part\":\"9\""))
+    }
 }
