@@ -32,6 +32,7 @@ object NotificationRoutes {
             "notifications" -> PlayerDestination.Notifications
             "shares" -> id2?.let { PlayerDestination.ShareDetail(it) } ?: PlayerDestination.Home
             "watchlist" -> PlayerDestination.Watchlist
+            "ratings" -> PlayerDestination.YourRatings
             "watching", "party", "watch-party" -> PlayerDestination.WatchingNow
             "search" -> query["q"]?.takeIf { it.isNotBlank() }?.let { PlayerDestination.SearchQuery(it) }
                 ?: PlayerDestination.Search

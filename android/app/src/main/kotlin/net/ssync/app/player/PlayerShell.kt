@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Cast
@@ -404,6 +405,8 @@ fun PlayerShell(
             return@LaunchedEffect
         }
         if (NotificationRoutes.opensNotificationSettings(tap.link)) NotificationsSettingsJump.request()
+        ReviewJump.request(ReviewJump.idIn(tap.link))
+        TitleLinks.note(tap.link)
         navigateTo(NotificationRoutes.destinationFor(tap.link) ?: PlayerDestination.Notifications)
         if (tap.ids.isNotEmpty()) {
             NotificationCenter.onRead(context, tap.ids)
@@ -573,6 +576,7 @@ fun PlayerShell(
                 forgetGuideForProfileSwitch()
                 SocialHub.forget()
                 ShareInbox.forget()
+                RatingsHub.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1
                 navigateTo(PlayerDestination.Home, clearToRoot = true)
@@ -651,6 +655,7 @@ fun PlayerShell(
                     current is PlayerDestination.Audiobooks ||
                     current is PlayerDestination.Watchlist ||
                     current is PlayerDestination.WatchingNow ||
+                    current is PlayerDestination.YourRatings ||
                     current is PlayerDestination.Settings ||
                     current is PlayerDestination.Downloads ||
                     current is PlayerDestination.AdminUsers
@@ -1147,6 +1152,9 @@ fun PlayerShell(
                     }
                 }
             }
+
+            // "rate it?" after something finished: it keeps out while the player is up
+            RatePromptHost(api = api, coordinator = coordinator, onNavigate = { navigateTo(it) })
 
             // an admin stopped this stream, or sent a message, from Server
             // Activity: the answer to the last heartbeat carried it
@@ -2084,6 +2092,7 @@ private fun PlayerSidebar(
     val isGuideSel = current is PlayerDestination.Guide
     val isCalendarSel = current is PlayerDestination.Calendar
     val isWatchlistSel = current is PlayerDestination.Watchlist
+    val isYourRatingsSel = current is PlayerDestination.YourRatings
     val isWatchingNowSel = current is PlayerDestination.WatchingNow
     val isMoviesSel = current is PlayerDestination.Movies ||
         current is PlayerDestination.MovieDetail ||
@@ -2266,6 +2275,7 @@ private fun PlayerSidebar(
             if ("/player/guide" !in leftOut) SidebarItem(Icons.Default.LiveTv, "Live Guide", isGuideSel, collapsed, itemModifier = activeMod(isGuideSel)) { onNavigate(PlayerDestination.Guide) }
             if ("/player/calendar" !in leftOut) SidebarItem(Icons.Default.CalendarMonth, "Calendar", isCalendarSel, collapsed, itemModifier = activeMod(isCalendarSel)) { onNavigate(PlayerDestination.Calendar) }
             if ("/player/watchlist" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
+            if ("/player/ratings" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.StarBorder, "Your ratings", isYourRatingsSel, collapsed, itemModifier = activeMod(isYourRatingsSel)) { onNavigate(PlayerDestination.YourRatings) }
             if ("/player/watching" !in leftOut) SidebarItem(
                 icon = Icons.Default.Group,
                 label = "Watching now",
@@ -2626,6 +2636,7 @@ private fun PlayerContent(
         PlayerDestination.Audiobooks -> AudiobooksScreen(api, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.AudiobookDetail -> AudiobookDetailScreen(current.book, api, coordinator)
         PlayerDestination.Watchlist -> WatchlistScreen(api, onNavigate, onDeviceRevoked)
+        PlayerDestination.YourRatings -> YourRatingsScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.WatchingNow -> WatchingNowScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.StartWatchParty -> WatchingNowScreen(
             api = api,

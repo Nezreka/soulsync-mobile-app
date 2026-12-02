@@ -1386,6 +1386,10 @@ internal fun TvSpotlightHome(
                             }
                         }
                     }
+                    // what people here said lately; no row when nobody reviewed anything
+                    item(key = "reviewed-on-server") {
+                        ReviewedOnServerRow(api = api, onNavigate = onNavigate, startPadding = 76.dp)
+                    }
                 }
             }
         }

@@ -61,6 +61,8 @@ sealed interface PlayerDestination {
     data object Audiobooks : PlayerDestination
     data class AudiobookDetail(val book: OwnedBook) : PlayerDestination
     data object Watchlist : PlayerDestination
+    /** everything this profile rated, newest first or by stars */
+    data object YourRatings : PlayerDestination
     data object WatchingNow : PlayerDestination
     data class StartWatchParty(
         val itemType: String,

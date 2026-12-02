@@ -340,6 +340,8 @@ fun MovieDetailScreen(
                 metacritic = movie.metacritic,
                 tmdb = movie.rating,
                 chips = remember(movie.files, movie.subtitleLangs) { DetailPresentation.mediaChips(movie.files, movie.subtitleLangs) },
+                api = api,
+                rate = RateTarget("movie", movie.id.toString()),
             )
         }
         item {
@@ -504,6 +506,9 @@ fun MovieDetailScreen(
                     }
                 }
             }
+        }
+        item(key = "server-reviews") {
+            ServerReviewsSection(api, RateTarget("movie", movie.id.toString()), movie.title)
         }
         item {
             NotesSection(
@@ -1715,7 +1720,10 @@ fun ShowDetailScreen(
         }
 
         item(key = "facts") {
-            PhoneDetailFacts(imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating, chips = emptyList())
+            PhoneDetailFacts(
+                imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating, chips = emptyList(),
+                api = api, rate = RateTarget("show", show.id.toString()),
+            )
         }
 
         // 2. Genre pills + Expandable Tagline / Overview
@@ -1786,6 +1794,16 @@ fun ShowDetailScreen(
                     ownedOnly = ownedOnly,
                     onToggleOwnedOnly = { ownedOnly = !ownedOnly },
                 )
+            }
+            // a season has its own stars and its own score here
+            if (activeSeason.id > 0) {
+                item(key = "season-rating-${activeSeason.id}") {
+                    HeroRating(
+                        api, RateTarget("season", activeSeason.id.toString()),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        label = "Season rating",
+                    )
+                }
             }
 
             // the selected season in one go (or send it to a phone from a tv)
@@ -1952,6 +1970,10 @@ fun ShowDetailScreen(
                     }
                 }
             }
+        }
+
+        item(key = "server-reviews") {
+            ServerReviewsSection(api, RateTarget("show", show.id.toString()), show.title)
         }
 
         // 8. Personal Notes
@@ -2960,6 +2982,9 @@ fun EpisodeDetailScreen(
                 )
             }
         }
+        item(key = "ep-rating-${ep.id}") {
+            HeroRating(api, RateTarget("episode", ep.id.toString()), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
 
         // Quick episode navigation strip: Prev / Next / Show Page
         item {
@@ -3061,6 +3086,9 @@ fun EpisodeDetailScreen(
             }
         }
 
+        item(key = "server-reviews-${ep.id}") {
+            ServerReviewsSection(api, RateTarget("episode", ep.id.toString()), ep.title ?: "this episode")
+        }
         item {
             NotesSection(
                 api = api,

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
@@ -1751,6 +1752,11 @@ fun HomeScreen(
             }
         }
 
+        // what people here said lately; no row when nobody reviewed anything
+        item(key = "row-reviewed") {
+            ReviewedOnServerRow(api = api, onNavigate = onNavigate, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+        }
+
         // Customize Home footer action
         item(key = "customize-home") {
             Box(
@@ -1828,6 +1834,7 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
             QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music),
             QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide),
             if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist),
+            if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings),
             QuickChip("Watching Now", Icons.Default.Group, PlayerDestination.WatchingNow),
             QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube),
             QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts),

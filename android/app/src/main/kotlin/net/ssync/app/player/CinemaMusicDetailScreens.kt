@@ -1255,6 +1255,7 @@ fun CinemaAlbumDetailScreen(
     }
 
     val albumListState = rememberLazyListState()
+    val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
     LaunchedEffect(al.tracks, highlightTrackId) {
         if (highlightTrackId != null) {
             val idx = al.tracks.indexOfFirst { it.id == highlightTrackId }
@@ -1390,6 +1391,7 @@ fun CinemaAlbumDetailScreen(
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
+                                HeroRating(api, albumRate)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1498,6 +1500,7 @@ fun CinemaAlbumDetailScreen(
                                 fontSize = 12.5.sp,
                                 textAlign = TextAlign.Center,
                             )
+                            HeroRating(api, albumRate)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1756,6 +1759,11 @@ fun CinemaAlbumDetailScreen(
                             }
                         }
                     }
+                }
+
+                // reviews on this server (an album's stars are the music apps' stars too)
+                item(key = "album-server-reviews") {
+                    AlbumReviewsItem(api, albumRate, al.title)
                 }
 
                 // 4. About This Release Bento Card

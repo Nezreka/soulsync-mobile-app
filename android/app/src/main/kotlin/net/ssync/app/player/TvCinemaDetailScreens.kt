@@ -258,6 +258,7 @@ internal fun TvCinemaMovieDetail(
     textPanel?.let { (t, sub, body) -> TvTextPanel(title = t, subtitle = sub, body = body, onDismiss = { textPanel = null }) }
 
     val listState = rememberLazyListState()
+    val movieRate = remember(movie.id) { RateTarget("movie", movie.id.toString()) }
     val backdropAlpha = rememberBackdropAlpha(listState)
 
     Box(
@@ -365,7 +366,7 @@ internal fun TvCinemaMovieDetail(
                         if (movie.watched == true) TvWatchedTag()
                     }
 
-                    TvScoresRow(imdb = movie.imdbRating, rt = movie.rtRating, metacritic = movie.metacritic, tmdb = movie.rating)
+                    TvTitleStars(api, movieRate, imdb = movie.imdbRating, rt = movie.rtRating, metacritic = movie.metacritic, tmdb = movie.rating)
 
                     if (!movie.overview.isNullOrBlank()) {
                         TvFocusableSynopsis(
@@ -497,6 +498,14 @@ internal fun TvCinemaMovieDetail(
                             },
                         )
                     }
+                }
+            }
+
+            // reviews on this server: yours, everyone's, the score
+            run {
+                val idx = sectionIndex++
+                item(key = "server-reviews") {
+                    TvServerReviewsItem(api, movieRate, movie.title, listState, idx)
                 }
             }
 
@@ -829,6 +838,7 @@ internal fun TvCinemaShowDetail(
     }
 
     val listState = rememberLazyListState()
+    val showRate = remember(show.id) { RateTarget("show", show.id.toString()) }
     val backdropAlpha = rememberBackdropAlpha(listState)
     // a view change starts at the top; back on the show, focus returns to play
     var lastTab by remember(show.id) { mutableStateOf(seasonTab) }
@@ -968,7 +978,7 @@ internal fun TvCinemaShowDetail(
                         if (showWatched) TvWatchedTag()
                     }
 
-                    TvScoresRow(imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating)
+                    TvTitleStars(api, showRate, imdb = show.imdbRating, rt = show.rtRating, metacritic = show.metacritic, tmdb = show.rating)
 
                     if (!show.overview.isNullOrBlank()) {
                         TvFocusableSynopsis(
@@ -1121,6 +1131,7 @@ internal fun TvCinemaShowDetail(
                             season = tabSeason,
                             ep = focusedEp,
                             watched = focusedEp?.let { isEpWatched(it) } == true,
+                            api = api,
                         )
                         TvSeasonStrip(
                             season = tabSeason,
@@ -1202,6 +1213,14 @@ internal fun TvCinemaShowDetail(
             }
 
             if (seasonTab == null) {
+            // reviews on this server: yours, everyone's, the score
+            run {
+                val idx = sectionIndex++
+                item(key = "server-reviews") {
+                    TvServerReviewsItem(api, showRate, show.title, listState, idx)
+                }
+            }
+
             // 4. Ratings & Reviews
             if (reviews.isNotEmpty()) {
                 val idx = sectionIndex++

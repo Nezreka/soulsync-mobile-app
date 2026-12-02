@@ -1,5 +1,8 @@
 package net.ssync.app.player
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -759,6 +762,14 @@ fun AudiobooksScreen(
         isLoading = false
     }
 
+    // a link to one book (a review, a rating): open it once the list is here
+    LaunchedEffect(books) {
+        val want = TitleLinks.audiobook ?: return@LaunchedEffect
+        books.firstOrNull { it.asin == want }?.let {
+            TitleLinks.audiobook = null
+            onBookClick(it)
+        }
+    }
     if (isLoading && books.isEmpty()) {
         LoadingBox()
         return
@@ -820,8 +831,14 @@ fun AudiobookDetailScreen(
             bookWatched = book.asin in it.data
         }
     }
+    val bookRate = remember(book.asin) {
+        RateTarget(
+            "audiobook", book.asin,
+            net.ssync.player.RateMeta(title = book.title, subtitle = book.author, artwork = book.coverUrl, href = "/player/audiobooks/${book.asin}"),
+        )
+    }
     Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SoulSyncArtwork(
@@ -841,7 +858,9 @@ fun AudiobookDetailScreen(
         book.runtimeMinutes?.let { mins ->
             Text("${mins / 60}h ${mins % 60}m", style = MaterialTheme.typography.bodyMedium)
         }
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        HeroRating(api, bookRate)
+        Spacer(modifier = Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -909,6 +928,8 @@ fun AudiobookDetailScreen(
             outlined = true,
         )
         }
+        Spacer(modifier = Modifier.height(18.dp))
+        ServerReviewsSection(api, bookRate, book.title)
     }
 }
 
