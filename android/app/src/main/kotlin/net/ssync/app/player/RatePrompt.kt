@@ -92,6 +92,8 @@ object RatePrompts {
     fun finished(api: PlayerApiClient, item: ActivePlayable) {
         if (item.itemType !in PROMPT_KINDS || item.itemType == "album") return
         if (item.isLiveGuide) return
+        // the player asked already, at the credits or the end (RateAtEnd.kt)
+        if (net.ssync.player.EndRating.askedAtEnd(item.itemType, item.itemId)) return
         ask(api, item.itemType, item.itemId, RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, null, item.parentId))
     }
 

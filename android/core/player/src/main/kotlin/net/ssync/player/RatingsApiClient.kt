@@ -77,12 +77,17 @@ class RatingsApiClient(
         }
     }
 
-    /** something just finished: should we ask "rate it?". any failure is a no */
-    suspend fun prompt(kind: String, id: String, meta: RateMeta? = null): RatePromptAnswer {
+    /**
+     * something just finished: should we ask "rate it?". any failure is a no.
+     * [atEnd]: the player's own end asks (the credits or the end of a movie or
+     * an episode), before the server has it saved as finished
+     */
+    suspend fun prompt(kind: String, id: String, meta: RateMeta? = null, atEnd: Boolean = false): RatePromptAnswer {
         val body = buildJsonObject {
             put("item_type", JsonPrimitive(kind))
             put("item_id", JsonPrimitive(id))
             meta?.let { put("meta", metaJson(it)) }
+            if (atEnd) put("at_end", JsonPrimitive(true))
         }
         val got = call(Request.Builder().url("$base/api/player/ratings/prompt").post(body.toBody()).build()) {
             json.decodeFromString<RatePromptAnswer>(it)

@@ -1104,6 +1104,8 @@ fun VideoPlayerOverlay(
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val scrubberFocus = remember { FocusRequester() }
+    // "how was it?" at the credits or the end (RateAtEnd.kt): Up reaches its stars
+    val rateFocus = remember { RateAtEndFocus() }
     // the reaction tray held the focus on a tv: give it back before the
     // tray's buttons leave, or the remote would point at nothing
     var trayHadFocus by remember { mutableStateOf(false) }
@@ -1184,6 +1186,7 @@ fun VideoPlayerOverlay(
                 ) {
                     hudPoke++
                 }
+                rateFocus.keys(code, showHud)?.let { return@onPreviewKeyEvent it }
                 when (code) {
                     android.view.KeyEvent.KEYCODE_CHANNEL_UP,
                     android.view.KeyEvent.KEYCODE_PAGE_UP -> {
@@ -1458,6 +1461,13 @@ fun VideoPlayerOverlay(
             )
         }
 
+        // the end strip's callbacks, made out here for the same reason as below
+        val releaseToPlayer: () -> Unit = {
+            val target = if (showHud) playPauseFocus else rootFocus
+            if (runCatching { target.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+        }
+        val pauseForReview: () -> Unit = { exoPlayer.pause() }
+
         // the social controls' actions, made here and passed in: the HUD block
         // below is one huge lambda, and older android (the shield's) refuses
         // to load a method past its register limit (a VerifyError on play)
@@ -1691,6 +1701,7 @@ fun VideoPlayerOverlay(
                                             togglePlayPauseAction()
                                             true
                                         }
+                                        android.view.KeyEvent.KEYCODE_DPAD_UP -> rateFocus.up()
                                         else -> false
                                     }
                                 }
@@ -2482,6 +2493,22 @@ fun VideoPlayerOverlay(
                         .padding(end = if (isTv) 56.dp else 20.dp, bottom = if (showHud) (if (isTv) 230.dp else 190.dp) else (if (isTv) 72.dp else 40.dp)),
                 )
             }
+        }
+
+        // "how was it?": small stars at the credits or the end, never over the last scene
+        if (!minimized && !inPip) {
+            RateAtEndLayer(
+                api = api,
+                item = item,
+                markers = skipMarkers,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                hudVisible = showHud,
+                focus = rateFocus,
+                onReleaseFocus = releaseToPlayer,
+                onWriteReview = pauseForReview,
+            )
         }
 
         // reactions rising over the picture, and the tray to make one
