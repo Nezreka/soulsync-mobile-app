@@ -1624,6 +1624,28 @@ fun VideoPlayerOverlay(
             hudPoke++
         }
         val showSocial = socialPlayback != null && SocialHub.enabled
+        // the tv's pill row, same reason as above: made here, not in the HUD lambda
+        val tvPillActions = TvPillActions(
+            openTracks = {
+                showTracksSheet = true
+                hudPoke++
+            },
+            openSync = openSyncSheet,
+            cycleSpeed = {
+                speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
+                exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
+                hudPoke++
+            },
+            openInfo = {
+                showTvInfo = true
+                hudPoke++
+            },
+            openReport = {
+                showTvReportDialog = true
+                hudPoke++
+            },
+            exit = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+        )
 
         // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
         AnimatedVisibility(
@@ -1988,65 +2010,17 @@ fun VideoPlayerOverlay(
                                 }
                             }
 
-                            // Right: Audio/Subs, Speed, Fit, Report, Exit
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (showSocial) SocialPills(onSocialReact, onSocialSend)
-                                CinemaPill(
-                                    icon = Icons.Default.Subtitles,
-                                    label = "Audio & Subs",
-                                    onClick = {
-                                        showTracksSheet = true
-                                        hudPoke++
-                                    },
-                                )
-                                if (canAudioSync) SyncPill(audioDelayMs, openSyncSheet)
-                                CinemaPill(
-                                    icon = Icons.Default.Speed,
-                                    label = "${VIDEO_SPEEDS[speedIndex]}x",
-                                    onClick = {
-                                        speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
-                                        exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
-                                        hudPoke++
-                                    },
-                                )
-                                // a tv fills its screen already: fit, fill and stretch look the same there
-                                if (!isTv) CinemaPill(
-                                    icon = Icons.Default.AspectRatio,
-                                    label = displayPrefs.pictureFit.replaceFirstChar { it.uppercase() },
-                                    onClick = {
-                                        val order = listOf("fit", "fill", "stretch")
-                                        val next = order[(order.indexOf(displayPrefs.pictureFit) + 1) % order.size]
-                                        PlayerDevicePrefs.update { it.copy(pictureFit = next) }
-                                        hudPoke++
-                                    },
-                                )
-                                if (net.ssync.player.ItemInfoTypes.supports(item.itemType)) {
-                                    CinemaPill(
-                                        icon = Icons.Outlined.Info,
-                                        label = "Info",
-                                        onClick = {
-                                            showTvInfo = true
-                                            hudPoke++
-                                        },
-                                    )
-                                }
-                                CinemaPill(
-                                    icon = Icons.Default.Flag,
-                                    label = "Report",
-                                    onClick = {
-                                        showTvReportDialog = true
-                                        hudPoke++
-                                    },
-                                )
-                                CinemaPill(
-                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                    label = "Exit",
-                                    onClick = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-                                )
-                            }
+                            // Right: Audio/Subs, Sync, Speed, Info, Report, Exit. its own
+                            // function: this lambda is at the shield's verifier limit
+                            TvRightPills(
+                                showSocial = showSocial,
+                                onReact = onSocialReact,
+                                onSend = onSocialSend,
+                                syncMs = if (canAudioSync) audioDelayMs else null,
+                                speedLabel = "${VIDEO_SPEEDS[speedIndex]}x",
+                                showInfo = net.ssync.player.ItemInfoTypes.supports(item.itemType),
+                                actions = tvPillActions,
+                            )
                         }
                         // Down past the buttons: the panel under the picture
                         if (item.itemType == "movie" || item.itemType == "episode") {
@@ -2717,6 +2691,41 @@ fun VideoPlayerOverlay(
         if (showSyncSheet) {
             AudioSyncSheet(applied = audioDelayMs, steps = audioDelaySteps, onDismiss = closeSyncSheet)
         }
+    }
+}
+
+/** what the tv's pill row does, made outside the HUD lambda */
+private class TvPillActions(
+    val openTracks: () -> Unit,
+    val openSync: () -> Unit,
+    val cycleSpeed: () -> Unit,
+    val openInfo: () -> Unit,
+    val openReport: () -> Unit,
+    val exit: () -> Unit,
+)
+
+/** the tv's pills right of play/pause. syncMs null hides Sync */
+@Composable
+private fun TvRightPills(
+    showSocial: Boolean,
+    onReact: () -> Unit,
+    onSend: () -> Unit,
+    syncMs: Int?,
+    speedLabel: String,
+    showInfo: Boolean,
+    actions: TvPillActions,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (showSocial) SocialPills(onReact, onSend)
+        CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
+        if (syncMs != null) SyncPill(syncMs, actions.openSync)
+        CinemaPill(icon = Icons.Default.Speed, label = speedLabel, onClick = actions.cycleSpeed)
+        if (showInfo) CinemaPill(icon = Icons.Outlined.Info, label = "Info", onClick = actions.openInfo)
+        CinemaPill(icon = Icons.Default.Flag, label = "Report", onClick = actions.openReport)
+        CinemaPill(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Exit", onClick = actions.exit)
     }
 }
 
