@@ -554,15 +554,12 @@ fun WatchingNowScreen(
                         showCreate = true
                     },
                     onDetails = {
-                        val idInt = s.itemId.toIntOrNull()
-                        val parentInt = s.meta?.parentId?.toIntOrNull()
-                        when (s.itemType) {
-                            "movie" -> if (idInt != null) onNavigate(PlayerDestination.MovieDetail(idInt))
-                            "show" -> if (idInt != null) onNavigate(PlayerDestination.ShowDetail(idInt))
-                            "episode" -> if (parentInt != null) onNavigate(PlayerDestination.ShowDetail(parentInt))
-                            "youtube" -> onNavigate(PlayerDestination.YouTube)
-                            "track" -> if (parentInt != null) onNavigate(PlayerDestination.AlbumDetail(parentInt))
-                        }
+                        PlayerLinks.watchingDetails(
+                            s.itemType,
+                            s.itemId,
+                            s.meta?.parentId,
+                            s.meta?.parentTitle ?: s.resolvedSubtitle,
+                        )?.let(onNavigate)
                     },
                 )
             }
