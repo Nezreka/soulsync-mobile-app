@@ -30,6 +30,30 @@ class PlayerApiClientTest {
     }
 
     @Test
+    fun personPageLibraryAndFollowCallTheirRoutes() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"name":"Brad","titles":[],"up_next":[],"collaborators":[],"following":false,"can_follow":true}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"following":true}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"following":false}"""))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Downloads are disabled for this profile."}"""))
+        val lib = client.fetchPersonLibrary(287) as MusicApiResult.Success
+        assertTrue(lib.data.canFollow)
+        assertEquals("/api/video/person/287/library", server.takeRequest().path)
+        assertEquals(true, (client.followPerson(287, true, "Brad", null) as MusicApiResult.Success).data)
+        val post = server.takeRequest()
+        assertEquals("POST", post.method)
+        assertEquals("/api/video/person/287/follow", post.path)
+        assertTrue(post.body.readUtf8().contains("\"name\":\"Brad\""))
+        assertEquals(false, (client.followPerson(287, false, "Brad", null) as MusicApiResult.Success).data)
+        assertEquals("DELETE", server.takeRequest().method)
+        // a profile that may not follow gets the server's words, not a crash
+        assertTrue(client.followPerson(287, true, "Brad", null) is MusicApiResult.Error)
+    }
+
+    @Test
     fun decodesVideoCatalogAndArtworkUrls() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(

@@ -1997,6 +1997,25 @@ internal data class VideoIssueResponse(
     val error: String? = null,
 )
 
+/** this profile's place in a title of theirs you own */
+@Serializable
+data class PersonWatch(
+    /** watched | started | new */
+    val state: String = "new",
+    /** 0..1: how far into a movie, or the share of a show's episodes watched */
+    val progress: Float = 0f,
+    val playable: Boolean = false,
+    val episodes: Int? = null,
+    @SerialName("episodes_watched")
+    val episodesWatched: Int? = null,
+)
+
+@Serializable
+data class PersonJob(
+    val department: String = "",
+    val role: String? = null,
+)
+
 @Serializable
 data class PersonCredit(
     val kind: String = "movie",
@@ -2005,10 +2024,53 @@ data class PersonCredit(
     val title: String = "",
     val role: String? = null,
     val department: String? = null,
+    /** every job on this title: an actor who also produced it has both */
+    val jobs: List<PersonJob> = emptyList(),
     val year: JsonPrimitive? = null,
+    /** release or first air date, yyyy-mm-dd */
+    val date: String? = null,
     val poster: String? = null,
+    val popularity: Double = 0.0,
+    /** tmdb's audience score 0..10, and the votes it stands on */
+    val rating: Double? = null,
+    val votes: Int = 0,
+    /** dated after today */
+    val upcoming: Boolean = false,
     @SerialName("library_id")
     val libraryId: Int? = null,
+    val watch: PersonWatch? = null,
+) {
+    val yearText: String?
+        get() = year?.content?.takeIf { it.isNotBlank() && it != "null" }
+}
+
+/** a photo of them, or a scene they're in (a still knows its title) */
+@Serializable
+data class PersonImage(
+    val thumb: String,
+    val full: String,
+    val title: String? = null,
+)
+
+@Serializable
+data class PersonLink(
+    val site: String,
+    val label: String,
+    val url: String,
+)
+
+/** a title of theirs in your library, from the library's own credits */
+@Serializable
+data class PersonTitle(
+    val kind: String = "movie",
+    @SerialName("library_id")
+    val libraryId: Int = 0,
+    val title: String = "",
+    val year: JsonPrimitive? = null,
+    val rating: Double? = null,
+    val poster: String? = null,
+    val roles: List<String> = emptyList(),
+    val watch: PersonWatch? = null,
 ) {
     val yearText: String?
         get() = year?.content?.takeIf { it.isNotBlank() && it != "null" }
@@ -2019,10 +2081,46 @@ data class PersonDetail(
     val name: String,
     val biography: String? = null,
     val birthday: String? = null,
+    val deathday: String? = null,
     @SerialName("place_of_birth")
     val placeOfBirth: String? = null,
+    @SerialName("known_for")
+    val knownFor: String? = null,
     val photo: String? = null,
+    val photos: List<PersonImage> = emptyList(),
+    val stills: List<PersonImage> = emptyList(),
+    val links: List<PersonLink> = emptyList(),
+    @SerialName("also_known_as")
+    val alsoKnownAs: List<String> = emptyList(),
     val credits: List<PersonCredit> = emptyList(),
+    /** their owned titles this profile hasn't finished, started ones first */
+    @SerialName("up_next")
+    val upNext: List<PersonTitle> = emptyList(),
+)
+
+@Serializable
+data class PersonCollaborator(
+    @SerialName("tmdb_id")
+    val tmdbId: Int,
+    val name: String,
+    val photo: String? = null,
+    /** titles in your library they're both on */
+    val shared: Int = 0,
+    val job: String = "",
+)
+
+/** the person page's local half: no tmdb call, so it's there first */
+@Serializable
+data class PersonLibrary(
+    val name: String? = null,
+    val photo: String? = null,
+    val titles: List<PersonTitle> = emptyList(),
+    @SerialName("up_next")
+    val upNext: List<PersonTitle> = emptyList(),
+    val collaborators: List<PersonCollaborator> = emptyList(),
+    val following: Boolean = false,
+    @SerialName("can_follow")
+    val canFollow: Boolean = false,
 )
 
 @Serializable

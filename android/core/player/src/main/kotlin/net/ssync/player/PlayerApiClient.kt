@@ -1169,6 +1169,31 @@ class PlayerApiClient(
             json.decodeFromString<PersonDetail>(body)
         }
 
+    /** the person page's local half: their titles here, up next, collaborators, follow state */
+    suspend fun fetchPersonLibrary(tmdbId: Int): MusicApiResult<PersonLibrary> =
+        getJson("$base/api/video/person/$tmdbId/library") { body ->
+            json.decodeFromString<PersonLibrary>(body)
+        }
+
+    /** follow or unfollow someone (the video watchlist's person follow); the answer is the new state */
+    suspend fun followPerson(tmdbId: Int, follow: Boolean, name: String, photo: String?): MusicApiResult<Boolean> =
+        withContext(Dispatchers.IO) {
+            val url = "$base/api/video/person/$tmdbId/follow"
+            val req = if (follow) {
+                val body = kotlinx.serialization.json.buildJsonObject {
+                    put("name", kotlinx.serialization.json.JsonPrimitive(name))
+                    put("photo", kotlinx.serialization.json.JsonPrimitive(photo))
+                }
+                Request.Builder().url(url).post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+            } else {
+                Request.Builder().url(url).delete().build()
+            }
+            executeSaying(req) { text ->
+                val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+                (root?.get("following") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: follow
+            }
+        }
+
     suspend fun fetchCollections(): MusicApiResult<List<StudioCollection>> =
         getJson("$base/api/player/collections") { body ->
             json.decodeFromString<StudioCollectionsEnvelope>(body).collections
