@@ -1167,6 +1167,9 @@ fun PlayerShell(
                 )
             }
 
+            // auto quality: converting a 4K file asks first (FourKDialog.kt)
+            FourKDialogHost(api)
+
             contextMenuItem?.let { item ->
                 MediaContextMenuSheet(
                     item = item,

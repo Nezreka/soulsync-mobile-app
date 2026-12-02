@@ -251,6 +251,8 @@ fun VideoPlayerOverlay(
     var usingTranscode by remember(item.streamUrl) { mutableStateOf(false) }
     var transcodeOffsetMs by remember(item.streamUrl) { mutableLongStateOf(0L) }
     var selectedQuality by remember(item.streamUrl) { mutableStateOf("direct") } // "direct" | "original" | "1080p" | ...
+    // auto quality: the copy and rung for this device and connection (AutoPlayback.kt)
+    val auto = remember(item.streamUrl) { AutoPlayback(api, context.applicationContext) }
     var activeHlsSessionId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
     var hlsQualities by remember(api.baseUrl) { mutableStateOf<List<HlsQualityOption>>(emptyList()) }
     var trickplayManifest by remember(item.streamUrl, item.itemType, item.itemId) { mutableStateOf<TrickplayManifest?>(null) }
@@ -335,7 +337,9 @@ fun VideoPlayerOverlay(
             // and the subtitles match the picture (the web player does the same)
             var startSec = clamped / 1000.0
             if (clamped > 500L) {
-                val point = api.transcodeStart(item.itemType, item.itemId, startSec, part = item.part)
+                val point = api.transcodeStart(
+                    item.itemType, auto.itemFor(item.itemId), startSec, auto.quality(), auto.partFor(item.part),
+                )
                 if (point != null) {
                     startSec = point.seek
                     transcodeOffsetMs = (point.start * 1000.0).toLong()
@@ -344,14 +348,23 @@ fun VideoPlayerOverlay(
             }
             val url = api.transcodeUrl(
                 itemType = item.itemType,
-                itemId = item.itemId,
+                itemId = auto.itemFor(item.itemId),
                 startSec = startSec,
                 screenId = transcodeScreenId,
-                part = item.part,
+                quality = auto.quality(),
+                part = auto.partFor(item.part),
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
+        }
+    }
+
+    // auto quality stepped down: the same file converted smaller, at the same spot
+    fun autoStepDown(cur: ActivePlayable, atMs: Long) {
+        scope.launch {
+            auto.stepDownDecision(cur.itemType, cur.itemId, cur.part)
+            if (auto.pick?.converts == true) startTranscodeAt(atMs)
         }
     }
 
@@ -370,9 +383,25 @@ fun VideoPlayerOverlay(
             return@LaunchedEffect
         }
         if (canTranscode) {
-            val res = api.fetchPlayable(item.itemType, item.itemId, part = item.part)
+            val res = auto.decide(item.itemType, item.itemId, item.part)
+            if (res == null) {
+                isBuffering = false
+                playbackError = "Not played: converting this 4K video was declined."
+                return@LaunchedEffect
+            }
             if (res is MusicApiResult.Success) {
                 val decision = res.data
+                // auto picked another copy that plays as it is (a 1080p one before the 4k)
+                val pick = decision.auto
+                if (pick != null && !pick.converts && !decision.needsTranscode &&
+                    decision.url.isNotBlank() && pick.fileId != null && pick.fileId != item.part
+                ) {
+                    exoPlayer.setMediaItem(MediaItem.fromUri(decision.url))
+                    if (item.resumePositionMs > 0L) exoPlayer.seekTo(item.resumePositionMs)
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return@LaunchedEffect
+                }
                 if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
                     durationMs = decision.durationMs
                 }
@@ -584,8 +613,21 @@ fun VideoPlayerOverlay(
                 }
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) auto.seeked()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                // a real stall tells the server (heavy work steps aside); a
+                // second within a minute steps auto down a rung at the same spot
+                if (isBuffering && exoPlayer.playWhenReady && auto.buffering()) {
+                    autoStepDown(latestItem, effectivePositionMs())
+                }
                 val exoDur = exoPlayer.duration
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur
@@ -731,6 +773,12 @@ fun VideoPlayerOverlay(
         while (true) {
             if (!scrubbing) {
                 positionMs = effectivePositionMs()
+                // running thin and shrinking: step down before it stalls
+                if (exoPlayer.isPlaying &&
+                    auto.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)
+                ) {
+                    autoStepDown(item, positionMs)
+                }
                 val exoDur = exoPlayer.duration
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur

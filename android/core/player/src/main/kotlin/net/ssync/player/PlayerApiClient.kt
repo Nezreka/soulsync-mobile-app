@@ -74,6 +74,87 @@ class PlayerApiClient(
         )
     }
 
+    /**
+     * auto quality: the device's abilities, its measured speed and any stall
+     * cap go with the ask; the answer is what the server picked, or the 4k
+     * question (needsChoice) to put to the person before converting
+     */
+    suspend fun fetchPlayableAuto(
+        itemType: String,
+        itemId: String,
+        caps: DeviceCaps,
+        part: String? = null,
+        cap: String? = null,
+        confirm4k: String? = null,
+    ): MusicApiResult<PlayableDecision> {
+        val kbps = SpeedProbe.remembered() ?: measureSpeed()
+        val q = buildString {
+            append("q=auto&").append(caps.query())
+            if (kbps != null) append("&kbps=").append(kbps)
+            if (!part.isNullOrBlank()) append("&part=").append(part)
+            if (!cap.isNullOrBlank()) append("&cap=").append(cap)
+            if (!confirm4k.isNullOrBlank()) append("&confirm4k=").append(confirm4k)
+        }
+        return getJson("$base/api/player/playable/$itemType/$itemId?$q") { body ->
+            val root = json.parseToJsonElement(body).jsonObject
+            fun str(o: JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            val ask = root["needs_choice"] as? JsonObject
+            val question = ask?.let { a ->
+                val copy = a["copy"] as? JsonObject
+                FourKQuestion(
+                    message = str(a, "message").orEmpty(),
+                    quality = str(a, "quality") ?: "1080p",
+                    itemId = str(a, "item_id")?.toIntOrNull(),
+                    options = (a["options"] as? JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }.orEmpty(),
+                    copyLibraryId = str(copy, "library_id")?.toIntOrNull(),
+                    copyLibrary = str(copy, "library"),
+                    never = str(a, "never") == "true",
+                )
+            }
+            val url = str(root, "url").orEmpty()
+            val auto = (root["auto"] as? JsonObject)?.let { a ->
+                AutoPick(
+                    quality = str(a, "quality") ?: "original",
+                    converts = str(a, "converts") == "true",
+                    fileId = str(a, "file_id"),
+                    itemId = str(a, "item_id"),
+                )
+            }
+            PlayableDecision(
+                url = if (url.startsWith("/")) "$base$url" else url,
+                needsTranscode = root["transcode"] is JsonObject,
+                durationMs = str(root, "duration")?.toDoubleOrNull()?.let { (it * 1000.0).toLong() } ?: 0L,
+                auto = auto,
+                needsChoice = question,
+            )
+        }
+    }
+
+    /** times 2 mb of random bytes from the server: its upload and this download */
+    private suspend fun measureSpeed(): Int? = withContext(Dispatchers.IO) {
+        runCatching {
+            val started = Clock.now()
+            val req = Request.Builder().url("$base/api/player/speedtest?bytes=2097152").get().build()
+            val bytes = pinnedAuthenticatedClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@runCatching null
+                res.body?.bytes()?.size ?: 0
+            }
+            val secs = ((Clock.now() - started) / 1000.0).coerceAtLeast(0.05)
+            val kbps = (bytes * 8 / secs / 1000).toInt()
+            if (kbps > 0) SpeedProbe.remember(kbps)
+            kbps.takeIf { it > 0 }
+        }.getOrNull()
+    }
+
+    /** a smaller copy of a movie in another library (#2029), from the 4k question */
+    suspend fun requestCopy(movieRowId: Int, libraryId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        val body = """{"media_id": $movieRowId, "media_source": "library", "library_id": $libraryId}"""
+        execute(
+            Request.Builder().url("$base/api/video/downloads/quality/copies")
+                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build(),
+        ) { }
+    }
+
     fun transcodeUrl(
         itemType: String,
         itemId: String,
@@ -781,6 +862,7 @@ class PlayerApiClient(
                 artwork = artwork?.takeIf { it.isNotBlank() },
                 backdrop = artwork?.takeIf { it.isNotBlank() },
             ),
+            buffering = StallSignal.consume(),
         )
         val req = Request.Builder()
             .url("$base/api/player/presence")
