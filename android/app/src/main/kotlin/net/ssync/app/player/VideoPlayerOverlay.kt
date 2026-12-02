@@ -126,7 +126,10 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.CecPauseResumes
 import net.ssync.player.HlsQualityOption
+import net.ssync.player.MediaKeyAction
+import net.ssync.player.MediaKeys
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.TrickplayManifest
@@ -668,6 +671,7 @@ fun VideoPlayerOverlay(
         val session = runCatching {
             androidx.media3.session.MediaSession.Builder(context, named)
                 .setId("soulsync-video-" + System.identityHashCode(exoPlayer))
+                .setCallback(CecPauseResumes)
                 .build()
         }.getOrNull()
         videoSession = session
@@ -1163,6 +1167,24 @@ fun VideoPlayerOverlay(
         hudPoke++
     }
 
+    // remote, headset and keyboard play/pause, wherever focus is. eats the key up and
+    // held repeats too so nothing else gets a second go at it
+    fun onMediaKey(native: android.view.KeyEvent): Boolean {
+        if (native.action != android.view.KeyEvent.ACTION_DOWN || native.repeatCount > 0) return true
+        val action = MediaKeys.actionFor(native.keyCode, native.source, exoPlayer.playWhenReady) ?: return false
+        val play = action == MediaKeyAction.PLAY
+        if (!item.partyId.isNullOrBlank()) {
+            if (play != exoPlayer.isPlaying) togglePlayPauseAction()
+        } else if (play) {
+            exoPlayer.play()
+        } else {
+            exoPlayer.pause()
+        }
+        showHud = true
+        hudPoke++
+        return true
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1170,6 +1192,7 @@ fun VideoPlayerOverlay(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { ev ->
+                if (MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) return@onPreviewKeyEvent onMediaKey(ev.nativeKeyEvent)
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
                 // Keep HUD alive while user is actively navigating with D-pad
@@ -1206,23 +1229,6 @@ fun VideoPlayerOverlay(
                         } else {
                             false
                         }
-                    }
-                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        togglePlayPauseAction()
-                        showHud = true
-                        true
-                    }
-                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        exoPlayer.play()
-                        showHud = true
-                        hudPoke++
-                        true
-                    }
-                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        exoPlayer.pause()
-                        showHud = true
-                        hudPoke++
-                        true
                     }
                     android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                         skipBy(10_000L)

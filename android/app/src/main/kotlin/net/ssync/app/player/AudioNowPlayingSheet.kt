@@ -255,12 +255,11 @@ fun AudioNowPlayingSheet(
             .fillMaxSize()
             .background(Color(0xFF08090F))
             .onPreviewKeyEvent { ev ->
+                if (net.ssync.player.MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) {
+                    return@onPreviewKeyEvent musicMediaKey(coordinator, ev.nativeKeyEvent)
+                }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.nativeKeyEvent.keyCode) {
-                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        coordinator.togglePlayPause()
-                        true
-                    }
                     android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
                         coordinator.skipNext()
                         true
@@ -1511,4 +1510,14 @@ private fun formatTimeMs(ms: Long): String {
     val m = totalSec / 60L
     val s = totalSec % 60L
     return "%d:%02d".format(m, s)
+}
+
+/** play/pause keys on the music sheet: toggle, play, pause, and the tv remote's cec pause
+ * that means play again. eats the key up and held repeats so the session doesn't act too */
+private fun musicMediaKey(coordinator: PlaybackCoordinator, native: android.view.KeyEvent): Boolean {
+    if (native.action != android.view.KeyEvent.ACTION_DOWN || native.repeatCount > 0) return true
+    val playing = coordinator.isPlaying
+    val action = net.ssync.player.MediaKeys.actionFor(native.keyCode, native.source, playing) ?: return false
+    if ((action == net.ssync.player.MediaKeyAction.PLAY) != playing) coordinator.togglePlayPause()
+    return true
 }
