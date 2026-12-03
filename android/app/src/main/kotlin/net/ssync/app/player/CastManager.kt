@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.dpadFocusable
 
 import android.content.Context
@@ -724,7 +725,7 @@ fun CastMiniBar(
         border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onExpand),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onExpand),
     ) {
         Column {
             if (frac > 0f) {

@@ -910,7 +910,7 @@ private fun ManagerStyleTile(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick) else Modifier),
     ) {
         Row(
             modifier = Modifier.height(IntrinsicSize.Min),
@@ -1071,7 +1071,7 @@ private fun CalendarVisualCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick) else Modifier),
     ) {
         Column {
             Box(

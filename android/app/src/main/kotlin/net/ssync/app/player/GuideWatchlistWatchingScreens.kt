@@ -76,6 +76,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadCardFocusable
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.SearchRank
 import net.ssync.player.GuideChannel
 import net.ssync.player.MusicApiResult
@@ -196,7 +197,7 @@ fun WatchlistScreen(
                     label = { Text("Recently added") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = SoulSyncColors.OnAccent,
+                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                     ),
     modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                 )
@@ -206,7 +207,7 @@ fun WatchlistScreen(
                     label = { Text("A to Z") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = SoulSyncColors.OnAccent,
+                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                     ),
     modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                 )
@@ -644,7 +645,7 @@ fun SearchScreen(
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(Color(0xFF141624))
                                     .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.32f), RoundedCornerShape(18.dp))
-                                    .dpadFocusable(RoundedCornerShape(18.dp))
+                                    .tvArtFocus(RoundedCornerShape(18.dp))
                                     .onFocusChanged { if (it.isFocused || it.hasFocus) lockedTop = topResult }
                                     .clickable { topResult.onActivate() },
                             ) {
@@ -1031,7 +1032,7 @@ private fun SearchSongRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .dpadFocusable(RoundedCornerShape(10.dp))
+                .tvArtFocus(RoundedCornerShape(10.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -193,7 +193,8 @@ private fun AlbumRatePill(api: PlayerApiClient, t: RateTarget, title: String, ar
 /** left (pressed, not held) runs [open] instead of the focus search */
 private fun Modifier.leftOpens(open: () -> Unit): Modifier = onPreviewKeyEvent {
     if (it.key == Key.DirectionLeft) {
-        if (it.type == KeyEventType.KeyDown) open()
+        // a held left stops here; a fresh press opens the sidebar
+        if (it.type == KeyEventType.KeyDown && TvLeftEdge.opensSidebar(it.nativeKeyEvent.repeatCount)) open()
         true
     } else {
         false
@@ -1600,7 +1601,7 @@ fun CinemaAlbumDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable(enabled = artistRefId != null) {
+                                        .dpadFocusable(RoundedCornerShape(8.dp)).clickable(enabled = artistRefId != null) {
                                             artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
                                         }
                                         .padding(horizontal = 8.dp, vertical = 2.dp),

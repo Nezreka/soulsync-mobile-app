@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PersonCollaborator
 import net.ssync.player.PersonCredit
@@ -341,7 +342,7 @@ private fun FollowButton(
             .clip(shape)
             .background(if (following) SoulSyncColors.Card else SoulSyncColors.Accent)
             .border(1.dp, if (following) SoulSyncColors.LineStrong else Color.Transparent, shape)
-            .clickable(enabled = !busy) {
+            .dpadFocusable(shape).clickable(enabled = !busy) {
                 busy = true
                 scope.launch {
                     when (val r = api.followPerson(tmdbId, !following, name, photo)) {
@@ -467,7 +468,7 @@ private fun ImageTile(image: PersonImage, api: PlayerApiClient, wide: Boolean, o
             .clip(shape)
             .background(SoulSyncColors.Card)
             .clickable(onClick = onClick)
-            .dpadFocusable(shape),
+            .tvArtFocus(shape),
     ) {
         SoulSyncArtwork(url = api.artwork.resolve(image.thumb), contentDescription = image.title, modifier = Modifier.fillMaxSize())
     }
@@ -510,7 +511,7 @@ private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T, onPick: (T)
                 label = { Text(label) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = SoulSyncColors.Accent,
-                    selectedLabelColor = SoulSyncColors.OnAccent,
+                    selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                     containerColor = SoulSyncColors.Card,
                     labelColor = SoulSyncColors.TextSoft,
                 ),
@@ -589,7 +590,7 @@ private fun CollaboratorCard(p: PersonCollaborator, api: PlayerApiClient, onClic
             .width(104.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .dpadFocusable(RoundedCornerShape(12.dp))
+            .tvArtFocus(RoundedCornerShape(12.dp))
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),

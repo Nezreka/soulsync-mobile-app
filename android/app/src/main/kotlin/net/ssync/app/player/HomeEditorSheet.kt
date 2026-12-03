@@ -295,7 +295,7 @@ fun HomeEditorSheet(
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = SoulSyncColors.Accent,
-                                            selectedLabelColor = SoulSyncColors.OnAccent,
+                                            selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) androidx.compose.ui.graphics.Color.White else SoulSyncColors.OnAccent,
                                             containerColor = SoulSyncColors.PanelSolid,
                                             labelColor = SoulSyncColors.TextSoft,
                                         ),

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DetailPresentation
 import net.ssync.player.TitleReview
 import net.ssync.player.TitleVideo
@@ -88,7 +89,7 @@ internal fun LazyListScope.phoneExtrasRail(videos: List<TitleVideo>, onPlay: (Ti
                     modifier = Modifier
                         .width(220.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .dpadFocusable(RoundedCornerShape(10.dp))
+                        .tvArtFocus(RoundedCornerShape(10.dp))
                         .clickable { onPlay(v) },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

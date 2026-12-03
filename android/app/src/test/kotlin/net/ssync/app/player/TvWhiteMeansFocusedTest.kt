@@ -52,6 +52,73 @@ class TvWhiteMeansFocusedTest {
         assertEquals(emptyList<String>(), misses)
     }
 
+    /** what draws a picture inside a focusable: those get the art focus (a ring), never the white fill */
+    private val art = Regex(
+        """\b(?:AlbumListRow|AlbumStack|ArtistCircleTile|ArtistListRow|ArtistMixCard|CalendarVisualCard|ChannelMosaicLogo|""" +
+            """CinemaWatchingCard|CollaboratorCard|CollectionRowCard|CompactMediaListRow|CreditPosterCard|FilmographyListCard|""" +
+            """GroupCard|HomeThumb|ImageTile|MosaicArtwork|MusicTrackRow|MyRatingRow|NotificationRow|PendingRow|PosterCard|""" +
+            """ProfileAvatarCircle|RemoteDeviceCard|ReviewedCard|SearchSongRow|SentCard|ShowEpisodeCard|SimpleTrackRow|""" +
+            """SoulSyncArtwork|SquareMediaCard|TvBrowsePosterTile|TvCinemaCalendarCard|TvCinemaPosterTile|TvSeasonEpisodeCard|""" +
+            """UpNextThumb|ViewerAvatarDot|WatchPartyCinemaCard|WideMediaCard|AsyncImage|Image|SubcomposeAsyncImage|""" +
+            """rememberAsyncImagePainter|Artwork|Avatar|Poster|Thumb|Cover|Logo)\w*\(|painter\s*=|artworkUrl|imageUrl|thumbnail""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun close(s: String, from: Int, open: Char, shut: Char): Int {
+        var i = from
+        var d = 1
+        while (i < s.length && d > 0) {
+            if (s[i] == open) d++ else if (s[i] == shut) d--
+            i++
+        }
+        return i
+    }
+
+    @Test
+    fun aTvFocusPointWithArtGetsTheRingNotTheFill() {
+        val misses = mutableListOf<String>()
+        dir.listFiles { f -> f.name.endsWith(".kt") }!!.forEach { f ->
+            val s = f.readText()
+            Regex("""\.dpadFocusable\(""").findAll(s).forEach { m ->
+                val argsEnd = close(s, m.range.last + 1, '(', ')')
+                val args = s.substring(m.range.last + 1, argsEnd - 1)
+                if ("scaleOnFocus = true" in args || "onLightSurface = true" in args) return@forEach
+                // the call this modifier belongs to, and the content it draws
+                var i = m.range.first
+                var depth = 0
+                while (i > 0) {
+                    i--
+                    val c = s[i]
+                    if (c == ')') depth++ else if (c == '(') { if (depth == 0) break; depth-- }
+                }
+                var k = i - 1
+                while (k >= 0 && (s[k].isLetterOrDigit() || s[k] == '_')) k--
+                val callee = s.substring(k + 1, i)
+                val callEnd = close(s, i + 1, '(', ')')
+                var b = callEnd
+                while (b < s.length && (s[b] == ' ' || s[b] == '\t')) b++
+                val body = if (b < s.length && s[b] == '{') s.substring(b, close(s, b + 1, '{', '}')) else ""
+                if (art.containsMatchIn(body) || art.containsMatchIn("$callee(")) {
+                    misses += "${f.name}:${s.substring(0, m.range.first).count { it == '\n' } + 1}"
+                }
+            }
+        }
+        // use tvArtFocus(shape) for these: a white ring and a lift
+        assertEquals(emptyList<String>(), misses)
+    }
+
+    @Test
+    fun theDefaultTvFocusIsWhiteWithDarkWordsAndNeverGreen() {
+        val dpad = File("../feature/pairing/src/main/kotlin/net/ssync/pairing/ui/DpadFocusable.kt").readText().replace("\r\n", "\n")
+        val draw = dpad.substringAfter("private class DpadFocusNode(").substringAfter("override fun ContentDrawScope.draw() {").substringBefore("\n    }\n")
+        assertTrue(draw.contains("if (isTv && !scaleOnFocus && !onLightSurface) {"))
+        assertTrue(draw.contains("drawOutline(outline = outline, color = Color.White.copy(alpha = a))"))
+        assertTrue(draw.contains("canvas.saveLayer(Rect(Offset.Zero, size), focusPaint)"))
+        // the old accent wash on a tv is gone; the phone keeps its own
+        assertFalse(draw.contains("Accent.copy(alpha = 0.34f * a)"))
+        assertTrue(dpad.contains("fun Modifier.tvArtFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = dpadCardFocusable(shape)"))
+    }
+
     @Test
     fun theSharedTvButtonsNeverRestWhite() {
         val hero = src("TvDetailParts.kt").substringAfter("internal fun TvHeroButton(").substringBefore("\n}\n")
@@ -82,7 +149,8 @@ class TvWhiteMeansFocusedTest {
     fun aSelfPaintedControlTurnsTheWashOff() {
         val dpad = File("../feature/pairing/src/main/kotlin/net/ssync/pairing/ui/DpadFocusable.kt").readText()
         // dpadFocusable leaves its wash off over a self-painted control (the local, or a tvFocusFill below it)
-        assertTrue(dpad.contains("if (!scaleOnFocus && (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus())) return"))
+        assertTrue(dpad.contains("if (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus()) {"))
+        assertTrue(dpad.contains("if (isTv && (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus())) return"))
         // the tv-wide click indication too (a tvFocusFill above it)
         assertTrue(dpad.contains("if (currentValueOf(LocalTvSolidFocus) || findNearestAncestor(TV_SOLID_FOCUS_KEY) != null) return"))
         assertTrue(src("TvFocusFill.kt").contains("override val traverseKey: Any = TV_SOLID_FOCUS_KEY"))

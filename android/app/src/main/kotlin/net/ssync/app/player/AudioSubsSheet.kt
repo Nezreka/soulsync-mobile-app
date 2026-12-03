@@ -458,7 +458,7 @@ private fun CandidateRow(cand: SubtitleCandidate, onClick: () -> Unit) {
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White.copy(alpha = 0.04f))
             .border(1.dp, if (cand.hashMatch) SoulSyncColors.Accent.copy(alpha = 0.5f) else SoulSyncColors.Line, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .dpadFocusable(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

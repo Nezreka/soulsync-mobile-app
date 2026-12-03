@@ -81,6 +81,7 @@ import kotlinx.coroutines.delay
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DetailPresentation
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogShow
@@ -715,7 +716,7 @@ internal fun FilmographyListCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .dpadFocusable(RoundedCornerShape(14.dp)),
+            .tvArtFocus(RoundedCornerShape(14.dp)),
         shape = RoundedCornerShape(14.dp),
         color = if (isOwned) SoulSyncColors.Card else SoulSyncColors.Card.copy(alpha = 0.62f),
         border = BorderStroke(
@@ -1676,7 +1677,7 @@ internal fun PhoneOverviewCard(
             .clip(RoundedCornerShape(14.dp))
             .background(SoulSyncColors.Card)
             .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(14.dp))
-            .clickable(onClick = onToggle)
+            .dpadFocusable(RoundedCornerShape(14.dp)).clickable(onClick = onToggle)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -1748,7 +1749,7 @@ internal fun PhoneSeasonHeader(
                 label = { Text(if (seasonWatched) "✓ Watched" else markLabel, fontSize = 12.sp) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = SoulSyncColors.Accent,
-                    selectedLabelColor = SoulSyncColors.OnAccent,
+                    selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                     containerColor = SoulSyncColors.Card,
                     labelColor = SoulSyncColors.TextSoft,
                 ),
@@ -1762,7 +1763,7 @@ internal fun PhoneSeasonHeader(
                 label = { Text("In library", fontSize = 12.sp) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = SoulSyncColors.Accent,
-                    selectedLabelColor = SoulSyncColors.OnAccent,
+                    selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                     containerColor = SoulSyncColors.Card,
                     labelColor = SoulSyncColors.TextSoft,
                 ),
@@ -1827,7 +1828,7 @@ internal fun PhoneSeasonPosterStrip(
                         .width(104.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelect(idx) }
-                        .dpadFocusable(RoundedCornerShape(12.dp)),
+                        .tvArtFocus(RoundedCornerShape(12.dp)),
                 ) {
                     Box(
                         modifier = Modifier
@@ -2048,7 +2049,7 @@ internal fun ShowEpisodeCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .then(headerFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .dpadFocusable(RoundedCornerShape(10.dp))
+                    .tvArtFocus(RoundedCornerShape(10.dp))
                     .combinedClickable(
                         onClick = { expanded = !expanded },
                         onLongClick = { openContext(menuItem) },
@@ -2382,7 +2383,7 @@ internal fun ShowEpisodeCard(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(Color.White.copy(alpha = 0.05f))
                                     .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(999.dp))
-                                    .clickable(enabled = (c.tmdbId ?: 0) > 0) {
+                                    .dpadFocusable(RoundedCornerShape(999.dp)).clickable(enabled = (c.tmdbId ?: 0) > 0) {
                                         c.tmdbId?.let { pid -> onPersonClick(pid, c.name) }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -2423,7 +2424,7 @@ internal fun ShowEpisodeCard(
                                     modifier = Modifier
                                         .width(74.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(enabled = (g.tmdbId ?: 0) > 0) {
+                                        .tvArtFocus(RoundedCornerShape(10.dp)).clickable(enabled = (g.tmdbId ?: 0) > 0) {
                                             g.tmdbId?.let { pid -> onPersonClick(pid, g.name) }
                                         },
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2695,7 +2696,7 @@ fun EpisodeDetailScreen(
                         label = { Text(if (epWatched) "✓ Watched" else "Mark Watched") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = SoulSyncColors.Accent,
-                            selectedLabelColor = SoulSyncColors.OnAccent,
+                            selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
                             containerColor = SoulSyncColors.Card,
                             labelColor = Color.White,
                         ),
@@ -2782,7 +2783,7 @@ fun EpisodeDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .dpadFocusable(RoundedCornerShape(12.dp))
+                        .tvArtFocus(RoundedCornerShape(12.dp))
                         .clickable {
                             if (!isCurrent) {
                                 onNavigate(PlayerDestination.EpisodeDetail(show.id, other.id))

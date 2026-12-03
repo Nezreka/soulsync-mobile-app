@@ -146,6 +146,7 @@ import net.ssync.network.CertPinningOkHttp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DeviceProfileInfo
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
@@ -705,10 +706,10 @@ fun PlayerShell(
                                     .padding(start = tvContentStartPadding)
                                     .focusRequester(contentFocusRequester)
                                     .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown &&
-                                            ev.key == androidx.compose.ui.input.key.Key.DirectionLeft
-                                        ) {
-                                            lastLeftKeyAt = System.currentTimeMillis()
+                                        if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
+                                            // a held left stops at the row's start; a fresh one may open the sidebar
+                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount)
+                                            if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
                                         }
                                         false
                                     },
@@ -1318,7 +1319,7 @@ private fun FloatingTopHeader(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(onClick = onOpenDrawer)
-                        .dpadFocusable(RoundedCornerShape(999.dp))
+                        .tvArtFocus(RoundedCornerShape(999.dp))
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1446,7 +1447,7 @@ private fun FloatingTopHeader(
                     .clip(CircleShape)
                     .border(1.5.dp, SoulSyncColors.LineStrong, CircleShape)
                     .clickable(onClick = onProfileClick)
-                    .dpadFocusable(CircleShape),
+                    .tvArtFocus(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 ProfileAvatarCircle(
@@ -2175,7 +2176,8 @@ private fun PlayerSidebar(
                 if (isTv) {
                     Modifier
                         .focusProperties {
-                            enter = { activeItemFocusRequester }
+                            // a held left runs to the row's start and stops: only a fresh press comes in
+                            enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }
                         }
                         .focusGroup()
                 } else {
@@ -2753,7 +2755,7 @@ internal fun TvTopRightMiniPlayer(
                         .weight(1f)
                         .fillMaxHeight()
                         .padding(vertical = 4.dp)
-                        .dpadFocusable(RoundedCornerShape(10.dp))
+                        .tvArtFocus(RoundedCornerShape(10.dp))
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { coordinator.showAudioSheet = true },
                     verticalAlignment = Alignment.CenterVertically,
@@ -2867,7 +2869,7 @@ private fun MiniTransportBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .dpadFocusable(RoundedCornerShape(16.dp))
+            .tvArtFocus(RoundedCornerShape(16.dp))
             .clickable(onClick = onExpand),
     ) {
         Column {

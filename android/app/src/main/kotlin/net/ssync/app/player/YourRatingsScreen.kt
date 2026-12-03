@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MyRating
 import net.ssync.player.MyRatingsPage
@@ -156,7 +157,7 @@ private fun MyRatingRow(api: PlayerApiClient, row: MyRating, gutter: androidx.co
             .fillMaxWidth()
             .padding(horizontal = gutter - 8.dp)
             .clip(RoundedCornerShape(14.dp))
-            .dpadFocusable(RoundedCornerShape(14.dp))
+            .tvArtFocus(RoundedCornerShape(14.dp))
             .clickable(enabled = net.ssync.player.RateLinks.hrefFor(row) != null, onClick = onOpen)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,

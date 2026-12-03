@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.PageShelves
 import net.ssync.player.MusicApiResult
 import net.ssync.player.OwnedBook
@@ -365,7 +366,7 @@ fun YouTubeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 5.dp)
-                                    .dpadFocusable(RoundedCornerShape(12.dp))
+                                    .tvArtFocus(RoundedCornerShape(12.dp))
                                     .clickable { openYt(v) },
                                 colors = CardDefaults.cardColors(containerColor = SoulSyncColors.Card),
                                 border = BorderStroke(1.dp, SoulSyncColors.Line),

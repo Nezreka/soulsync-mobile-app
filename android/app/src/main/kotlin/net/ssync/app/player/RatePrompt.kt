@@ -221,7 +221,7 @@ private fun RatePromptCard(api: PlayerApiClient, a: RatePromptAnswer, onNavigate
             Text(
                 if (rated != null) "You gave ${a.title} ${StarMath.text(rated)}" else "Rate ${a.title}?",
                 color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(enabled = !isTv && a.href != null, onClick = open),
+                modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = !isTv && a.href != null, onClick = open),
             )
             StarPicker(
                 value = rated,

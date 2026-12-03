@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.dpadFocusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -380,7 +381,7 @@ private fun RemoteButton(icon: ImageVector, label: String, big: Boolean = false,
             .size(if (big) 64.dp else 48.dp)
             .clip(CircleShape)
             .background(if (big) Color.White else Color.White.copy(alpha = 0.08f))
-            .clickable(onClick = onClick),
+            .dpadFocusable(CircleShape).clickable(onClick = onClick),
     ) {
         Icon(icon, contentDescription = label, tint = if (big) Color(0xFF0B0D14) else Color.White, modifier = Modifier.size(if (big) 32.dp else 24.dp))
     }

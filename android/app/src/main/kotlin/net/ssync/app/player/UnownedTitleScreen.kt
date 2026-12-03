@@ -2,6 +2,7 @@
 
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.dpadFocusable
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -782,7 +783,7 @@ private fun PhoneUnownedTitle(
                                 tint = if (done) SoulSyncColors.AccentLight else Color.White,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable(enabled = !done) { requester.requestEpisode(t, n, e.episodeNumber) }
+                                    .dpadFocusable(CircleShape).clickable(enabled = !done) { requester.requestEpisode(t, n, e.episodeNumber) }
                                     .padding(10.dp)
                                     .size(20.dp),
                             )

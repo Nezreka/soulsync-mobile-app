@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DownloadQueue
 import net.ssync.player.DownloadTask
 import net.ssync.player.MusicApiResult
@@ -580,7 +581,7 @@ private fun GroupCard(
     val first = group.tasks.first()
     val video = first.isVideo
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).dpadFocusable(RoundedCornerShape(12.dp))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvArtFocus(RoundedCornerShape(12.dp))
             .clickable { if (single) onPlay() else onOpen() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

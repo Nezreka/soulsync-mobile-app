@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.tvArtFocus
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -401,8 +402,10 @@ internal fun HomeMessage(title: String, body: String, action: String? = null, on
             Text(body, color = HomeColors.Muted, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.width(320.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (action != null) {
                 Box(
-                    Modifier.padding(top = 6.dp).clip(CircleShape).background(SoulSyncColors.AccentLight)
+                    Modifier.padding(top = 6.dp).clip(CircleShape)
                         .dpadFocusable(CircleShape, onLightSurface = true)
+                        // a tv: the accent at rest with white words, white with dark words while focused
+                        .tvFocusFill(CircleShape, SoulSyncColors.AccentLight, SoulSyncColors.Accent, Color.White)
                         .clickable(onClick = onAction).padding(horizontal = 20.dp, vertical = 10.dp),
                 ) { Text(action, color = SoulSyncColors.OnAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
             }
@@ -634,7 +637,7 @@ private fun PhoneHeader(
             }
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(if (searching) Color.White else HomeColors.Raise)
-                    .border(1.dp, HomeColors.Line, CircleShape).clickable(onClick = onSearch),
+                    .border(1.dp, HomeColors.Line, CircleShape).dpadFocusable(CircleShape).clickable(onClick = onSearch),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -763,7 +766,7 @@ private fun ClipCell(v: HomeVideo, home: HomeVideosApiClient, onClick: () -> Uni
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedCornerShape(6.dp))
-            .combinedClickable(
+            .tvArtFocus(RoundedCornerShape(6.dp)).combinedClickable(
                 onClickLabel = "Play",
                 onLongClickLabel = "More",
                 onClick = onClick,
@@ -808,7 +811,7 @@ internal fun MemoryCard(v: HomeVideo, home: HomeVideosApiClient, modifier: Modif
         modifier
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { long ->
+            .tvArtFocus(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { long ->
                 {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     long()
@@ -889,7 +892,7 @@ internal fun AlbumStack(
 
 @Composable
 private fun AlbumCard(a: HomeAlbum, home: HomeVideosApiClient, state: HomeLibraryState, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).tvArtFocus(RoundedCornerShape(12.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AlbumStack(a, home, Modifier.fillMaxWidth(), state = state)
         Column {
             Text(HomeVideoText.albumName(a), color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

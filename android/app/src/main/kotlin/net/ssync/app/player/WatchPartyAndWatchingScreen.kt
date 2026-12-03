@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.tvArtFocus
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -924,7 +925,7 @@ private fun WatchPartyCinemaCard(
             .clip(RoundedCornerShape(18.dp))
             .background(SoulSyncColors.CardRaised)
             .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpen),
+            .tvArtFocus(RoundedCornerShape(18.dp)).clickable(onClick = onOpen),
     ) {
         if (bgUrl != null) {
             AsyncImage(
@@ -2077,7 +2078,7 @@ private fun WatchPartyRoomDialog(
                                     border = BorderStroke(1.dp, SoulSyncColors.Line),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable(enabled = !isRateLimited) {
+                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = !isRateLimited) {
                                             sendRoomReaction(p, em)
                                         },
                                 ) {

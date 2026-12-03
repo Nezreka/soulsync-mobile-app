@@ -83,6 +83,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DiscoverPlaylistDetail
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.LibAlbum
@@ -1377,7 +1378,7 @@ private fun MiniActionPill(
         border = if (primary) null else BorderStroke(1.dp, SoulSyncColors.Line),
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick),
+            .dpadFocusable(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -1479,7 +1480,7 @@ private fun ArtistMixCard(
             .height(116.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .dpadFocusable(RoundedCornerShape(18.dp)),
+            .tvArtFocus(RoundedCornerShape(18.dp)),
         shape = RoundedCornerShape(18.dp),
         color = Color(0xFF131726),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
@@ -1677,7 +1678,7 @@ private fun PlaylistsHubContent(
                                 ),
                             )
                             .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                            .dpadFocusable(RoundedCornerShape(18.dp))
+                            .tvArtFocus(RoundedCornerShape(18.dp))
                             .clickable(onClick = onOpenHero),
                     ) {
                         Row(
@@ -1785,7 +1786,7 @@ private fun PlaylistsHubContent(
                                         else Color.White.copy(alpha = 0.09f),
                                         RoundedCornerShape(12.dp),
                                     )
-                                    .dpadFocusable(RoundedCornerShape(12.dp))
+                                    .tvArtFocus(RoundedCornerShape(12.dp))
                                     .clickable {
                                         pl.idString.toIntOrNull()?.let {
                                             onNavigate(PlayerDestination.PlaylistDetail(it))
@@ -2031,7 +2032,7 @@ internal fun AlbumGridTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .dpadFocusable(RoundedCornerShape(12.dp))
+            .tvArtFocus(RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
@@ -2108,7 +2109,7 @@ private fun AlbumListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
@@ -2195,7 +2196,7 @@ private fun ArtistCircleTile(
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .dpadFocusable(RoundedCornerShape(14.dp))
+            .tvArtFocus(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2247,7 +2248,7 @@ private fun ArtistListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
@@ -2329,7 +2330,7 @@ private fun MusicTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
-            .combinedClickable(
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(
                 enabled = playable,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
@@ -2466,7 +2467,7 @@ private fun PlaylistListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
@@ -2975,7 +2976,7 @@ fun AlbumDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = artistRefId != null) {
+                                .dpadFocusable(RoundedCornerShape(6.dp)).clickable(enabled = artistRefId != null) {
                                     artistRefId?.let(onArtistClick)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -3203,7 +3204,7 @@ private fun AlbumTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
-            .combinedClickable(
+            .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -3817,7 +3818,7 @@ fun SimpleTrackRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .dpadFocusable(RoundedCornerShape(10.dp))
+            .tvArtFocus(RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci -> { openContext(ci) } },

@@ -206,7 +206,7 @@ internal fun AddToPlaylistSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = pid != null && !isAdded) {
+                                .dpadFocusable(RoundedCornerShape(12.dp)).clickable(enabled = pid != null && !isAdded) {
                                     if (pid != null) {
                                         addedIds = addedIds + pid
                                         scope.launch {

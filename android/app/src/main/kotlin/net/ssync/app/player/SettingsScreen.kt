@@ -173,7 +173,7 @@ private fun CinemaSettingsCategoryPill(
                 .clip(CircleShape)
                 .background(bg)
                 .border(1.dp, borderColor, CircleShape)
-                .clickable(onClick = onClick)
+                .dpadFocusable(CircleShape).clickable(onClick = onClick)
                 .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -853,7 +853,7 @@ fun SettingsScreen(
                                         color = if (selected) swatch.light else SoulSyncColors.Line,
                                         shape = RoundedCornerShape(999.dp),
                                     )
-                                    .clickable(enabled = loadedProfile) {
+                                    .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = loadedProfile) {
                                         SoulSyncColors.applyAccent(swatch.id)
                                         saveProfile(profileSettings.copy(accentColor = swatch.id))
                                     }
@@ -1634,7 +1634,7 @@ internal fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -290,18 +290,30 @@ fun HeroSpotlight(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 var playFocused by remember { mutableStateOf(false) }
+                // a tv: white means focused, so play rests in the accent; a phone keeps its look
+                val heroTv = LocalIsTv.current
                 val playScale by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (playFocused) 1.05f else 1f,
                     animationSpec = androidx.compose.animation.core.tween(180),
                     label = "heroPlayScale",
                 )
                 val playBg by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (playFocused) SoulSyncColors.Accent else Color.White,
+                    targetValue = when {
+                        heroTv && playFocused -> Color.White
+                        heroTv -> SoulSyncColors.Accent
+                        playFocused -> SoulSyncColors.Accent
+                        else -> Color.White
+                    },
                     animationSpec = androidx.compose.animation.core.tween(160),
                     label = "heroPlayBg",
                 )
                 val playFg by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (playFocused) Color.White else Color.Black,
+                    targetValue = when {
+                        heroTv && playFocused -> Color(0xFF0B0D14)
+                        heroTv -> Color.White
+                        playFocused -> Color.White
+                        else -> Color.Black
+                    },
                     animationSpec = androidx.compose.animation.core.tween(160),
                     label = "heroPlayFg",
                 )
@@ -348,7 +360,7 @@ fun HeroSpotlight(
                     )
                     val watchlistBg by androidx.compose.animation.animateColorAsState(
                         targetValue = when {
-                            watchlistFocused && inWatchlist -> SoulSyncColors.Accent
+                            watchlistFocused && inWatchlist && !heroTv -> SoulSyncColors.Accent
                             watchlistFocused -> Color.White
                             inWatchlist -> SoulSyncColors.Accent.copy(alpha = 0.22f)
                             else -> SoulSyncColors.PanelGlass
@@ -358,7 +370,7 @@ fun HeroSpotlight(
                     )
                     val watchlistFg by androidx.compose.animation.animateColorAsState(
                         targetValue = when {
-                            watchlistFocused && inWatchlist -> Color.White
+                            watchlistFocused && inWatchlist && !heroTv -> Color.White
                             watchlistFocused -> Color.Black
                             inWatchlist -> SoulSyncColors.AccentLight
                             else -> Color.White

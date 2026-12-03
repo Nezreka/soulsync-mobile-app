@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.dpadFocusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -197,7 +198,7 @@ internal fun HomeVideoSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.clip(CircleShape).background(if (v.missing) HomeColors.Raise2 else Color.White)
-                        .clickable(enabled = !v.missing) { onPlay(v) }.padding(horizontal = 18.dp, vertical = 9.dp),
+                        .dpadFocusable(CircleShape).clickable(enabled = !v.missing) { onPlay(v) }.padding(horizontal = 18.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -331,7 +332,7 @@ internal fun HomeVideoSheet(
             Box(
                 Modifier.fillMaxWidth().clip(CircleShape)
                     .background(if (can) SoulSyncColors.AccentLight else HomeColors.Raise2)
-                    .clickable(enabled = can) { save() }.padding(vertical = 12.dp),
+                    .dpadFocusable(CircleShape).clickable(enabled = can) { save() }.padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
@@ -394,7 +395,7 @@ private fun Field(
                     color = SoulSyncColors.AccentLight,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(CircleShape).clickable(onClick = onReset).padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(CircleShape).dpadFocusable(CircleShape).clickable(onClick = onReset).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }

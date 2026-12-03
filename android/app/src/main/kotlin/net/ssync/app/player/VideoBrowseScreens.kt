@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogRecentEpisode
 import net.ssync.player.CatalogShow
@@ -794,7 +795,7 @@ private fun LibraryFilterBar(
                             .clip(CircleShape)
                             .background(SoulSyncColors.Accent.copy(alpha = 0.18f))
                             .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.5f), CircleShape)
-                            .clickable(onClick = onClearActiveChip)
+                            .dpadFocusable(CircleShape).clickable(onClick = onClearActiveChip)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -862,7 +863,7 @@ private fun GenrePill(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(if (selected) SoulSyncColors.Accent.copy(alpha = 0.2f) else Color.Transparent)
             .border(1.dp, if (selected) SoulSyncColors.Accent.copy(alpha = 0.55f) else SoulSyncColors.Line, CircleShape)
-            .clickable(onClick = onClick)
+            .dpadFocusable(CircleShape).clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
@@ -887,7 +888,7 @@ internal fun CompactMediaListRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = 0.04f))
-            .dpadFocusable(RoundedCornerShape(12.dp))
+            .tvArtFocus(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -941,7 +942,7 @@ private fun CollectionRowCard(
                 ),
             )
             .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(14.dp))
-            .dpadFocusable(RoundedCornerShape(14.dp))
+            .tvArtFocus(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

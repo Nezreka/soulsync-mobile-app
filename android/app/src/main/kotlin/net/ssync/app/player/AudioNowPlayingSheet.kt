@@ -109,6 +109,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
@@ -1460,7 +1461,7 @@ private fun UpNextQueueList(
                         if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.55f) else Color.Transparent,
                         RoundedCornerShape(12.dp),
                     )
-                    .dpadFocusable(RoundedCornerShape(12.dp))
+                    .tvArtFocus(RoundedCornerShape(12.dp))
                     .clickable { onSelect(idx, qItem) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

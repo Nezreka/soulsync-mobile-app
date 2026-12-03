@@ -3330,7 +3330,7 @@ private fun WatchPartyFullscreenReactions(
                             if (isPaused) Color(0x3834D399) else Color.White.copy(alpha = 0.10f),
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .clickable(enabled = !pauseDisabled) {
+                        .dpadFocusable(CircleShape).clickable(enabled = !pauseDisabled) {
                             onInteract()
                             triggerTogglePauseResume()
                         }
@@ -3354,7 +3354,7 @@ private fun WatchPartyFullscreenReactions(
                             if (peeCooldownSec > 0) Color.White.copy(alpha = 0.05f) else Color(0x33F59E0B),
                         )
                         .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.38f), CircleShape)
-                        .clickable(enabled = !peeDisabled) {
+                        .dpadFocusable(CircleShape).clickable(enabled = !peeDisabled) {
                             onInteract()
                             triggerPeeBreak()
                         }
@@ -3373,7 +3373,7 @@ private fun WatchPartyFullscreenReactions(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !isRateLimited) {
+                            .dpadFocusable(CircleShape).clickable(enabled = !isRateLimited) {
                                 onInteract()
                                 sendEmojiReaction(emoji)
                             },

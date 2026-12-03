@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.pairing.ui.dpadFocusable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
@@ -495,7 +496,7 @@ private fun PinPad(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .clickable(onClick = onBack)
+                .dpadFocusable(RoundedCornerShape(50)).clickable(onClick = onBack)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
         }

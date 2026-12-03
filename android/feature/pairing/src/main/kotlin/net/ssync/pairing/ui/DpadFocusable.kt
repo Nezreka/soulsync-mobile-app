@@ -22,7 +22,12 @@ import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -290,11 +295,19 @@ private class DpadFocusNode(
     CompositionLocalConsumerModifierNode {
 
     private var isFocused = false
+    // the control itself has the focus (not a child of it)
+    private var selfFocused = false
+    private val focusPaint = Paint().apply { colorFilter = ColorFilter.colorMatrix(TvFocus.darkOnWhite()) }
+    private val darkPaint = Paint().apply { colorFilter = ColorFilter.colorMatrix(TvFocus.darkKept()) }
     private val scaleAnim = Animatable(1f)
     private val focusAlphaAnim = Animatable(0f)
     private var animJob: Job? = null
 
     override fun onFocusEvent(focusState: FocusState) {
+        if (focusState.isFocused != selfFocused) {
+            selfFocused = focusState.isFocused
+            invalidateDraw()
+        }
         val nowFocused = focusState.isFocused || focusState.hasFocus
         if (nowFocused == isFocused) return
         isFocused = nowFocused
@@ -350,39 +363,62 @@ private class DpadFocusNode(
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
-        if (!drawRim) return
         val a = focusAlphaAnim.value
-        if (a <= 0.01f) return
+        if (!drawRim || a <= 0.01f) {
+            drawContent()
+            return
+        }
         val isTv = currentValueOf(LocalIsTv)
         val outline = shape.createOutline(size, layoutDirection, this)
+        // a tv control without art (button, pill, chip, row, cell): white means
+        // focused, its words and icons drawn dark. only the control itself, not a
+        // container whose child has the focus
+        if (isTv && !scaleOnFocus && !onLightSurface) {
+            if (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus()) {
+                drawContent()
+                return
+            }
+            if (!selfFocused) {
+                // the focus is on something inside (its own clickable lives deeper):
+                // a ring keeps it findable without painting the children over
+                drawContent()
+                drawOutline(outline = outline, color = Color.White.copy(alpha = a), style = Stroke(width = TvFocus.ArtRing.toPx()))
+                return
+            }
+            drawOutline(outline = outline, color = Color.White.copy(alpha = a))
+            if (a < 0.99f) drawContent()
+            focusPaint.alpha = a
+            darkPaint.alpha = a
+            drawIntoCanvas { canvas ->
+                // light words and icons, drawn dark
+                canvas.saveLayer(Rect(Offset.Zero, size), focusPaint)
+                drawContent()
+                canvas.restore()
+                // words that were already dark (on a bright fill) stay dark
+                canvas.saveLayer(Rect(Offset.Zero, size), darkPaint)
+                drawContent()
+                canvas.restore()
+            }
+            return
+        }
+        drawContent()
+        if (isTv && (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus())) return
+        if (isTv) {
+            // art (posters, covers, stills, channel art): a crisp white ring and a lift,
+            // never a fill, so the picture and its title stay as they are
+            drawOutline(
+                outline = outline,
+                color = Color.White.copy(alpha = a),
+                style = Stroke(width = TvFocus.ArtRing.toPx()),
+            )
+            return
+        }
         if (onLightSurface) {
             // Solid-white primary CTA: smooth SoulSync accent fill shift (zero floating outer ring)
             drawOutline(
                 outline = outline,
                 color = SoulSyncColors.Accent.copy(alpha = 0.28f * a),
             )
-        } else if (isTv) {
-            // the control paints its own white focus: a wash would tint it
-            if (!scaleOnFocus && (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus())) return
-            if (scaleOnFocus) {
-                // Media cards (posters, episodes, albums): single clean 2dp luminous rim + smooth lift
-                drawOutline(
-                    outline = outline,
-                    color = Color.White.copy(alpha = 0.92f * a),
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            } else {
-                // Buttons, pills, chips, rows: pure native surface color shift (zero extra outline stroke / zero double border)
-                drawOutline(
-                    outline = outline,
-                    color = SoulSyncColors.Accent.copy(alpha = 0.34f * a),
-                )
-                drawOutline(
-                    outline = outline,
-                    color = Color.White.copy(alpha = 0.10f * a),
-                )
-            }
         } else {
             drawOutline(
                 outline = outline,
@@ -391,6 +427,44 @@ private class DpadFocusNode(
         }
     }
 }
+
+/**
+ * the tv's one focus system. a control without art (button, pill, chip, row,
+ * cell) is white while focused with its words drawn dark ([dpadFocusable], the
+ * default). art (posters, covers, stills, channel art) gets a white ring and a
+ * lift instead ([tvArtFocus]). nothing gets a green wash.
+ */
+object TvFocus {
+    /** the focused control's already-dark words (on a bright fill): kept, in the dark ink; faint and mid tones drop */
+    fun darkKept(): ColorMatrix = ColorMatrix(
+        floatArrayOf(
+            0f, 0f, 0f, 0f, 11f,
+            0f, 0f, 0f, 0f, 13f,
+            0f, 0f, 0f, 0f, 20f,
+            -0.299f * 8f, -0.587f * 8f, -0.114f * 8f, 4f, -2.6f * 255f,
+        ),
+    )
+
+    /** the ring round focused art */
+    val ArtRing = 3.dp
+
+    /**
+     * the focused control's content, drawn on its white fill: light words and
+     * icons come out dark, dark and faint backgrounds drop away. alpha follows
+     * brightness and opacity; colour is the dark ink.
+     */
+    fun darkOnWhite(): ColorMatrix = ColorMatrix(
+        floatArrayOf(
+            0f, 0f, 0f, 0f, 11f,
+            0f, 0f, 0f, 0f, 13f,
+            0f, 0f, 0f, 0f, 20f,
+            0.299f * 4f, 0.587f * 4f, 0.114f * 4f, 4f, -5.6f * 255f,
+        ),
+    )
+}
+
+/** focus for art (a poster, a cover, a still, channel art): a white ring and a lift, never a fill */
+fun Modifier.tvArtFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = dpadCardFocusable(shape)
 
 /**
  * Convenience focus modifier for media cards (posters, episode thumbs, square covers):

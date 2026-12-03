@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MusicApiResult
 import net.ssync.player.NotificationKindInfo
 import net.ssync.player.NotificationPrefs
@@ -336,7 +337,7 @@ private fun NotificationRow(
             .clip(shape)
             .background(if (n.read) Color.White.copy(alpha = 0.03f) else SoulSyncColors.Accent.copy(alpha = 0.10f))
             .border(1.dp, if (n.read) SoulSyncColors.Line else SoulSyncColors.Accent.copy(alpha = 0.35f), shape)
-            .dpadFocusable(shape)
+            .tvArtFocus(shape)
             .clickable(onClick = onOpen)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,

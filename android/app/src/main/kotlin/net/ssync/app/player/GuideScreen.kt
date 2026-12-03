@@ -77,6 +77,7 @@ import androidx.compose.ui.focus.focusRequester
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogShow
 import net.ssync.player.CatalogShowEpisode
@@ -2681,7 +2682,7 @@ fun GuideScreen(
                                     .fillMaxHeight()
                                     .background(SoulSyncColors.PanelSolid)
                                     .then(if (ch.id == firstChannelId) Modifier.focusRequester(firstChannelFocus) else Modifier)
-                                    .dpadFocusable(RoundedCornerShape(8.dp))
+                                    .tvArtFocus(RoundedCornerShape(8.dp))
                                     .clickable { tuneInChannel(ch) }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2910,7 +2911,7 @@ fun GuideScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .dpadFocusable(RoundedCornerShape(12.dp))
+                                    .tvArtFocus(RoundedCornerShape(12.dp))
                                     .clickable { picked = ch to cur },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = SoulSyncColors.Card),

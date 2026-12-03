@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.VideoPlaylistDetail
@@ -225,7 +226,7 @@ fun VideoPlaylistsScreen(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .dpadFocusable(RoundedCornerShape(12.dp))
+                                .tvArtFocus(RoundedCornerShape(12.dp))
                                 .clickable {
                                     val playables = currentDetail.items.drop(idx).map { entryToPlayable(api, it) }
                                     if (playables.isNotEmpty()) {
@@ -395,7 +396,7 @@ fun VideoPlaylistsScreen(
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .dpadFocusable(RoundedCornerShape(14.dp))
+                            .tvArtFocus(RoundedCornerShape(14.dp))
                             .clickable { loadDetail(pl.id) },
                     ) {
                         Row(

@@ -351,11 +351,13 @@ fun GroupDownloadButton(
         else -> if (noun.isBlank()) "Download" else "Download $noun"
     }
     val onPhone = !isTv && done > 0 && active.isEmpty()
+    // a tv: its fill is tvFocusFill's (pure white while focused), so the surface itself is clear
+    val restFill = if (onPhone) Color(0xFF10B981).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f)
     Surface(
         shape = CircleShape,
-        color = if (onPhone) Color(0xFF10B981).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+        color = if (isTv) Color.Transparent else restFill,
         border = BorderStroke(1.dp, if (onPhone) Color(0xFF10B981).copy(alpha = 0.45f) else SoulSyncColors.Line),
-        modifier = modifier.height(36.dp).dpadFocusable(CircleShape).tvFocusFill(CircleShape).clip(CircleShape).clickable { sheet = true },
+        modifier = modifier.height(36.dp).dpadFocusable(CircleShape).tvFocusFill(CircleShape, Color.Transparent, restFill).clip(CircleShape).clickable { sheet = true },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1002,7 +1004,7 @@ internal fun DlTag(text: String, fg: Color = DlColors.Muted, bg: Color = DlColor
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.dpadFocusable(RoundedCornerShape(6.dp)).clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         Text(text, color = fg, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
