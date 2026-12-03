@@ -26,6 +26,14 @@ Needs Android 8.0 or newer and a SoulSync server on 3.7.0 or newer. On an Androi
 4. **Verify fingerprint & pick a profile:** You confirm the 12-character server fingerprint shown on both screens once, pick your SoulSync profile, and the app pins your server's leaf TLS certificate + device token in **Android Keystore (`AES-256-GCM`)**.
 5. **100% direct streaming:** From that point on, all browsing, cover art, metadata, and HLS/direct media streaming go **directly between your phone and your home SoulSync server** (LAN-first with automatic WAN failover). A `connect.ssync.net` outage never interrupts playback.
 
+### Remote access certificates
+
+Home pairing works right away. Until your server has its public certificate it serves a local one it made itself, and the app is fine with that: it never trusts a certificate because a CA signed it, it pins exactly the one your server's signed answer names, then keeps trusting that key when the public certificate shows up.
+
+Remote access through SoulSync Connect needs a public certificate from Let's Encrypt. Let's Encrypt only hands out so many new certificates a week for one domain, and every SoulSync server gets its name under the shared ssync.net, so some servers may wait a while. The server waits it out by itself and Settings > Devices says how long. Renewals don't count against it, so once a server has its certificate it keeps it.
+
+The fix (each server counts on its own) is waiting on the Public Suffix List: [publicsuffix/list#3703](https://github.com/publicsuffix/list/pull/3703). Until then, Tailscale or a Cloudflare Tunnel work for remote access.
+
 ---
 
 ## Features (1:1 SoulSync `/player`)
