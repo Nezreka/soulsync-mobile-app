@@ -254,6 +254,9 @@ class PlaybackCoordinator(
         controllerProvider()?.pause()
         showAudioSheet = false
         isVideoMinimized = false
+        // someone picked this: no question pending, the count starts over
+        stillWatching = false
+        autoRun = 0
         val videoItem = resolveOffline(item).copy(isVideo = true)
         val resolvedUpcoming = upcoming.map { resolveOffline(it).copy(isVideo = true) }
         notePlayStart(videoItem)
@@ -360,7 +363,46 @@ class PlaybackCoordinator(
     private var handingOffToCast = false
 
     /** Advance to the next queued video (e.g., next scheduled program on a Live Guide channel). */
-    fun playNextVideo(): Boolean {
+    /** videos played on by themselves since anyone touched anything (web: the engine's autoRun) */
+    private var autoRun = 0
+
+    /** "are you still watching?" is up: the next one waits for an answer */
+    var stillWatching by mutableStateOf(false)
+        private set
+
+    /** someone pressed, tapped or moved: they're still there */
+    fun noteActivity() {
+        autoRun = 0
+    }
+
+    /**
+     * the overlay's video played to its end with autoplay on: on to the next
+     * one, unless a run of them nobody touched asks first. the guide and the
+     * end of a queue go on as they always did.
+     */
+    fun playedToEnd(stillWatchingAfter: Int) {
+        val cur = activeItem
+        if (cur == null || cur.isLiveGuide || videoQueue.size <= 1) {
+            playNextVideo()
+            return
+        }
+        if (VideoUpNext.asksStillWatching(autoRun, stillWatchingAfter)) {
+            stillWatching = true
+            return
+        }
+        autoRun++
+        playNextVideo(auto = true)
+    }
+
+    /** the answer: yes, play the next one */
+    fun keepWatching() {
+        playNextVideo()
+    }
+
+    fun playNextVideo(auto: Boolean = false): Boolean {
+        stillWatching = false
+        // a person picked the next one: the count starts over
+        if (!auto) autoRun = 0
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
@@ -489,6 +531,7 @@ class PlaybackCoordinator(
     }
 
     fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {
+        stillWatching = false
         val current = closed
         val stillActive = activeItem?.let { it.itemId == closed.itemId && it.streamUrl == closed.streamUrl } == true
         val toCast = handingOffToCast

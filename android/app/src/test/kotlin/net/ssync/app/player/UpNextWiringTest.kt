@@ -24,7 +24,7 @@ class UpNextWiringTest {
     fun theEndRespectsAutoplayAndTheCardIsDrawn() {
         val overlay = src("VideoPlayerOverlay.kt")
         val ended = overlay.substringAfter("override fun onPlaybackStateChanged(").substringBefore("override fun onPlayerError(")
-        assertTrue(Regex("""\n\s+\} else if \(net\.ssync\.player\.VideoUpNext\.playsOn\(latestAutoplay, latestItem\.isLiveGuide, latestHasNext\)\) \{\n\s+latestOnVideoEnded\?\.invoke\(\)\n""").containsMatchIn(ended))
+        assertTrue(Regex("""\n\s+\} else if \(net\.ssync\.player\.VideoUpNext\.playsOn\(latestAutoplay, latestItem\.isLiveGuide, latestHasNext\)\) \{\n\s+\(latestOnPlayedToEnd \?: latestOnVideoEnded\)\?\.invoke\(\)\n""").containsMatchIn(ended))
         assertTrue(Regex("""\n\s+UpNextLayer\(\n\s+next = nextVideo,\n""").containsMatchIn(overlay))
         assertTrue(Regex("""\n\s+autoplay = playerSettings\.autoplayNext,\n""").containsMatchIn(overlay))
     }
@@ -33,6 +33,31 @@ class UpNextWiringTest {
     fun theShellHandsTheOverlayTheNextOne() {
         val shell = src("PlayerShell.kt")
         assertTrue(Regex("""\n\s+nextVideo = coordinator\.videoQueue\.getOrNull\(1\),\n""").containsMatchIn(shell))
+        // played to the end counts toward "still watching?" with the profile's number
+        assertTrue(Regex("""\n\s+onPlayedToEnd = \{ coordinator\.playedToEnd\(playerSettings\.stillWatchingAfter\) \},\n""").containsMatchIn(shell))
+        assertTrue(Regex("""\n\s+stillWatching = coordinator\.stillWatching,\n""").containsMatchIn(shell))
+        assertTrue(Regex("""\n\s+onActivity = \{ coordinator\.noteActivity\(\) \},\n""").containsMatchIn(shell))
+    }
+
+    @Test
+    fun aRunNobodyTouchedAsksBeforeTheNextOne() {
+        val coord = src("PlaybackCoordinator.kt")
+        val ended = coord.substringAfter("fun playedToEnd(").substringBefore("\n    }\n")
+        assertTrue(Regex("""\n\s+if \(VideoUpNext\.asksStillWatching\(autoRun, stillWatchingAfter\)\) \{\n\s+stillWatching = true\n\s+return\n""").containsMatchIn(ended))
+        assertTrue(Regex("""\n\s+autoRun\+\+\n\s+playNextVideo\(auto = true\)$""").containsMatchIn(ended))
+        // a person's pick starts the count over
+        val next = coord.substringAfter("fun playNextVideo(auto: Boolean = false): Boolean {").substringBefore("\n    }\n")
+        assertTrue(Regex("""\n\s+if \(!auto\) autoRun = 0\n""").containsMatchIn(next))
+        assertTrue(Regex("""\n\s+fun noteActivity\(\) \{\n\s+autoRun = 0\n""").containsMatchIn(coord))
+    }
+
+    @Test
+    fun thePromptGetsTheKeysAndEveryTouchCounts() {
+        val overlay = src("VideoPlayerOverlay.kt")
+        assertTrue(Regex("""\n\s+\.onFocusChanged \{ rootFocused = it\.isFocused \}\n\s+\.playerActivity\(onActivity\)\n""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+onActivity\?\.invoke\(\)\n\s+// "still watching\?" is up[^\n]*\n\s+if \(stillWatching\) return@onPreviewKeyEvent false\n""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+StillWatchingPrompt\(\n\s+visible = stillWatching && !minimized,\n""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+rootFocused = rootFocused,\n""").containsMatchIn(overlay))
     }
 
     @Test

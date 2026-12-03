@@ -54,6 +54,16 @@ class VideoUpNextTest {
     }
 
     @Test
+    fun aRunNobodyTouchedAsksTheWebWay() {
+        // three played on by themselves (the default): the fourth asks first
+        assertFalse(VideoUpNext.asksStillWatching(autoRun = 2, after = 3))
+        assertTrue(VideoUpNext.asksStillWatching(autoRun = 3, after = 3))
+        assertTrue(VideoUpNext.asksStillWatching(autoRun = 1, after = 1))
+        // 0 in settings: never asks
+        assertFalse(VideoUpNext.asksStillWatching(autoRun = 99, after = 0))
+    }
+
+    @Test
     fun youtubeUpNextDecodes() {
         val json = Json { ignoreUnknownKeys = true }
         val raw = """

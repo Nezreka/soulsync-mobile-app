@@ -33,6 +33,13 @@ object VideoUpNext {
         return Card(if (autoplay) (left + 999L) / 1000L else null)
     }
 
+    /**
+     * "are you still watching?": after this many videos played on by
+     * themselves with nobody touching anything, the next one waits to be
+     * asked (Settings > Playback, 0 never asks). web: the engine's autoRun.
+     */
+    fun asksStillWatching(autoRun: Int, after: Int): Boolean = after > 0 && autoRun >= after
+
     /** a video played to its end goes on to the next one, or stops and offers it */
     fun playsOn(autoplay: Boolean, live: Boolean, hasNext: Boolean): Boolean = live || autoplay || !hasNext
 

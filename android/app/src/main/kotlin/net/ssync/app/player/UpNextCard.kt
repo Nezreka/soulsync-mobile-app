@@ -56,6 +56,8 @@ import net.ssync.player.VideoUpNext
 @Composable
 internal fun UpNextLayer(
     next: ActivePlayable?,
+    itemType: String,
+    rootFocused: Boolean,
     positionMs: Long,
     durationMs: Long,
     ended: Boolean,
@@ -76,16 +78,46 @@ internal fun UpNextLayer(
             next = next,
             card = card,
             hudVisible = hudVisible,
+            mayTakeFocus = rootFocused,
             onPlayNow = onPlayNow,
             onReleaseFocus = onReleaseFocus,
             modifier = Modifier
                 .navigationBarsPadding()
                 .padding(
                     end = if (isTv) 56.dp else 20.dp,
-                    bottom = if (hudVisible) (if (isTv) 230.dp else 190.dp) else (if (isTv) 72.dp else 40.dp),
+                    bottom = UpNextPlacement.bottomDp(isTv, hudVisible, itemType).dp,
                 ),
         )
     }
+}
+
+/**
+ * where the card sits. a movie or an episode can have the "how was it?"
+ * strip at the bottom at the credits and the end (RateAtEnd.kt, centred,
+ * up to 460dp wide, 560 on a tv): the card goes above its lane so the two
+ * never cover each other. youtube and the rest never get the strip and keep
+ * the low corner.
+ */
+internal object UpNextPlacement {
+    /** what gets the rating strip (core EndRating.KINDS) */
+    val RATED = setOf("movie", "episode")
+
+    /** the strip's bottom padding, the same numbers as RateAtEndLayer */
+    fun ratingStripBottomDp(isTv: Boolean, hudVisible: Boolean): Int =
+        if (hudVisible) (if (isTv) 236 else 196) else (if (isTv) 56 else 32)
+
+    /** room for the strip itself and a gap */
+    fun ratingStripRoomDp(isTv: Boolean): Int = if (isTv) 76 else 64
+
+    fun bottomDp(isTv: Boolean, hudVisible: Boolean, itemType: String): Int {
+        val low = if (hudVisible) (if (isTv) 230 else 190) else (if (isTv) 72 else 40)
+        if (itemType !in RATED) return low
+        return maxOf(low, ratingStripBottomDp(isTv, hudVisible) + ratingStripRoomDp(isTv))
+    }
+
+    /** on a tv, with the controls hidden, and only off the picture itself */
+    fun takesFocus(isTv: Boolean, shown: Boolean, hudVisible: Boolean, pictureFocused: Boolean): Boolean =
+        isTv && shown && !hudVisible && pictureFocused
 }
 
 /**
@@ -101,6 +133,8 @@ internal fun UpNextCard(
     next: ActivePlayable?,
     card: VideoUpNext.Card?,
     hudVisible: Boolean,
+    /** the picture holds the focus: the card never takes it from the rating stars or anything else */
+    mayTakeFocus: Boolean,
     onPlayNow: () -> Unit,
     onReleaseFocus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -110,8 +144,8 @@ internal fun UpNextCard(
     val focus = remember { FocusRequester() }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    LaunchedEffect(shown, hudVisible) {
-        if (isTv && shown && !hudVisible) {
+    LaunchedEffect(shown, hudVisible, mayTakeFocus) {
+        if (UpNextPlacement.takesFocus(isTv, shown, hudVisible, mayTakeFocus)) {
             delay(60L)
             runCatching { focus.requestFocus() }
         }
