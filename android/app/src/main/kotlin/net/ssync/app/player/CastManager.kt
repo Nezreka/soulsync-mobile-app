@@ -98,6 +98,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.player.CastOrigin
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 
@@ -389,8 +390,9 @@ class SoulSyncCastController(private val appContext: Context) {
         val tokenRes = api.createCastToken(item.itemType, item.itemId)
         val castInfo = (tokenRes as? MusicApiResult.Success)?.data ?: return null
         val trimmedBase = baseUrl.trimEnd('/')
-        val isRawLocalIp = Regex("^https?://(192\\.168\\.|10\\.|172\\.(1[6-9]|2\\d|3[01])\\.|localhost|127\\.0\\.0\\.1)")
-            .containsMatchIn(trimmedBase)
+        // a chromecast checks CA trust: the server's local certificate can't
+        // serve it, so cast from the home http origin then (CastOrigin)
+        val isRawLocalIp = CastOrigin.useHomeOrigin(trimmedBase, castInfo.connectTls, castInfo.streamUrl)
         val fullUrl = if (isRawLocalIp && !castInfo.streamUrl.isNullOrBlank()) {
             castInfo.streamUrl!!
         } else {
