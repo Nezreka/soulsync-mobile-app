@@ -1629,6 +1629,10 @@ class PlayerApiClient(
             }
         }
 
+    /** the addresses, plus the server's public one (a tunnel) when it has one */
+    suspend fun fetchDeviceReach(): MusicApiResult<DeviceReach> =
+        getJson("$base/api/devices/me") { body -> parseDeviceReach(body) }
+
     suspend fun fetchDeviceProfiles(): MusicApiResult<List<DeviceProfileInfo>> =
         getJson("$base/api/devices/me/profiles") { body ->
             val root = json.parseToJsonElement(body).jsonObject
