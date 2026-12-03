@@ -1617,6 +1617,8 @@ data class CastTokenResponse(
     val streamPath: String,
     val streamUrl: String? = null,
     val artworkBaseUrl: String? = null,
+    /** what the server's connect port serves: "public", "local", or null (older servers) */
+    val connectTls: String? = null,
     val contentType: String,
     val durationMs: Long = 0L,
     val transcoded: Boolean = false,
