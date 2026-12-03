@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -73,5 +74,40 @@ class ResumeWiringTest {
         val movies = src("MoviesAndTvScreens.kt")
         assertTrue(movies.contains("onPlay = { coordinator.playVideo(moviePlayable().resumeAt(movieResumeMs)) },"))
         assertTrue(movies.contains("{ coordinator.playVideo(moviePlayable().startOverFrom(movieResumeMs)) }"))
+    }
+
+    @Test
+    fun `autoplay resumes a partly watched next one, and its ask never stalls`() {
+        val coord = src("PlaybackCoordinator.kt")
+        val next = body(coord, "fun playNextVideo(")
+        assertTrue("autoplay lost the lookup", next.contains("val savedMs = ResumeRules.savedPointOrZero {"))
+        assertTrue(next.contains("val plan = ResumeRules.plan(StartIntent.SAVED, savedMs, askResume)"))
+        assertTrue(next.contains("resumedFromMs = plan.chipFromMs"))
+        assertTrue("autoplay's ask lost its timeout", Regex("""ResumeRules\.askTimeoutMs\(autoplay\)\?\.let \{ kotlinx\.coroutines\.delay\(it\) \} \?: return@launch\n\s+if \(pendingAsk === ask\) answerResumeAsk\(resume = true\)""").containsMatchIn(next))
+        assertTrue("a closed player must not start the next one", next.contains("if (activeItem !== finished) return@launch"))
+        val answer = body(coord, "fun answerResumeAsk(")
+        assertTrue(answer.contains("if (!resume) holds.hold(holdKey(a.item), a.atMs)"))
+        // a person's Next waits for them
+        assertTrue(src("PlayerShell.kt").contains("onPlayNext = { coordinator.playNextVideo(autoplay = false) },"))
+    }
+
+    @Test
+    fun `the now playing sheet has the chip and start over, through the hold`() {
+        val sheet = src("AudioNowPlayingSheet.kt")
+        assertEquals(2, Regex("""\n\s+AudioResumedChip\(coordinator""").findAll(sheet).count())
+        assertEquals(2, Regex("""\n\s+AudioStartOverButton\(coordinator""").findAll(sheet).count())
+        val over = body(src("PlaybackCoordinator.kt"), "fun startOverAudio(")
+        val hold = over.indexOf("holds.hold(holdKey(item), positionMs)")
+        assertTrue(hold > 0 && hold < over.indexOf("seekTo(0L)"))
+        val controls = src("ResumeControls.kt")
+        assertTrue(controls.contains("val live = ResumeRules.chipLive(item.resumedFromMs, coordinator.positionMs)"))
+        assertTrue(controls.contains("AnimatedVisibility(visible = live || focused"))
+    }
+
+    @Test
+    fun `audiobook buttons never share a line four wide`() {
+        assertEquals(listOf(listOf("resume", "start_over"), listOf("watched", "more")), audiobookActionRows(resuming = true))
+        assertEquals(listOf(listOf("play", "watched", "more")), audiobookActionRows(resuming = false))
+        assertTrue(audiobookActionRows(true).all { it.size <= 2 })
     }
 }

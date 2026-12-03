@@ -36,6 +36,16 @@ object ResumeRules {
     /** how long the chip stays */
     const val CHIP_SHOW_MS = 8_000L
 
+    /**
+     * autoplay asking (Settings > ask to resume) never stalls: nobody answers
+     * in 10 s and it resumes on its own. the web's ASK_AUTOPLAY_TIMEOUT. a
+     * person's own tap waits for them
+     */
+    const val ASK_AUTOPLAY_TIMEOUT_MS = 10_000L
+
+    /** autoplay's look at the saved spot gets this long, then the next one starts at 0 */
+    const val AUTOPLAY_LOOKUP_MS = 1_500L
+
     /** what keeps a position */
     val RESUMABLE_TYPES = setOf("movie", "episode", "youtube", "home", "audiobook", "podcast_episode")
 
@@ -86,6 +96,35 @@ object ResumeRules {
             }
         }
     }
+
+    /** how long the ask sheet waits before it resumes on its own; null waits for the person */
+    fun askTimeoutMs(autoplay: Boolean): Long? = if (autoplay) ASK_AUTOPLAY_TIMEOUT_MS else null
+
+    /**
+     * the saved point for autoplay: a slow, failed or empty lookup is 0, so
+     * the next episode starts anyway (from the top) instead of waiting
+     */
+    suspend fun savedPointOrZero(
+        timeoutMs: Long = AUTOPLAY_LOOKUP_MS,
+        lookup: suspend () -> Pair<Double, Boolean>?,
+    ): Long {
+        val saved = try {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { lookup() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return saved?.let { resumePointMs(it.first, it.second) } ?: 0L
+    }
+
+    /**
+     * the chip on the now playing sheet: an audiobook can't time it from
+     * when the sheet opened, so it's live for the first 8 s of play after
+     * the point (a seek away ends it)
+     */
+    fun chipLive(fromMs: Long, positionMs: Long): Boolean =
+        showsChip(fromMs) && positionMs >= fromMs - 2_000L && positionMs < fromMs + CHIP_SHOW_MS
 
     /** "Play from beginning" in a card's menu: only for something partway through */
     fun offersPlayFromBeginning(itemType: String, owned: Boolean, resumePointMs: Long): Boolean =

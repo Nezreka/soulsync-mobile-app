@@ -1075,7 +1075,7 @@ fun PlayerShell(
                     activeItem = coordinator.activeItem,
                     currentPositionMs = coordinator.positionMs,
                     upcoming = coordinator.videoQueue.drop(1),
-                    onPlayNext = { coordinator.playNextVideo() },
+                    onPlayNext = { coordinator.playNextVideo(autoplay = false) },
                     onCastStarted = {
                         if (coordinator.showVideoOverlay || coordinator.isVideoMinimized) {
                             coordinator.hideLocalVideoForCast()

@@ -48,6 +48,8 @@ data class ResumeAsk(
     val upcoming: List<ActivePlayable>,
     val audio: Boolean,
     val atMs: Long,
+    /** autoplay asking: what was playing (it still is, ended), and it resumes on its own after 10 s */
+    val autoplayFrom: ActivePlayable? = null,
 )
 
 /**
@@ -149,7 +151,27 @@ class PlaybackCoordinator(
     fun answerResumeAsk(resume: Boolean) {
         val a = pendingAsk ?: return
         pendingAsk = null
+        if (a.autoplayFrom != null) {
+            // closed or replaced while it asked: nothing to carry on from
+            if (activeItem !== a.autoplayFrom) return
+            if (!resume) holds.hold(holdKey(a.item), a.atMs)
+            val chosen = a.item.copy(
+                startIntent = if (resume) StartIntent.RESUME else StartIntent.START_OVER,
+                resumePositionMs = if (resume) a.atMs else 0L,
+                resumedFromMs = 0L,
+            )
+            advanceTo(chosen, listOf(chosen) + a.upcoming)
+            return
+        }
         begin(a.item.copy(startIntent = if (resume) StartIntent.RESUME else StartIntent.START_OVER), a.upcoming, a.audio, a.atMs)
+    }
+
+    /** Start over on the now playing sheet (an audiobook, a podcast episode): a seek to 0, and the hold */
+    fun startOverAudio() {
+        val item = activeItem ?: return
+        if (item.isVideo || item.itemType !in setOf("audiobook", "podcast_episode")) return
+        holds.hold(holdKey(item), positionMs)
+        seekTo(0L)
     }
 
     /** a download's own position, when the server can't be asked */
@@ -463,7 +485,7 @@ class PlaybackCoordinator(
     private var handingOffToCast = false
 
     /** Advance to the next queued video (e.g., next scheduled program on a Live Guide channel). */
-    fun playNextVideo(): Boolean {
+    fun playNextVideo(autoplay: Boolean = true): Boolean {
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
@@ -481,7 +503,7 @@ class PlaybackCoordinator(
             }
         }
         if (remaining.isEmpty()) return false
-        val next = remaining.first().copy(resumePositionMs = 0L)
+        val next = remaining.first().copy(resumePositionMs = 0L, startIntent = StartIntent.AUTO, resumedFromMs = 0L)
         // keep a Live Guide queue topped up. rebuilding every channel is heavy:
         // it runs off the main thread (it janked or stalled the tv at each
         // program change) and lands on the queue when it's done
@@ -498,11 +520,47 @@ class PlaybackCoordinator(
                 if (add.isNotEmpty()) videoQueue = have + add
             }
         }
+        holds.clear(holdKey(next))
+        // autoplay into something partway through resumes it, with the chip,
+        // like the web. the lookup gets 1.5 s (ResumeRules.savedPointOrZero),
+        // then it starts at 0: a slow server never holds up the next episode.
+        // the guide and parties keep their own rules
+        val resumable = !next.isLiveGuide && next.partyId.isNullOrBlank() && finished?.partyId.isNullOrBlank() &&
+            next.itemType in setOf("movie", "episode", "youtube", "home")
+        if (!resumable || finished == null) {
+            advanceTo(next, remaining)
+            return true
+        }
+        scope.launch {
+            val savedMs = ResumeRules.savedPointOrZero {
+                (api.fetchProgress(next.itemType, next.itemId) as? MusicApiResult.Success)?.data
+                    ?: localResumeMs(next).takeIf { it > 0L }?.let { it / 1000.0 to false }
+            }
+            // closed or replaced while it looked
+            if (activeItem !== finished) return@launch
+            val plan = ResumeRules.plan(StartIntent.SAVED, savedMs, askResume)
+            if (plan.ask) {
+                val ask = ResumeAsk(next, remaining.drop(1), audio = false, atMs = plan.startMs, autoplayFrom = finished)
+                pendingAsk = ask
+                // a person's own Next waits for them; autoplay never stalls
+                ResumeRules.askTimeoutMs(autoplay)?.let { kotlinx.coroutines.delay(it) } ?: return@launch
+                if (pendingAsk === ask) answerResumeAsk(resume = true)
+                return@launch
+            }
+            val ready = next.copy(startIntent = StartIntent.SAVED, resumePositionMs = plan.startMs, resumedFromMs = plan.chipFromMs)
+            advanceTo(ready, listOf(ready) + remaining.drop(1))
+        }
+        return true
+    }
+
+    /** the queue moves on to [next] (the head of [remaining]) on this screen or the tv */
+    private fun advanceTo(next: ActivePlayable, remaining: List<ActivePlayable>) {
         videoQueue = remaining
         activeItem = next
-        positionMs = 0L
+        positionMs = next.resumePositionMs.coerceAtLeast(0L)
         durationMs = next.durationMs.coerceAtLeast(0L)
         isPlaying = true
+        val at = positionMs
         val caster = castHandler
         if (caster != null) {
             scope.launch {
@@ -510,12 +568,11 @@ class PlaybackCoordinator(
                 if (handledByCast) {
                     showVideoOverlay = false
                 }
-                reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+                reportPresence(next, paused = false, overridePositionMs = at, overrideDurationMs = durationMs)
             }
         } else {
-            reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+            reportPresence(next, paused = false, overridePositionMs = at, overrideDurationMs = durationMs)
         }
-        return true
     }
 
     private fun toRelativeArtwork(url: String?): String? {

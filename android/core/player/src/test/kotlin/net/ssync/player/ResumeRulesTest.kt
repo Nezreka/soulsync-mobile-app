@@ -1,5 +1,8 @@
 package net.ssync.player
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,5 +121,33 @@ class ResumeRulesTest {
         assertTrue(on.asksToResume)
         val off = on.copy(askResume = false)
         assertTrue(""""ask_resume":false""" in json.encodeToString(PlayerSettings.serializer(), off))
+    }
+
+    @Test
+    fun `autoplay asks for 10 seconds, a person's tap waits`() {
+        assertEquals(10_000L, ResumeRules.askTimeoutMs(autoplay = true))
+        assertEquals(null, ResumeRules.askTimeoutMs(autoplay = false))
+    }
+
+    @Test
+    fun `a slow or failed lookup never holds up the next episode`() = runTest {
+        assertEquals(0L, ResumeRules.savedPointOrZero { delay(30_000L); 600.0 to false })
+        assertEquals(1_500L, currentTime)
+        assertEquals(0L, ResumeRules.savedPointOrZero { throw java.io.IOException("down") })
+        assertEquals(0L, ResumeRules.savedPointOrZero { null })
+        assertEquals(0L, ResumeRules.savedPointOrZero { 600.0 to true })
+        assertEquals(600_000L, ResumeRules.savedPointOrZero { 600.0 to false })
+    }
+
+    @Test
+    fun `the now playing chip is live for 8 seconds of play after the point`() {
+        assertTrue(ResumeRules.chipLive(2_530_000L, 2_530_000L))
+        assertTrue(ResumeRules.chipLive(2_530_000L, 2_537_900L))
+        assertFalse(ResumeRules.chipLive(2_530_000L, 2_538_000L))
+        // started over: gone
+        assertFalse(ResumeRules.chipLive(2_530_000L, 1_000L))
+        // under 30 s: never
+        assertFalse(ResumeRules.chipLive(20_000L, 20_000L))
+        assertFalse(ResumeRules.chipLive(0L, 0L))
     }
 }

@@ -293,3 +293,61 @@ internal fun TvStartOverButton(visible: Boolean, onClick: () -> Unit) {
         )
     }
 }
+
+// ── the now playing sheet: audiobooks and podcast episodes ──────────────────
+
+private val AUDIO_RESUMABLE = setOf("audiobook", "podcast_episode")
+
+/**
+ * "Resumed at 42:10 · Start over" over the scrubber, for the first 8 s of
+ * play after the saved point (ResumeRules.chipLive). same 30 s floor as a
+ * video. never takes the focus; focused when it ends, it stays until the
+ * focus leaves, and pressed it hands the focus to play/pause first
+ */
+@Composable
+internal fun AudioResumedChip(coordinator: PlaybackCoordinator, releaseFocus: () -> Unit = {}) {
+    val item = coordinator.activeItem ?: return
+    if (item.isVideo || item.itemType !in AUDIO_RESUMABLE) return
+    var focused by remember { mutableStateOf(false) }
+    val live = ResumeRules.chipLive(item.resumedFromMs, coordinator.positionMs)
+    AnimatedVisibility(visible = live || focused, enter = fadeIn(), exit = fadeOut()) {
+        Row(
+            modifier = Modifier
+                .padding(bottom = 10.dp)
+                .onFocusChanged { focused = it.isFocused }
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = if (focused) 1f else 0.16f), RoundedCornerShape(999.dp))
+                .clickable {
+                    if (focused) releaseFocus()
+                    coordinator.startOverAudio()
+                }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                ResumeRules.chipLabel(item.resumedFromMs),
+                color = if (focused) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text("·", color = if (focused) Color.Black.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.4f), fontSize = 13.sp)
+            Icon(Icons.Default.Replay, contentDescription = null, tint = if (focused) Color.Black else SoulSyncColors.AccentLight, modifier = Modifier.size(16.dp))
+            Text("Start over", color = if (focused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Start over in the sheet's transport, beside next; only for an audiobook or a podcast episode */
+@Composable
+internal fun AudioStartOverButton(coordinator: PlaybackCoordinator, size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val item = coordinator.activeItem ?: return
+    if (item.isVideo || item.itemType !in AUDIO_RESUMABLE) return
+    IconButton(
+        onClick = { coordinator.startOverAudio() },
+        modifier = Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).dpadFocusable(CircleShape),
+    ) {
+        Icon(Icons.Default.Replay, contentDescription = "Start over", tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
