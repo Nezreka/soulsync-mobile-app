@@ -348,6 +348,13 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 .build()
         }
 
+        // the tv remote's cec pause resumes when paused, see MediaKeys
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: android.content.Intent,
+        ): Boolean = CecPauseResumes.resumes(session, intent)
+
         override fun onCustomCommand(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,

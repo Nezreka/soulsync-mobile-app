@@ -132,7 +132,7 @@ private fun PhoneYoutubeChannelBody(
     val next = haveFiles.firstOrNull { !watched(it) } ?: haveFiles.firstOrNull()
 
     val play: (YtVideo, List<YtVideo>) -> Unit = { v, upcoming ->
-        coordinator.playVideo(ytPlayable(api, v, name), upcoming.map { ytPlayable(api, it, name) })
+        coordinator.playVideo(ytPlayable(api, v, name, channelId), upcoming.map { ytPlayable(api, it, name, channelId) })
     }
     val onPlayNext: () -> Unit = {
         next?.let { v -> play(v, haveFiles.dropWhile { it.id != v.id }.drop(1).take(20)) }
@@ -245,7 +245,7 @@ private fun PhoneYoutubeChannelBody(
     }
 }
 
-private fun ytPlayable(api: PlayerApiClient, v: YtVideo, channelTitle: String) = ActivePlayable(
+private fun ytPlayable(api: PlayerApiClient, v: YtVideo, channelTitle: String, channelId: String) = ActivePlayable(
     itemType = "youtube",
     itemId = v.id,
     title = v.title,
@@ -254,6 +254,8 @@ private fun ytPlayable(api: PlayerApiClient, v: YtVideo, channelTitle: String) =
     streamUrl = api.streamUrl("youtube", v.id),
     isVideo = true,
     durationMs = (v.durationSeconds ?: 0) * 1000L,
+    // the channel, so continue watching opens it on this video
+    parentId = channelId,
 )
 
 /** "@handle • 120 videos • 14 downloaded • YouTube", the show hero's chips */

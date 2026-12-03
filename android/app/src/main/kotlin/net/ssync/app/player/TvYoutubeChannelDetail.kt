@@ -202,6 +202,8 @@ internal fun TvYoutubeChannelDetail(
                 streamUrl = api.streamUrl("youtube", v.id),
                 isVideo = true,
                 durationMs = (v.durationSeconds ?: 0) * 1000L,
+                // the channel, so continue watching opens it on this video
+                parentId = channelId,
             ),
         )
     }
