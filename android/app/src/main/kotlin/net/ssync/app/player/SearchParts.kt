@@ -233,7 +233,7 @@ fun SearchField(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    TvAwareTextButton(
                         onClick = {
                             onValueChange(draft)
                             onSubmit()
@@ -246,7 +246,7 @@ fun SearchField(
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    TvAwareTextButton(
                         onClick = { showTvInput = false },
                         modifier = Modifier.dpadFocusable(CircleShape),
                     ) {

@@ -106,7 +106,7 @@ fun SectionHeader(
             modifier = Modifier.weight(1f),
         )
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction, modifier = Modifier.dpadFocusable()) {
+            TvAwareTextButton(onClick = onAction, modifier = Modifier.dpadFocusable()) {
                 Text(
                     text = actionLabel,
                     color = SoulSyncColors.AccentLight,

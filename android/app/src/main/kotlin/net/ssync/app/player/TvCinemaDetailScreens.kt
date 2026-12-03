@@ -1374,15 +1374,15 @@ private fun TvDetailActionButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
+        targetValue = if (focused) TV_FOCUS_SCALE else 1f,
         animationSpec = tween(160, easing = FastOutSlowInEasing),
         label = "tvActScale",
     )
+    // white means focused: play rests in the accent, never white
     val bg by animateColorAsState(
         targetValue = when {
-            primary && focused -> SoulSyncColors.Accent
-            primary -> Color.White
-            focused -> Color.White
+            focused -> TvFocusLook.Focus
+            primary -> TvFocusLook.PrimaryRest
             active -> SoulSyncColors.Accent.copy(alpha = 0.28f)
             else -> Color.Black.copy(alpha = 0.42f)
         },
@@ -1391,9 +1391,7 @@ private fun TvDetailActionButton(
     )
     val fg by animateColorAsState(
         targetValue = when {
-            primary && focused -> Color.White
-            primary -> Color(0xFF0B0D14)
-            focused -> Color(0xFF0B0D14)
+            focused -> TvFocusLook.OnFocus
             else -> Color.White
         },
         animationSpec = tween(150),
@@ -1411,15 +1409,22 @@ private fun TvDetailActionButton(
             .clip(CircleShape)
             .background(bg)
             .then(
-                if (primary || focused) Modifier
-                else Modifier.border(
-                    1.dp,
-                    if (active) SoulSyncColors.AccentLight.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.18f),
-                    CircleShape,
-                ),
+                when {
+                    focused -> Modifier.border(TV_FOCUS_RING, SoulSyncColors.AccentLight, CircleShape)
+                    primary -> Modifier
+                    else -> Modifier.border(
+                        1.dp,
+                        if (active) SoulSyncColors.AccentLight.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.18f),
+                        CircleShape,
+                    )
+                },
             )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 13.dp),
     ) {
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))

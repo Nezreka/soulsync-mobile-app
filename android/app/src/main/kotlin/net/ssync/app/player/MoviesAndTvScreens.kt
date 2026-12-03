@@ -350,7 +350,7 @@ fun MovieDetailScreen(
                     }
                 }
                 item {
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             onNavigate(
                                 PlayerDestination.StartWatchParty(
@@ -377,7 +377,7 @@ fun MovieDetailScreen(
                 item {
                     val movieScope = rememberCoroutineScope()
                     var movieWatched by remember(movie.id, movie.watched) { mutableStateOf(movie.watched == true) }
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val next = !movieWatched
                             movieWatched = next
@@ -563,7 +563,7 @@ private fun NotesSection(
         Text("Personal Notes", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
         if (isTv && !tvEditingNote) {
-            OutlinedButton(
+            TvAwareOutlinedButton(
                 onClick = { tvEditingNote = true },
                 shape = CircleShape,
                 modifier = Modifier.dpadFocusable(CircleShape),
@@ -936,9 +936,9 @@ internal fun UnownedTitleRequestSheet(
                     fontSize = 13.sp,
                 )
             } else {
-                Button(
+                TvAwareButton(
                     onClick = {
-                        if (busy) return@Button
+                        if (busy) return@TvAwareButton
                         busy = true
                         errorMsg = null
                         scope.launch {
@@ -1291,7 +1291,7 @@ fun ShowDetailScreen(
                 if (upNext != null) {
                     item {
                         val (se, ep) = upNext
-                        OutlinedButton(
+                        TvAwareOutlinedButton(
                             onClick = {
                                 onNavigate(
                                     PlayerDestination.StartWatchParty(
@@ -1317,7 +1317,7 @@ fun ShowDetailScreen(
                     }
                 }
                 item {
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val next = !showWatched
                             allShowEps.forEach { epWatchedOverrides[it.id] = next }
@@ -2298,7 +2298,7 @@ internal fun ShowEpisodeCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (episode.owned) {
-                        Button(
+                        TvAwareButton(
                             onClick = onPlay,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
@@ -2312,7 +2312,7 @@ internal fun ShowEpisodeCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Play", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
-                        if (youtube == null) OutlinedButton(
+                        if (youtube == null) TvAwareOutlinedButton(
                             onClick = onStartWatchParty,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f)),
@@ -2322,7 +2322,7 @@ internal fun ShowEpisodeCard(
                             Text("🍿 Party", color = SoulSyncColors.AccentLight, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else if (canRequest) {
-                        Button(
+                        TvAwareButton(
                             onClick = { triggerEpisodeRequest() },
                             enabled = !reqBusy && !reqDone,
                             shape = CircleShape,
@@ -2342,7 +2342,7 @@ internal fun ShowEpisodeCard(
                             Text(reqLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = onToggleWatched,
                         shape = CircleShape,
                         border = BorderStroke(

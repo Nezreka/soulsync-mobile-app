@@ -133,7 +133,7 @@ fun ItemInfoSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val next = !watchedState
                             watchedState = next
@@ -180,7 +180,7 @@ fun ItemInfoSheet(
                     InfoLoad.Loading -> InfoMessage("Loading info…", busy = true)
                     is InfoLoad.Failed -> {
                         InfoMessage("Couldn't load the info. ${l.message}")
-                        TextButton(
+                        TvAwareTextButton(
                             onClick = { attempt++ },
                             modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
                         ) { Text("Try again", color = SoulSyncColors.AccentLight) }

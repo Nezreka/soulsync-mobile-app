@@ -326,6 +326,7 @@ private fun WriteReviewButton(label: String, focus: FocusRequester, onClick: () 
             .clip(RoundedCornerShape(50))
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
             .dpadFocusable(RoundedCornerShape(50))
+            .tvFocusFill(RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

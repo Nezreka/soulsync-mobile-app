@@ -101,13 +101,13 @@ internal fun YtMarkAsk(
         title = { Text(words.title, color = Color.White, fontWeight = FontWeight.Bold) },
         text = { Text("$name: ${words.body}", color = Color.White.copy(alpha = 0.72f)) },
         confirmButton = {
-            TextButton(
+            TvAwareTextButton(
                 onClick = { onConfirm(words.markWatched) },
                 modifier = Modifier.focusRequester(confirmFocus).dpadFocusable(RoundedCornerShape(999.dp)),
             ) { Text(words.label, color = SoulSyncColors.AccentLight, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(
+            TvAwareTextButton(
                 onClick = onDismiss,
                 modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
             ) { Text("Cancel", color = Color.White) }

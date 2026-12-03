@@ -2391,7 +2391,7 @@ fun GuideScreen(
                     )
                 },
                 confirmButton = {
-                    Button(
+                    TvAwareButton(
                         onClick = { showTvFilterDialog = false },
                         modifier = Modifier.dpadFocusable(CircleShape),
                     ) { Text("Done") }
@@ -2473,7 +2473,7 @@ fun GuideScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        TvAwareButton(
                             onClick = { tuneInChannel(ch, prog) },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -2488,7 +2488,7 @@ fun GuideScreen(
                             Text(if (isLive) "Tune in" else "Play now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         if (prog.detailId != null && (prog.itemType == "movie" || prog.itemType == "episode" || prog.itemType == "track")) {
-                            OutlinedButton(
+                            TvAwareOutlinedButton(
                                 onClick = {
                                     when (prog.itemType) {
                                         "movie" -> onNavigate(PlayerDestination.MovieDetail(prog.detailId))
@@ -3176,15 +3176,15 @@ private fun MakeGuideChannelDialog(
                     Text(errorMsg.orEmpty(), color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
-                Button(
+                TvAwareButton(
                     onClick = {
                         if (name.trim().isEmpty()) {
                             errorMsg = "Give the channel a name."
-                            return@Button
+                            return@TvAwareButton
                         }
                         if (kinds.isEmpty()) {
                             errorMsg = "Pick Movies, TV, YouTube, or any combination."
-                            return@Button
+                            return@TvAwareButton
                         }
                         saving = true
                         errorMsg = null

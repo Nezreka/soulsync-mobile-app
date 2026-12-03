@@ -250,8 +250,8 @@ internal fun StartOverHudButton(onClick: () -> Unit) {
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .dpadFocusable(CircleShape, scaleOnFocus = true),
+            .dpadFocusable(CircleShape, scaleOnFocus = true)
+            .hudRoundFill(),
     ) {
         Icon(Icons.Default.Replay, contentDescription = "Start over", tint = Color.White, modifier = Modifier.size(22.dp))
     }
@@ -346,7 +346,7 @@ internal fun AudioStartOverButton(coordinator: PlaybackCoordinator, size: androi
     if (item.isVideo || item.itemType !in AUDIO_RESUMABLE) return
     IconButton(
         onClick = { coordinator.startOverAudio() },
-        modifier = Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).dpadFocusable(CircleShape),
+        modifier = Modifier.size(size).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.10f)),
     ) {
         Icon(Icons.Default.Replay, contentDescription = "Start over", tint = Color.White, modifier = Modifier.size(22.dp))
     }

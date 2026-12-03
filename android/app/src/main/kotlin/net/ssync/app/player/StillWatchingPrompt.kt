@@ -98,22 +98,29 @@ private fun StillWatchingButton(label: String, primary: Boolean, onClick: () -> 
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(999.dp)
+    // a tv: white means focused, so the main choice rests in the accent
     val fill = when {
         focused -> Color.White
+        primary && isTv -> TvFocusLook.PrimaryRest
         primary -> Color.White.copy(alpha = 0.9f)
         else -> Color.White.copy(alpha = 0.1f)
+    }
+    val ring = when {
+        focused && isTv -> net.ssync.pairing.theme.SoulSyncColors.AccentLight
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.35f)
     }
     Box(
         modifier
             .clip(shape)
             .background(fill)
-            .border(if (focused) 2.dp else 1.dp, Color.White.copy(alpha = if (focused) 1f else 0.35f), shape)
+            .border(if (focused && isTv) TV_FOCUS_RING else if (focused) 2.dp else 1.dp, ring, shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = if (isTv) 26.dp else 20.dp, vertical = if (isTv) 12.dp else 10.dp),
     ) {
         Text(
             label,
-            color = if (focused || primary) Color.Black else Color.White,
+            color = if (focused || (primary && !isTv)) Color.Black else Color.White,
             fontSize = if (isTv) 17.sp else 15.sp,
             fontWeight = FontWeight.Bold,
         )

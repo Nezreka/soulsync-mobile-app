@@ -296,8 +296,7 @@ fun AudioNowPlayingSheet(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .dpadFocusable(CircleShape),
+                                .dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.10f)),
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
@@ -420,7 +419,7 @@ fun AudioNowPlayingSheet(
                         if (isTrack) {
                             IconButton(
                                 onClick = { scope.launch { likedState.toggle(songRef) } },
-                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                             ) {
                                 Icon(
                                     imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -431,7 +430,7 @@ fun AudioNowPlayingSheet(
                             }
                             IconButton(
                                 onClick = { addPlaylistTarget = songRef },
-                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -454,7 +453,7 @@ fun AudioNowPlayingSheet(
                         )
                         IconButton(
                             onClick = { showReportIssue = true },
-                            modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                            modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Flag,
@@ -584,7 +583,7 @@ fun AudioNowPlayingSheet(
                         ) {
                             IconButton(
                                 onClick = { coordinator.skipPrevious() },
-                                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(44.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.10f)),
                             ) {
                                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(26.dp))
                             }
@@ -594,9 +593,10 @@ fun AudioNowPlayingSheet(
                                     .size(58.dp)
                                     .shadow(18.dp, CircleShape, spotColor = Color.White.copy(alpha = 0.35f))
                                     .clip(CircleShape)
-                                    .background(Color.White)
                                     .focusRequester(playPauseFocus)
-                                    .dpadFocusable(CircleShape, scaleOnFocus = true, onLightSurface = true),
+                                    .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                    // white means focused on a tv: play rests in the accent
+                                    .tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
                             ) {
                                 Icon(
                                     imageVector = if (coordinator.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -607,7 +607,7 @@ fun AudioNowPlayingSheet(
                             }
                             IconButton(
                                 onClick = { coordinator.skipNext() },
-                                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(44.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.10f)),
                             ) {
                                 Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(26.dp))
                             }
@@ -617,7 +617,7 @@ fun AudioNowPlayingSheet(
                                     coordinator.stopPlayback()
                                     onDismiss()
                                 },
-                                modifier = Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(42.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFDA4AF), modifier = Modifier.size(22.dp))
                             }
@@ -629,7 +629,7 @@ fun AudioNowPlayingSheet(
                         ) {
                             IconButton(
                                 onClick = { coordinator.toggleShuffle() },
-                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                             ) {
                                 Icon(
                                     Icons.Default.Shuffle,
@@ -640,7 +640,7 @@ fun AudioNowPlayingSheet(
                             }
                             IconButton(
                                 onClick = { coordinator.cycleRepeatMode() },
-                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                             ) {
                                 Icon(
                                     imageVector = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
@@ -701,8 +701,7 @@ fun AudioNowPlayingSheet(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .dpadFocusable(CircleShape),
+                            .dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
                     ) {
                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
@@ -753,7 +752,7 @@ fun AudioNowPlayingSheet(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f)).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+                            .dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Flag,
@@ -769,7 +768,7 @@ fun AudioNowPlayingSheet(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f)).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+                                .dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
                         ) {
                             Icon(
                                 imageVector = if (castConnected) Icons.Default.CastConnected else Icons.Default.Cast,
@@ -925,7 +924,7 @@ fun AudioNowPlayingSheet(
                     if (isTrack) {
                         IconButton(
                             onClick = { scope.launch { likedState.toggle(songRef) } },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
                         ) {
                             Icon(
                                 imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -936,7 +935,7 @@ fun AudioNowPlayingSheet(
                         }
                         IconButton(
                             onClick = { addPlaylistTarget = songRef },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -1005,7 +1004,7 @@ fun AudioNowPlayingSheet(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { coordinator.skipPrevious() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape)) {
+                        IconButton(onClick = { coordinator.skipPrevious() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
                             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         IconButton(
@@ -1013,11 +1012,11 @@ fun AudioNowPlayingSheet(
                                 coordinator.stopPlayback()
                                 onDismiss()
                             },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFDA4AF), modifier = Modifier.size(26.dp))
                         }
-                        IconButton(onClick = { coordinator.skipNext() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape)) {
+                        IconButton(onClick = { coordinator.skipNext() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
                             Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         AudioStartOverButton(coordinator, size = 38.dp)
@@ -1031,8 +1030,8 @@ fun AudioNowPlayingSheet(
                             .size(64.dp)
                             .shadow(16.dp, CircleShape, spotColor = Color.White.copy(alpha = 0.4f))
                             .clip(CircleShape)
-                            .background(Color.White)
-                            .dpadFocusable(CircleShape, onLightSurface = true),
+                            .dpadFocusable(CircleShape, onLightSurface = true)
+                            .tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
                     ) {
                         Icon(
                             imageVector = if (coordinator.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -1049,7 +1048,7 @@ fun AudioNowPlayingSheet(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { coordinator.toggleShuffle() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape)) {
+                        IconButton(onClick = { coordinator.toggleShuffle() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
                             Icon(
                                 Icons.Default.Shuffle,
                                 contentDescription = "Shuffle",
@@ -1057,7 +1056,7 @@ fun AudioNowPlayingSheet(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        IconButton(onClick = { coordinator.cycleRepeatMode() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape)) {
+                        IconButton(onClick = { coordinator.cycleRepeatMode() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
                             Icon(
                                 imageVector = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
                                     Icons.Default.RepeatOne
@@ -1411,12 +1410,14 @@ private fun SyncedLyricsView(
 /** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */
 @Composable
 private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
+    val rest = if (hidden) Color.White.copy(alpha = 0.06f) else SoulSyncColors.Accent.copy(alpha = 0.18f)
     Surface(
         shape = CircleShape,
-        color = if (hidden) Color.White.copy(alpha = 0.06f) else SoulSyncColors.Accent.copy(alpha = 0.18f),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, if (hidden) Color.White.copy(alpha = 0.10f) else SoulSyncColors.Accent.copy(alpha = 0.45f)),
         modifier = Modifier
             .dpadFocusable(CircleShape)
+            .tvFocusFill(CircleShape, rest, rest)
             .semantics { stateDescription = if (hidden) "Translation hidden" else "Translation shown" }
             .clickable(onClick = onToggle),
     ) {
@@ -1507,11 +1508,13 @@ private fun DockTab(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    // a tv: white with dark words while focused (the fill under the border is tvFocusFill's)
+    val rest = if (active) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f)
     Surface(
         shape = CircleShape,
-        color = if (active) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, if (active) SoulSyncColors.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.08f)),
-        modifier = Modifier.dpadFocusable(CircleShape).clickable(onClick = onClick),
+        modifier = Modifier.dpadFocusable(CircleShape).tvFocusFill(CircleShape, rest, rest).clickable(onClick = onClick),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

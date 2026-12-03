@@ -176,7 +176,7 @@ fun VideoPlaylistsScreen(
 
             if (currentDetail.items.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvAwareButton(
                         onClick = {
                             val playables = currentDetail.items.map { entryToPlayable(api, it) }
                             coordinator.playVideo(playables.first(), playables.drop(1))
@@ -187,7 +187,7 @@ fun VideoPlaylistsScreen(
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Text("Play all", modifier = Modifier.padding(start = 6.dp))
                     }
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val playables = currentDetail.items.shuffled().map { entryToPlayable(api, it) }
                             coordinator.playVideo(playables.first(), playables.drop(1))
@@ -322,7 +322,7 @@ fun VideoPlaylistsScreen(
                     fontSize = 13.sp,
                 )
             }
-            Button(
+            TvAwareButton(
                 onClick = { creating = !creating },
                 colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
                 modifier = Modifier.dpadFocusable(RoundedCornerShape(12.dp)),
@@ -345,11 +345,11 @@ fun VideoPlaylistsScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
+                TvAwareButton(
                     enabled = newName.trim().isNotEmpty(),
                     onClick = {
                         val clean = newName.trim()
-                        if (clean.isEmpty()) return@Button
+                        if (clean.isEmpty()) return@TvAwareButton
                         scope.launch {
                             val res = api.createVideoPlaylist(clean)
                             if (res is MusicApiResult.Success) {
@@ -499,11 +499,11 @@ fun AddToVideoPlaylistSheet(
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
+                    TvAwareButton(
                         enabled = newName.trim().isNotEmpty(),
                         onClick = {
                             val clean = newName.trim()
-                            if (clean.isEmpty()) return@Button
+                            if (clean.isEmpty()) return@TvAwareButton
                             scope.launch {
                                 val res = api.createVideoPlaylist(clean, "", listOf(item))
                                 if (res is MusicApiResult.Success) {

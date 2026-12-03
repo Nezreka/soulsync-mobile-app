@@ -156,7 +156,7 @@ fun CustomizePageButton(onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        OutlinedButton(
+        TvAwareOutlinedButton(
             onClick = onClick,
             border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
             modifier = Modifier.dpadFocusable(),

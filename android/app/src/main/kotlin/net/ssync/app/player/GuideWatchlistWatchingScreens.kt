@@ -211,7 +211,7 @@ fun WatchlistScreen(
     modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                 )
             }
-            TextButton(onClick = { gridView = !gridView }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
+            TvAwareTextButton(onClick = { gridView = !gridView }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
                 Text(if (gridView) "List" else "Grid", color = SoulSyncColors.AccentLight)
             }
         }
@@ -727,7 +727,8 @@ fun SearchScreen(
                                     Row(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(Color.White)
+                                            // a tv keeps white for focus: the badge rests in the accent there
+                                            .tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White)
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),

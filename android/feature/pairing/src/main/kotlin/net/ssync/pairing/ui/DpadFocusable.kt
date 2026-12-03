@@ -35,6 +35,9 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.findNearestAncestor
+import androidx.compose.ui.node.traverseDescendants
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidatePlacement
@@ -51,6 +54,25 @@ import net.ssync.pairing.theme.SoulSyncColors
  * sidebar auto-collapse, HUD focus, and remote key handling cleanly.
  */
 val LocalIsTv = compositionLocalOf { false }
+
+/**
+ * true inside a tv control that paints its own focus (white fill, dark content):
+ * [dpadFocusable] then leaves its accent wash off, so white stays white
+ */
+val LocalTvSolidFocus = compositionLocalOf { false }
+
+/** the traverse key of a node that paints its own white tv focus (the app's tvFocusFill) */
+const val TV_SOLID_FOCUS_KEY = "net.ssync.tvSolidFocus"
+
+/** a control below this node paints its own focus: no wash on top of it */
+private fun DelegatableNode.paintsOwnFocus(): Boolean {
+    var found = false
+    traverseDescendants(TV_SOLID_FOCUS_KEY) {
+        found = true
+        TraversableNode.Companion.TraverseDescendantsAction.CancelTraversal
+    }
+    return found
+}
 
 fun Context.isAndroidTv(): Boolean {
     val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
@@ -77,7 +99,7 @@ object TvFocusIndication : IndicationNodeFactory {
 
 private class TvFocusIndicationNode(
     private val interactionSource: InteractionSource,
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private var isFocused = false
     private var isPressed = false
@@ -125,6 +147,8 @@ private class TvFocusIndicationNode(
         drawContent()
         val a = focusAlpha.value
         if (a <= 0.01f) return
+        // the control paints its own white focus
+        if (currentValueOf(LocalTvSolidFocus) || findNearestAncestor(TV_SOLID_FOCUS_KEY) != null) return
 
         val minDim = minOf(size.width, size.height)
         val radiusPx = when {
@@ -339,6 +363,8 @@ private class DpadFocusNode(
                 color = SoulSyncColors.Accent.copy(alpha = 0.28f * a),
             )
         } else if (isTv) {
+            // the control paints its own white focus: a wash would tint it
+            if (!scaleOnFocus && (currentValueOf(LocalTvSolidFocus) || paintsOwnFocus())) return
             if (scaleOnFocus) {
                 // Media cards (posters, episodes, albums): single clean 2dp luminous rim + smooth lift
                 drawOutline(

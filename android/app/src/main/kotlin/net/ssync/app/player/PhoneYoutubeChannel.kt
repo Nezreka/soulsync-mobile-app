@@ -328,7 +328,7 @@ private fun PhoneChannelActions(
 
 @Composable
 private fun PhoneChannelPill(label: String, active: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
+    TvAwareOutlinedButton(
         onClick = onClick,
         shape = CircleShape,
         border = BorderStroke(1.dp, if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),

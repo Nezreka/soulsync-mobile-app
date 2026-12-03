@@ -1729,7 +1729,7 @@ private fun ProfileMenuSheet(
                                     }
                                 },
                         )
-                        Button(
+                        TvAwareButton(
                             onClick = { submitCredential() },
                             enabled = !switching && credentialInput.isNotBlank(),
                             shape = CircleShape,

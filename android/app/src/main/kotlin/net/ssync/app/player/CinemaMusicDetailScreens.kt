@@ -250,7 +250,12 @@ private fun CinemaMusicActionPill(
             .border(if (focused && tvLook) TV_FOCUS_RING else 1.2.dp, borderColor, CircleShape)
             .then(if (onLeft != null) Modifier.leftOpens(onLeft) else Modifier)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
+            // the pill paints its own focus; the tv-wide wash would tint the white
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = if (tvLook) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1243,7 +1248,7 @@ fun CinemaAlbumDetailScreen(
             EmptyBox(loadError ?: "Album not found.")
             if (loadError != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
+                TvAwareOutlinedButton(
                     onClick = { reloadNonce += 1 },
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),

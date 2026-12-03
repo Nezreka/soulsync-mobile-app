@@ -976,7 +976,7 @@ private fun ManagerStyleTile(
                             Text("Added to wishlist", color = Color(0xFF22C55E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
-                        Button(
+                        TvAwareButton(
                             onClick = onRequest,
                             enabled = requestState != "loading",
                             colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
@@ -1136,7 +1136,7 @@ private fun CalendarVisualCard(
                     }
                 }
                 if (showRequest && requestState != "done") {
-                    Button(
+                    TvAwareButton(
                         onClick = onRequest,
                         enabled = requestState != "loading",
                         colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
@@ -1351,7 +1351,7 @@ private fun CalendarEpisodeModal(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (showRequest && requestState != "done") {
-                            Button(
+                            TvAwareButton(
                                 onClick = onRequest,
                                 enabled = requestState != "loading",
                                 shape = RoundedCornerShape(999.dp),
@@ -1385,7 +1385,7 @@ private fun CalendarEpisodeModal(
                         if (onOpenShow != null) {
                             val primaryOpen = !(showRequest && requestState != "done")
                             if (primaryOpen) {
-                                Button(
+                                TvAwareButton(
                                     onClick = onOpenShow,
                                     shape = RoundedCornerShape(999.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
@@ -1400,7 +1400,7 @@ private fun CalendarEpisodeModal(
                                     )
                                 }
                             } else {
-                                OutlinedButton(
+                                TvAwareOutlinedButton(
                                     onClick = onOpenShow,
                                     shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
@@ -1548,7 +1548,7 @@ private fun CalendarMovieModal(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (showRequest && requestState != "done") {
-                            Button(
+                            TvAwareButton(
                                 onClick = onRequest,
                                 enabled = requestState != "loading",
                                 shape = RoundedCornerShape(999.dp),
@@ -1580,7 +1580,7 @@ private fun CalendarMovieModal(
                         }
 
                         if (onOpenMovie != null) {
-                            Button(
+                            TvAwareButton(
                                 onClick = onOpenMovie,
                                 shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),

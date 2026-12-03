@@ -236,7 +236,7 @@ fun WatchingNowScreen(
                         fontSize = 12.sp,
                     )
                 }
-                Button(
+                TvAwareButton(
                     onClick = {
                         createSeed = null
                         showCreate = true
@@ -321,7 +321,7 @@ fun WatchingNowScreen(
                             lineHeight = 17.sp,
                         )
                         Spacer(Modifier.height(2.dp))
-                        Button(
+                        TvAwareButton(
                             onClick = {
                                 createSeed = null
                                 showCreate = true
@@ -450,7 +450,7 @@ fun WatchingNowScreen(
                                 modifier = Modifier.padding(top = 4.dp),
                             ) {
                                 if (isLive) {
-                                    Button(
+                                    TvAwareButton(
                                         onClick = { jumpIntoLiveParty(featured) },
                                         shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(
@@ -468,7 +468,7 @@ fun WatchingNowScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
-                                    OutlinedButton(
+                                    TvAwareOutlinedButton(
                                         onClick = { activePartyId = featured.id },
                                         shape = CircleShape,
                                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
@@ -478,7 +478,7 @@ fun WatchingNowScreen(
                                         Text("Lounge", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 } else {
-                                    Button(
+                                    TvAwareButton(
                                         onClick = { activePartyId = featured.id },
                                         shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(
@@ -633,7 +633,7 @@ fun WatchingNowScreen(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (mine != null && !mine.finished) {
-                                            Button(
+                                            TvAwareButton(
                                                 onClick = {
                                                     val isAudio = itemType == "track" || itemType == "audiobook" || itemType == "podcast_episode"
                                                     val playable = ActivePlayable(
@@ -660,7 +660,7 @@ fun WatchingNowScreen(
                                             }
                                         }
                                         if (itemType == "movie" || itemType == "episode" || itemType == "youtube") {
-                                            OutlinedButton(
+                                            TvAwareOutlinedButton(
                                                 onClick = {
                                                     createSeed = MobilePartySeed(
                                                         itemType = itemType,
@@ -866,7 +866,7 @@ private fun CinemaWatchingCard(
                 modifier = Modifier.padding(top = 4.dp),
             ) {
                 if (!session.you) {
-                    Button(
+                    TvAwareButton(
                         onClick = onJoin,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -885,7 +885,7 @@ private fun CinemaWatchingCard(
                 val canOpenDetails = session.itemType in setOf("movie", "show", "youtube") ||
                     (session.itemType in setOf("episode", "track") && !session.meta?.parentId.isNullOrBlank())
                 if (canOpenDetails) {
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = onDetails,
                         shape = CircleShape,
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
@@ -1026,7 +1026,7 @@ private fun WatchPartyCinemaCard(
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Button(
+            TvAwareButton(
                 onClick = onOpen,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -1240,10 +1240,10 @@ private fun CreateWatchPartyDialog(
                     }
                 }
 
-                Button(
+                TvAwareButton(
                     onClick = {
-                        val sel = picked ?: return@Button
-                        if (creating) return@Button
+                        val sel = picked ?: return@TvAwareButton
+                        if (creating) return@TvAwareButton
                         creating = true
                         scope.launch {
                             val schedSec = scheduleOffsetMin?.let { (System.currentTimeMillis() / 1000L) + it * 60L }
@@ -1654,7 +1654,7 @@ private fun WatchPartyRoomDialog(
                                             )
                                         }
                                         if (isMyPeeBreak || p.isHost) {
-                                            Button(
+                                            TvAwareButton(
                                                 onClick = {
                                                     scope.launch {
                                                         val r = api.updateWatchPartyState(p.id, action = "resume")
@@ -1766,7 +1766,7 @@ private fun WatchPartyRoomDialog(
                                                 Text(lt.artist, color = SoulSyncColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 lobbyMuted = !lobbyMuted
                                                 if (!lobbyMuted) {
@@ -1819,9 +1819,9 @@ private fun WatchPartyRoomDialog(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (p.status == "lobby" || p.status == "scheduled") {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
+                                        TvAwareButton(
                                             onClick = {
-                                                if (starting) return@Button
+                                                if (starting) return@TvAwareButton
                                                 starting = true
                                                 scope.launch {
                                                     val r = api.updateWatchPartyState(p.id, action = "start")
@@ -1851,7 +1851,7 @@ private fun WatchPartyRoomDialog(
                                                 fontSize = 13.sp,
                                             )
                                         }
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 scope.launch {
                                                     api.joinWatchParty(p.id, ready = !(me?.ready ?: false))
@@ -1883,7 +1883,7 @@ private fun WatchPartyRoomDialog(
                                     }
                                 } else {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
+                                        TvAwareButton(
                                             onClick = { launchSyncedVideo(p) },
                                             shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(
@@ -1897,7 +1897,7 @@ private fun WatchPartyRoomDialog(
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text("Join Live", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                                         }
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 scope.launch {
                                                     val act = if (p.status == "playing") "pause" else "resume"
@@ -1921,7 +1921,7 @@ private fun WatchPartyRoomDialog(
                                             )
                                         }
                                         val cooldownMin = ((p.peeCooldownRemaining + 59) / 60).coerceAtLeast(1)
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 scope.launch {
                                                     val r = api.updateWatchPartyState(p.id, action = "pee_break")
@@ -1949,7 +1949,7 @@ private fun WatchPartyRoomDialog(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (p.isMember) {
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 scope.launch {
                                                     api.leaveWatchParty(p.id)
@@ -1965,7 +1965,7 @@ private fun WatchPartyRoomDialog(
                                         }
                                     }
                                     if (p.isHost) {
-                                        OutlinedButton(
+                                        TvAwareOutlinedButton(
                                             onClick = {
                                                 scope.launch {
                                                     api.deleteWatchParty(p.id)

@@ -860,9 +860,9 @@ fun CastDeviceSheet(
             if (castController.isConnected) {
                 HorizontalDivider(color = SoulSyncColors.Line)
                 if (activeItem != null) {
-                    Button(
+                    TvAwareButton(
                         onClick = {
-                            if (sending) return@Button
+                            if (sending) return@TvAwareButton
                             sending = true
                             scope.launch {
                                 val ok = castController.castItem(api, baseUrl, activeItem, currentPositionMs, upcoming)
@@ -1116,7 +1116,7 @@ fun CastDeviceSheet(
                                 )
                             }
                             if (onPlayNext != null) {
-                                Button(
+                                TvAwareButton(
                                     onClick = onPlayNext,
                                     shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(
@@ -1138,7 +1138,7 @@ fun CastDeviceSheet(
 
                     var showCastReport by remember { mutableStateOf(false) }
                     if (activeItem != null) {
-                        OutlinedButton(
+                        TvAwareOutlinedButton(
                             onClick = { showCastReport = true },
                             modifier = Modifier.fillMaxWidth().dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                             border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
@@ -1160,7 +1160,7 @@ fun CastDeviceSheet(
                         }
                     }
 
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = { castController.stopRemote() },
                         modifier = Modifier.fillMaxWidth().dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                         border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
@@ -1171,7 +1171,7 @@ fun CastDeviceSheet(
                     }
                 }
 
-                OutlinedButton(
+                TvAwareOutlinedButton(
                     onClick = { castController.disconnect() },
                     modifier = Modifier.fillMaxWidth().dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
                     border = BorderStroke(1.dp, Color(0xFFFF6B6B).copy(alpha = 0.5f)),
@@ -1221,7 +1221,7 @@ fun CastDeviceSheet(
             }
 
             Spacer(Modifier.height(2.dp))
-            OutlinedButton(
+            TvAwareOutlinedButton(
                 onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS)) }
                 },

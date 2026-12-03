@@ -2009,9 +2009,9 @@ fun VideoPlayerOverlay(
                                     modifier = Modifier
                                         .size(50.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
                                         .focusRequester(playPauseFocus)
-                                        .dpadFocusable(CircleShape, scaleOnFocus = true, onLightSurface = true),
+                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                        .hudPlayFill(),
                                 ) {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2030,8 +2030,8 @@ fun VideoPlayerOverlay(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .dpadFocusable(CircleShape, scaleOnFocus = true),
+                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                        .hudRoundFill(),
                                 ) {
                                     Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
@@ -2045,8 +2045,8 @@ fun VideoPlayerOverlay(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .dpadFocusable(CircleShape, scaleOnFocus = true),
+                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                        .hudRoundFill(),
                                 ) {
                                     Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
@@ -2403,9 +2403,9 @@ fun VideoPlayerOverlay(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
                             .focusRequester(playPauseFocus)
-                            .dpadFocusable(CircleShape, scaleOnFocus = true),
+                            .dpadFocusable(CircleShape, scaleOnFocus = true)
+                            .hudPlayFill(),
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2872,13 +2872,19 @@ private fun CinemaPill(
     label: String,
     onClick: () -> Unit,
 ) {
+    val isTv = LocalIsTv.current
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f))
+            // a tv: white with dark words while focused (the pill paints it, no wash)
+            .tvFocusFill(CircleShape, HudPillRest, HudPillRest)
             .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .dpadFocusable(CircleShape)
-            .clickable(onClick = onClick)
+            .dpadFocusable(CircleShape, drawRim = !isTv)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = if (isTv) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2887,6 +2893,8 @@ private fun CinemaPill(
         Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
+
+private val HudPillRest = Color.Black.copy(alpha = 0.55f)
 
 private fun formatVideoTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -3655,7 +3663,7 @@ private fun WatchPartyFullscreenReactions(
                         modifier = Modifier
                             .padding(top = 6.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .hudPlayFill()
                             .clickable { onLeaveParty() }
                             .padding(horizontal = 20.dp, vertical = 9.dp),
                     )

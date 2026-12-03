@@ -788,6 +788,8 @@ internal fun ContextMenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .dpadFocusable(RoundedCornerShape(12.dp))
+            // a tv: the focused row is white with dark words
+            .tvFocusFill(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

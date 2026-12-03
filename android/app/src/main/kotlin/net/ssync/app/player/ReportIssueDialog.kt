@@ -225,7 +225,7 @@ fun ReportIssueDialog(
         },
         confirmButton = {
             if (!done) {
-                Button(
+                TvAwareButton(
                     enabled = !submitting,
                     colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
                     onClick = {
@@ -263,7 +263,7 @@ fun ReportIssueDialog(
         },
         dismissButton = {
             if (!done) {
-                TextButton(enabled = !submitting, onClick = onDismiss, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
+                TvAwareTextButton(enabled = !submitting, onClick = onDismiss, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
                     Text("Cancel", color = SoulSyncColors.TextSecondary)
                 }
             }

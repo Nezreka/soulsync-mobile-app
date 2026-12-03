@@ -1803,7 +1803,7 @@ fun HomeScreen(
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                OutlinedButton(
+                TvAwareOutlinedButton(
                     onClick = { showEditor = true },
                     border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
                     shape = CircleShape,

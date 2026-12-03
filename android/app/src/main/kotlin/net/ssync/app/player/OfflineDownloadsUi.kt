@@ -355,7 +355,7 @@ fun GroupDownloadButton(
         shape = CircleShape,
         color = if (onPhone) Color(0xFF10B981).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
         border = BorderStroke(1.dp, if (onPhone) Color(0xFF10B981).copy(alpha = 0.45f) else SoulSyncColors.Line),
-        modifier = modifier.height(36.dp).dpadFocusable(CircleShape).clip(CircleShape).clickable { sheet = true },
+        modifier = modifier.height(36.dp).dpadFocusable(CircleShape).tvFocusFill(CircleShape).clip(CircleShape).clickable { sheet = true },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -442,6 +442,7 @@ private fun MenuRow(icon: ImageVector, label: String, tint: Color = Color.White.
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .dpadFocusable(RoundedCornerShape(12.dp))
+            .tvFocusFill(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -978,10 +979,16 @@ internal fun SheetButton(label: String, primary: Boolean, enabled: Boolean = tru
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(bg)
+            // a tv: white while focused, dark words; the wash would tint it, so no rim there
+            .tvFocusFill(RoundedCornerShape(14.dp), phoneFill = bg, restFill = bg)
             .then(if (!primary) Modifier.border(1.dp, DlColors.Line2, RoundedCornerShape(14.dp)) else Modifier)
-            .dpadFocusable(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .dpadFocusable(RoundedCornerShape(14.dp), drawRim = !net.ssync.pairing.ui.LocalIsTv.current)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = fg, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))

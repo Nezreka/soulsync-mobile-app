@@ -1480,7 +1480,7 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 Box(modifier = Modifier.padding(16.dp)) {
-                    Button(
+                    TvAwareButton(
                         onClick = { confirmUnpair = true },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SoulSyncColors.Danger.copy(alpha = 0.18f),
@@ -1517,7 +1517,7 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                TvAwareTextButton(
                     onClick = {
                         confirmUnpair = false
                         onUnpair()
@@ -1528,7 +1528,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmUnpair = false }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
+                TvAwareTextButton(onClick = { confirmUnpair = false }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
                     Text("Cancel", color = SoulSyncColors.TextSoft)
                 }
             },

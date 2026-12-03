@@ -1406,7 +1406,7 @@ private fun LoadMorePill(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    OutlinedButton(
+    TvAwareOutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(999.dp),
@@ -1731,7 +1731,9 @@ private fun PlaylistsHubContent(
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White,
+                                // a tv keeps white for focus: the badge rests in the accent there
+                                color = Color.Transparent,
+                                modifier = Modifier.tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -2813,7 +2815,7 @@ fun AlbumDetailScreen(
             EmptyBox(loadError ?: "Album not found.")
             if (loadError != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
+                TvAwareOutlinedButton(
                     onClick = { reloadNonce += 1 },
                     shape = RoundedCornerShape(999.dp),
     modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
@@ -3004,7 +3006,7 @@ fun AlbumDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
+                        TvAwareButton(
                             onClick = {
                                 if (playableTracks.isNotEmpty()) {
                                     coordinator.playAudio(playableTracks.first(), playableTracks.drop(1))
@@ -3023,7 +3025,7 @@ fun AlbumDetailScreen(
                             Text("Play", fontWeight = FontWeight.SemiBold)
                         }
 
-                        OutlinedButton(
+                        TvAwareOutlinedButton(
                             onClick = {
                                 val shuffled = playableTracks.shuffled()
                                 if (shuffled.isNotEmpty()) {
@@ -3047,7 +3049,7 @@ fun AlbumDetailScreen(
 
                     if (unrequestedMissing.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
+                        TvAwareOutlinedButton(
                             onClick = {
                                 if (!requestingAll) {
                                     requestingAll = true
@@ -3464,7 +3466,7 @@ fun PlaylistDetailScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvAwareButton(
                         onClick = {
                             if (playable.isNotEmpty()) coordinator.playAudio(playable.first(), playable.drop(1))
                         },
@@ -3485,7 +3487,7 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Play", fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val shuffled = playable.shuffled()
                             if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
@@ -3606,7 +3608,7 @@ private fun PlaylistQueueButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    OutlinedButton(
+    TvAwareOutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
         border = BorderStroke(1.dp, SoulSyncColors.Line),
@@ -3690,7 +3692,7 @@ fun DiscoverPlaylistDetailScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvAwareButton(
                         onClick = { if (playable.isNotEmpty()) coordinator.playAudio(playable.first(), playable.drop(1)) },
                         enabled = playable.isNotEmpty(),
                         shape = RoundedCornerShape(999.dp),
@@ -3704,7 +3706,7 @@ fun DiscoverPlaylistDetailScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Play", fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = {
                             val shuffled = playable.shuffled()
                             if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))

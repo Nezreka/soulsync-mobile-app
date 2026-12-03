@@ -110,7 +110,7 @@ fun HomeEditorSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                OutlinedButton(
+                TvAwareOutlinedButton(
                     onClick = onReset,
                     border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
                     modifier = Modifier.dpadFocusable(),
@@ -120,7 +120,7 @@ fun HomeEditorSheet(
                     Text("Reset")
                 }
                 Spacer(Modifier.width(8.dp))
-                Button(
+                TvAwareButton(
                     onClick = { onSave(draft, shared) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SoulSyncColors.Accent,

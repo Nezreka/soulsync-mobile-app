@@ -703,7 +703,7 @@ fun PodcastDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (allEpisodeKeys.isNotEmpty()) {
-                    OutlinedButton(
+                    TvAwareOutlinedButton(
                         onClick = toggleAllPlayed,
                         border = BorderStroke(1.dp, if (allPlayed) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
                         colors = ButtonDefaults.outlinedButtonColors(
@@ -1066,7 +1066,7 @@ private fun TvPodcastHeader(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (onPlayLatest != null) {
-                        Button(
+                        TvAwareButton(
                             onClick = onPlayLatest,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0B0D14)),
                             modifier = Modifier.dpadFocusable(onLightSurface = true),
@@ -1077,7 +1077,7 @@ private fun TvPodcastHeader(
                         }
                     }
                     if (canMarkAll) {
-                        OutlinedButton(
+                        TvAwareOutlinedButton(
                             onClick = onToggleAllPlayed,
                             border = BorderStroke(1.dp, if (allPlayed) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -1125,7 +1125,7 @@ private fun AudiobookActions(
             ) {
                 line.forEach { b ->
                     when (b) {
-                        "play", "resume" -> Button(
+                        "play", "resume" -> TvAwareButton(
                             onClick = onPlay,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SoulSyncColors.Accent,
@@ -1143,7 +1143,7 @@ private fun AudiobookActions(
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
-                        "start_over" -> OutlinedButton(
+                        "start_over" -> TvAwareOutlinedButton(
                             onClick = onStartOver,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color.White),
@@ -1154,7 +1154,7 @@ private fun AudiobookActions(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Start over", fontSize = 13.sp, maxLines = 1)
                         }
-                        "watched" -> OutlinedButton(
+                        "watched" -> TvAwareOutlinedButton(
                             onClick = onToggleWatched,
                             border = BorderStroke(1.dp, if (watched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
                             colors = ButtonDefaults.outlinedButtonColors(
