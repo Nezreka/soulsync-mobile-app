@@ -291,8 +291,8 @@ private fun InfoRow(row: ItemInfoRow, isTv: Boolean, modifier: Modifier = Modifi
     val shape = RoundedCornerShape(10.dp)
     // on a tv every row takes focus so the d-pad walks (and scrolls) the list
     val interactive = when {
-        row.copy -> Modifier.clickable(onClick = doCopy).dpadFocusable(shape)
-        isTv -> Modifier.clickable(onClick = {}).dpadFocusable(shape)
+        row.copy -> Modifier.dpadFocusable(shape).clickable(onClick = doCopy)
+        isTv -> Modifier.dpadFocusable(shape).clickable(onClick = {})
         else -> Modifier
     }
     Row(

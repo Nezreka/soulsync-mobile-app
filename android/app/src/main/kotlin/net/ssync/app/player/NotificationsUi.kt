@@ -110,8 +110,8 @@ internal fun NotificationBellButton(
                 )
                 .border(1.dp, if (isTv && focused) Color.White else Color.White.copy(alpha = 0.12f), CircleShape)
                 .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .clickable(onClick = onClick)
-                .dpadFocusable(CircleShape),
+                .dpadFocusable(CircleShape)
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -308,8 +308,8 @@ private fun HeaderChip(icon: androidx.compose.ui.graphics.vector.ImageVector, la
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.06f))
             .border(1.dp, SoulSyncColors.Line, CircleShape)
-            .clickable(onClick = onClick)
             .dpadFocusable(CircleShape)
+            .clickable(onClick = onClick)
             .padding(horizontal = if (label == null) 9.dp else 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

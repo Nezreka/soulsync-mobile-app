@@ -1318,8 +1318,8 @@ private fun FloatingTopHeader(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onOpenDrawer)
                         .tvArtFocus(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenDrawer)
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1348,8 +1348,8 @@ private fun FloatingTopHeader(
                     .clip(RoundedCornerShape(999.dp))
                     .background(SoulSyncColors.PanelGlass)
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
-                    .clickable(onClick = onSearch)
                     .dpadFocusable(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onSearch)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1446,8 +1446,8 @@ private fun FloatingTopHeader(
                     .size(36.dp)
                     .clip(CircleShape)
                     .border(1.5.dp, SoulSyncColors.LineStrong, CircleShape)
-                    .clickable(onClick = onProfileClick)
-                    .tvArtFocus(CircleShape),
+                    .tvArtFocus(CircleShape)
+                    .clickable(onClick = onProfileClick),
                 contentAlignment = Alignment.Center,
             ) {
                 ProfileAvatarCircle(

@@ -572,10 +572,10 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
+                                        .dpadFocusable(RoundedCornerShape(999.dp))
                                         .clickable(enabled = isAdminUser && !savingComm) {
                                             updateServerComm(era = key)
                                         }
-                                        .dpadFocusable(RoundedCornerShape(999.dp))
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 ) {
                                     Text(
@@ -604,10 +604,10 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
+                                        .dpadFocusable(RoundedCornerShape(999.dp))
                                         .clickable(enabled = isAdminUser && !savingComm) {
                                             updateServerComm(mode = key)
                                         }
-                                        .dpadFocusable(RoundedCornerShape(999.dp))
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 ) {
                                     Text(
@@ -853,11 +853,11 @@ fun SettingsScreen(
                                         color = if (selected) swatch.light else SoulSyncColors.Line,
                                         shape = RoundedCornerShape(999.dp),
                                     )
-                                    .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = loadedProfile) {
+                                    .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .clickable(enabled = loadedProfile) {
                                         SoulSyncColors.applyAccent(swatch.id)
                                         saveProfile(profileSettings.copy(accentColor = swatch.id))
                                     }
-                                    .dpadFocusable()
                                     .padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),

@@ -120,6 +120,21 @@ class TvWhiteMeansFocusedTest {
     }
 
     @Test
+    fun theFocusLookComesBeforeTheClick() {
+        // a focus look placed after .clickable never hears the focus (the search pill,
+        // the profile button and 19 others showed no focus at all)
+        val after = Regex(
+            """\.(?:clickable|combinedClickable)(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?(?:\s*\{[^{}]*\})?\s*\.(?:dpadFocusable|tvArtFocus|dpadCardFocusable|tvFocusFill)\(""",
+        )
+        val misses = mutableListOf<String>()
+        dir.listFiles { f -> f.name.endsWith(".kt") }!!.forEach { f ->
+            val s = f.readText()
+            after.findAll(s).forEach { m -> misses += "${f.name}:${s.substring(0, m.range.first).count { it == '\n' } + 1}" }
+        }
+        assertEquals(emptyList<String>(), misses)
+    }
+
+    @Test
     fun theSharedTvButtonsNeverRestWhite() {
         val hero = src("TvDetailParts.kt").substringAfter("internal fun TvHeroButton(").substringBefore("\n}\n")
         assertFalse(hero.contains("primary -> Color.White.copy(alpha = 0.92f)"))

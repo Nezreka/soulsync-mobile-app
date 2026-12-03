@@ -1479,8 +1479,8 @@ private fun ArtistMixCard(
             .width(268.dp)
             .height(116.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .tvArtFocus(RoundedCornerShape(18.dp)),
+            .tvArtFocus(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = Color(0xFF131726),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),

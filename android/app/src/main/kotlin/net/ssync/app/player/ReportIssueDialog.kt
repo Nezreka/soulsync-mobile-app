@@ -198,8 +198,8 @@ fun ReportIssueDialog(
                                         if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.14f),
                                         RoundedCornerShape(999.dp),
                                     )
-                                    .clickable(enabled = !submitting) { selectedCategory = preset.key }
                                     .dpadFocusable(RoundedCornerShape(999.dp))
+                                    .clickable(enabled = !submitting) { selectedCategory = preset.key }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                             )
                         }
@@ -318,8 +318,8 @@ private fun IssueChip(label: String, active: Boolean, enabled: Boolean, onClick:
                 if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.14f),
                 RoundedCornerShape(999.dp),
             )
-            .clickable(enabled = enabled, onClick = onClick)
             .dpadFocusable(RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }

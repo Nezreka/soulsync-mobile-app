@@ -626,8 +626,8 @@ internal fun CreditPosterCard(
 ) {
     val containerMod = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
         .clip(RoundedCornerShape(12.dp))
-        .clickable(onClick = onClick)
         .dpadFocusable(RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick)
     val borderColor = if (isOwned) SoulSyncColors.Accent.copy(alpha = 0.65f) else SoulSyncColors.Line
 
     Column(modifier = containerMod) {
@@ -715,8 +715,8 @@ internal fun FilmographyListCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .tvArtFocus(RoundedCornerShape(14.dp)),
+            .tvArtFocus(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = if (isOwned) SoulSyncColors.Card else SoulSyncColors.Card.copy(alpha = 0.62f),
         border = BorderStroke(
@@ -1827,8 +1827,8 @@ internal fun PhoneSeasonPosterStrip(
                     modifier = Modifier
                         .width(104.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(idx) }
-                        .tvArtFocus(RoundedCornerShape(12.dp)),
+                        .tvArtFocus(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(idx) },
                 ) {
                     Box(
                         modifier = Modifier

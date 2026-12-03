@@ -2261,11 +2261,11 @@ fun VideoPlayerOverlay(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
+                                    .dpadFocusable(RoundedCornerShape(999.dp))
                                     .clickable {
                                         onSurfChannel(-1)
                                         hudPoke++
                                     }
-                                    .dpadFocusable(RoundedCornerShape(999.dp))
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                             )
                             Text(
@@ -2275,11 +2275,11 @@ fun VideoPlayerOverlay(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
+                                    .dpadFocusable(RoundedCornerShape(999.dp))
                                     .clickable {
                                         onSurfChannel(1)
                                         hudPoke++
                                     }
-                                    .dpadFocusable(RoundedCornerShape(999.dp))
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                             )
                         }

@@ -377,8 +377,8 @@ private fun Bio(text: String) {
             .clip(RoundedCornerShape(12.dp))
             .background(SoulSyncColors.Card)
             .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(12.dp))
-            .clickable { open = !open }
             .dpadFocusable(RoundedCornerShape(12.dp))
+            .clickable { open = !open }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -467,8 +467,8 @@ private fun ImageTile(image: PersonImage, api: PlayerApiClient, wide: Boolean, o
             .height(if (wide) 124.dp else 165.dp)
             .clip(shape)
             .background(SoulSyncColors.Card)
-            .clickable(onClick = onClick)
-            .tvArtFocus(shape),
+            .tvArtFocus(shape)
+            .clickable(onClick = onClick),
     ) {
         SoulSyncArtwork(url = api.artwork.resolve(image.thumb), contentDescription = image.title, modifier = Modifier.fillMaxSize())
     }
@@ -589,8 +589,8 @@ private fun CollaboratorCard(p: PersonCollaborator, api: PlayerApiClient, onClic
         modifier = Modifier
             .width(104.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
             .tvArtFocus(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
