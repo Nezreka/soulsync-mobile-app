@@ -66,6 +66,15 @@ class EndRatingTest {
     }
 
     @Test
+    fun youtubeIsNeverAskedOrOfferedARating() {
+        assertFalse("youtube" in PROMPT_KINDS)
+        assertFalse("youtube" in MENU_RATE_KINDS)
+        // the stored ratings stay readable (Your ratings lists them)
+        assertTrue("youtube" in RATE_KINDS)
+        assertTrue("movie" in MENU_RATE_KINDS && "movie" in PROMPT_KINDS)
+    }
+
+    @Test
     fun aTitleAskedHereIsNoted() {
         assertFalse(EndRating.askedAtEnd("movie", "7"))
         EndRating.noteAsked("movie", "7")

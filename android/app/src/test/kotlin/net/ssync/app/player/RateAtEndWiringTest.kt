@@ -42,6 +42,13 @@ class RateAtEndWiringTest {
     }
 
     @Test
+    fun theMenuOffersRateOnlyWhereThereIsARating() {
+        val menu = src("MediaContextMenu.kt")
+        assertTrue(menu.contains("item.itemType in net.ssync.player.MENU_RATE_KINDS) {"))
+        assertTrue(!menu.contains("net.ssync.player.RATE_KINDS)"))
+    }
+
+    @Test
     fun theStarsKeepTheirArrowsAndUpReachesThemOnlyWhenUp() {
         val f = RateAtEndFocus()
         // nothing up: not the strip's business

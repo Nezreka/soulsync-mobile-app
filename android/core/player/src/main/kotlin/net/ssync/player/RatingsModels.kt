@@ -15,8 +15,14 @@ val RATE_KINDS: Set<String> = setOf(
     "movie", "show", "season", "episode", "album", "track", "audiobook", "podcast_episode", "youtube",
 )
 
-/** what the server may ask "rate it?" about (an album only when the app says it was listened through) */
-val PROMPT_KINDS: Set<String> = setOf("movie", "episode", "audiobook", "podcast_episode", "youtube", "album")
+/** what Rate… shows on in a menu: a youtube video has no rating anywhere (its stored stars stay readable) */
+val MENU_RATE_KINDS: Set<String> = RATE_KINDS - "youtube"
+
+/**
+ * what the server may ask "rate it?" about (an album only when the app says
+ * it was listened through). never a youtube video: nothing rates one
+ */
+val PROMPT_KINDS: Set<String> = setOf("movie", "episode", "audiobook", "podcast_episode", "album")
 
 @Serializable
 data class ServerScore(
