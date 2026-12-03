@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.VideoPlaylistEntry
+import net.ssync.player.VideoUpNext
 
 data class ActivePlayable(
     val itemType: String,
@@ -254,6 +256,9 @@ class PlaybackCoordinator(
         controllerProvider()?.pause()
         showAudioSheet = false
         isVideoMinimized = false
+        // someone picked this: no question pending, the count starts over
+        stillWatching = false
+        autoRun = 0
         val videoItem = resolveOffline(item).copy(isVideo = true)
         val resolvedUpcoming = upcoming.map { resolveOffline(it).copy(isVideo = true) }
         notePlayStart(videoItem)
@@ -262,46 +267,11 @@ class PlaybackCoordinator(
         positionMs = videoItem.resumePositionMs.coerceAtLeast(0L)
         durationMs = videoItem.durationMs.coerceAtLeast(0L)
         val caster = castHandler
-        // Manual episode / movie playback: automatically queue next episode(s)
-        // or next movie(s) in the same collection. Live Guide keeps its own flow.
-        if (!videoItem.isLiveGuide &&
-            resolvedUpcoming.isEmpty() &&
-            (videoItem.itemType == "episode" || videoItem.itemType == "movie")
-        ) {
-            val expectedType = videoItem.itemType
-            val expectedId = videoItem.itemId
-            scope.launch {
-                val res = api.fetchUpNext(expectedType, expectedId)
-                if (res is MusicApiResult.Success && res.data.items.isNotEmpty()) {
-                    val cur = activeItem
-                    if (cur != null &&
-                        cur.itemType == expectedType &&
-                        cur.itemId == expectedId &&
-                        videoQueue.size == 1
-                    ) {
-                        val baseUrl = api.baseUrl.trimEnd('/')
-                        val nextPlayables = res.data.items.map { entry ->
-                            val art = entry.artwork?.let { raw ->
-                                if (raw.startsWith("/")) "$baseUrl$raw" else raw
-                            }
-                            resolveOffline(
-                                ActivePlayable(
-                                    itemType = entry.itemType,
-                                    itemId = entry.itemId,
-                                    title = entry.title.ifBlank { "Untitled" },
-                                    subtitle = entry.subtitle,
-                                    artworkUrl = art,
-                                    streamUrl = api.streamUrl(entry.itemType, entry.itemId),
-                                    isVideo = true,
-                                    durationMs = (entry.durationS * 1000.0).toLong().coerceAtLeast(0L),
-                                    parentId = entry.parentId,
-                                ),
-                            ).copy(isVideo = true)
-                        }
-                        videoQueue = listOf(cur) + nextPlayables
-                    }
-                }
-            }
+        // one episode, movie or youtube video played on its own: the server
+        // says what follows (next episodes, the collection, the channel's next
+        // video). a picked queue or the guide keeps its own
+        if (VideoUpNext.follows(videoItem.itemType, videoItem.isLiveGuide, resolvedUpcoming.size)) {
+            followWithUpNext(videoItem.itemType, videoItem.itemId)
         }
         if (caster != null) {
             scope.launch {
@@ -321,6 +291,36 @@ class PlaybackCoordinator(
         showVideoOverlay = true
         isPlaying = true
         reportPresence(videoItem, paused = false, overridePositionMs = positionMs, overrideDurationMs = durationMs)
+    }
+
+    /** queue what /api/player/up-next says comes after this one, if it's still the one playing */
+    private fun followWithUpNext(expectedType: String, expectedId: String) {
+        scope.launch {
+            val res = api.fetchUpNext(expectedType, expectedId)
+            if (res !is MusicApiResult.Success || res.data.items.isEmpty()) return@launch
+            val cur = activeItem ?: return@launch
+            if (cur.itemType != expectedType || cur.itemId != expectedId || videoQueue.size != 1) return@launch
+            videoQueue = listOf(cur) + res.data.items.map { upNextPlayable(it) }
+        }
+    }
+
+    private fun upNextPlayable(entry: VideoPlaylistEntry): ActivePlayable {
+        // relative server art, or a youtube thumbnail (the expiring A/B ones fixed up)
+        val art = api.artwork.resolve(entry.artwork)
+            ?: api.artwork.forItem(entry.itemType, entry.itemId, parentId = entry.parentId)
+        return resolveOffline(
+            ActivePlayable(
+                itemType = entry.itemType,
+                itemId = entry.itemId,
+                title = entry.title.ifBlank { "Untitled" },
+                subtitle = entry.subtitle,
+                artworkUrl = art,
+                streamUrl = api.streamUrl(entry.itemType, entry.itemId),
+                isVideo = true,
+                durationMs = (entry.durationS * 1000.0).toLong().coerceAtLeast(0L),
+                parentId = entry.parentId,
+            ),
+        ).copy(isVideo = true)
     }
 
     /**
@@ -365,7 +365,46 @@ class PlaybackCoordinator(
     private var handingOffToCast = false
 
     /** Advance to the next queued video (e.g., next scheduled program on a Live Guide channel). */
-    fun playNextVideo(): Boolean {
+    /** videos played on by themselves since anyone touched anything (web: the engine's autoRun) */
+    private var autoRun = 0
+
+    /** "are you still watching?" is up: the next one waits for an answer */
+    var stillWatching by mutableStateOf(false)
+        private set
+
+    /** someone pressed, tapped or moved: they're still there */
+    fun noteActivity() {
+        autoRun = 0
+    }
+
+    /**
+     * the overlay's video played to its end with autoplay on: on to the next
+     * one, unless a run of them nobody touched asks first. the guide and the
+     * end of a queue go on as they always did.
+     */
+    fun playedToEnd(stillWatchingAfter: Int) {
+        val cur = activeItem
+        if (cur == null || cur.isLiveGuide || videoQueue.size <= 1) {
+            playNextVideo()
+            return
+        }
+        if (VideoUpNext.asksStillWatching(autoRun, stillWatchingAfter)) {
+            stillWatching = true
+            return
+        }
+        autoRun++
+        playNextVideo(auto = true)
+    }
+
+    /** the answer: yes, play the next one */
+    fun keepWatching() {
+        playNextVideo()
+    }
+
+    fun playNextVideo(auto: Boolean = false): Boolean {
+        stillWatching = false
+        // a person picked the next one: the count starts over
+        if (!auto) autoRun = 0
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
@@ -495,6 +534,7 @@ class PlaybackCoordinator(
     }
 
     fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {
+        stillWatching = false
         val current = closed
         val stillActive = activeItem?.let { it.itemId == closed.itemId && it.streamUrl == closed.streamUrl } == true
         val toCast = handingOffToCast

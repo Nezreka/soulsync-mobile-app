@@ -165,7 +165,16 @@ fun VideoPlayerOverlay(
     onExpand: (() -> Unit)? = null,
     onLeaveParty: (() -> Unit)? = null,
     nextVideoTitle: String? = null,
+    /** what plays after this one (the up next card shows it) */
+    nextVideo: ActivePlayable? = null,
     onVideoEnded: (() -> Unit)? = null,
+    /** played to its end with autoplay on (the coordinator counts these for "still watching?") */
+    onPlayedToEnd: (() -> Unit)? = null,
+    /** "are you still watching?" is up, and its yes */
+    stillWatching: Boolean = false,
+    onKeepWatching: (() -> Unit)? = null,
+    /** a key, a tap: someone's there */
+    onActivity: (() -> Unit)? = null,
     onSurfChannel: ((delta: Int) -> Unit)? = null,
     /** a position saved while it plays (every 30s and on pause) */
     onSaveProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
@@ -213,6 +222,11 @@ fun VideoPlayerOverlay(
     }
     val latestItem by androidx.compose.runtime.rememberUpdatedState(item)
     val latestOnVideoEnded by androidx.compose.runtime.rememberUpdatedState(onVideoEnded)
+    val latestHasNext by androidx.compose.runtime.rememberUpdatedState(nextVideo != null)
+    val latestOnPlayedToEnd by androidx.compose.runtime.rememberUpdatedState(onPlayedToEnd)
+    val latestAutoplay by androidx.compose.runtime.rememberUpdatedState(LocalPlayerSettings.current.autoplayNext)
+    // played to its end: the up next card waits here when autoplay is off
+    var endedHere by remember(item.streamUrl) { mutableStateOf(false) }
     val latestOnClose by androidx.compose.runtime.rememberUpdatedState(onClose)
 
     var isPlaying by remember { mutableStateOf(true) }
@@ -738,11 +752,12 @@ fun VideoPlayerOverlay(
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur
                 }
+                endedHere = playbackState == Player.STATE_ENDED
                 if (playbackState == Player.STATE_ENDED) {
                     if (latestItem.itemType == "trailer") {
                         latestOnClose(0L, 0L)
-                    } else {
-                        latestOnVideoEnded?.invoke()
+                    } else if (net.ssync.player.VideoUpNext.playsOn(latestAutoplay, latestItem.isLiveGuide, latestHasNext)) {
+                        (latestOnPlayedToEnd ?: latestOnVideoEnded)?.invoke()
                     }
                 }
             }
@@ -1258,6 +1273,15 @@ fun VideoPlayerOverlay(
     // the reaction tray held the focus on a tv: give it back before the
     // tray's buttons leave, or the remote would point at nothing
     var trayHadFocus by remember { mutableStateOf(false) }
+    // the up next card's press and its focus hand-back, made out here (UpNextCard.kt)
+    val playUpNext: () -> Unit = { onVideoEnded?.invoke() }
+    val keepWatchingNow: () -> Unit = { onKeepWatching?.invoke() }
+    val doneWatching: () -> Unit = { onClose(effectivePositionMs(), effectiveDurationMs()) }
+    // the picture itself holds the focus (the card only takes it from there)
+    var rootFocused by remember { mutableStateOf(false) }
+    val releaseUpNextFocus: () -> Unit = {
+        if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
+    }
     LaunchedEffect(reactOpen) {
         if (reactOpen) {
             trayHadFocus = true
@@ -1338,10 +1362,15 @@ fun VideoPlayerOverlay(
             .background(Color.Black)
             .focusRequester(rootFocus)
             .focusable()
+            .onFocusChanged { rootFocused = it.isFocused }
+            .playerActivity(onActivity)
             .onPreviewKeyEvent { ev ->
                 if (MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) return@onPreviewKeyEvent onMediaKey(ev.nativeKeyEvent)
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
+                onActivity?.invoke()
+                // "still watching?" is up: its buttons get the keys, nothing seeks or rates under it
+                if (stillWatching) return@onPreviewKeyEvent false
                 // Keep HUD alive while user is actively navigating with D-pad
                 if (showHud && code in setOf(
                         android.view.KeyEvent.KEYCODE_DPAD_UP,
@@ -2601,6 +2630,24 @@ fun VideoPlayerOverlay(
             }
         }
 
+        // up next, in the same corner when no skip button is up
+        if (!minimized && !inPip) {
+            UpNextLayer(
+                next = nextVideo,
+                itemType = item.itemType,
+                rootFocused = rootFocused,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                ended = endedHere,
+                autoplay = playerSettings.autoplayNext,
+                live = item.isLiveGuide,
+                skipMarkers = skipMarkers,
+                hudVisible = showHud,
+                onPlayNow = playUpNext,
+                onReleaseFocus = releaseUpNextFocus,
+            )
+        }
+
         // skip intro / recap / credits, bottom right over the picture
         if (skipMarkers.isNotEmpty() && !minimized) {
             val skipNow = net.ssync.player.VideoSkips.at(skipMarkers, positionMs / 1000.0, durationMs / 1000.0)
@@ -2703,6 +2750,14 @@ fun VideoPlayerOverlay(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
+        // "are you still watching?", over everything in the picture
+        StillWatchingPrompt(
+            visible = stillWatching && !minimized,
+            nextTitle = nextVideo?.title,
+            onKeepWatching = keepWatchingNow,
+            onDone = doneWatching,
+        )
 
         if (showTracksSheet) {
             AudioSubsSheet(

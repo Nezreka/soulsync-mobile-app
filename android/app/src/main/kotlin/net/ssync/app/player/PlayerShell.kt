@@ -1136,7 +1136,12 @@ fun PlayerShell(
                             onExpand = { coordinator.expandVideo() },
                             onLeaveParty = { coordinator.detachWatchParty() },
                             nextVideoTitle = coordinator.videoQueue.getOrNull(1)?.title,
+                            nextVideo = coordinator.videoQueue.getOrNull(1),
                             onVideoEnded = { coordinator.playNextVideo() },
+                            onPlayedToEnd = { coordinator.playedToEnd(playerSettings.stillWatchingAfter) },
+                            stillWatching = coordinator.stillWatching,
+                            onKeepWatching = { coordinator.keepWatching() },
+                            onActivity = { coordinator.noteActivity() },
                             onSurfChannel = if (videoItem.isLiveGuide && coordinator.liveChannelSurfer != null) {
                                 { delta -> coordinator.surfLiveChannel(delta) }
                             } else {

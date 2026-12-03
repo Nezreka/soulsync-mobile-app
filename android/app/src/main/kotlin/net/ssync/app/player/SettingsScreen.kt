@@ -899,7 +899,7 @@ fun SettingsScreen(
                 SettingsDivider()
                 SettingsToggleRow(
                     label = "Autoplay next episode",
-                    help = "Automatically start the next episode when one finishes.",
+                    help = "Start the next episode, or the channel's next YouTube video, by itself when one finishes. Off, the up next card waits for a press.",
                     checked = profileSettings.autoplayNext,
                     enabled = loadedProfile,
                     onCheckedChange = { saveProfile(profileSettings.copy(autoplayNext = it)) },
