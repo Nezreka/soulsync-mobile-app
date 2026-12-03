@@ -603,6 +603,24 @@ internal fun TvSpotlightHome(
                     out += TvSpotlightShelf("live-guide", "On Live TV Right Now", cardStyle = TvCardStyle.WIDESCREEN, items = cards)
                 }
 
+                // a collection an admin put on home: its own shelf, titled by the server,
+                // posters in the collection's order, the last card opens it
+                CollectionShelves.parseRow(row.id) != null -> {
+                    val own = CollectionShelves.collectionRow(row.id, studioCollections, moviesById.keys, showsById.keys)
+                    if (own != null) {
+                        val c = own.collection
+                        val cards = own.members.take(50).mapNotNull { id ->
+                            if (c.mediaType == "movie") moviesById[id]?.let { movieCard("colrow-${c.id}", it).copy(badge = movie4k(it.id)) }
+                            else showsById[id]?.let { showCard("colrow-${c.id}", it, badge = show4k(it.id)) }
+                        }
+                        if (cards.size >= CollectionShelves.HOME_ROW_MIN) {
+                            out += TvSpotlightShelf(
+                                row.id, own.title, cardStyle = TvCardStyle.POSTER,
+                                items = cards + collectionSeeAllCard(own, onNavigate),
+                            )
+                        }
+                    }
+                }
                 row.id == "collections" && studioCollections.isNotEmpty() -> {
                     // the first 30 in the server's order, the last card opens every one
                     val shown = CollectionShelves.homeRow(studioCollections, moviesById.keys, showsById.keys)

@@ -99,4 +99,76 @@ class CollectionShelvesTest {
         assertEquals(listOf("studio-col-11", "studio-col-13"), studio)
         assertTrue(CollectionShelves.forGuide(cols).all { it.pinned })
     }
+
+    private fun guideIds(cols: List<StudioCollection>): List<String> {
+        val catalog = VideoCatalog(
+            movies = (1..4).map { CatalogMovie(id = it, title = "m$it", year = 2000 + it, runtimeSeconds = 6000) },
+        )
+        val api = PlayerApiClient(baseUrl = "http://test.invalid", pinnedAuthenticatedClient = OkHttpClient())
+        val now = 1_800_000_000L
+        return buildDesktopParityChannels(
+            catalog = catalog,
+            musicPoolSongs = emptyList(),
+            playlists = emptyList(),
+            musicChannels = emptyList(),
+            savedChannels = emptyList(),
+            lineup = emptyList(),
+            studioCollections = cols,
+            api = api,
+            windowStartSec = now - 1800,
+            windowEndSec = now + 4 * 3600,
+            premieres = emptyList(),
+        ).map { it.id }.filter { it.startsWith("studio-col-") }
+    }
+
+    @Test
+    fun guideFollowsTheServersSwitchLikeTheWeb() {
+        // the server says which ones are channels: a franchise by default, a pinned
+        // chart switched off, a people shelf switched on
+        val cols = listOf(
+            col(10, "franchise", members = listOf(1, 2, 3)).copy(guide = true),
+            col(11, "chart", pinned = true, members = listOf(2, 3, 4)).copy(guide = false),
+            col(12, "people", members = listOf(1, 3, 4)).copy(guide = true),
+            col(13, "theme", members = listOf(1, 2, 4)).copy(guide = false),
+        )
+        assertEquals(listOf("studio-col-10", "studio-col-12"), guideIds(cols))
+        // switched off later: its channel is just gone
+        assertEquals(listOf("studio-col-10"), guideIds(cols.map { if (it.id == 12) it.copy(guide = false) else it }))
+    }
+
+    @Test
+    fun aCollectionHomeRowNeedsTheSwitchAndAFewTitles() {
+        val trending = StudioCollection(
+            id = 5, name = "Trending This Week", mediaType = "movie", members = listOf(3, 1, 2, 99),
+            home = true, homeTitle = "Trending movies this week",
+        )
+        val row = CollectionShelves.collectionRow("collection:5", listOf(trending), movies, emptySet())!!
+        assertEquals("Trending movies this week", row.title)
+        // the collection's own order, what this profile can't see dropped
+        assertEquals(listOf(3, 1, 2), row.members)
+        // two visible is too few
+        assertNull(CollectionShelves.collectionRow("collection:5", listOf(trending), setOf(1, 2), emptySet()))
+        // switched off home, or an older server with no switch
+        assertNull(CollectionShelves.collectionRow("collection:5", listOf(trending.copy(home = false)), movies, emptySet()))
+        assertNull(CollectionShelves.collectionRow("collection:5", listOf(trending.copy(home = null)), movies, emptySet()))
+        // no home title: the name
+        assertEquals("Trending This Week",
+            CollectionShelves.collectionRow("collection:5", listOf(trending.copy(homeTitle = null)), movies, emptySet())!!.title)
+        assertNull(CollectionShelves.parseRow("collections"))
+        assertEquals(12, CollectionShelves.parseRow(CollectionShelves.rowId(12)))
+    }
+
+    @Test
+    fun homeAndGuideAreOptionalOnTheWire() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString<StudioCollection>("""{"id":1,"name":"a","members":[1]}""")
+        assertNull(old.home)
+        assertNull(old.guide)
+        val new = json.decodeFromString<StudioCollection>(
+            """{"id":1,"name":"a","members":[1],"home":true,"guide":false,"home_title":"A movies"}""",
+        )
+        assertEquals(true, new.home)
+        assertEquals(false, new.guide)
+        assertEquals("A movies", new.homeTitle)
+    }
 }
