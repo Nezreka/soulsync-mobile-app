@@ -161,6 +161,8 @@ fun VideoPlayerOverlay(
     onExpand: (() -> Unit)? = null,
     onLeaveParty: (() -> Unit)? = null,
     nextVideoTitle: String? = null,
+    /** what plays after this one (the up next card shows it) */
+    nextVideo: ActivePlayable? = null,
     onVideoEnded: (() -> Unit)? = null,
     onSurfChannel: ((delta: Int) -> Unit)? = null,
     /** a position saved while it plays (every 30s and on pause) */
@@ -209,6 +211,10 @@ fun VideoPlayerOverlay(
     }
     val latestItem by androidx.compose.runtime.rememberUpdatedState(item)
     val latestOnVideoEnded by androidx.compose.runtime.rememberUpdatedState(onVideoEnded)
+    val latestHasNext by androidx.compose.runtime.rememberUpdatedState(nextVideo != null)
+    val latestAutoplay by androidx.compose.runtime.rememberUpdatedState(LocalPlayerSettings.current.autoplayNext)
+    // played to its end: the up next card waits here when autoplay is off
+    var endedHere by remember(item.streamUrl) { mutableStateOf(false) }
     val latestOnClose by androidx.compose.runtime.rememberUpdatedState(onClose)
 
     var isPlaying by remember { mutableStateOf(true) }
@@ -590,10 +596,11 @@ fun VideoPlayerOverlay(
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur
                 }
+                endedHere = playbackState == Player.STATE_ENDED
                 if (playbackState == Player.STATE_ENDED) {
                     if (latestItem.itemType == "trailer") {
                         latestOnClose(0L, 0L)
-                    } else {
+                    } else if (net.ssync.player.VideoUpNext.playsOn(latestAutoplay, latestItem.isLiveGuide, latestHasNext)) {
                         latestOnVideoEnded?.invoke()
                     }
                 }
@@ -1107,6 +1114,11 @@ fun VideoPlayerOverlay(
     // the reaction tray held the focus on a tv: give it back before the
     // tray's buttons leave, or the remote would point at nothing
     var trayHadFocus by remember { mutableStateOf(false) }
+    // the up next card's press and its focus hand-back, made out here (UpNextCard.kt)
+    val playUpNext: () -> Unit = { onVideoEnded?.invoke() }
+    val releaseUpNextFocus: () -> Unit = {
+        if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
+    }
     LaunchedEffect(reactOpen) {
         if (reactOpen) {
             trayHadFocus = true
@@ -2461,6 +2473,22 @@ fun VideoPlayerOverlay(
                     fontWeight = FontWeight.Bold,
                 )
             }
+        }
+
+        // up next, in the same corner when no skip button is up
+        if (!minimized && !inPip) {
+            UpNextLayer(
+                next = nextVideo,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                ended = endedHere,
+                autoplay = playerSettings.autoplayNext,
+                live = item.isLiveGuide,
+                skipMarkers = skipMarkers,
+                hudVisible = showHud,
+                onPlayNow = playUpNext,
+                onReleaseFocus = releaseUpNextFocus,
+            )
         }
 
         // skip intro / recap / credits, bottom right over the picture

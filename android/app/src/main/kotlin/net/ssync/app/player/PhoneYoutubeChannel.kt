@@ -134,8 +134,10 @@ private fun PhoneYoutubeChannelBody(
     val play: (YtVideo, List<YtVideo>) -> Unit = { v, upcoming ->
         coordinator.playVideo(ytPlayable(api, v, name), upcoming.map { ytPlayable(api, it, name) })
     }
+    // on its own: the server queues the channel's next one after it (catch-up
+    // order, skipping what you finished), the same as a card from anywhere
     val onPlayNext: () -> Unit = {
-        next?.let { v -> play(v, haveFiles.dropWhile { it.id != v.id }.drop(1).take(20)) }
+        next?.let { v -> play(v, emptyList()) }
     }
     val onToggleAllWatched: () -> Unit = {
         val nowAll = !allWatched
@@ -231,7 +233,6 @@ private fun PhoneYoutubeChannelBody(
                     backdropUrl = backdropUrl,
                     api = api,
                     focusVideoId = focusVideoId,
-                    upcoming = activeEpisodes,
                     videoOf = videoOf,
                     onPlay = play,
                     onToggleWatched = onToggleVideoWatched,
@@ -335,7 +336,6 @@ private fun PhoneYtVideoCard(
     backdropUrl: String?,
     api: PlayerApiClient,
     focusVideoId: String?,
-    upcoming: List<DetailEpisode>,
     videoOf: Map<Int, YtVideo>,
     onPlay: (YtVideo, List<YtVideo>) -> Unit,
     onToggleWatched: (YtVideo) -> Unit,
@@ -362,11 +362,8 @@ private fun PhoneYtVideoCard(
             extraMeta = video.views?.let(::ytViews),
         )
     }
-    val play: () -> Unit = {
-        // the rest of the year that's on disk plays after it
-        val after = upcoming.dropWhile { it.id != ep.id }.drop(1).mapNotNull { videoOf[it.id] }.filter { it.downloaded }
-        onPlay(video, after.take(20))
-    }
+    // on its own: up next follows the channel, not this year's list order
+    val play: () -> Unit = { onPlay(video, emptyList()) }
     val toggleWatched: () -> Unit = { onToggleWatched(video) }
     ShowEpisodeCard(
         episode = ep,
