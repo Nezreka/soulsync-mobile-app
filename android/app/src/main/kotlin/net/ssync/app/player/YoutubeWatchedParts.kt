@@ -121,3 +121,9 @@ internal val CONTINUE_MARKABLE = setOf("movie", "episode", "youtube", "home")
 /** a continue watching card's own row: take it off, the way the web player's row does */
 internal fun continueRowActions(onRemove: () -> Unit): List<ContextExtraAction> =
     listOf(ContextExtraAction(icon = Icons.Default.DeleteOutline, label = "Remove from Continue Watching", onClick = onRemove))
+
+/** into the credits (92%): watched, mid-play, the same mark the web player uses. a youtube
+ *  video too, so its check shows before the player closes; a live guide episode never */
+internal fun marksWatchedMidPlay(itemType: String, isLiveGuide: Boolean, positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0L && positionMs >= (durationMs * 0.92).toLong() &&
+        (itemType == "movie" || itemType == "home" || itemType == "youtube" || (!isLiveGuide && itemType == "episode"))

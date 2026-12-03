@@ -30,4 +30,13 @@ class YoutubeWatchedPartsTest {
         rows.single().onClick()
         assertEquals(true, removed)
     }
+
+    @Test fun `a youtube video is watched mid-play at the movies' mark`() {
+        assertEquals(true, marksWatchedMidPlay("youtube", false, 92_000, 100_000))
+        assertEquals(false, marksWatchedMidPlay("youtube", false, 91_000, 100_000))
+        assertEquals(true, marksWatchedMidPlay("movie", false, 92_000, 100_000))
+        assertEquals(false, marksWatchedMidPlay("episode", true, 99_000, 100_000))
+        assertEquals(false, marksWatchedMidPlay("track", false, 99_000, 100_000))
+        assertEquals(false, marksWatchedMidPlay("youtube", false, 5_000, 0))
+    }
 }
