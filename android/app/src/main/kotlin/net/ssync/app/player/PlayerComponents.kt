@@ -589,6 +589,10 @@ fun SquareMediaCard(
     fallbackIcon: ImageVector = Icons.Default.MusicNote,
     width: Dp = 132.dp,
     contextItem: MediaContextItem? = null,
+    /** a count on the corner (a channel's unwatched videos) */
+    badge: String? = null,
+    /** all of it watched: the check, like a show's card */
+    watched: Boolean = false,
     onClick: () -> Unit,
 ) {
     val openContext = LocalMediaContextMenu.current
@@ -622,12 +626,15 @@ fun SquareMediaCard(
             border = if (tvRim) BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)) else BorderStroke(1.dp, SoulSyncColors.Line),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         ) {
-            SoulSyncArtwork(
-                url = artworkUrl,
-                contentDescription = title,
-                fallbackIcon = fallbackIcon,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(Modifier.fillMaxSize()) {
+                SoulSyncArtwork(
+                    url = artworkUrl,
+                    contentDescription = title,
+                    fallbackIcon = fallbackIcon,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                CardCorner(badge, watched, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
         }
         Spacer(modifier = Modifier.height(7.dp))
         Text(
@@ -647,6 +654,15 @@ fun SquareMediaCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** a card's top corner: its count, else the check once it's all watched */
+@Composable
+private fun CardCorner(badge: String?, watched: Boolean, modifier: Modifier) {
+    when {
+        !badge.isNullOrBlank() -> TitleChip(badge, modifier)
+        watched -> WatchedCornerCheck(modifier)
     }
 }
 
@@ -674,6 +690,8 @@ fun WideMediaCard(
     width: Dp = 228.dp,
     contextItem: MediaContextItem? = null,
     chip: String? = null,
+    /** this profile finished it: the check top right (a part watched one has its bar) */
+    watched: Boolean = false,
     onClick: () -> Unit,
 ) {
     val openContext = LocalMediaContextMenu.current
@@ -728,6 +746,7 @@ fun WideMediaCard(
                 if (!chip.isNullOrBlank()) {
                     TitleChip(chip, Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
+                if (watched) WatchedCornerCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
                 if (progress != null && progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },

@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +114,12 @@ fun YouTubeScreen(
     }
 
     val videos = remember(downloads, latest) { (downloads + latest).distinctBy { it.id } }
+    // marked on this page: the cards follow before it reloads
+    val scope = rememberCoroutineScope()
+    val watchedNow = remember(api.baseUrl) { mutableStateMapOf<String, Boolean>() }
+    val channelLeft = remember(api.baseUrl) { mutableStateMapOf<String, Int>() }
+    var askChannel by remember(api.baseUrl) { mutableStateOf<YtChannel?>(null) }
+    val guest = LocalIsGuest.current
 
     if (isLoading) {
         LoadingBox()
@@ -126,7 +133,16 @@ fun YouTubeScreen(
     fun thumbOf(v: YtVideo): String? =
         api.artwork.resolve(v.thumbnail) ?: api.artwork.forItem("youtube", v.id)
 
-    // long-press: play, download, info
+    fun isWatched(v: YtVideo): Boolean = watchedNow[v.id] ?: v.watched
+    // a finished video has the check, not a full bar
+    fun barOf(v: YtVideo): Float? = if (isWatched(v)) null else v.progress
+    fun setWatched(v: YtVideo, next: Boolean) {
+        watchedNow[v.id] = next
+        scope.launch { api.markWatched("youtube", v.id, watched = next) }
+    }
+    fun leftOf(ch: YtChannel): Int? = channelLeft[ch.id] ?: ch.unwatchedCount
+
+    // long-press: play, download, info, watched or not
     fun ytContext(v: YtVideo, owned: Boolean = true) = MediaContextItem(
         itemType = "youtube",
         itemId = v.id,
@@ -137,6 +153,14 @@ fun YouTubeScreen(
         isVideo = true,
         parentId = v.channelId,
         owned = owned,
+        watched = isWatched(v),
+        onSetWatched = { setWatched(v, it) },
+    )
+
+    fun channelContext(ch: YtChannel) = ytChannelContext(
+        api, ch, leftOf(ch).takeUnless { guest },
+        onOpen = { onChannelClick(ch.id, ch.title) },
+        onMark = { askChannel = it },
     )
 
     fun playYt(v: YtVideo) {
@@ -202,7 +226,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -220,7 +245,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v, owned = v.downloaded),
                                         onClick = { openYt(v) },
                                     )
@@ -240,9 +266,12 @@ fun YouTubeScreen(
                                 items(channels, key = { it.id }) { ch ->
                                     SquareMediaCard(
                                         title = ch.title,
-                                        subtitle = "${ch.downloadedCount} downloaded",
+                                        subtitle = ytChannelLine(leftOf(ch), "${ch.downloadedCount} downloaded"),
                                         artworkUrl = api.artwork.resolve(ch.avatar),
                                         width = 112.dp,
+                                        contextItem = channelContext(ch),
+                                        badge = ch.copy(unwatchedCount = leftOf(ch)).unwatchedBadge,
+                                        watched = ch.copy(unwatchedCount = leftOf(ch)).allWatched,
                                         onClick = { onChannelClick(ch.id, ch.title) },
                                     )
                                 }
@@ -263,7 +292,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = ch.title,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -304,7 +334,8 @@ fun YouTubeScreen(
                                                 title = v.title,
                                                 subtitle = v.channelTitle,
                                                 artworkUrl = thumbOf(v),
-                                                progress = v.progress,
+                                                progress = barOf(v),
+                                                watched = isWatched(v),
                                                 contextItem = ytContext(v),
                                                 onClick = { openYt(v) },
                                             )
@@ -342,7 +373,8 @@ fun YouTubeScreen(
                                             contentDescription = v.title,
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        CardProgressBar(v.progress, Modifier.align(Alignment.BottomCenter))
+                                        CardProgressBar(barOf(v), Modifier.align(Alignment.BottomCenter))
+                                        if (isWatched(v)) WatchedCornerCheck(Modifier.align(Alignment.TopEnd).padding(4.dp))
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -358,6 +390,8 @@ fun YouTubeScreen(
                                             artworkUrl = thumbOf(v),
                                             isVideo = true,
                                             actionsOnly = true,
+                                            watched = isWatched(v),
+                                            onSetWatched = { setWatched(v, it) },
                                         ),
                                         size = 40.dp,
                                         iconSize = 20.dp,
@@ -383,8 +417,11 @@ fun YouTubeScreen(
                         items(channels, key = { it.id }) { ch ->
                             SquareMediaCard(
                                 title = ch.title,
-                                subtitle = "${ch.downloadedCount} videos",
+                                subtitle = ytChannelLine(leftOf(ch), "${ch.downloadedCount} videos"),
                                 artworkUrl = api.artwork.resolve(ch.avatar),
+                                contextItem = channelContext(ch),
+                                badge = ch.copy(unwatchedCount = leftOf(ch)).unwatchedBadge,
+                                watched = ch.copy(unwatchedCount = leftOf(ch)).allWatched,
                                 onClick = { onChannelClick(ch.id, ch.title) },
                             )
                         }
@@ -405,7 +442,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -421,7 +459,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -437,7 +476,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -453,7 +493,8 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
-                                        progress = v.progress,
+                                        progress = barOf(v),
+                                        watched = isWatched(v),
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -465,6 +506,18 @@ fun YouTubeScreen(
             }
         }
         }
+    }
+    askChannel?.let { ch ->
+        YtChannelMarkAsk(
+            channel = ch.copy(unwatchedCount = leftOf(ch)),
+            onDismiss = { askChannel = null },
+            onConfirm = { watched ->
+                askChannel = null
+                channelLeft[ch.id] = if (watched) 0 else maxOf(ch.videoCount, ch.downloadedCount, ch.unwatchedCount ?: 0)
+                videos.filter { it.channelId == ch.id }.forEach { watchedNow[it.id] = watched }
+                scope.launch { api.markWatched("youtube_channel", ch.id, watched = watched) }
+            },
+        )
     }
 }
 

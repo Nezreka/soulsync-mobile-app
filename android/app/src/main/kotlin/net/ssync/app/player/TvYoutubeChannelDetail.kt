@@ -117,7 +117,9 @@ import net.ssync.player.VideoRequestResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import net.ssync.player.YtMarkWords
 import net.ssync.player.YtVideo
+import net.ssync.player.ytMarkWords
 import net.ssync.player.YtChannel
 import androidx.compose.material.icons.filled.Shuffle
 
@@ -169,15 +171,21 @@ internal fun TvYoutubeChannelDetail(
     val intIdOf = remember(videos) { videos.mapIndexed { i, v -> v.id to (i + 1) }.toMap() }
     val videoOf = remember(videos) { videos.mapIndexed { i, v -> (i + 1) to v }.toMap() }
     val watchedOverrides = remember(channelId) { mutableStateMapOf<String, Boolean>() }
-    fun watched(v: YtVideo): Boolean = watchedOverrides[v.id] ?: (v.id in watchedIds)
+    // the server says it on each video now; the id list covers an older server
+    fun watched(v: YtVideo): Boolean = watchedOverrides[v.id] ?: (v.watched || v.id in watchedIds)
     fun watchedEp(ep: DetailEpisode): Boolean = videoOf[ep.id]?.let { watched(it) } == true
 
     // a video asked for on this visit: its tag says so before the page reloads
     val wantedOverrides = remember(channelId) { mutableStateMapOf<String, String>() }
     val wantedNow = wantedOverrides.toMap()
-    val seasons = remember(videos, watchedIds, wantedNow) {
-        ytChannelSeasons(videos, intIdOf, { it.id in watchedIds }, { wantedNow[it.id] ?: it.wanted })
+    // "Unwatched": what was left when it was turned on. frozen, so marking the
+    // focused video watched never pulls its card out from under the remote
+    var unwatchedOnly by remember(channelId) { mutableStateOf<Set<String>?>(null) }
+    val shownVideos = remember(videos, unwatchedOnly) { unwatchedOnly?.let { k -> videos.filter { it.id in k } } ?: videos }
+    val seasons = remember(shownVideos, watchedIds, wantedNow) {
+        ytChannelSeasons(shownVideos, intIdOf, { it.watched || it.id in watchedIds }, { wantedNow[it.id] ?: it.wanted })
     }
+    var ask by remember(channelId) { mutableStateOf<TvYtAsk?>(null) }
     val show = remember(channelId, title) { ShowDetail(id = 0, title = title) }
     val newest = remember(videos) { videos.maxByOrNull { it.publishedAt ?: "" } }
     val backdropUrl = api.artwork.resolve(channel?.banner) ?: api.artwork.resolve(newest?.thumbnail)
@@ -220,6 +228,30 @@ internal fun TvYoutubeChannelDetail(
     }
     val onVideoRequested: (YtVideo, VideoRequestResult) -> Unit = { v, r ->
         ytWantedAfter(r)?.let { wantedOverrides[v.id] = it }
+    }
+    // a bulk mark asks first; the whole channel goes by the server's list (past the page's 400)
+    val onAskChannel: () -> Unit = {
+        ask = TvYtAsk(ytMarkWords("channel", videos.count { !watched(it) }, videos.size), videos, wholeChannel = true)
+    }
+    val onAskYear: (DetailSeason) -> Unit = { s ->
+        val year = s.episodes.mapNotNull { videoOf[it.id] }
+        if (year.isNotEmpty()) {
+            ask = TvYtAsk(ytMarkWords(s.title ?: s.seasonNumber.toString(), year.count { !watched(it) }, year.size), year, wholeChannel = false)
+        }
+    }
+    val onConfirmAsk: (Boolean) -> Unit = { next ->
+        val a = ask
+        ask = null
+        if (a != null) {
+            a.videos.forEach { watchedOverrides[it.id] = next }
+            scope.launch {
+                if (a.wholeChannel) api.markWatched("youtube_channel", channelId, watched = next)
+                else api.markWatched("youtube", channelId, watched = next, itemIds = a.videos.map { it.id })
+            }
+        }
+    }
+    val onToggleUnwatchedOnly: () -> Unit = {
+        unwatchedOnly = if (unwatchedOnly == null) ytUnwatchedIds(videos, ::watched) else null
     }
     val focusYear = remember(focusVideoId, videos) {
         focusVideoId?.let { id -> videos.firstOrNull { it.id == id } }?.publishedAt?.take(4)?.toIntOrNull()
@@ -414,14 +446,9 @@ internal fun TvYoutubeChannelDetail(
                                     active = allWatched,
                                     // nothing to play yet: the page opens here instead
                                     modifier = if (next == null) Modifier.focusRequester(playFocus) else Modifier,
-                                    onClick = {
-                                        val nextState = !allWatched
-                                        videos.forEach { watchedOverrides[it.id] = nextState }
-                                        scope.launch {
-                                            api.markWatched("youtube", channelId, watched = nextState, itemIds = videos.map { it.id })
-                                        }
-                                    },
+                                    onClick = onAskChannel,
                                 )
+                                TvUnwatchedOnlyButton(unwatchedOnly != null, onToggleUnwatchedOnly)
                             }
                         }
                     }
@@ -496,6 +523,8 @@ internal fun TvYoutubeChannelDetail(
                                     onPlay = ::play,
                                     onToggleWatched = onToggleVideoWatched,
                                     onRequested = onVideoRequested,
+                                    yearWatched = tabSeason.episodes.isNotEmpty() && tabSeason.episodes.all { watchedEp(it) },
+                                    onMarkYear = { onAskYear(tabSeason) },
                                 )
                             }
                         }
@@ -505,6 +534,21 @@ internal fun TvYoutubeChannelDetail(
         }
         TvDetailTopRightHud(coordinator = coordinator, listState = listState, modifier = Modifier.align(Alignment.TopEnd))
     }
+    ask?.let { a -> YtMarkAsk(a.words, title, onDismiss = { ask = null }, onConfirm = onConfirmAsk) }
+}
+
+/** a bulk mark waiting on its yes */
+private data class TvYtAsk(val words: YtMarkWords, val videos: List<YtVideo>, val wholeChannel: Boolean)
+
+/** the channel hero's "Unwatched": the years and their videos, just what's left */
+@Composable
+private fun TvUnwatchedOnlyButton(on: Boolean, onClick: () -> Unit) {
+    TvHeroButton(
+        label = "Unwatched",
+        icon = Icons.Default.Visibility,
+        active = on,
+        onClick = onClick,
+    )
 }
 
 /** the newest unwatched video with a file, else the newest with one; null when none has */
@@ -527,6 +571,8 @@ private fun TvYoutubeVideoButtons(
     onPlay: (YtVideo) -> Unit,
     onToggleWatched: (YtVideo) -> Unit,
     onRequested: (YtVideo, VideoRequestResult) -> Unit,
+    yearWatched: Boolean,
+    onMarkYear: () -> Unit,
 ) {
     Row(
         modifier = Modifier.padding(start = TvDetailGutter, end = 36.dp),
@@ -559,6 +605,12 @@ private fun TvYoutubeVideoButtons(
                 icon = if (watched) Icons.Default.CheckCircle else Icons.Default.Check,
                 active = watched,
                 onClick = { onToggleWatched(video) },
+            )
+            // the whole year, like a season's (it asks first)
+            TvHeroButton(
+                label = if (yearWatched) "Mark year unwatched" else "Mark year watched",
+                icon = Icons.Default.Visibility,
+                onClick = onMarkYear,
             )
         }
     }
