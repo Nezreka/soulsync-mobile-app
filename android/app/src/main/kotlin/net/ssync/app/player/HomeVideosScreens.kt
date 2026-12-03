@@ -277,6 +277,7 @@ internal fun homePlayable(api: PlayerApiClient, home: HomeVideosApiClient, v: Ho
     streamUrl = api.streamUrl("home", v.id),
     isVideo = true,
     resumePositionMs = HomeVideoText.resumeMs(v),
+    startIntent = net.ssync.player.StartIntent.SAVED,
     durationMs = (v.durationS * 1000).toLong(),
 )
 

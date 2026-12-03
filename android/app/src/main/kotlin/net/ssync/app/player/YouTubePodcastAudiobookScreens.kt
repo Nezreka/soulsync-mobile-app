@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -847,19 +848,18 @@ fun AudiobookDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+        // partway through: Resume 1:02:03 and Start over, like the web
+        val bookResumeMs = rememberResumePoint(api, "audiobook", book.asin)
+        val bookPlayable = ActivePlayable(
+            itemType = "audiobook",
+            itemId = book.asin,
+            title = book.title,
+            subtitle = book.author.orEmpty(),
+            artworkUrl = api.artwork.resolve(book.coverUrl),
+            streamUrl = api.streamUrl("audiobook", book.asin),
+        )
         Button(
-            onClick = {
-                coordinator.playAudio(
-                    ActivePlayable(
-                        itemType = "audiobook",
-                        itemId = book.asin,
-                        title = book.title,
-                        subtitle = book.author.orEmpty(),
-                        artworkUrl = api.artwork.resolve(book.coverUrl),
-                        streamUrl = api.streamUrl("audiobook", book.asin),
-                    ),
-                )
-            },
+            onClick = { coordinator.playAudio(bookPlayable.resumeAt(bookResumeMs)) },
             colors = ButtonDefaults.buttonColors(
                 containerColor = SoulSyncColors.Accent,
                 contentColor = SoulSyncColors.OnAccent,
@@ -868,7 +868,19 @@ fun AudiobookDetailScreen(
         ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Listen")
+            Text(if (bookResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(bookResumeMs) else "Listen", maxLines = 1)
+        }
+        if (bookResumeMs > 0L) {
+            OutlinedButton(
+                onClick = { coordinator.playAudio(bookPlayable.startOverFrom(bookResumeMs)) },
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color.White),
+                modifier = Modifier.height(50.dp).dpadFocusable(),
+            ) {
+                Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Start over", fontSize = 13.sp)
+            }
         }
         OutlinedButton(
             onClick = {

@@ -1,0 +1,77 @@
+package net.ssync.app.player
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * resume and start over are wired where they act, not just written.
+ * the rules themselves are in core's ResumeRulesTest; these fail when a call
+ * site loses them (the patterns can't match the definitions)
+ */
+class ResumeWiringTest {
+    private fun src(name: String): String =
+        File("src/main/kotlin/net/ssync/app/player/$name").readText().replace("\r\n", "\n")
+
+    /** the body of [signature] up to the next function at the same depth */
+    private fun body(text: String, signature: String): String {
+        val at = text.indexOf(signature)
+        assertTrue("missing $signature", at >= 0)
+        val end = Regex("\n    (private |internal )?(suspend )?fun ").find(text, at + signature.length)?.range?.first ?: text.length
+        return text.substring(at, end)
+    }
+
+    @Test
+    fun `every saved position goes through the start-over hold`() {
+        val save = body(src("PlaybackCoordinator.kt"), "private suspend fun saveOrQueue(")
+        val hold = save.indexOf("if (!holds.allows(holdKey(item), positionMs, finished || markWatched)) return")
+        assertTrue("saveOrQueue lost the hold", hold > 0)
+        assertTrue("the hold must come before anything is saved", hold < save.indexOf("OfflineSync.noteLocal(") && hold < save.indexOf("api.saveProgress("))
+    }
+
+    @Test
+    fun `plays go through the resume plan, a party and the guide don't`() {
+        val coord = src("PlaybackCoordinator.kt")
+        val video = body(coord, "fun playVideo(")
+        assertTrue(Regex("""\n\s+startResumable\(item, upcoming, audio = false\)""").containsMatchIn(video))
+        assertTrue(video.contains("!item.partyId.isNullOrBlank() || item.isLiveGuide"))
+        val audio = body(coord, "fun playAudio(")
+        assertTrue(Regex("""\n\s+startResumable\(item, upcoming, audio = true\)""").containsMatchIn(audio))
+        val begin = body(coord, "private fun begin(")
+        assertTrue(begin.contains("ResumeRules.plan(item.startIntent, savedMs, askResume)"))
+        assertTrue(begin.contains("pendingAsk = ResumeAsk("))
+        assertTrue(begin.contains("holds.hold(holdKey(item), savedMs)"))
+        // a download's own position never undoes a start over
+        assertTrue(body(coord, "private fun resolveOffline(").contains("item.startIntent != StartIntent.START_OVER"))
+    }
+
+    @Test
+    fun `the player shows the chip and the start over controls`() {
+        val overlay = src("VideoPlayerOverlay.kt")
+        assertTrue(Regex("""\n\s+resumeChip\.onRootKey\(code, showHud\)\?\.let \{ return@onPreviewKeyEvent it \}""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+if \(!minimized && item\.resumedFromMs > 0L\) ResumedChip\(""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+if \(canStartOver\) StartOverHudButton\(onStartOverClick\)""").containsMatchIn(overlay))
+        assertTrue(Regex("""\n\s+if \(canStartOver\) item \{ StartOverPill\(onStartOverClick\) \}""").containsMatchIn(overlay))
+        // a seek on this player, never a reload, and the coordinator hears of it
+        assertTrue(overlay.contains("        seekOrTranscode(0L)\n        latestOnStartedOver?.invoke(from)\n"))
+        val shell = src("PlayerShell.kt")
+        assertTrue(shell.contains("onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },"))
+        assertTrue(Regex("""\n\s+ResumeAskHost\(coordinator\)\n""").containsMatchIn(shell))
+        assertTrue(shell.contains("coordinator.askResume = playerSettings.asksToResume"))
+    }
+
+    @Test
+    fun `cards, menus and title pages ask for the right start`() {
+        val menu = src("MediaContextMenu.kt")
+        assertTrue(menu.contains("ResumeRules.offersPlayFromBeginning(item.itemType, item.owned && fromStartUrl != null, menuResumeMs)"))
+        assertTrue(menu.contains("label = \"Play from beginning\""))
+        assertTrue(menu.contains(").startOverFrom(menuResumeMs)"))
+        // continue watching cards resume like a poster (the chip, or the ask)
+        for (f in listOf("HomeScreen.kt", "TvSpotlightHome.kt")) {
+            assertTrue(f, Regex("""resumePositionMs = \(item\.positionSeconds \* 1000\.0\)\.toLong\(\),\n\s+startIntent = net\.ssync\.player\.StartIntent\.SAVED,""").containsMatchIn(src(f)))
+        }
+        val movies = src("MoviesAndTvScreens.kt")
+        assertTrue(movies.contains("onPlay = { coordinator.playVideo(moviePlayable().resumeAt(movieResumeMs)) },"))
+        assertTrue(movies.contains("{ coordinator.playVideo(moviePlayable().startOverFrom(movieResumeMs)) }"))
+    }
+}

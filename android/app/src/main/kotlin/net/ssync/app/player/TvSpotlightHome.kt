@@ -381,6 +381,7 @@ internal fun TvSpotlightHome(
                                         streamUrl = api.streamUrl("episode", item.itemId),
                                         isVideo = true,
                                         resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                        startIntent = net.ssync.player.StartIntent.SAVED,
                                         durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong(),
                                     ),
                                 )
@@ -431,6 +432,7 @@ internal fun TvSpotlightHome(
                                 streamUrl = api.streamUrl("youtube", item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                startIntent = net.ssync.player.StartIntent.SAVED,
                                 durationMs = ((item.durationSeconds ?: yt?.durationSeconds?.toDouble() ?: 0.0) * 1000.0).toLong(),
                             ),
                         )
@@ -459,6 +461,7 @@ internal fun TvSpotlightHome(
                                 streamUrl = api.streamUrl("home", item.itemId),
                                 isVideo = true,
                                 resumePositionMs = if (item.finished) 0L else (item.positionSeconds * 1000.0).toLong(),
+                                startIntent = net.ssync.player.StartIntent.SAVED,
                             ),
                         )
                     },

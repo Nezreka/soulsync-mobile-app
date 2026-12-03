@@ -905,6 +905,17 @@ fun SettingsScreen(
                     onCheckedChange = { saveProfile(profileSettings.copy(autoplayNext = it)) },
                 )
                 SettingsDivider()
+                // an older server doesn't have it (and would refuse it): no row
+                if (profileSettings.askResume != null) {
+                    SettingsToggleRow(
+                        label = "Ask to resume or start over",
+                        help = "Each time you start something you're partway through, pick Resume or Start over.",
+                        checked = profileSettings.asksToResume,
+                        enabled = loadedProfile,
+                        onCheckedChange = { saveProfile(profileSettings.copy(askResume = it)) },
+                    )
+                    SettingsDivider()
+                }
                 // skip intro, recap and credits: a button, on its own, or never
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

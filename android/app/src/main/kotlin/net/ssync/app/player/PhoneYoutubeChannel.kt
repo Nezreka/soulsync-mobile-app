@@ -134,9 +134,15 @@ private fun PhoneYoutubeChannelBody(
     val play: (YtVideo, List<YtVideo>) -> Unit = { v, upcoming ->
         coordinator.playVideo(ytPlayable(api, v, name), upcoming.map { ytPlayable(api, it, name) })
     }
-    val onPlayNext: () -> Unit = {
-        next?.let { v -> play(v, haveFiles.dropWhile { it.id != v.id }.drop(1).take(20)) }
+    // the next video partway through: Resume 4:10 and Start over, like a show's next episode
+    val nextResumeMs = rememberResumePoint(api, "youtube", next?.id)
+    val playNextAt: (Boolean) -> Unit = { startOver ->
+        next?.let { v ->
+            val first = ytPlayable(api, v, name).let { if (startOver) it.startOverFrom(nextResumeMs) else it.resumeAt(nextResumeMs) }
+            coordinator.playVideo(first, haveFiles.dropWhile { it.id != v.id }.drop(1).take(20).map { ytPlayable(api, it, name) })
+        }
     }
+    val onPlayNext: () -> Unit = { playNextAt(false) }
     val onToggleAllWatched: () -> Unit = {
         val nowAll = !allWatched
         videos.forEach { watchedOverrides[it.id] = nowAll }
@@ -193,6 +199,8 @@ private fun PhoneYoutubeChannelBody(
                 backdropUrl = backdropUrl,
                 eyebrow = next?.let { "Up Next • " + it.title.take(40) } ?: "YouTube Channel",
                 onPlay = onPlayNext,
+                playLabel = if (nextResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(nextResumeMs) else "Play",
+                onStartOver = if (nextResumeMs > 0L) ({ playNextAt(true) }) else null,
             )
         }
         item(key = "actions") {

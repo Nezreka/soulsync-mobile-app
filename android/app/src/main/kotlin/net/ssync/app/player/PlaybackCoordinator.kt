@@ -13,6 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.ResumeRules
+import net.ssync.player.StartIntent
+import net.ssync.player.StartOverHolds
 
 data class ActivePlayable(
     val itemType: String,
@@ -33,6 +36,18 @@ data class ActivePlayable(
     val channelNumber: Int? = null,
     /** one file of the title ("Play version"); null plays the best one */
     val part: String? = null,
+    /** how the play was asked for: resume, start over, or as given */
+    val startIntent: StartIntent = StartIntent.AUTO,
+    /** the saved point it resumed from on its own, for the "Resumed at" chip; 0 is none */
+    val resumedFromMs: Long = 0L,
+)
+
+/** a start waiting on the Resume / Start over sheet (Settings > ask to resume) */
+data class ResumeAsk(
+    val item: ActivePlayable,
+    val upcoming: List<ActivePlayable>,
+    val audio: Boolean,
+    val atMs: Long,
 )
 
 /**
@@ -95,7 +110,10 @@ class PlaybackCoordinator(
     private fun resolveOffline(item: ActivePlayable): ActivePlayable {
         val local = OfflineDownloads.localUri(item.itemType, item.itemId) ?: return item
         val task = OfflineDownloads.task(item.itemType, item.itemId)
-        val resume = if (item.resumePositionMs <= 0L && task != null && !task.watched && task.positionS > 10) {
+        // a start over stays at 0
+        val resume = if (item.resumePositionMs <= 0L && item.startIntent != StartIntent.START_OVER && task != null &&
+            !task.watched && ResumeRules.resumePointMs((task.positionS * 1000).toLong()) > 0L
+        ) {
             (task.positionS * 1000).toLong()
         } else {
             item.resumePositionMs
@@ -104,6 +122,77 @@ class PlaybackCoordinator(
     }
 
     private fun isLocalFile(item: ActivePlayable): Boolean = item.streamUrl.startsWith("file:")
+
+    // ── resume and start over (the web player's rules, ResumeRules) ──────────
+    /** the profile's "ask to resume or start over" setting; the shell keeps it current */
+    var askResume by mutableStateOf(false)
+
+    /** a start waiting on the Resume / Start over sheet */
+    var pendingAsk by mutableStateOf<ResumeAsk?>(null)
+        private set
+
+    private val holds = StartOverHolds()
+
+    private fun holdKey(item: ActivePlayable) = "${item.itemType}:${item.itemId}"
+
+    /** started over in the player (the chip, the Start over button) from [fromMs] */
+    fun noteStartedOver(item: ActivePlayable, fromMs: Long) {
+        holds.hold(holdKey(item), fromMs)
+    }
+
+    /** Back on the sheet: nothing plays, you stay where you were (same as the web) */
+    fun cancelResumeAsk() {
+        pendingAsk = null
+    }
+
+    /** the sheet's answer */
+    fun answerResumeAsk(resume: Boolean) {
+        val a = pendingAsk ?: return
+        pendingAsk = null
+        begin(a.item.copy(startIntent = if (resume) StartIntent.RESUME else StartIntent.START_OVER), a.upcoming, a.audio, a.atMs)
+    }
+
+    /** a download's own position, when the server can't be asked */
+    private fun localResumeMs(item: ActivePlayable): Long {
+        val task = OfflineDownloads.task(item.itemType, item.itemId) ?: return 0L
+        return if (task.watched) 0L else ResumeRules.resumePointMs((task.positionS * 1000).toLong())
+    }
+
+    private fun startResumable(item: ActivePlayable, upcoming: List<ActivePlayable>, audio: Boolean) {
+        pendingAsk = null
+        // a position with no intent is an explicit start (a moment, a hand-off): as given
+        if (item.startIntent == StartIntent.AUTO && item.resumePositionMs > 0L) {
+            launchNow(item, upcoming, audio)
+            return
+        }
+        if (item.resumePositionMs > 0L || item.startIntent == StartIntent.START_OVER) {
+            begin(item, upcoming, audio, item.resumePositionMs)
+            return
+        }
+        // the saved position first (briefly; a slow server just starts at the top)
+        scope.launch {
+            val res = kotlinx.coroutines.withTimeoutOrNull(1_500L) { api.fetchProgress(item.itemType, item.itemId) }
+            val savedMs = when (res) {
+                is MusicApiResult.Success -> res.data?.let { ResumeRules.resumePointMs(it.first, it.second) } ?: 0L
+                else -> localResumeMs(item)
+            }
+            begin(item, upcoming, audio, savedMs)
+        }
+    }
+
+    private fun begin(item: ActivePlayable, upcoming: List<ActivePlayable>, audio: Boolean, savedMs: Long) {
+        val plan = ResumeRules.plan(item.startIntent, savedMs, askResume)
+        if (plan.ask) {
+            pendingAsk = ResumeAsk(item, upcoming, audio, plan.startMs)
+            return
+        }
+        if (plan.holdUntilMs > 0L) holds.hold(holdKey(item), savedMs)
+        launchNow(item.copy(resumePositionMs = plan.startMs, resumedFromMs = plan.chipFromMs), upcoming, audio)
+    }
+
+    private fun launchNow(item: ActivePlayable, upcoming: List<ActivePlayable>, audio: Boolean) {
+        if (audio) startAudioNow(item, upcoming) else startVideo(item, upcoming)
+    }
 
     /** a play of a downloaded item while offline counts once the server is back */
     private fun notePlayStart(item: ActivePlayable) {
@@ -124,6 +213,9 @@ class PlaybackCoordinator(
         markWatched: Boolean,
     ) {
         if (item.itemType == "trailer") return
+        // started over: nothing is saved (here, on the server, or for continue
+        // watching) until it's back to min(P, 2 min). finished always goes
+        if (!holds.allows(holdKey(item), positionMs, finished || markWatched)) return
         val pos = positionMs / 1000.0
         val dur = durationMs.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0
         OfflineSync.noteLocal(item.itemType, item.itemId, pos, dur, markWatched || finished)
@@ -148,9 +240,21 @@ class PlaybackCoordinator(
                 OfflineSync.queueEvent("watched", item.itemType, item.itemId, pos, dur)
             }
         }
+        // title pages fetch their resume point again
+        ProgressTicks.tick++
     }
 
     fun playAudio(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
+        holds.clear(holdKey(item))
+        // an audiobook or a podcast episode picks up where it was left, like a video
+        if (item.partyId.isNullOrBlank() && item.itemType in setOf("audiobook", "podcast_episode")) {
+            startResumable(item, upcoming, audio = true)
+        } else {
+            startAudioNow(item, upcoming)
+        }
+    }
+
+    private fun startAudioNow(item: ActivePlayable, upcoming: List<ActivePlayable>) {
         val resolvedItem = resolveOffline(item)
         val resolvedUpcoming = upcoming.map { resolveOffline(it) }
         showVideoOverlay = false
@@ -232,19 +336,15 @@ class PlaybackCoordinator(
      * always started at 0:00.
      */
     fun playVideo(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
-        if (item.resumePositionMs > 0L || item.isLiveGuide ||
+        holds.clear(holdKey(item))
+        // a watch party and the live guide keep their own start rules
+        if (!item.partyId.isNullOrBlank() || item.isLiveGuide ||
             item.itemType !in setOf("movie", "episode", "youtube", "home")
         ) {
             startVideo(item, upcoming)
             return
         }
-        scope.launch {
-            val saved = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
-                (api.fetchProgress(item.itemType, item.itemId) as? MusicApiResult.Success)?.data
-            }
-            val resumeMs = saved?.takeIf { !it.second && it.first > 10.0 }?.let { (it.first * 1000).toLong() } ?: 0L
-            startVideo(if (resumeMs > 0L) item.copy(resumePositionMs = resumeMs) else item, upcoming)
-        }
+        startResumable(item, upcoming, audio = false)
     }
 
     private fun startVideo(item: ActivePlayable, upcoming: List<ActivePlayable>) {

@@ -522,6 +522,7 @@ fun PlayerShell(
     LaunchedEffect(playerSettings.accentColor) {
         SoulSyncColors.applyAccent(playerSettings.accentColor)
     }
+    LaunchedEffect(playerSettings.asksToResume, coordinator) { coordinator.askResume = playerSettings.asksToResume }
 
     LaunchedEffect(api) {
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
@@ -1142,11 +1143,14 @@ fun PlayerShell(
                                 coordinator.minimizeVideo(coordinator.positionMs, coordinator.durationMs)
                                 navigateTo(dest)
                             },
+                            onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }
                 }
             }
+            // Settings > Ask to resume or start over
+            ResumeAskHost(coordinator)
 
             // an admin stopped this stream, or sent a message, from Server
             // Activity: the answer to the last heartbeat carried it

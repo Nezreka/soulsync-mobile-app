@@ -1386,6 +1386,14 @@ data class PlayerSettings(
     @SerialName("skip_credits") val skipCredits: String = "ask",
     @SerialName("skip_recap") val skipRecap: String = "ask",
     @SerialName("next_at_credits") val nextAtCredits: Boolean = true,
+    /**
+     * Resume / Start over each time something partway through starts. null is
+     * an older server that doesn't have it: reads as off, and isn't sent back
+     * (it would refuse a key it doesn't know)
+     */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("ask_resume") val askResume: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -1415,6 +1423,8 @@ data class PlayerSettings(
     @kotlinx.serialization.Transient
     val server: ServerPrefs = ServerPrefs(),
 ) {
+    val asksToResume: Boolean get() = askResume == true
+
     /** this profile's own order, else the server's */
     val effectiveSidebarOrder: List<String> get() = sidebarOrder.ifEmpty { server.sidebarOrder }
 

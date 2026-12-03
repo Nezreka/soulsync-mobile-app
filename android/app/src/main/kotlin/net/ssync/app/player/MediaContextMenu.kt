@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SendToMobile
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -201,6 +202,15 @@ fun MediaContextMenuSheet(
         else -> "Media"
     }
 
+    // partway through: "Play from beginning" (no title page needed, a podcast episode has none)
+    val fromStartUrl = item.streamUrl?.takeIf { it.isNotBlank() }
+        ?: api.streamUrl(item.itemType, item.itemId).takeIf { item.itemType in setOf("movie", "episode", "youtube", "home", "audiobook") }
+    val menuResumeMs = rememberResumePoint(
+        api, item.itemType,
+        item.itemId.takeIf { item.owned && fromStartUrl != null && item.itemType in net.ssync.player.ResumeRules.RESUMABLE_TYPES },
+    )
+    val offersFromStart = net.ssync.player.ResumeRules.offersPlayFromBeginning(item.itemType, item.owned && fromStartUrl != null, menuResumeMs)
+
     // single items and whole groups; a tv sends them to a phone instead
     val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
@@ -335,6 +345,28 @@ fun MediaContextMenuSheet(
                                 onDismiss()
                             }
                         }
+                    },
+                )
+            }
+
+            if (offersFromStart && fromStartUrl != null) {
+                ContextMenuRow(
+                    icon = Icons.Default.Replay,
+                    label = "Play from beginning",
+                    onClick = {
+                        val video = item.isVideo || item.itemType in setOf("movie", "episode", "youtube", "home")
+                        val p = ActivePlayable(
+                            itemType = item.itemType,
+                            itemId = item.itemId,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            artworkUrl = item.artworkUrl,
+                            streamUrl = fromStartUrl,
+                            isVideo = video,
+                            parentId = item.parentId,
+                        ).startOverFrom(menuResumeMs)
+                        onDismiss()
+                        if (video) coordinator.playVideo(p) else coordinator.playAudio(p)
                     },
                 )
             }
@@ -675,7 +707,7 @@ fun MediaContextMenuSheet(
 }
 
 @Composable
-private fun ContextMenuRow(
+internal fun ContextMenuRow(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White.copy(alpha = 0.9f),

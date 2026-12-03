@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -158,6 +159,10 @@ fun HeroSpotlight(
     playButtonModifier: Modifier = Modifier,
     // shown only when the title has a trailer: plays it whole, with sound, in youtube
     onTrailer: (() -> Unit)? = null,
+    /** "Resume 42:10" when the title is partway through */
+    playLabel: String = "Play",
+    /** set when partway through: a quiet Start over beside Resume */
+    onStartOver: (() -> Unit)? = null,
 ) {
     val isTv = LocalIsTv.current
     val chips = subtitle.split("•").map { it.trim() }.filter { it.isNotEmpty() }
@@ -322,7 +327,10 @@ fun HeroSpotlight(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Play", color = playFg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(playLabel, color = playFg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                if (onStartOver != null) {
+                    HeroPillButton(label = "Start over", icon = Icons.Default.Replay, onClick = onStartOver)
                 }
                 if (onTrailer != null) {
                     HeroPillButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = onTrailer)

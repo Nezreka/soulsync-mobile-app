@@ -169,6 +169,8 @@ fun VideoPlayerOverlay(
     onPlayItem: ((ActivePlayable) -> Unit)? = null,
     /** a page opened from the panel under the picture: the video tucks away first */
     onOpenPage: ((PlayerDestination) -> Unit)? = null,
+    /** started over in the player (the chip, the Start over button), from this spot */
+    onStartedOver: ((fromMs: Long) -> Unit)? = null,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1163,6 +1165,19 @@ fun VideoPlayerOverlay(
         hudPoke++
     }
 
+    // start over: a seek to 0 on this player (same tracks, same audio delay),
+    // and the coordinator holds the old spot. none in a party or on the guide
+    val resumeChip = remember { ResumeChipState() }
+    val latestOnStartedOver by androidx.compose.runtime.rememberUpdatedState(onStartedOver)
+    val canStartOver = item.partyId.isNullOrBlank() && !item.isLiveGuide && item.itemType in setOf("movie", "episode", "youtube", "home")
+    val onStartOverClick: () -> Unit = {
+        val from = effectivePositionMs()
+        seekOrTranscode(0L)
+        latestOnStartedOver?.invoke(from)
+        hudPoke++
+    }
+    val releaseChipFocus: () -> Unit = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1184,6 +1199,7 @@ fun VideoPlayerOverlay(
                 ) {
                     hudPoke++
                 }
+                resumeChip.onRootKey(code, showHud)?.let { return@onPreviewKeyEvent it }
                 when (code) {
                     android.view.KeyEvent.KEYCODE_CHANNEL_UP,
                     android.view.KeyEvent.KEYCODE_PAGE_UP -> {
@@ -1821,6 +1837,7 @@ fun VideoPlayerOverlay(
                                 ) {
                                     Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
+                                if (canStartOver) StartOverHudButton(onStartOverClick)
                                 if (item.isLiveGuide && onSurfChannel != null) {
                                     CinemaPill(
                                         icon = Icons.Default.KeyboardArrowDown,
@@ -2377,6 +2394,7 @@ fun VideoPlayerOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (showSocial) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SocialPills(onSocialReact, onSocialSend) } }
+                        if (canStartOver) item { StartOverPill(onStartOverClick) }
                         item {
                             CinemaPill(
                                 icon = Icons.Default.Speed,
@@ -2483,6 +2501,8 @@ fun VideoPlayerOverlay(
                 )
             }
         }
+
+        if (!minimized && item.resumedFromMs > 0L) ResumedChip(item.resumedFromMs, hasRenderedFirstFrame, showHud, resumeChip, onStartOverClick, releaseChipFocus)
 
         // reactions rising over the picture, and the tray to make one
         socialPlayback?.let { sp ->
