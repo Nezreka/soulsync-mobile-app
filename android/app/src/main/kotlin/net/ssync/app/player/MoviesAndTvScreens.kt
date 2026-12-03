@@ -87,7 +87,6 @@ import net.ssync.player.CatalogShow
 import net.ssync.player.DetailEpisode
 import net.ssync.player.MovieDetail
 import net.ssync.player.MusicApiResult
-import net.ssync.player.PersonDetail
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlayerNote
 import net.ssync.player.ShowDetail
@@ -616,12 +615,14 @@ private fun NotesSection(
 }
 
 @Composable
-private fun CreditPosterCard(
+internal fun CreditPosterCard(
     title: String,
     subtitle: String?,
     artworkUrl: String?,
     isOwned: Boolean,
     width: Dp? = null,
+    /** 0..1 for a title you're part way through: a thin bar along the art's foot */
+    progress: Float? = null,
     onClick: () -> Unit,
 ) {
     val containerMod = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
@@ -666,6 +667,7 @@ private fun CreditPosterCard(
                     .align(Alignment.TopEnd)
                     .padding(6.dp),
             )
+            if (progress != null) CardProgressBar(progress, Modifier.align(Alignment.BottomCenter))
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -689,7 +691,19 @@ private fun CreditPosterCard(
 }
 
 @Composable
-private fun FilmographyListCard(
+private fun CardProgressBar(progress: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.18f))) {
+        Box(
+            Modifier
+                .fillMaxWidth(progress.coerceIn(0.04f, 1f))
+                .height(3.dp)
+                .background(SoulSyncColors.Accent),
+        )
+    }
+}
+
+@Composable
+internal fun FilmographyListCard(
     title: String,
     year: String?,
     role: String?,
@@ -800,362 +814,6 @@ private fun FilmographyListCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun PersonDetailScreen(
-    tmdbId: Int,
-    fallbackName: String,
-    api: PlayerApiClient,
-    onNavigate: (PlayerDestination) -> Unit,
-    onDeviceRevoked: () -> Unit,
-) {
-    var person by remember { mutableStateOf<PersonDetail?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var filter by remember { mutableStateOf("all") } // "all" | "owned" | "acting" | "crew"
-    var gridView by remember { mutableStateOf(true) }
-    val isTv = LocalIsTv.current
-    var bioExpanded by remember { mutableStateOf(false) }
-    var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
-
-    LaunchedEffect(tmdbId, api) {
-        isLoading = true
-        when (val r = api.fetchPerson(tmdbId)) {
-            is MusicApiResult.Success -> person = r.data
-            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-            is MusicApiResult.Error -> Unit
-        }
-        isLoading = false
-    }
-
-    if (isLoading) {
-        LoadingBox()
-        return
-    }
-    val p = person
-    val rawCredits = remember(p) {
-        p?.credits.orEmpty()
-            .distinctBy { "${it.kind}:${it.tmdbId}:${it.role.orEmpty()}" }
-    }
-    val knownForCredits = remember(rawCredits) { rawCredits.take(12) }
-    val allCredits = remember(rawCredits) {
-        rawCredits.sortedByDescending { it.yearText?.toIntOrNull() ?: 0 }
-    }
-    val ownedCredits = remember(allCredits) { allCredits.filter { it.libraryId != null } }
-    val actingCredits = remember(allCredits) {
-        allCredits.filter { (it.department ?: "Acting").equals("Acting", ignoreCase = true) }
-    }
-    val crewCredits = remember(allCredits) {
-        allCredits.filter { !(it.department ?: "Acting").equals("Acting", ignoreCase = true) }
-    }
-    val visibleCredits = when (filter) {
-        "owned" -> ownedCredits
-        "acting" -> actingCredits
-        "crew" -> crewCredits
-        else -> allCredits
-    }
-    val years = remember(allCredits) {
-        allCredits.mapNotNull { it.yearText?.toIntOrNull() }.filter { it > 1800 }
-    }
-    val activeSpan = if (years.isNotEmpty()) "${years.min()}–${years.max()}" else null
-
-    fun onCreditTap(c: net.ssync.player.PersonCredit) {
-        val libId = c.libraryId
-        if (libId != null) {
-            if (c.kind == "movie") onNavigate(PlayerDestination.MovieDetail(libId))
-            else onNavigate(PlayerDestination.ShowDetail(libId))
-        } else if (c.tmdbId > 0) {
-            pendingRequest = UnownedTitleTarget(
-                kind = if (c.kind == "show" || c.kind == "tv") "show" else "movie",
-                tmdbId = c.tmdbId,
-                title = c.title,
-                year = c.yearText,
-                subtitle = c.role?.takeIf { it.isNotBlank() }
-                    ?: if (c.kind == "show" || c.kind == "tv") "TV Show" else "Movie",
-                posterUrl = api.artwork.resolve(c.poster),
-            )
-        }
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(top = 74.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // Cinema Person Hero Header
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    SoulSyncArtwork(
-                        url = api.artwork.resolve(p?.photo),
-                        contentDescription = p?.name ?: fallbackName,
-                        fallbackIcon = Icons.Default.Person,
-                        modifier = Modifier
-                            .size(96.dp)
-                            .clip(CircleShape)
-                            .border(2.dp, SoulSyncColors.LineStrong, CircleShape),
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = p?.name ?: fallbackName,
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.4).sp,
-                        )
-                        val meta = listOfNotNull(activeSpan, "${allCredits.size} credits", p?.placeOfBirth)
-                            .joinToString(" • ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, color = SoulSyncColors.TextSoft, fontSize = 13.sp, maxLines = 2)
-                        }
-                        if (ownedCredits.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(SoulSyncColors.Accent.copy(alpha = 0.16f))
-                                    .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 9.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = SoulSyncColors.AccentLight,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = "${ownedCredits.size} in your library",
-                                    color = SoulSyncColors.AccentLight,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (!p?.biography.isNullOrBlank()) {
-                    val bio = p?.biography.orEmpty()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SoulSyncColors.Card)
-                            .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(12.dp))
-                            .clickable { bioExpanded = !bioExpanded }
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = bio,
-                            color = SoulSyncColors.TextSoft,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            maxLines = if (bioExpanded) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (bio.length > 160) {
-                            Text(
-                                text = if (bioExpanded) "Show less" else "Read more",
-                                color = SoulSyncColors.AccentLight,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Known For rail (matches desktop person.$personId.tsx)
-        if (knownForCredits.isNotEmpty()) {
-            item {
-                MediaRail(title = "Known For") {
-                    items(
-                        items = knownForCredits,
-                        key = { "kf-${it.kind}-${it.tmdbId}-${it.role.orEmpty()}" },
-                    ) { c ->
-                        CreditPosterCard(
-                            title = c.title,
-                            subtitle = listOfNotNull(c.yearText, c.role?.takeIf { it.isNotBlank() }).joinToString(" • "),
-                            artworkUrl = api.artwork.resolve(c.poster),
-                            isOwned = c.libraryId != null,
-                            width = 124.dp,
-                            onClick = { onCreditTap(c) },
-                        )
-                    }
-                }
-            }
-        }
-
-        // In Your Library rail (if any)
-        if (ownedCredits.isNotEmpty()) {
-            item {
-                MediaRail(title = "In Your Library (${ownedCredits.size})") {
-                    items(
-                        items = ownedCredits,
-                        key = { "own-${it.kind}-${it.tmdbId}-${it.role.orEmpty()}" },
-                    ) { c ->
-                        CreditPosterCard(
-                            title = c.title,
-                            subtitle = listOfNotNull(c.yearText, c.role?.takeIf { it.isNotBlank() }).joinToString(" • "),
-                            artworkUrl = api.artwork.resolve(c.poster),
-                            isOwned = true,
-                            width = 124.dp,
-                            onClick = { onCreditTap(c) },
-                        )
-                    }
-                }
-            }
-        }
-
-        // Full Filmography section with filter chips + Grid/List toggle
-        if (allCredits.isNotEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Filmography",
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(SoulSyncColors.Card)
-                                .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(999.dp))
-                                .padding(2.dp),
-                        ) {
-                            IconButton(
-                                onClick = { gridView = true },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (gridView) SoulSyncColors.Accent else Color.Transparent).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GridView,
-                                    contentDescription = "Poster Grid",
-                                    tint = if (gridView) Color.Black else SoulSyncColors.TextSoft,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { gridView = false },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (!gridView) SoulSyncColors.Accent else Color.Transparent).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ViewList,
-                                    contentDescription = "List View",
-                                    tint = if (!gridView) Color.Black else SoulSyncColors.TextSoft,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val chips = buildList {
-                            add("all" to "All (${allCredits.size})")
-                            if (ownedCredits.isNotEmpty()) add("owned" to "In Library (${ownedCredits.size})")
-                            if (actingCredits.isNotEmpty() && crewCredits.isNotEmpty()) {
-                                add("acting" to "Acting (${actingCredits.size})")
-                                add("crew" to "Crew (${crewCredits.size})")
-                            }
-                        }
-                        items(chips, key = { it.first }) { (key, label) ->
-                            FilterChip(
-                                selected = filter == key,
-                                onClick = { filter = key },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = SoulSyncColors.Accent,
-                                    selectedLabelColor = SoulSyncColors.OnAccent,
-                                    containerColor = SoulSyncColors.Card,
-                                    labelColor = SoulSyncColors.TextSoft,
-                                ),
-                                modifier = Modifier.dpadFocusable(),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (gridView) {
-                val cols = if (isTv) 7 else 3
-                val rows = visibleCredits.chunked(cols)
-                items(
-                    items = rows,
-                    key = { row -> row.joinToString("|") { "${it.kind}-${it.tmdbId}-${it.role.orEmpty()}" } },
-                ) { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = if (isTv) 24.dp else 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
-                    ) {
-                        row.forEach { c ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                CreditPosterCard(
-                                    title = c.title,
-                                    subtitle = listOfNotNull(c.yearText, c.role?.takeIf { it.isNotBlank() }).joinToString(" • "),
-                                    artworkUrl = api.artwork.resolve(c.poster),
-                                    isOwned = c.libraryId != null,
-                                    onClick = { onCreditTap(c) },
-                                )
-                            }
-                        }
-                        repeat(cols - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            } else {
-                items(
-                    items = visibleCredits,
-                    key = { "list-${it.kind}-${it.tmdbId}-${it.role.orEmpty()}-${it.yearText.orEmpty()}" },
-                ) { c ->
-                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                        FilmographyListCard(
-                            title = c.title,
-                            year = c.yearText,
-                            role = c.role,
-                            kindLabel = if (c.kind == "show" || c.kind == "tv") "TV" else "Movie",
-                            artworkUrl = api.artwork.resolve(c.poster),
-                            isOwned = c.libraryId != null,
-                            onClick = { onCreditTap(c) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (pendingRequest != null) {
-        UnownedTitleRequestSheet(
-            target = pendingRequest!!,
-            api = api,
-            onDeviceRevoked = onDeviceRevoked,
-            onDismiss = { pendingRequest = null },
-        )
     }
 }
 
