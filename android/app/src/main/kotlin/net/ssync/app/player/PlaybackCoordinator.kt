@@ -142,6 +142,8 @@ class PlaybackCoordinator(
         if (saved is MusicApiResult.Error) {
             if (isLocalFile(item) || !OfflineSync.online.value) OfflineSync.queueEvent("progress", item.itemType, item.itemId, pos, dur)
         }
+        // played through and the server has it: maybe ask "rate it?" (the server decides)
+        if (finished && saved is MusicApiResult.Success) RatePrompts.finished(api, item)
         if (markWatched) {
             val w = if (saved is MusicApiResult.Success) api.markWatched(itemType = item.itemType, itemId = item.itemId) else saved
             if (w is MusicApiResult.Error && (isLocalFile(item) || !OfflineSync.online.value)) {
@@ -382,6 +384,15 @@ class PlaybackCoordinator(
         }
         if (remaining.isEmpty()) return false
         val next = remaining.first().copy(resumePositionMs = 0L)
+        // on to the next one: the one before may be played through (the server
+        // knows from its saved position and only then says ask). a last one
+        // closes the player instead, and that save asks
+        if (finished != null && !finished.isLiveGuide) {
+            scope.launch {
+                kotlinx.coroutines.delay(1_500L)
+                RatePrompts.finished(api, finished)
+            }
+        }
         // keep a Live Guide queue topped up. rebuilding every channel is heavy:
         // it runs off the main thread (it janked or stalled the tv at each
         // program change) and lands on the queue when it's done
@@ -742,6 +753,7 @@ class PlaybackCoordinator(
     private var audioOnCast = false
     private var lastProgressSaveMs = 0L
     private var wasPlayingAudio = false
+    private var lastEndedTrack: String? = null
 
     fun syncAudioProgress() {
         // the tv is playing it: the paused local player says nothing true about it
@@ -757,9 +769,14 @@ class PlaybackCoordinator(
         // the queue moved on (skip, auto-advance, Bluetooth AVRCP, crossfade):
         // ALWAYS sync to controller.currentMediaItem even if queue was recreated!
         val prevItemId = item.itemId
+        val prevItem = item
         val currentMedia = controller.currentMediaItem
         val playingId = currentMedia?.mediaId
         if (playingId != null && playingId != item.itemId) {
+            // the song before ran to its end (not skipped): its album may be done
+            if (prevItem.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 4_000L) {
+                RatePrompts.trackEnded(api, prevItem, queue)
+            }
             val next = queue.firstOrNull { it.itemId == playingId } ?: fromMediaItem(currentMedia)
             if (queue.none { it.itemId == playingId }) {
                 rehydrateFromController()
@@ -786,6 +803,13 @@ class PlaybackCoordinator(
             else -> 0L
         }
         isPlaying = controller.isPlaying
+        // the queue's last song ended and playback stopped there
+        if (!isPlaying && item.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 1_500L && lastEndedTrack != item.itemId) {
+            lastEndedTrack = item.itemId
+            RatePrompts.trackEnded(api, item, queue)
+        } else if (isPlaying && positionMs < durationMs - 1_500L && lastEndedTrack == item.itemId) {
+            lastEndedTrack = null
+        }
         shuffleEnabled = controller.shuffleModeEnabled
         repeatMode = controller.repeatMode
 

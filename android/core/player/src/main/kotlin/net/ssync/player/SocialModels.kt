@@ -20,6 +20,8 @@ data class SocialReaction(
 data class SocialPrefs(
     val see: String = "everyone",
     @SerialName("tell_sender") val tellSender: Boolean = true,
+    /** the "rate it?" card after something finishes */
+    @SerialName("rate_prompt") val ratePrompt: Boolean = true,
 )
 
 @Serializable

@@ -32,6 +32,7 @@ object NotificationRoutes {
             "notifications" -> PlayerDestination.Notifications
             "shares" -> id2?.let { PlayerDestination.ShareDetail(it) } ?: PlayerDestination.Home
             "watchlist" -> PlayerDestination.Watchlist
+            "ratings" -> PlayerDestination.YourRatings
             "watching", "party", "watch-party" -> PlayerDestination.WatchingNow
             "search" -> query["q"]?.takeIf { it.isNotBlank() }?.let { PlayerDestination.SearchQuery(it) }
                 ?: PlayerDestination.Search
@@ -61,9 +62,7 @@ object NotificationRoutes {
                 else -> PlayerDestination.Music
             }
             // ?video= lands on the channel with that video picked, like an episode on its show
-            "youtube" -> second?.let {
-                PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel", query["video"]?.takeIf { v -> v.isNotBlank() })
-            }
+            "youtube" -> second?.let { PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel", focusVideoId = query["video"]?.takeIf { v -> v.isNotBlank() }) }
                 ?: PlayerDestination.YouTube
             "podcasts" -> PlayerDestination.Podcasts
             "audiobooks" -> PlayerDestination.Audiobooks

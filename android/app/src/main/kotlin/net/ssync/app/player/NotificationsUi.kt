@@ -191,6 +191,8 @@ fun NotificationsScreen(
             scope.launch { client.markRead(listOf(n.id)) }
         }
         if (NotificationRoutes.opensNotificationSettings(n.link)) NotificationsSettingsJump.request()
+        ReviewJump.request(ReviewJump.idIn(n.link))
+        TitleLinks.note(n.link)
         NotificationRoutes.destinationFor(n.link)?.let(onNavigate)
     }
 

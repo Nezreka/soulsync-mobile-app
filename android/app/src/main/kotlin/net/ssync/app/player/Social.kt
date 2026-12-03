@@ -187,6 +187,10 @@ object SocialHub {
         home = home?.copy(prefs = home!!.prefs.copy(tellSender = on))
     }
 
+    fun setRatePrompt(on: Boolean) {
+        home = home?.copy(prefs = home!!.prefs.copy(ratePrompt = on))
+    }
+
     fun forget() {
         home = null
     }
@@ -1071,6 +1075,16 @@ fun SocialSettingsCard(api: PlayerApiClient, onSaved: () -> Unit) {
             onCheckedChange = { on ->
                 SocialHub.setTellSender(on)
                 scope.launch { if (api.saveSocialPrefs(tellSender = on) is MusicApiResult.Success) onSaved() }
+            },
+        )
+        SettingsDivider()
+        SettingsToggleRow(
+            label = "Ask me to rate what I finish",
+            help = "A small card after a film, an episode, a book or an album. Never in the way.",
+            checked = home.prefs.ratePrompt,
+            onCheckedChange = { on ->
+                SocialHub.setRatePrompt(on)
+                scope.launch { if (api.saveSocialPrefs(ratePrompt = on) is MusicApiResult.Success) onSaved() }
             },
         )
         SettingsDivider()

@@ -48,6 +48,9 @@ class PlayerApiClient(
     private val base = baseUrl.trimEnd('/')
     val artwork = PlayerArtwork(base)
 
+    /** ratings and reviews, over the same pinned client */
+    val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
+
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     @Volatile private var cachedMusicChannels: Pair<Long, List<MusicChannel>>? = null
 
@@ -1380,11 +1383,12 @@ class PlayerApiClient(
     suspend fun fetchSocial(): MusicApiResult<SocialHome> =
         getJson("$base/api/player/social") { body -> json.decodeFromString<SocialHome>(body) }
 
-    suspend fun saveSocialPrefs(see: String? = null, tellSender: Boolean? = null): MusicApiResult<SocialPrefs> =
+    suspend fun saveSocialPrefs(see: String? = null, tellSender: Boolean? = null, ratePrompt: Boolean? = null): MusicApiResult<SocialPrefs> =
         withContext(Dispatchers.IO) {
             val body = kotlinx.serialization.json.buildJsonObject {
                 see?.let { put("see", kotlinx.serialization.json.JsonPrimitive(it)) }
                 tellSender?.let { put("tell_sender", kotlinx.serialization.json.JsonPrimitive(it)) }
+                ratePrompt?.let { put("rate_prompt", kotlinx.serialization.json.JsonPrimitive(it)) }
             }.toString()
             val req = Request.Builder().url("$base/api/player/social/prefs")
                 .put(body.toRequestBody(JSON_MEDIA_TYPE)).build()

@@ -55,14 +55,21 @@ internal fun PhoneDetailFacts(
     metacritic: Int?,
     tmdb: Double?,
     chips: List<String>,
+    api: net.ssync.player.PlayerApiClient? = null,
+    rate: RateTarget? = null,
 ) {
     val hasScores = DetailPresentation.scores(imdb, rt, metacritic, tmdb).isNotEmpty()
-    if (!hasScores && chips.isEmpty()) return
+    if (!hasScores && chips.isEmpty() && rate == null) return
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasScores) TvScoresRow(imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
+        // the server's own score sits first; yours is the Rate button with the others
+        if (api != null && rate != null) {
+            ScoresWithServer(api, rate, imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
+        } else if (hasScores) {
+            TvScoresRow(imdb = imdb, rt = rt, metacritic = metacritic, tmdb = tmdb)
+        }
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 chips.forEach { TvMediaChips(listOf(it)) }

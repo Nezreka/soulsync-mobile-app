@@ -1,5 +1,7 @@
 package net.ssync.app.player
 
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -164,6 +166,20 @@ private fun rememberCinemaViewportSpec(): BringIntoViewSpec {
             }
         }
     }
+}
+
+/** Rate with the album's buttons: "Rate", then your stars ("★ 4½"). the music apps' stars too */
+@Composable
+private fun AlbumRatePill(api: PlayerApiClient, t: RateTarget, title: String, artist: String?, cover: String?) {
+    val label = rateButtonLabel(api, t) ?: return
+    var open by remember { mutableStateOf(false) }
+    val rated = RatingsHub.get(t)?.rating != null
+    CinemaMusicActionPill(
+        label = label.removePrefix("★ "),
+        icon = if (rated) androidx.compose.material.icons.Icons.Default.Star else androidx.compose.material.icons.Icons.Default.StarBorder,
+        onClick = { open = true },
+    )
+    if (open) RateSheet(api, t, title, artist, cover) { open = false }
 }
 
 @Composable
@@ -1255,6 +1271,8 @@ fun CinemaAlbumDetailScreen(
     }
 
     val albumListState = rememberLazyListState()
+    val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
+    JumpToReviews(albumListState)
     LaunchedEffect(al.tracks, highlightTrackId) {
         if (highlightTrackId != null) {
             val idx = al.tracks.indexOfFirst { it.id == highlightTrackId }
@@ -1390,6 +1408,7 @@ fun CinemaAlbumDetailScreen(
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
+                                HeroRating(api, albumRate)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1423,6 +1442,7 @@ fun CinemaAlbumDetailScreen(
                                             },
                                         )
                                     }
+                                    AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                     if (artistRefId != null) {
                                         CinemaMusicActionPill(
                                             label = "Artist",
@@ -1498,6 +1518,7 @@ fun CinemaAlbumDetailScreen(
                                 fontSize = 12.5.sp,
                                 textAlign = TextAlign.Center,
                             )
+                            HeroRating(api, albumRate)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1528,6 +1549,7 @@ fun CinemaAlbumDetailScreen(
                                             coordinator.playAudio(s.first(), s.drop(1))
                                         },
                                     )
+                                    AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                 }
                                 if (unrequestedMissing.isNotEmpty()) {
                                     CinemaMusicActionPill(
@@ -1756,6 +1778,11 @@ fun CinemaAlbumDetailScreen(
                             }
                         }
                     }
+                }
+
+                // reviews on this server (an album's stars are the music apps' stars too)
+                item(key = "album-server-reviews") {
+                    AlbumReviewsItem(api, albumRate, al.title)
                 }
 
                 // 4. About This Release Bento Card

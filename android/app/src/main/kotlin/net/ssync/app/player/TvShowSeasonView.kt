@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -342,6 +343,8 @@ internal fun TvSeasonHero(
     watched: Boolean,
     /** the line under the title; null is "S1 · E4  date  runtime" */
     metaLine: String? = null,
+    /** given: the episode's score on this server beside its outside one */
+    api: PlayerApiClient? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
@@ -391,6 +394,7 @@ internal fun TvSeasonHero(
                 ) { Text(it, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
             ep.rating?.takeIf { it > 0.0 }?.let { TvScoresRow(imdb = null, rt = null, metacritic = null, tmdb = it) }
+            if (api != null) ServerScoreBadge(api, RateTarget("episode", ep.id.toString()))
             if (watched) Text("Watched", color = Color(0xFF86EFAC), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
         }
         Text(
@@ -649,6 +653,18 @@ internal fun TvSeasonButtons(
     onStartWatchParty: () -> Unit,
     onReportIssue: () -> Unit,
 ) {
+    // the season's own stars, from its ⋯ (an episode's are in the same menu)
+    var rateSeason by remember { mutableStateOf(false) }
+    if (rateSeason) {
+        RateSheet(
+            api = api,
+            t = RateTarget("season", season.id.toString()),
+            title = "${show.title} · ${seasonLabel(season)}",
+            subtitle = null,
+            artwork = posterUrl,
+            onDismiss = { rateSeason = false },
+        )
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = TvDetailGutter, end = 36.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -667,6 +683,8 @@ internal fun TvSeasonButtons(
             TvEpisodeRequestButton(show, season.seasonNumber, ep, api, Modifier.focusRequester(actionFocus))
         }
         // a guest watches and keeps nothing
+        // the focused episode's stars, beside Watched
+        TvRateButton(api, RateTarget("episode", ep.id.toString()), ep.title ?: "Episode ${ep.episodeNumber}", "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}", posterUrl)
         val guest = LocalIsGuest.current
         if (!guest) {
             TvHeroButton(
@@ -701,7 +719,9 @@ internal fun TvSeasonButtons(
                                 onClick = onToggleSeasonWatched,
                             ),
                             ContextExtraAction(Icons.Default.Tv, "Start a watch party", onClick = onStartWatchParty),
-                        ),
+                        ) + if (season.id > 0) listOf(
+                            ContextExtraAction(Icons.Default.StarBorder, "Rate ${seasonLabel(season).lowercase()}", onClick = { rateSeason = true }),
+                        ) else emptyList(),
                     ),
                 )
             },

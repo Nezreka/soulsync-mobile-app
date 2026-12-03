@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -175,6 +176,7 @@ fun MediaContextMenuSheet(
     var infoSheet by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
+    var rateOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { SocialHub.ensure(api) }
     // the tvs this phone can drive (play on): play it there, or up next there
     var screens by remember { mutableStateOf<List<net.ssync.player.RemoteTarget>>(emptyList()) }
@@ -205,7 +207,7 @@ fun MediaContextMenuSheet(
     val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
-    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet) AdaptiveTvSheet(
+    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF131520),
         contentColor = Color.White,
@@ -513,6 +515,17 @@ fun MediaContextMenuSheet(
                 }
             }
 
+            // your stars (a song's are the music apps' stars too); the sheet follows the server's `can`
+            // a title page has its own Rate button, so its ⋯ leaves this out; rows and cards keep it
+            if (!guest && !item.actionsOnly && RatingsHub.serverHasRatings && item.itemType in net.ssync.player.RATE_KINDS) {
+                ContextMenuRow(
+                    icon = Icons.Default.StarBorder,
+                    label = "Rate\u2026",
+                    detail = RatingsHub.get(RateTarget(item.itemType, item.itemId))?.rating?.let { "${net.ssync.player.StarMath.text(it)} \u2605" },
+                    onClick = { rateOpen = true },
+                )
+            }
+
             // send it to someone on this server, with a note
             if (!guest && SocialHub.enabled && item.itemType in SHAREABLE_KINDS) {
                 ContextMenuRow(
@@ -598,6 +611,22 @@ fun MediaContextMenuSheet(
         )
     }
 
+    if (rateOpen) {
+        RateSheet(
+            api = api,
+            t = RateTarget(
+                item.itemType, item.itemId,
+                net.ssync.player.RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, shareArtwork(api, item.artworkUrl), item.parentId),
+            ),
+            title = item.title,
+            subtitle = item.subtitle.ifBlank { null },
+            artwork = item.artworkUrl,
+            onDismiss = {
+                rateOpen = false
+                onDismiss()
+            },
+        )
+    }
     if (shareOpen) {
         ShareSheet(
             api = api,
