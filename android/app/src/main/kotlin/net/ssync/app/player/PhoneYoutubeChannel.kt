@@ -38,7 +38,9 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.VideoRequestResult
 import net.ssync.player.YtChannel
+import net.ssync.player.YtMarkWords
 import net.ssync.player.YtVideo
+import net.ssync.player.ytMarkWords
 
 /**
  * a youtube channel on a phone, built from the show page's own parts: the
@@ -104,11 +106,12 @@ private fun PhoneYoutubeChannelBody(
     val wantedOverrides = remember(channelId) { mutableStateMapOf<String, String>() }
     val watchedNow = watchedOverrides.toMap()
     val wantedNow = wantedOverrides.toMap()
-    fun watched(v: YtVideo): Boolean = watchedNow[v.id] ?: (v.id in watchedIds)
+    // the server says it on each video now; the id list covers an older server
+    fun watched(v: YtVideo): Boolean = watchedNow[v.id] ?: (v.watched || v.id in watchedIds)
     val seasons = remember(videos, watchedIds, watchedNow, wantedNow) {
         ytChannelSeasons(
             videos, intIdOf,
-            { watchedNow[it.id] ?: (it.id in watchedIds) },
+            { watchedNow[it.id] ?: (it.watched || it.id in watchedIds) },
             { wantedNow[it.id] ?: it.wanted },
         )
     }
@@ -119,11 +122,16 @@ private fun PhoneYoutubeChannelBody(
         mutableIntStateOf(seasons.indexOfFirst { it.seasonNumber == focusYear }.coerceAtLeast(0))
     }
     var ownedOnly by remember(channelId) { mutableStateOf(false) }
+    // "Unwatched": what was left when it was turned on, so a video marked
+    // watched under it doesn't jump out from under the finger
+    var unwatchedOnly by remember(channelId) { mutableStateOf<Set<String>?>(null) }
     var overviewExpanded by remember(channelId) { mutableStateOf(false) }
+    var ask by remember(channelId) { mutableStateOf<YtAsk?>(null) }
     val activeSeason = seasons.getOrNull(selectedSeasonIndex.coerceIn(0, (seasons.size - 1).coerceAtLeast(0)))
-    val activeEpisodes = remember(activeSeason, ownedOnly) {
+    val activeEpisodes = remember(activeSeason, ownedOnly, unwatchedOnly) {
         val sorted = activeSeason?.episodes.orEmpty().sortedBy { it.episodeNumber }
-        if (ownedOnly) sorted.filter { it.owned } else sorted
+        val keep = unwatchedOnly
+        sorted.filter { (!ownedOnly || it.owned) && (keep == null || videoOf[it.id]?.id in keep) }
     }
     val newest = remember(videos) { videos.maxByOrNull { it.publishedAt ?: "" } }
     val backdropUrl = api.artwork.resolve(channel?.banner) ?: api.artwork.resolve(newest?.thumbnail)
@@ -137,10 +145,9 @@ private fun PhoneYoutubeChannelBody(
     val onPlayNext: () -> Unit = {
         next?.let { v -> play(v, haveFiles.dropWhile { it.id != v.id }.drop(1).take(20)) }
     }
+    // the whole channel asks first, then goes by the server's list (past the page's 400 too)
     val onToggleAllWatched: () -> Unit = {
-        val nowAll = !allWatched
-        videos.forEach { watchedOverrides[it.id] = nowAll }
-        scope.launch { api.markWatched("youtube", channelId, watched = nowAll, itemIds = videos.map { it.id }) }
+        ask = YtAsk(ytMarkWords("channel", videos.count { !watched(it) }, videos.size), videos, wholeChannel = true)
     }
     val onShuffle: () -> Unit = {
         val mixed = haveFiles.shuffled()
@@ -148,9 +155,22 @@ private fun PhoneYoutubeChannelBody(
     }
     val onToggleYearWatched: () -> Unit = {
         val year = activeSeason?.episodes.orEmpty().mapNotNull { videoOf[it.id] }
-        val nowAll = !(year.isNotEmpty() && year.all { watched(it) })
-        year.forEach { watchedOverrides[it.id] = nowAll }
-        scope.launch { api.markWatched("youtube", channelId, watched = nowAll, itemIds = year.map { it.id }) }
+        val what = activeSeason?.title?.takeIf { it.isNotBlank() } ?: "this year"
+        if (year.isNotEmpty()) ask = YtAsk(ytMarkWords(what, year.count { !watched(it) }, year.size), year, wholeChannel = false)
+    }
+    val onConfirmAsk: (Boolean) -> Unit = { next ->
+        val a = ask
+        ask = null
+        if (a != null) {
+            a.videos.forEach { watchedOverrides[it.id] = next }
+            scope.launch {
+                if (a.wholeChannel) api.markWatched("youtube_channel", channelId, watched = next)
+                else api.markWatched("youtube", channelId, watched = next, itemIds = a.videos.map { it.id })
+            }
+        }
+    }
+    val onToggleUnwatchedOnly: () -> Unit = {
+        unwatchedOnly = if (unwatchedOnly == null) ytUnwatchedIds(videos, ::watched) else null
     }
     val onToggleVideoWatched: (YtVideo) -> Unit = { v ->
         val w = watched(v)
@@ -196,7 +216,7 @@ private fun PhoneYoutubeChannelBody(
             )
         }
         item(key = "actions") {
-            PhoneChannelActions(allWatched, onToggleAllWatched, haveFiles.size > 1, onShuffle)
+            PhoneChannelActions(allWatched, onToggleAllWatched, haveFiles.size > 1, onShuffle, unwatchedOnly != null, onToggleUnwatchedOnly)
         }
         if (about != null) {
             item(key = "about") {
@@ -233,17 +253,25 @@ private fun PhoneYoutubeChannelBody(
                     focusVideoId = focusVideoId,
                     upcoming = activeEpisodes,
                     videoOf = videoOf,
+                    watched = videoOf[ep.id]?.let { watched(it) } == true,
                     onPlay = play,
                     onToggleWatched = onToggleVideoWatched,
                     onRequested = onRequested,
                 )
             }
         }
+        if (activeSeason != null && activeEpisodes.isEmpty() && unwatchedOnly != null) {
+            item(key = "all-seen") { Text("Nothing left to watch in this year.", color = SoulSyncColors.TextSoft, modifier = Modifier.padding(24.dp)) }
+        }
         if (videos.isEmpty()) {
             item { Text("No videos here yet.", color = SoulSyncColors.TextSoft, modifier = Modifier.padding(24.dp)) }
         }
     }
+    ask?.let { a -> YtMarkAsk(a.words, name, onDismiss = { ask = null }, onConfirm = onConfirmAsk) }
 }
+
+/** a bulk mark waiting on its yes: the words, the videos it flips here, and whether the server marks the whole channel */
+private data class YtAsk(val words: YtMarkWords, val videos: List<YtVideo>, val wholeChannel: Boolean)
 
 private fun ytPlayable(api: PlayerApiClient, v: YtVideo, channelTitle: String, channelId: String) = ActivePlayable(
     itemType = "youtube",
@@ -269,13 +297,15 @@ private fun ytChannelMeta(channel: YtChannel?, videos: List<YtVideo>): String {
     ).joinToString("  •  ")
 }
 
-/** the show page's button row: mark the channel watched, shuffle what's on disk */
+/** the show page's button row: mark the channel watched, shuffle what's on disk, just what's left */
 @Composable
 private fun PhoneChannelActions(
     allWatched: Boolean,
     onToggleWatched: () -> Unit,
     canShuffle: Boolean,
     onShuffle: () -> Unit,
+    unwatchedOnly: Boolean,
+    onToggleUnwatchedOnly: () -> Unit,
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -283,6 +313,7 @@ private fun PhoneChannelActions(
     ) {
         item { PhoneChannelPill(if (allWatched) "✓ Watched" else "Mark Watched", allWatched, onToggleWatched) }
         if (canShuffle) item { PhoneChannelPill("Shuffle", false, onShuffle) }
+        item { PhoneChannelPill("Unwatched", unwatchedOnly, onToggleUnwatchedOnly) }
     }
 }
 
@@ -339,12 +370,13 @@ private fun PhoneYtVideoCard(
     focusVideoId: String?,
     upcoming: List<DetailEpisode>,
     videoOf: Map<Int, YtVideo>,
+    watched: Boolean,
     onPlay: (YtVideo, List<YtVideo>) -> Unit,
     onToggleWatched: (YtVideo) -> Unit,
     onRequested: (YtVideo, VideoRequestResult) -> Unit,
 ) {
     val video = videoOf[ep.id] ?: return
-    val hooks = remember(video.id, channelId, requestMode) {
+    val hooks = remember(video.id, channelId, requestMode, watched) {
         YtEpisodeCardHooks(
             menuItem = MediaContextItem(
                 itemType = "youtube",
@@ -358,6 +390,9 @@ private fun PhoneYtVideoCard(
                 groupType = "youtube",
                 groupId = channelId,
                 groupTitle = channelTitle,
+                // the long press flips it too, like the card's own check
+                watched = watched,
+                onSetWatched = { onToggleWatched(video) },
             ),
             request = { requestYtVideo(api, video, channelId, channelTitle, requestMode) },
             onRequested = { onRequested(video, it) },

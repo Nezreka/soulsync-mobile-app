@@ -210,6 +210,8 @@ fun HomeScreen(
     onEditorConsumed: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    // youtube marked watched from a card's long press: the card follows before home reloads
+    val ytWatchedNow = remember(api.baseUrl) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     val appCacheDir = LocalContext.current.applicationContext.cacheDir
     val layoutContext = LocalContext.current.applicationContext
     val layoutIsTv = LocalIsTv.current
@@ -758,6 +760,14 @@ fun HomeScreen(
         return
     }
     // a continue watching card: the main row and a library's own row draw the same
+    // a continue card taken off its row: gone at once, then the server (watched marks it, else the place is forgotten)
+    fun dropContinue(item: ProgressRow, watched: Boolean?) {
+        continueItems = continueItems.filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
+        HomeWarmCache.continueItems = continueItems
+        scope.launch {
+            if (watched == true) api.markWatched(item.itemType, item.itemId) else api.removeProgress(item.itemType, item.itemId)
+        }
+    }
     val continueCard: @Composable (ProgressRow) -> Unit = { item ->
         val idInt = item.itemId.toIntOrNull()
         val parentInt = item.meta?.parentId?.toIntOrNull()
@@ -829,6 +839,10 @@ fun HomeScreen(
                 streamUrl = api.streamUrl(item.itemType, item.itemId),
                 isVideo = item.itemType in setOf("movie", "episode", "youtube", "home"),
                 parentId = item.meta?.parentId,
+                // off the row, or watched (which takes it off too), like the web player
+                extraActions = continueRowActions { dropContinue(item, null) },
+                watched = false.takeIf { item.itemType in CONTINUE_MARKABLE },
+                onSetWatched = { dropContinue(item, true) },
                 onOpenDetails = {
                     when (item.itemType) {
                         "movie" -> idInt?.let { onNavigate(PlayerDestination.MovieDetail(it)) }
@@ -1617,14 +1631,15 @@ fun HomeScreen(
                                 // the channel's season poster for the year, like the tv and web
                                 val ytArt = api.artwork.resolve(yt.seasonPoster ?: yt.thumbnailUrl)
                                     ?: api.artwork.forItem("youtube", yt.id)
+                                val seen = ytWatchedNow[yt.id] ?: (yt.watched || yt.id in catalog.watched.youtubeIds)
                                 PosterCard(
                                     title = yt.title,
                                     subtitle = yt.channelTitle,
                                     artworkUrl = ytArt,
                                     inLibrary = null,
-                                    progress = yt.progress,
-                                    // a part watched card shows its bar instead
-                                    watched = yt.progress == null && (yt.watched || yt.id in catalog.watched.youtubeIds),
+                                    // a part watched card shows its bar, a watched one the check
+                                    progress = yt.progress.takeUnless { seen },
+                                    watched = seen,
                                     contextItem = MediaContextItem(
                                         itemType = "youtube",
                                         itemId = yt.id,
@@ -1634,6 +1649,11 @@ fun HomeScreen(
                                         streamUrl = api.streamUrl("youtube", yt.id),
                                         isVideo = true,
                                         parentId = yt.channelId,
+                                        watched = seen,
+                                        onSetWatched = { next ->
+                                            ytWatchedNow[yt.id] = next
+                                            scope.launch { api.markWatched("youtube", yt.id, watched = next) }
+                                        },
                                     ),
                                     onClick = {
                                         // its channel, on this video (like an episode opens its

@@ -1006,7 +1006,40 @@ data class YtChannel(
     @SerialName("downloaded_count")
     val downloadedCount: Int = 0,
     val description: String? = null,
-)
+    @SerialName("video_count")
+    val videoCount: Int = 0,
+    /** how many of its videos this profile hasn't finished; null from an older server */
+    @SerialName("unwatched_count")
+    val unwatchedCount: Int? = null,
+) {
+    /** the corner count on its card, like a show's: nothing once none are left */
+    val unwatchedBadge: String? get() = unwatchedCount?.takeIf { it > 0 }?.let { if (it > 999) "999+" else it.toString() }
+
+    /** every video watched: the card gets the check instead of a count */
+    val allWatched: Boolean get() = unwatchedCount == 0 && (videoCount > 0 || downloadedCount > 0)
+}
+
+/** the words for marking a whole channel or year, from how many are left */
+data class YtMarkWords(val markWatched: Boolean, val label: String, val title: String, val body: String)
+
+fun ytMarkWords(what: String, unwatched: Int, total: Int): YtMarkWords {
+    val allWatched = total > 0 && unwatched == 0
+    return if (allWatched) {
+        YtMarkWords(
+            markWatched = false,
+            label = "Mark $what unwatched",
+            title = "Mark $what unwatched?",
+            body = "All $total ${if (total == 1) "video goes" else "videos go"} back to unwatched, and where you were in each is forgotten.",
+        )
+    } else {
+        YtMarkWords(
+            markWatched = true,
+            label = "Mark $what watched",
+            title = "Mark $what watched?",
+            body = "$unwatched unwatched ${if (unwatched == 1) "video gets" else "videos get"} a check.",
+        )
+    }
+}
 
 @Serializable
 data class YtVideo(

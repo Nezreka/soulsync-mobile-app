@@ -921,9 +921,7 @@ fun VideoPlayerOverlay(
                 }
                 if (
                     !watchedMarked &&
-                    durationMs > 0L &&
-                    positionMs >= (durationMs * 0.92).toLong() &&
-                    (item.itemType == "movie" || item.itemType == "home" || (!item.isLiveGuide && item.itemType == "episode"))
+                    marksWatchedMidPlay(item.itemType, item.isLiveGuide, positionMs, durationMs)
                 ) {
                     watchedMarked = true
                     val atS = positionMs / 1000.0

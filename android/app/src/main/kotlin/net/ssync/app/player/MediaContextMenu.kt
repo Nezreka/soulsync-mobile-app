@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -94,7 +96,26 @@ data class MediaContextItem(
     val groupId: String = "",
     // a detail page's own rows, listed first (watch trailer, watch party, mark watched...)
     val extraActions: List<ContextExtraAction> = emptyList(),
+    // watched or not, when the page knows: with onSetWatched the menu offers the flip
+    // and the page saves it (the menu's own scope ends when it closes)
+    val watched: Boolean? = null,
+    val onSetWatched: ((Boolean) -> Unit)? = null,
 )
+
+/** "Mark watched" / "Mark unwatched" for a card the page knows the state of */
+@Composable
+private fun WatchedMenuRow(item: MediaContextItem, onDismiss: () -> Unit) {
+    val set = item.onSetWatched ?: return
+    val watched = item.watched ?: return
+    ContextMenuRow(
+        icon = if (watched) Icons.Default.Visibility else Icons.Default.CheckCircle,
+        label = if (watched) "Mark unwatched" else "Mark watched",
+        onClick = {
+            onDismiss()
+            set(!watched)
+        },
+    )
+}
 
 /** one row a page adds to its ⋯ menu; the menu closes before [onClick] runs */
 data class ContextExtraAction(
@@ -201,6 +222,7 @@ fun MediaContextMenuSheet(
         "audiobook" -> "Audiobook"
         "podcast" -> "Podcast"
         "youtube" -> "YouTube"
+        "youtube_channel" -> "Channel"
         "home" -> "Home video"
         else -> "Media"
     }
@@ -440,6 +462,9 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // 5b. Watched or not (a guest keeps no watch state)
+            if (!guest) WatchedMenuRow(item, onDismiss)
+
             // 6. Download (sheet with sizes) / remove, or send to a phone on a tv
             if (canDownload) {
                 if (!isTv && savedDownload != null && savedDownload.state == net.ssync.player.TaskState.DOWNLOADED) {
@@ -654,6 +679,8 @@ fun MediaContextMenuSheet(
             fallbackTitle = item.title,
             fallbackSubtitle = item.subtitle,
             fallbackArtwork = item.artworkUrl,
+            initialWatched = item.watched,
+            onWatchedChanged = item.onSetWatched,
             onDismiss = {
                 infoSheet = false
                 onDismiss()
