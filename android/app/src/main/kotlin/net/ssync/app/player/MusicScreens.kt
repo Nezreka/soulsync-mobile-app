@@ -4,6 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import net.ssync.pairing.ui.LocalIsTv
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -3408,6 +3413,15 @@ fun PlaylistDetailScreen(
     }
 
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // something playing: the songs can go next or at the end of its queue (held while focused, for the tv)
+    var queueRowFocused by remember { mutableStateOf(false) }
+    // a tv opens the playlist on play, not the sidebar; a key press stops it pulling focus
+    val isTvPage = LocalIsTv.current
+    val playlistPlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var playlistPlayFocused by remember(playlistId) { mutableStateOf(false) }
+    var playlistUserActed by remember(playlistId) { mutableStateOf(false) }
+    if (isTvPage) FocusOnOpen(playlistId, playlistPlayFocus, holds = { playlistPlayFocused }, userActed = { playlistUserActed })
     val playable = pl.tracks.filter { it.trackId != null }.map { item ->
         ActivePlayable(
             itemType = "track",
@@ -3419,7 +3433,13 @@ fun PlaylistDetailScreen(
         )
     }
 
-    LazyColumn(contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp)) {
+    LazyColumn(
+        contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp),
+        modifier = Modifier.onPreviewKeyEvent {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) playlistUserActed = true
+            false
+        },
+    ) {
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 Text(
@@ -3454,7 +3474,12 @@ fun PlaylistDetailScreen(
                             containerColor = SoulSyncColors.Accent,
                             contentColor = SoulSyncColors.OnAccent,
                         ),
-                        modifier = Modifier.weight(1f).height(44.dp).dpadFocusable(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .focusRequester(playlistPlayFocus)
+                            .onFocusChanged { playlistPlayFocused = it.isFocused || it.hasFocus }
+                            .dpadFocusable(),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -3477,6 +3502,32 @@ fun PlaylistDetailScreen(
                         Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Shuffle", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (playable.isNotEmpty() && (AudioQueueEdit.showsPlaylistQueueActions(playable.size, coordinator.activeItem) || queueRowFocused)) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.onFocusChanged { queueRowFocused = it.hasFocus },
+                    ) {
+                        PlaylistQueueButton(
+                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            label = "Play next",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                coordinator.playAudioNext(playable)
+                                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(playable.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                        PlaylistQueueButton(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            label = "Add to queue",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                coordinator.enqueueAudio(playable)
+                                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(playable.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                        )
                     }
                 }
                 if (playable.isEmpty() && pl.tracks.isNotEmpty()) {
@@ -3544,6 +3595,30 @@ fun PlaylistDetailScreen(
                 },
             )
         }
+    }
+}
+
+/** a playlist's play next / add to queue, styled like its shuffle button */
+@Composable
+private fun PlaylistQueueButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, SoulSyncColors.Line),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = SoulSyncColors.Card,
+            contentColor = SoulSyncColors.TextPrimary,
+        ),
+        modifier = modifier.height(44.dp).dpadFocusable(),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

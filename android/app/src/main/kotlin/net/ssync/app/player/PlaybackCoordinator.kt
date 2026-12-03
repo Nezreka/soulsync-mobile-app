@@ -332,6 +332,37 @@ class PlaybackCoordinator(
         controllerProvider()?.addMediaItem(toMediaItem(item))
     }
 
+    /** songs right after the one playing, in their order (a playlist's play next); nothing playing: they play */
+    fun playAudioNext(items: List<ActivePlayable>) {
+        if (items.isEmpty()) return
+        val cur = activeItem
+        if (cur == null || cur.isVideo) {
+            playAudio(items.first(), items.drop(1))
+            return
+        }
+        val resolved = items.map { resolveOffline(it) }
+        val controller = controllerProvider()
+        val at = AudioQueueEdit.currentIndex(queue, cur.itemType, cur.itemId, controller?.currentMediaItemIndex)
+        queue = AudioQueueEdit.insertAfter(queue, at, resolved)
+        controller?.let { c ->
+            val slot = if (at < 0) c.mediaItemCount else (at + 1).coerceAtMost(c.mediaItemCount)
+            c.addMediaItems(slot, resolved.map { toMediaItem(it) })
+        }
+    }
+
+    /** songs at the end of the queue, in their order (a playlist's add to queue); nothing playing: they play */
+    fun enqueueAudio(items: List<ActivePlayable>) {
+        if (items.isEmpty()) return
+        val cur = activeItem
+        if (cur == null || cur.isVideo) {
+            playAudio(items.first(), items.drop(1))
+            return
+        }
+        val resolved = items.map { resolveOffline(it) }
+        queue = queue + resolved
+        controllerProvider()?.addMediaItems(resolved.map { toMediaItem(it) })
+    }
+
     private fun startLocalAudio(item: ActivePlayable) {
         audioOnCast = false
         val controller = controllerProvider()

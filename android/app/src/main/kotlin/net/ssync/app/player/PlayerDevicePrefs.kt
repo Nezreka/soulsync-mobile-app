@@ -22,6 +22,8 @@ data class DeviceDisplayPrefs(
     val crossfadeSeconds: Int = 4,
     val smartAlbumGapless: Boolean = true,
     val prefetchCount: Int = 10,
+    // lyrics: hide the translation or romanisation under each line
+    val hideLyricTranslation: Boolean = false,
 )
 
 object PlayerDevicePrefs {
@@ -36,6 +38,7 @@ object PlayerDevicePrefs {
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
+    private const val KEY_HIDE_LYRIC_SUB = "hide_lyric_translation"
 
     val CROSSFADE_OPTIONS: List<Int> = listOf(0, 2, 4, 6, 8, 10, 12)
     val PREFETCH_OPTIONS: List<Int> = listOf(0, 3, 5, 10)
@@ -132,6 +135,7 @@ object PlayerDevicePrefs {
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
+            hideLyricTranslation = sp.getBoolean(KEY_HIDE_LYRIC_SUB, false),
         )
     }
 
@@ -149,6 +153,7 @@ object PlayerDevicePrefs {
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)
+            putBoolean(KEY_HIDE_LYRIC_SUB, next.hideLyricTranslation)
             apply()
         }
     }

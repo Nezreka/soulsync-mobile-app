@@ -63,7 +63,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -182,6 +190,20 @@ private fun AlbumRatePill(api: PlayerApiClient, t: RateTarget, title: String, ar
     if (open) RateSheet(api, t, title, artist, cover) { open = false }
 }
 
+/** left (pressed, not held) runs [open] instead of the focus search */
+private fun Modifier.leftOpens(open: () -> Unit): Modifier = onPreviewKeyEvent {
+    if (it.key == Key.DirectionLeft) {
+        if (it.type == KeyEventType.KeyDown) open()
+        true
+    } else {
+        false
+    }
+}
+
+/** a focused tv button grows a little and wears an accent ring over white */
+internal const val TV_FOCUS_SCALE = 1.08f
+internal val TV_FOCUS_RING = 2.5.dp
+
 @Composable
 private fun CinemaMusicActionPill(
     label: String,
@@ -189,24 +211,44 @@ private fun CinemaMusicActionPill(
     primary: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // the row's first pill: left goes to the sidebar, not the page's things below
+    onLeft: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // on a tv only the focused pill is white: a white play at rest read as focused
+    val tvLook = LocalIsTv.current
     val bg = when {
         focused -> Color.White
+        primary && tvLook -> SoulSyncColors.Accent
         primary -> Color.White.copy(alpha = 0.92f)
         else -> Color.White.copy(alpha = 0.12f)
     }
-    val fg = if (focused || primary) Color(0xFF0A0C14) else Color.White
+    val fg = when {
+        focused -> Color(0xFF0A0C14)
+        primary && !tvLook -> Color(0xFF0A0C14)
+        else -> Color.White
+    }
     val borderColor = when {
+        focused && tvLook -> SoulSyncColors.AccentLight
         focused -> Color.White
+        primary && tvLook -> SoulSyncColors.AccentLight.copy(alpha = 0.55f)
         primary -> Color.White
         else -> Color.White.copy(alpha = 0.24f)
     }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (focused && tvLook) TV_FOCUS_SCALE else 1f,
+        label = "musicPillScale",
+    )
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .background(bg)
-            .border(1.2.dp, borderColor, CircleShape)
+            .border(if (focused && tvLook) TV_FOCUS_RING else 1.2.dp, borderColor, CircleShape)
+            .then(if (onLeft != null) Modifier.leftOpens(onLeft) else Modifier)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 7.dp),
@@ -464,12 +506,25 @@ fun CinemaArtistDetailScreen(
         )
 
         val artistListState = rememberLazyListState()
+        // a tv opens the artist on play, not the sidebar; a key press stops it pulling focus
+        val artistPlayFocus = remember { FocusRequester() }
+        var artistHeroFocused by remember(artistId) { mutableStateOf(false) }
+        var artistUserActed by remember(artistId) { mutableStateOf(false) }
+        if (isTv) FocusOnOpen(artistId, artistPlayFocus, holds = { artistHeroFocused }, userActed = { artistUserActed })
+        val artistToSidebar: (() -> Unit)? = if (!isTv) null else {
+            {
+                TvReturnFocus.lastKey = TvReturnFocus.key("artist:$artistId", 0, "hero")
+                TvSidebarDoor.open?.invoke()
+            }
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides viewportSpec) {
             LazyColumn(
                 state = artistListState,
                 contentPadding = PaddingValues(top = if (isTv) 22.dp else 64.dp, bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) artistUserActed = true; false },
             ) {
                 // 1. Hero Header (TV landscape split vs Mobile centered)
                 item(key = "artist-hero") {
@@ -552,12 +607,19 @@ fun CinemaArtistDetailScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .focusRequester(artistPlayFocus)
+                                        .tvReturnTarget("artist:$artistId", 0, "hero")
+                                        .onFocusChanged { artistHeroFocused = it.hasFocus },
+                                ) {
                                     CinemaMusicActionPill(
                                         label = "Play Top",
                                         icon = Icons.Default.PlayArrow,
                                         primary = true,
                                         onClick = { playArtistTracks(shuffle = false) },
+                                        onLeft = artistToSidebar,
                                     )
                                     CinemaMusicActionPill(
                                         label = "Shuffle",
@@ -1281,10 +1343,24 @@ fun CinemaAlbumDetailScreen(
     }
 
     val viewportSpec = rememberCinemaViewportSpec()
+    // a tv opens the album on play, not the sidebar; a key press stops it pulling focus
+    val albumPlayFocus = remember { FocusRequester() }
+    var albumHeroFocused by remember(albumId) { mutableStateOf(false) }
+    var albumUserActed by remember(albumId) { mutableStateOf(false) }
+    if (isTv) FocusOnOpen(albumId, albumPlayFocus, holds = { albumHeroFocused }, userActed = { albumUserActed })
+    // left from the first button: the sidebar, and right comes back to it
+    val albumReturnKey = TvReturnFocus.key("album:$albumId", 0, "hero")
+    val albumToSidebar: (() -> Unit)? = if (!isTv) null else {
+        {
+            TvReturnFocus.lastKey = albumReturnKey
+            TvSidebarDoor.open?.invoke()
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) albumUserActed = true; false }
             .background(ambient),
     ) {
         if (!coverUrl.isNullOrBlank()) {
@@ -1389,17 +1465,22 @@ fun CinemaAlbumDetailScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (!artistName.isNullOrBlank()) {
+                                    // up from play lands here: it shows it like the buttons do
+                                    var artistLinkFocused by remember { mutableStateOf(false) }
                                     Text(
                                         text = artistName,
-                                        color = Color.White.copy(alpha = 0.88f),
+                                        color = if (artistLinkFocused) Color(0xFF0A0C14) else Color.White.copy(alpha = 0.88f),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
+                                            .background(if (artistLinkFocused) Color.White else Color.Transparent)
+                                            .then(if (albumToSidebar != null) Modifier.leftOpens(albumToSidebar) else Modifier)
+                                            .onFocusChanged { artistLinkFocused = it.isFocused || it.hasFocus }
                                             .clickable(enabled = artistRefId != null) {
                                                 artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
                                             }
-                                            .padding(vertical = 2.dp),
+                                            .padding(horizontal = if (artistLinkFocused) 8.dp else 0.dp, vertical = 2.dp),
                                     )
                                 }
                                 Text(
@@ -1422,9 +1503,14 @@ fun CinemaAlbumDetailScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
+                                // the page opens here, on its first button (play when there are songs)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .focusRequester(albumPlayFocus)
+                                        .then(if (isTv) Modifier.tvReturnTarget("album:$albumId", 0, "hero") else Modifier)
+                                        .onFocusChanged { albumHeroFocused = it.hasFocus },
                                 ) {
                                     if (playableTracks.isNotEmpty()) {
                                         CinemaMusicActionPill(
@@ -1432,6 +1518,7 @@ fun CinemaAlbumDetailScreen(
                                             icon = Icons.Default.PlayArrow,
                                             primary = true,
                                             onClick = { coordinator.playAudio(playableTracks.first(), playableTracks.drop(1)) },
+                                            onLeft = albumToSidebar,
                                         )
                                         CinemaMusicActionPill(
                                             label = "Shuffle",
@@ -1448,6 +1535,8 @@ fun CinemaAlbumDetailScreen(
                                             label = "Artist",
                                             icon = Icons.Default.Person,
                                             onClick = { onNavigate(PlayerDestination.ArtistDetail(artistRefId)) },
+                                            // no songs here: artist is the first button
+                                            onLeft = albumToSidebar?.takeIf { playableTracks.isEmpty() },
                                         )
                                     }
                                     if (unrequestedMissing.isNotEmpty()) {

@@ -211,6 +211,15 @@ fun MediaContextMenuSheet(
     }
     // a guest plays and opens things, and keeps or asks for nothing
     val guest = LocalIsGuest.current
+    // on the watchlist or not: the menu offers add or remove, never both (nothing until it's known)
+    val offersWatchlist = !guest && !item.actionsOnly && item.owned && item.itemType in WatchlistMenu.KINDS
+    var watchlistAction by remember { mutableStateOf<WatchlistMenuAction?>(null) }
+    LaunchedEffect(offersWatchlist) {
+        if (offersWatchlist) {
+            val list = (api.fetchWatchlist() as? MusicApiResult.Success)?.data
+            watchlistAction = WatchlistMenu.action(list, item.itemType, item.itemId)
+        }
+    }
     val canReport = !guest && (item.report != null || item.onReport != null || item.itemType in PLAIN_REPORT_TYPES)
 
     val kindLabel = when (item.itemType) {
@@ -471,24 +480,23 @@ fun MediaContextMenuSheet(
             }
 
             // 5. Watchlist (Movies & Shows)
-            if (!guest && !item.actionsOnly && item.owned && (item.itemType == "movie" || item.itemType == "show")) {
+            // one row that flips its words, so a tv's focus stays on it
+            val wl = watchlistAction
+            if (offersWatchlist && wl != null) {
+                val adding = wl == WatchlistMenuAction.ADD
                 ContextMenuRow(
-                    icon = Icons.Default.BookmarkAdd,
-                    label = "Add to Watchlist",
+                    icon = if (adding) Icons.Default.BookmarkAdd else Icons.Default.BookmarkRemove,
+                    label = if (adding) "Add to Watchlist" else "Remove from Watchlist",
                     onClick = {
                         scope.launch {
-                            api.addToWatchlist(item.itemType, item.itemId)
-                            statusBanner = "Saved to Watchlist"
-                        }
-                    },
-                )
-                ContextMenuRow(
-                    icon = Icons.Default.BookmarkRemove,
-                    label = "Remove from Watchlist",
-                    onClick = {
-                        scope.launch {
-                            api.removeFromWatchlist(item.itemType, item.itemId)
-                            statusBanner = "Removed from Watchlist"
+                            val r = if (adding) api.addToWatchlist(item.itemType, item.itemId)
+                            else api.removeFromWatchlist(item.itemType, item.itemId)
+                            if (r is MusicApiResult.Success) {
+                                watchlistAction = if (adding) WatchlistMenuAction.REMOVE else WatchlistMenuAction.ADD
+                                statusBanner = if (adding) "Saved to Watchlist" else "Removed from Watchlist"
+                            } else {
+                                statusBanner = "Could not update watchlist"
+                            }
                         }
                     },
                 )

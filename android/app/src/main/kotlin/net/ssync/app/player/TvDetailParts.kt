@@ -183,16 +183,22 @@ internal fun TvHeroButton(
     var focused by remember { mutableStateOf(false) }
     val bg by animateColorAsState(
         targetValue = when {
+            // only the focused button is white: a white play at rest read as focused
             focused -> Color.White
-            primary -> Color.White.copy(alpha = 0.92f)
+            primary -> SoulSyncColors.Accent
             active -> SoulSyncColors.Accent.copy(alpha = 0.32f)
             else -> Color.White.copy(alpha = 0.12f)
         },
         animationSpec = tween(140),
         label = "heroBtnBg",
     )
-    val fg = if (focused || primary) Color(0xFF0B0D14) else if (active) SoulSyncColors.AccentLight else Color.White
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, tween(150, easing = FastOutSlowInEasing), label = "heroBtnScale")
+    val fg = when {
+        focused -> Color(0xFF0B0D14)
+        primary -> Color.White
+        active -> SoulSyncColors.AccentLight
+        else -> Color.White
+    }
+    val scale by animateFloatAsState(if (focused) TV_FOCUS_SCALE else 1f, tween(150, easing = FastOutSlowInEasing), label = "heroBtnScale")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -203,6 +209,15 @@ internal fun TvHeroButton(
             }
             .clip(CircleShape)
             .background(bg)
+            .border(
+                if (focused) TV_FOCUS_RING else 1.dp,
+                when {
+                    focused -> SoulSyncColors.AccentLight
+                    primary -> SoulSyncColors.AccentLight.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+                CircleShape,
+            )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -554,6 +569,11 @@ internal fun Modifier.tvSnapOnFocus(
             }
         }
     }
+}
+
+/** left from a page's first button into the sidebar (the shell sets it, a tv only) */
+internal object TvSidebarDoor {
+    var open: (() -> Unit)? = null
 }
 
 /**

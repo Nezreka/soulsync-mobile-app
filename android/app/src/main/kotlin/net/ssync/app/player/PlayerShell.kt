@@ -420,6 +420,21 @@ fun PlayerShell(
         }
     }
 
+    // a page whose first button has the page's own things to its left (an album's
+    // play) sends left here: plain focus search found those and never the sidebar
+    SideEffect {
+        TvSidebarDoor.open = if (!isTv) null else {
+            {
+                lastLeftKeyAt = System.currentTimeMillis()
+                val onPill = !tvSidebarHidden && runCatching { sidebarPillFocus.requestFocus() }.isSuccess
+                if (!onPill) {
+                    tvSidebarForcedOpen = true
+                    runCatching { sidebarFocusRequester.requestFocus() }
+                }
+            }
+        }
+    }
+
     BackHandler(
         enabled = showExitConfirm ||
             drawerState.isOpen ||

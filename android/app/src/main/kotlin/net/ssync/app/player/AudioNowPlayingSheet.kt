@@ -97,6 +97,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,12 +123,6 @@ private enum class NowPlayingPanel {
     QUEUE,
 }
 
-private data class SyncedLyricLine(
-    val timeMs: Long?,
-    val text: String,
-)
-
-private val LRC_TIME_RE = Regex("^\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,3}))?]\\s*(.*)$")
 private val SLEEP_PRESETS_MIN = listOf(0, 15, 30, 45, 60)
 
 /** the sleep button: off, 15, 30, 45, 60 minutes, end of this one, off */
@@ -144,31 +140,6 @@ private fun sleepLabel(coordinator: PlaybackCoordinator, secondsLeft: Int): Stri
     coordinator.sleepAtEndOfItem -> "End"
     secondsLeft > 0 -> "${(secondsLeft + 59) / 60}m"
     else -> "Sleep"
-}
-
-private fun parseSyncedLyrics(raw: String?): List<SyncedLyricLine> {
-    if (raw.isNullOrBlank()) return emptyList()
-    return raw.lines().mapNotNull { line ->
-        val trimmed = line.trim()
-        if (trimmed.isEmpty()) return@mapNotNull null
-        val match = LRC_TIME_RE.matchEntire(trimmed)
-        if (match != null) {
-            val mins = match.groupValues[1].toLongOrNull() ?: 0L
-            val secs = match.groupValues[2].toLongOrNull() ?: 0L
-            val fracRaw = match.groupValues[3]
-            val millis = when (fracRaw.length) {
-                1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                3 -> fracRaw.toLongOrNull() ?: 0L
-                else -> 0L
-            }
-            val text = match.groupValues[4].trim()
-            if (text.isEmpty()) null else SyncedLyricLine(mins * 60_000L + secs * 1000L + millis, text)
-        } else {
-            val cleaned = trimmed.replace(Regex("^\\[[^]]*]\\s*"), "").trim()
-            if (cleaned.isEmpty()) null else SyncedLyricLine(null, cleaned)
-        }
-    }
 }
 
 @Composable
@@ -190,7 +161,7 @@ fun AudioNowPlayingSheet(
     LaunchedEffect(likedState) { likedState.loadInitial() }
 
     // On TV default right pane to Live Lyrics; on mobile default center pager to Cover Art / Visualizer
-    val parsedLyrics = remember(coordinator.lyricsText) { parseSyncedLyrics(coordinator.lyricsText) }
+    val parsedLyrics = remember(coordinator.lyricsText) { LyricsLrc.parse(coordinator.lyricsText) }
     var panel by remember(isTv) { mutableStateOf(if (isTv) NowPlayingPanel.LYRICS else NowPlayingPanel.ARTWORK) }
     var showVisualizer by remember { mutableStateOf(false) }
     var visualizerTheme by remember { mutableStateOf(DesktopVisualizerTheme.BARSCOPE) }
@@ -1353,6 +1324,10 @@ private fun SyncedLyricsView(
         else lines.indexOfLast { it.timeMs != null && it.timeMs <= positionMs + 250L }
     }
     val listState = rememberLazyListState()
+    // bilingual files: the translation sits under each line, hidden on this device if asked
+    val prefs by PlayerDevicePrefs.state.collectAsState()
+    val hasSubs = remember(lines) { LyricsLrc.hasSubLines(lines) }
+    val showSubs = hasSubs && !prefs.hideLyricTranslation
 
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0) {
@@ -1361,9 +1336,10 @@ private fun SyncedLyricsView(
         }
     }
 
+    Column(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
     ) {
@@ -1375,18 +1351,7 @@ private fun SyncedLyricsView(
                 idx < activeIdx -> 0.42f
                 else -> 0.52f
             }
-            Text(
-                text = line.text,
-                color = if (isActive) Color.White else Color.White.copy(alpha = alpha),
-                fontSize = when {
-                    isActive && isTv -> 24.sp
-                    isActive -> 22.sp
-                    isTv -> 19.sp
-                    else -> 18.sp
-                },
-                lineHeight = if (isActive) 32.sp else 26.sp,
-                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                textAlign = TextAlign.Start,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -1400,8 +1365,68 @@ private fun SyncedLyricsView(
                         },
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = line.text,
+                    color = if (isActive) Color.White else Color.White.copy(alpha = alpha),
+                    fontSize = when {
+                        isActive && isTv -> 24.sp
+                        isActive -> 22.sp
+                        isTv -> 19.sp
+                        else -> 18.sp
+                    },
+                    lineHeight = if (isActive) 32.sp else 26.sp,
+                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    textAlign = TextAlign.Start,
+                )
+                if (showSubs) {
+                    line.sub.forEach { sub ->
+                        Text(
+                            text = sub,
+                            color = Color.White.copy(alpha = if (isActive) 0.72f else alpha * 0.8f),
+                            fontSize = if (isTv) 15.sp else 14.sp,
+                            lineHeight = if (isTv) 21.sp else 19.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Start,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (hasSubs) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            LyricTranslationSwitch(
+                hidden = prefs.hideLyricTranslation,
+                onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
             )
         }
+    }
+    }
+}
+
+/** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */
+@Composable
+private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = if (hidden) Color.White.copy(alpha = 0.06f) else SoulSyncColors.Accent.copy(alpha = 0.18f),
+        border = BorderStroke(1.dp, if (hidden) Color.White.copy(alpha = 0.10f) else SoulSyncColors.Accent.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .dpadFocusable(CircleShape)
+            .semantics { stateDescription = if (hidden) "Translation hidden" else "Translation shown" }
+            .clickable(onClick = onToggle),
+    ) {
+        Text(
+            text = if (hidden) "Show translation" else "Hide translation",
+            color = if (hidden) Color.White.copy(alpha = 0.78f) else Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
     }
 }
 
