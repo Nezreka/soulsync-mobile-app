@@ -30,6 +30,18 @@ class RateAtEndWiringTest {
     }
 
     @Test
+    fun bothPromptsLiveThirtySecondsAndHoldWhileUsed() {
+        val card = src("RatePrompt.kt")
+        assertTrue(Regex("""\n\s+while \(!life\.expired\(\)\) delay\(250L\)\n""").containsMatchIn(card))
+        assertTrue(Regex("""\n\s+if \(it\.hasFocus\) life\.hold\("focus"\) else life\.release\("focus"\)\n\s+\}\n\s+\.holdWhileTouched\(life\)\n""").containsMatchIn(card))
+        val strip = src("RateAtEnd.kt")
+        assertTrue(Regex("""\n\s+val visible = now && show != EndRating\.Show\.Nothing && !expired\n""").containsMatchIn(strip))
+        assertTrue(Regex("""\n\s+while \(!life\.expired\(\)\) delay\(250L\)\n\s+EndRating\.timedOut\(item\.itemType, item\.itemId\)\n""").containsMatchIn(strip))
+        assertTrue(Regex("""\n\s+if \(it\.hasFocus\) life\.hold\("focus"\) else life\.release\("focus"\)\n""").containsMatchIn(strip))
+        assertTrue(Regex("""\n\s+if \(reviewPage != null\) life\.hold\("sheet"\) else life\.release\("sheet"\)\n""").containsMatchIn(strip))
+    }
+
+    @Test
     fun theStarsKeepTheirArrowsAndUpReachesThemOnlyWhenUp() {
         val f = RateAtEndFocus()
         // nothing up: not the strip's business

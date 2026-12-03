@@ -37,17 +37,22 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.EndRating
+import net.ssync.player.PromptLife
+import net.ssync.player.PromptLives
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.RateLinks
@@ -64,7 +69,8 @@ import net.ssync.player.VideoMarker
  *
  * on a tv nothing takes the focus: Up from the picture (or the skip
  * button) goes to the stars, left and right set half stars, Down or Back
- * hands the focus back. its own file, called once from the overlay: the
+ * hands the focus back. it lives 30 seconds unless someone's using it
+ * (PromptLife), and running out is "not now" for that title. its own file, called once from the overlay: the
  * overlay's big lambdas are at the shield's register limit.
  */
 
@@ -185,15 +191,29 @@ internal fun RateAtEndStrip(
     // started by asking: the stars stay the stars after a rating (a tv's focused row isn't swapped out)
     var asking by remember(item.itemId) { mutableStateOf(false) }
     LaunchedEffect(show) { if (show == EndRating.Show.Ask) asking = true }
-    val visible = now && show != EndRating.Show.Nothing
+    // 30 seconds nobody using it and it fades: "not now" for this title
+    var expired by remember(item.itemId) { mutableStateOf(EndRating.hasTimedOut(item.itemType, item.itemId)) }
+    val life = remember(item.itemType, item.itemId) { PromptLives.of("${item.itemType}:${item.itemId}") }
+    val visible = now && show != EndRating.Show.Nothing && !expired
     SideEffect { focus.ready = visible }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            life.hold("hidden")
+            return@LaunchedEffect
+        }
+        life.release("hidden")
+        life.start()
+        while (!life.expired()) delay(250L)
+        EndRating.timedOut(item.itemType, item.itemId)
+        expired = true
+    }
 
     // leaving while it holds the focus: hand it back first, then go
     LaunchedEffect(visible, focus.focused) {
         if (!visible && focus.focused) onReleaseFocus()
     }
-    if (!visible && !focus.focused) return
-    val shownAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "rateAtEnd")
+    val shownAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "rateAtEnd")
+    if (!visible && !focus.focused && shownAlpha == 0f) return
     Box(modifier.alpha(shownAlpha)) {
         EndStripCard(
             api = api,
@@ -204,6 +224,7 @@ internal fun RateAtEndStrip(
             canReview = rating?.can?.review == true,
             hudVisible = hudVisible,
             focus = focus,
+            life = life,
             onReleaseFocus = onReleaseFocus,
             onWriteReview = onWriteReview,
         )
@@ -220,6 +241,7 @@ private fun EndStripCard(
     canReview: Boolean,
     hudVisible: Boolean,
     focus: RateAtEndFocus,
+    life: PromptLife,
     onReleaseFocus: () -> Unit,
     onWriteReview: () -> Unit,
 ) {
@@ -261,7 +283,12 @@ private fun EndStripCard(
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black.copy(alpha = if (hudVisible) 0.55f else 0.62f))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-            .onFocusChanged { focus.focused = it.hasFocus }
+            .onFocusChanged {
+                focus.focused = it.hasFocus
+                // focus on the stars holds its clock: it never goes from under the remote
+                if (it.hasFocus) life.hold("focus") else life.release("focus")
+            }
+            .holdWhileTouched(life)
             .then(keys)
             .padding(horizontal = 14.dp, vertical = if (isTv) 8.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -291,8 +318,22 @@ private fun EndStripCard(
         }
         if (canReview && (asking || justRated)) EndLink("Write a review", openReview)
     }
+    // the review sheet opened from it holds it too
+    LaunchedEffect(reviewPage != null) {
+        if (reviewPage != null) life.hold("sheet") else life.release("sheet")
+    }
     reviewPage?.let { page ->
         ReviewComposerSheet(api = api, t = target, title = item.title, page = page, onDone = { reviewPage = null })
+    }
+}
+
+/** a finger on it holds a prompt's clock; lifted, it carries on */
+internal fun Modifier.holdWhileTouched(life: PromptLife): Modifier = pointerInput(life) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.changes.any { it.pressed }) life.hold("touch") else life.release("touch")
+        }
     }
 }
 

@@ -12,6 +12,7 @@ object EndRating {
     val KINDS: Set<String> = setOf("movie", "episode")
 
     private val askedHere = LinkedHashSet<String>()
+    private val timedOut = LinkedHashSet<String>()
 
     /**
      * is now the moment: into the credits by their marker (and not the scene
@@ -74,9 +75,21 @@ object EndRating {
     @Synchronized
     fun askedAtEnd(kind: String, id: String): Boolean = "$kind:$id" in askedHere
 
+    /** its 30 seconds ran out with nobody using it: "not now", not asked again */
+    @Synchronized
+    fun timedOut(kind: String, id: String) {
+        timedOut.add("$kind:$id")
+        while (timedOut.size > 300) timedOut.remove(timedOut.first())
+    }
+
+    @Synchronized
+    fun hasTimedOut(kind: String, id: String): Boolean = "$kind:$id" in timedOut
+
     /** tests and a profile switch */
     @Synchronized
     fun forget() {
         askedHere.clear()
+        timedOut.clear()
+        PromptLives.forget()
     }
 }
