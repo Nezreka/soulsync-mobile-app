@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
@@ -651,7 +652,6 @@ internal fun TvSeasonButtons(
     onToggleWatched: (DetailEpisode) -> Unit,
     onToggleSeasonWatched: () -> Unit,
     onStartWatchParty: () -> Unit,
-    onReportIssue: () -> Unit,
 ) {
     // the season's own stars, from its ⋯ (an episode's are in the same menu)
     var rateSeason by remember { mutableStateOf(false) }
@@ -665,6 +665,10 @@ internal fun TvSeasonButtons(
             onDismiss = { rateSeason = false },
         )
     }
+    // the season itself has no page of its own on a tv: its report rides this ⋯
+    var seasonIssue by remember(show.id, season.seasonNumber) { mutableStateOf(false) }
+    if (seasonIssue) TvSeasonReport(api, show, season) { seasonIssue = false }
+    val reportSeason: () -> Unit = { seasonIssue = true }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = TvDetailGutter, end = 36.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -711,7 +715,10 @@ internal fun TvSeasonButtons(
                         owned = ep.owned,
                         actionsOnly = true,
                         groupTitle = show.title,
-                        onReport = onReportIssue,
+                        report = IssueReport.episode(
+                            ep.id,
+                            "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}${ep.title?.let { " — $it" } ?: ""}",
+                        ),
                         extraActions = if (guest) emptyList() else listOf(
                             ContextExtraAction(
                                 if (seasonWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
@@ -719,6 +726,7 @@ internal fun TvSeasonButtons(
                                 onClick = onToggleSeasonWatched,
                             ),
                             ContextExtraAction(Icons.Default.Tv, "Start a watch party", onClick = onStartWatchParty),
+                            ContextExtraAction(Icons.Default.Flag, "Report an issue with ${seasonLabel(season).lowercase()}", onClick = reportSeason),
                         ) + if (season.id > 0) listOf(
                             ContextExtraAction(Icons.Default.StarBorder, "Rate ${seasonLabel(season).lowercase()}", onClick = { rateSeason = true }),
                         ) else emptyList(),
@@ -733,6 +741,19 @@ internal fun TvSeasonButtons(
             TvMediaChips(listOfNotNull(DetailPresentation.resolutionLabel(res)))
         }
     }
+}
+
+/** playback's report sheet, about a whole season */
+@Composable
+private fun TvSeasonReport(api: PlayerApiClient, show: ShowDetail, season: DetailSeason, onDismiss: () -> Unit) {
+    val target = IssueReport.season(show.id, show.title, season.seasonNumber)
+    ReportIssueDialog(
+        api = api,
+        itemType = target.itemType,
+        itemId = target.itemId,
+        title = target.title,
+        onDismiss = onDismiss,
+    )
 }
 
 /** a missing episode already wished for or requested (a failed one can be asked again) */

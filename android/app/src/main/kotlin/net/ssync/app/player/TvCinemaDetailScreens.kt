@@ -135,7 +135,6 @@ internal fun TvCinemaMovieDetail(
     onPlay: () -> Unit,
     onToggleWatchlist: () -> Unit,
     onStartWatchParty: () -> Unit,
-    onReportIssue: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
     onRequestUnowned: (ExtraTitle) -> Unit,
     /** one copy of several ("Play version") */
@@ -462,7 +461,7 @@ internal fun TvCinemaMovieDetail(
                                         artworkUrl = posterUrl,
                                         isVideo = true,
                                         actionsOnly = true,
-                                        onReport = onReportIssue,
+                                        report = IssueReport.movie(movie.id, movie.title, movie.year),
                                         extraActions = buildList {
                                             trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
                                             if (!guest) add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
@@ -668,7 +667,6 @@ internal fun TvCinemaShowDetail(
     onPlayEpisode: (DetailEpisode, Int) -> Unit,
     onToggleWatchlist: () -> Unit,
     onStartWatchParty: () -> Unit,
-    onReportIssue: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
     onRequestUnowned: (ExtraTitle) -> Unit,
 ) {
@@ -1077,7 +1075,7 @@ internal fun TvCinemaShowDetail(
                                         owned = firstPlayable != null,
                                         actionsOnly = true,
                                         groupTitle = show.title,
-                                        onReport = onReportIssue,
+                                        report = IssueReport.show(show.id, show.title),
                                         extraActions = buildList {
                                             trailerAction?.let { add(ContextExtraAction(Icons.Default.Theaters, "Watch trailer", onClick = it)) }
                                             if (!guest) add(ContextExtraAction(Icons.Default.Group, "Start a watch party", onClick = onStartWatchParty))
@@ -1189,7 +1187,6 @@ internal fun TvCinemaShowDetail(
                                 showScope.launch { api.markWatched("season", tabSeason.id.toString(), watched = next) }
                             },
                             onStartWatchParty = onStartWatchParty,
-                            onReportIssue = onReportIssue,
                         )
                             }
                     }

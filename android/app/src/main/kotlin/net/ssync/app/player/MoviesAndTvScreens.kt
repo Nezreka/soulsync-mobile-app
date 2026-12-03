@@ -161,7 +161,6 @@ fun MovieDetailScreen(
     }
 
     var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
-    var issueTarget by remember { mutableStateOf<ReportIssueTarget?>(null) }
     val directors = remember(movie.crew) { movie.crew.filter { it.job == "Director" } }
     val discoveryRails = rememberRelatedDiscoveryRails(
         kind = "movie",
@@ -226,13 +225,6 @@ fun MovieDetailScreen(
                         artwork = api.artwork.moviePoster(movie.id),
                         backdrop = api.artwork.movieBackdrop(movie.id),
                     ),
-                )
-            },
-            onReportIssue = {
-                issueTarget = ReportIssueTarget(
-                    entityType = "movie",
-                    entityId = movie.id,
-                    title = movie.title,
                 )
             },
             onNavigate = onNavigate,
@@ -427,13 +419,7 @@ fun MovieDetailScreen(
                             artworkUrl = api.artwork.moviePoster(movie.id),
                             isVideo = true,
                             actionsOnly = true,
-                            onReport = {
-                                issueTarget = ReportIssueTarget(
-                                    entityType = "movie",
-                                    entityId = movie.id,
-                                    title = movie.title,
-                                )
-                            },
+                            report = IssueReport.movie(movie.id, movie.title, movie.year),
                         ),
                         outlined = true,
                     )
@@ -554,14 +540,6 @@ fun MovieDetailScreen(
             api = api,
             onDeviceRevoked = onDeviceRevoked,
             onDismiss = { pendingRequest = null },
-        )
-    }
-    if (issueTarget != null) {
-        ReportIssueSheet(
-            target = issueTarget!!,
-            api = api,
-            onDeviceRevoked = onDeviceRevoked,
-            onDismiss = { issueTarget = null },
         )
     }
 }
@@ -1391,7 +1369,6 @@ fun ShowDetailScreen(
     var ownedOnly by remember { mutableStateOf(false) }
     var overviewExpanded by remember { mutableStateOf(false) }
     var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
-    var issueTarget by remember { mutableStateOf<ReportIssueTarget?>(null) }
     var showTmdbId by remember(showId) {
         mutableStateOf(HomeWarmCache.catalog.shows.firstOrNull { it.id == showId }?.tmdbId)
     }
@@ -1569,13 +1546,6 @@ fun ShowDetailScreen(
                     ),
                 )
             },
-            onReportIssue = {
-                issueTarget = ReportIssueTarget(
-                    entityType = "show",
-                    entityId = show.id,
-                    title = show.title,
-                )
-            },
             onNavigate = onNavigate,
             onRequestUnowned = { extra ->
                 pendingRequest = UnownedTitleTarget(
@@ -1711,13 +1681,7 @@ fun ShowDetailScreen(
                             owned = seasons.any { se -> se.episodes.any { it.owned } },
                             actionsOnly = true,
                             groupTitle = show.title,
-                            onReport = {
-                                issueTarget = ReportIssueTarget(
-                                    entityType = "show",
-                                    entityId = show.id,
-                                    title = show.title,
-                                )
-                            },
+                            report = IssueReport.show(show.id, show.title),
                         ),
                         outlined = true,
                     )
@@ -1808,20 +1772,21 @@ fun ShowDetailScreen(
                 }
             }
 
-            // the selected season in one go (or send it to a phone from a tv)
-            if (activeEpisodes.any { it.owned }) {
-                item(key = "season-download-${activeSeason.seasonNumber}") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (activeSeason.seasonNumber == 0) "Specials" else "Season ${activeSeason.seasonNumber}",
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
+            // the selected season in one go (or send it to a phone from a tv), and its ⋯
+            item(key = "season-download-${activeSeason.seasonNumber}") {
+                val seasonOwned = activeEpisodes.any { it.owned }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (activeSeason.seasonNumber == 0) "Specials" else "Season ${activeSeason.seasonNumber}",
+                        color = SoulSyncColors.TextSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (seasonOwned) {
                         GroupDownloadButton(
                             api = api,
                             target = DownloadTarget(
@@ -1834,6 +1799,7 @@ fun ShowDetailScreen(
                             ),
                         )
                     }
+                    SeasonMoreButton(show.id, show.title, activeSeason.seasonNumber)
                 }
             }
 
@@ -1880,13 +1846,10 @@ fun ShowDetailScreen(
                             onNavigate(PlayerDestination.WatchingNow)
                         }
                     },
-                    onReportIssue = {
-                        issueTarget = ReportIssueTarget(
-                            entityType = "episode",
-                            entityId = ep.id,
-                            title = "${show.title} · $epCode${ep.title?.let { " — $it" } ?: ""}",
-                        )
-                    },
+                    report = IssueReport.episode(
+                        ep.id,
+                        "${show.title} · $epCode${ep.title?.let { " — $it" } ?: ""}",
+                    ),
                     onPersonClick = { pid, name ->
                         onNavigate(PlayerDestination.PersonDetail(pid, name))
                     },
@@ -2019,14 +1982,6 @@ fun ShowDetailScreen(
             api = api,
             onDeviceRevoked = onDeviceRevoked,
             onDismiss = { pendingRequest = null },
-        )
-    }
-    if (issueTarget != null) {
-        ReportIssueSheet(
-            target = issueTarget!!,
-            api = api,
-            onDeviceRevoked = onDeviceRevoked,
-            onDismiss = { issueTarget = null },
         )
     }
 }
@@ -2295,7 +2250,7 @@ internal fun ShowEpisodeCard(
     onPlay: () -> Unit,
     onToggleWatched: () -> Unit = {},
     onStartWatchParty: () -> Unit = {},
-    onReportIssue: () -> Unit = {},
+    report: ReportIssueTarget? = null,
     onPersonClick: (Int, String) -> Unit = { _, _ -> },
     /** a youtube video is an episode too: its own request, menu and words */
     youtube: YtEpisodeCardHooks? = null,
@@ -2325,7 +2280,7 @@ internal fun ShowEpisodeCard(
         actionsOnly = true,
         groupTitle = showTitle,
         sortIndex = seasonNumber * 1000 + episode.episodeNumber,
-        onReport = onReportIssue,
+        report = report,
     )
     val openContext = LocalMediaContextMenu.current
     val reqDone = reqResult is VideoRequestResult.Got ||
@@ -3073,6 +3028,7 @@ fun EpisodeDetailScreen(
                             actionsOnly = true,
                             groupTitle = show.title,
                             sortIndex = season.seasonNumber * 1000 + ep.episodeNumber,
+                            report = IssueReport.episode(ep.id, "${show.title} · $code${ep.title?.let { " — $it" } ?: ""}"),
                         ),
                         outlined = true,
                     )
@@ -3208,3 +3164,23 @@ private fun phoneEpisodeDay(raw: String?): String? =
 /** not aired yet: a date after today, or no date at all */
 private fun phoneEpisodeUpcoming(raw: String?): Boolean =
     phoneEpisodeDate(raw)?.isAfter(java.time.LocalDate.now()) ?: true
+
+/** a season's own ⋯ on the phone: what isn't the season's download button (report an issue) */
+@Composable
+private fun SeasonMoreButton(showId: Int, showTitle: String, seasonNumber: Int) {
+    val target = IssueReport.season(showId, showTitle, seasonNumber)
+    MoreActionsButton(
+        item = MediaContextItem(
+            itemType = "season",
+            itemId = target.itemId,
+            title = target.title,
+            artworkUrl = "/api/video/poster/show/$showId",
+            isVideo = true,
+            // the row's own button downloads it: the ⋯ doesn't offer it twice
+            owned = false,
+            actionsOnly = true,
+            groupTitle = showTitle,
+            report = target,
+        ),
+    )
+}
