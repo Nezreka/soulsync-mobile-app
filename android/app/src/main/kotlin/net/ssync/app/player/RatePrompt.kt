@@ -73,14 +73,14 @@ import net.ssync.player.StarMath
  * "rate it?": a small card after a film, an episode, a book, a podcast
  * episode, a youtube video or a whole album was played through. never a
  * modal and never over the player: it waits until the player is closed,
- * goes by itself, "Not now" closes it, "Don't ask me" turns it off (the
+ * fades by itself after 30 seconds nobody's using it, "Not now" closes it, "Don't ask me" turns it off (the
  * switch in Settings puts it back). the server decides whether to ask
  * (played through, not rated, once per title, never the guest), the same
  * way on every screen.
  */
 
-/** a card nobody touched goes after this long */
-const val RATE_PROMPT_MS = 25_000L
+/** a card nobody's using goes after this long (PromptLife holds it while they are) */
+const val RATE_PROMPT_MS = net.ssync.player.PROMPT_LIFE_MS
 
 object RatePrompts {
     var asked by mutableStateOf<RatePromptAnswer?>(null)
@@ -92,6 +92,8 @@ object RatePrompts {
     fun finished(api: PlayerApiClient, item: ActivePlayable) {
         if (item.itemType !in PROMPT_KINDS || item.itemType == "album") return
         if (item.isLiveGuide) return
+        // the player asked already, at the credits or the end (RateAtEnd.kt)
+        if (net.ssync.player.EndRating.askedAtEnd(item.itemType, item.itemId)) return
         ask(api, item.itemType, item.itemId, RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, null, item.parentId))
     }
 
@@ -164,12 +166,18 @@ private fun RatePromptCard(api: PlayerApiClient, a: RatePromptAnswer, onNavigate
     val focusManager = LocalFocusManager.current
     val target = remember(a) { RateTarget(a.itemType, a.itemId, RateMeta(a.title, a.subtitle, a.artwork, a.href)) }
     var rated by remember(a) { mutableStateOf<Double?>(null) }
-    var touched by remember(a) { mutableStateOf(false) }
     var hasFocus by remember { mutableStateOf(false) }
-    // it goes by itself, unless someone's using it; once rated, a moment to see it took
-    LaunchedEffect(a, touched, rated) {
-        if (touched && rated == null) return@LaunchedEffect
-        delay(if (rated != null) 6_000L else RATE_PROMPT_MS)
+    // 30 seconds unless someone's using it (focus inside, a finger on it): the
+    // clock holds and carries on from where it was. running out is "not now",
+    // the server asks once per title. once rated, a moment to see it took
+    val life = remember(a) { net.ssync.player.PromptLives.of("${a.itemType}:${a.itemId}") }
+    LaunchedEffect(a, rated) {
+        if (rated != null) {
+            delay(6_000L)
+        } else {
+            life.start()
+            while (!life.expired()) delay(250L)
+        }
         if (hasFocus) focusManager.moveFocus(FocusDirection.Down)
         RatePrompts.dismiss()
     }
@@ -190,8 +198,9 @@ private fun RatePromptCard(api: PlayerApiClient, a: RatePromptAnswer, onNavigate
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
             .onFocusChanged {
                 hasFocus = it.hasFocus
-                if (it.hasFocus) touched = true
+                if (it.hasFocus) life.hold("focus") else life.release("focus")
             }
+            .holdWhileTouched(life)
             .onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Back) { close(); true } else false
             }
@@ -217,7 +226,6 @@ private fun RatePromptCard(api: PlayerApiClient, a: RatePromptAnswer, onNavigate
             StarPicker(
                 value = rated,
                 onChange = { v ->
-                    touched = true
                     rated = v
                     if (v != null) RatingsHub.rate(api, target, v, waitMs = if (isTv) 900L else 250L)
                 },

@@ -519,7 +519,7 @@ fun MediaContextMenuSheet(
 
             // your stars (a song's are the music apps' stars too); the sheet follows the server's `can`
             // a title page has its own Rate button, so its ⋯ leaves this out; rows and cards keep it
-            if (!guest && !item.actionsOnly && RatingsHub.serverHasRatings && item.itemType in net.ssync.player.RATE_KINDS) {
+            if (!guest && !item.actionsOnly && RatingsHub.serverHasRatings && item.itemType in net.ssync.player.MENU_RATE_KINDS) {
                 ContextMenuRow(
                     icon = Icons.Default.StarBorder,
                     label = "Rate\u2026",

@@ -126,6 +126,7 @@ object RatingsHub {
         serverHasRatings = true
         RatePrompts.dismiss()
         RecentReviews.forget()
+        net.ssync.player.EndRating.forget()
         version++
     }
 }

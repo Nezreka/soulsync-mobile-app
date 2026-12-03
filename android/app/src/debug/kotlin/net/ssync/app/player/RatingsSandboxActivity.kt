@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,7 +45,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * debug only: the ratings and reviews parts against canned answers (no
  * server, nothing paired), for screenshots.
  * `adb shell am start -n net.ssync.app/.player.RatingsSandboxActivity
- * --es mode page|compose|prompt|mine|home|rate [--ez tv true]`
+ * --es mode page|compose|prompt|mine|home|rate|end [--ez tv true]`
+ * end: the player's "how was it?" (--es at credits|end, --ez hud, --ez focus, --ez rated)
  */
 class RatingsSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +54,7 @@ class RatingsSandboxActivity : ComponentActivity() {
         val mode = intent.getStringExtra("mode") ?: "page"
         SLOW_MS = intent.getLongExtra("slow", 0L)
         NO_RATINGS = intent.getBooleanExtra("old_server", false)
+        RATED = intent.getBooleanExtra("rated", false)
         val tv = intent.getBooleanExtra("tv", false)
         val http = OkHttpClient.Builder().addInterceptor(CannedRatings).build()
         val api = PlayerApiClient("http://sandbox.local", http)
@@ -66,6 +70,12 @@ class RatingsSandboxActivity : ComponentActivity() {
                             "mine" -> YourRatingsScreen(api, onNavigate = {}, onDeviceRevoked = {})
                             "home" -> Column(Modifier.padding(top = 60.dp)) { ReviewedOnServerRow(api, onNavigate = {}) }
                             "menu" -> Menu(api, intent.getBooleanExtra("preload", true))
+                            "end" -> EndOfPlayback(
+                                api,
+                                intent.getStringExtra("at") ?: "credits",
+                                intent.getBooleanExtra("hud", false),
+                                intent.getBooleanExtra("focus", false),
+                            )
                             "rate" -> RateSheet(api, RateTarget("track", "5"), "Glory Box", "Portishead · Dummy", null, onDismiss = {})
                             else -> Page(api, tv)
                         }
@@ -140,6 +150,77 @@ private fun Prompt(api: PlayerApiClient) {
     }
 }
 
+/**
+ * the player at the credits (or the end) of Heat: a still of the credits, the
+ * skip button where the player has it, and the real strip. hud: a stand-in for
+ * the controls' deck so the strip sits where it would over them. focus: Up
+ * pressed from the picture, as the remote would
+ */
+@Composable
+private fun EndOfPlayback(api: PlayerApiClient, at: String, hud: Boolean, focus: Boolean) {
+    val isTv = LocalIsTv.current
+    val f = androidx.compose.runtime.remember { RateAtEndFocus() }
+    val credits = net.ssync.player.VideoMarker(kind = "credits", start = 5400.0, end = 5900.0)
+    val ended = at == "end"
+    LaunchedEffect(focus) {
+        if (focus) {
+            kotlinx.coroutines.delay(2_500L)
+            f.up()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(
+            Modifier.fillMaxSize().padding(top = if (isTv) 90.dp else 40.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 22.dp else 14.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        ) {
+            for ((role, who) in listOf(
+                "Directed by" to "MICHAEL MANN", "Director of Photography" to "DANTE SPINOTTI",
+                "Edited by" to "DOV HOENIG", "Music by" to "ELLIOT GOLDENTHAL", "Production Designer" to "NEIL SPISAK",
+            )) {
+                Text("$role   $who", color = Color.White.copy(alpha = 0.85f), fontSize = if (isTv) 18.sp else 13.sp)
+            }
+        }
+        if (hud) {
+            Box(
+                Modifier.fillMaxWidth().height(if (isTv) 200.dp else 170.dp).align(androidx.compose.ui.Alignment.BottomCenter)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
+            ) {
+                Text("Heat", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 40.dp, top = 40.dp))
+                Box(Modifier.padding(start = 40.dp, end = 40.dp, top = 90.dp).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f)))
+            }
+        }
+        if (!ended) {
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
+                VideoSkipButton(
+                    skip = net.ssync.player.VideoSkip("credits", "Skip credits", 5900.0, 5400.0),
+                    mode = "ask",
+                    hudVisible = hud,
+                    onSkip = {},
+                    onWatchIt = {},
+                    onReleaseFocus = {},
+                    modifier = Modifier.padding(end = if (isTv) 56.dp else 20.dp, bottom = if (hud) (if (isTv) 230.dp else 190.dp) else (if (isTv) 72.dp else 40.dp)),
+                )
+            }
+        }
+        RateAtEndLayer(
+            api = api,
+            item = ActivePlayable("movie", "7", "Heat", "1995", streamUrl = ""),
+            markers = listOf(credits),
+            positionMs = if (ended) 5_900_000L else 5_404_000L,
+            durationMs = 5_900_000L,
+            isPlaying = !ended,
+            hudVisible = hud,
+            focus = f,
+            onReleaseFocus = {},
+            onWriteReview = {},
+        )
+    }
+}
+
+/** rated already: the strip says what you gave */
+internal var RATED = false
+
 /** the answers a server with four people on it would give */
 internal var SLOW_MS = 0L
 
@@ -175,7 +256,7 @@ private object CannedRatings : Interceptor {
               {"item_type":"track","item_id":"5","rating":4,"rated_at":${now - 4 * 86400},"title":"Glory Box","subtitle":"Portishead · Dummy","href":"/player/music/album/3?track=5"},
               {"item_type":"movie","item_id":"8","rating":2.5,"rated_at":${now - 9 * 86400},"title":"Tenet","subtitle":"2020","href":"/player/movies/8"}]}"""
         path.startsWith("/api/player/ratings/") && method == "GET" ->
-            """{"rating":null,"server":$DIST,"reviews":3,"can":$CAN}"""
+            """{"rating":${sent ?: if (RATED) "4" else "null"},"server":$DIST,"reviews":3,"can":$CAN}"""
         path.startsWith("/api/player/ratings/") ->
             """{"rating":${sent ?: "null"},"server":$DIST}"""
         path.startsWith("/api/player/reviews/recent") ->

@@ -173,6 +173,17 @@ class RatingsApiClientTest {
     }
 
     @Test
+    fun thePlayersEndAsksWithAtEnd() = runTest {
+        ok("""{"success":true,"ask":true,"item_type":"episode","item_id":"3","title":"Pilot"}""")
+        ok("""{"success":true,"ask":false}""")
+        assertTrue(api.prompt("episode", "3", RateMeta(title = "Pilot"), atEnd = true).ask)
+        assertEquals(true, sentJson()["at_end"]!!.jsonPrimitive.content.toBoolean())
+        // the rate-it card doesn't send it
+        api.prompt("episode", "4")
+        assertNull(sentJson()["at_end"])
+    }
+
+    @Test
     fun readsYourRatingsListAndRecentReviews() = runTest {
         ok("""{"success":true,"total":2,"counts":{"movie":1,"track":1},"ratings":[{"item_type":"movie","item_id":"7","rating":4,"rated_at":1700000000,"title":"Heat","subtitle":"1995","href":"/player/movies/7","review":{"id":9,"body":"great","spoiler":false,"shared":true}},{"item_type":"track","item_id":"5","rating":3,"rated_at":1690000000,"title":"Song","review":null}]}""")
         ok("""{"success":true,"reviews":[{"id":4,"profile":{"name":"Bo"},"item_type":"movie","item_id":"7","body":"","spoiler":true,"rating":4.5,"created_at":1700000000,"title":{"title":"Heat","subtitle":"1995","artwork":"/a.jpg","href":"/player/movies/7"}}]}""")
