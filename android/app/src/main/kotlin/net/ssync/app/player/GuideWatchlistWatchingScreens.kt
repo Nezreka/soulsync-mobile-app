@@ -299,10 +299,6 @@ fun SearchScreen(
     var musicChannels by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.MusicChannel>>(emptyList()) }
     var musicPlaylists by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.MusicPlaylist>>(emptyList()) }
     var videoPlaylists by remember(api.baseUrl) { mutableStateOf<List<net.ssync.player.VideoPlaylistSummary>>(emptyList()) }
-    var artists by remember { mutableStateOf<List<net.ssync.player.LibArtist>>(emptyList()) }
-    var albums by remember { mutableStateOf<List<net.ssync.player.LibAlbum>>(emptyList()) }
-    var songs by remember { mutableStateOf<List<net.ssync.player.LibSong>>(emptyList()) }
-    var searchingMusic by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var recent by remember { mutableStateOf(SearchHistory.read(context)) }
     // a search that got somewhere is kept for next time, like the web player's
@@ -339,45 +335,6 @@ fun SearchScreen(
         }
     }
 
-    // Live debounced music library search (Artists, Albums, Songs)
-    LaunchedEffect(query, api) {
-        val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            artists = emptyList()
-            albums = emptyList()
-            songs = emptyList()
-            searchingMusic = false
-            return@LaunchedEffect
-        }
-        searchingMusic = true
-        kotlinx.coroutines.delay(220L)
-        // one quick read (artists, albums, songs). the three library page
-        // readers took 8-22s; they're only asked when the server predates it
-        when (val quick = api.quickSearchMusic(trimmed)) {
-            is MusicApiResult.Success -> {
-                artists = quick.data.artists
-                albums = quick.data.albums
-                songs = quick.data.songs
-            }
-            else -> coroutineScope {
-                val arDef = async { api.fetchArtists(search = trimmed, limit = 12) }
-                val alDef = async { api.fetchAlbums(search = trimmed, limit = 12) }
-                val soDef = async { api.fetchSongs(search = trimmed, limit = 20) }
-                (arDef.await() as? MusicApiResult.Success)?.let { artists = it.data }
-                (alDef.await() as? MusicApiResult.Success)?.let { albums = it.data }
-                (soDef.await() as? MusicApiResult.Success)?.let { songs = it.data }
-            }
-        }
-        searchingMusic = false
-    }
-
-    val q = query.trim().lowercase()
-    val qTokens = remember(q) { q.split(Regex("\\s+")).filter { it.isNotBlank() } }
-    fun matchesTokens(vararg fields: String?): Boolean {
-        if (qTokens.isEmpty()) return false
-        val combined = fields.filterNotNull().joinToString(" ").lowercase()
-        return qTokens.all { tok -> combined.contains(tok) }
-    }
     val liveChannels = remember(catalog, studioCollections, savedChannels, guideLineup, musicChannels, api) {
         buildAllLiveGuideChannels(
             catalog = catalog,
@@ -388,33 +345,83 @@ fun SearchScreen(
             api = api,
         )
     }
-    // every row best match first (SearchRank): catalogue order put "The Animatrix" before "The Matrix"
-    val channelHits = if (q.isEmpty()) emptyList() else SearchRank.rank(liveChannels.filter {
-        matchesTokens(it.channelName, "ch ${it.channelNumber}", it.channelNumber.toString(), it.programTitle)
-    }, q) { it.channelName }.take(24)
-    val videoPlaylistHits = if (q.isEmpty()) emptyList() else SearchRank.rank(videoPlaylists.filter {
-        matchesTokens(it.name, it.description, "video playlist")
-    }, q) { it.name }.take(16)
-    val musicPlaylistHits = if (q.isEmpty()) emptyList() else SearchRank.rank(musicPlaylists.filter {
-        matchesTokens(it.name, "music playlist")
-    }, q) { it.name }.take(16)
+    // search runs off the main thread and only after typing settles: every
+    // letter used to filter and rank the whole catalogue on the main thread
+    // and fire a music request (the tv lagged a beat per key). results stay
+    // up while the next ones load; a stale answer never lands over a newer one
+    val sources = SearchSources(catalog, liveChannels, videoPlaylists, musicPlaylists, podcasts, books)
+    val latestSources = androidx.compose.runtime.rememberUpdatedState(sources)
+    var results by remember { mutableStateOf(SearchResults()) }
+    var searching by remember { mutableStateOf(false) }
+    val searchScope = rememberCoroutineScope()
+    val runner = remember(api) {
+        SearchRunner<SearchResults>(
+            scope = searchScope,
+            search = { typed, emit ->
+                val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    LocalSearch.run(typed, latestSources.value)
+                }
+                val wantsMusic = local.query.length >= 2
+                emit(local.copy(musicPending = wantsMusic))
+                if (wantsMusic) {
+                    // one quick read (artists, albums, songs). the three library page
+                    // readers took 8-22s; they're only asked when the server predates it
+                    val music = when (val quick = api.quickSearchMusic(local.query)) {
+                        is MusicApiResult.Success -> local.copy(
+                            artists = quick.data.artists,
+                            albums = quick.data.albums,
+                            songs = quick.data.songs,
+                        )
+                        else -> coroutineScope {
+                            val arDef = async { api.fetchArtists(search = local.query, limit = 12) }
+                            val alDef = async { api.fetchAlbums(search = local.query, limit = 12) }
+                            val soDef = async { api.fetchSongs(search = local.query, limit = 20) }
+                            local.copy(
+                                artists = (arDef.await() as? MusicApiResult.Success)?.data.orEmpty(),
+                                albums = (alDef.await() as? MusicApiResult.Success)?.data.orEmpty(),
+                                songs = (soDef.await() as? MusicApiResult.Success)?.data.orEmpty(),
+                            )
+                        }
+                    }
+                    emit(music)
+                }
+            },
+            onResult = { results = it },
+            onBusy = { searching = it },
+        )
+    }
+    // the first query (back from a result) searches at once; typing waits for a pause
+    var firstQuery by remember { mutableStateOf(true) }
+    LaunchedEffect(query) {
+        when {
+            query.isBlank() -> {
+                runner.clear()
+                results = SearchResults()
+            }
+            firstQuery -> runner.submit(query)
+            else -> runner.type(query)
+        }
+        firstQuery = false
+    }
+    // the library arrived (or changed): search again for what's on screen
+    LaunchedEffect(sources) {
+        if (results.query.isNotEmpty() && query.isNotBlank()) runner.submit(query)
+    }
+
+    val q = results.query
+    val channelHits = results.channelHits
+    val videoPlaylistHits = results.videoPlaylistHits
+    val musicPlaylistHits = results.musicPlaylistHits
     val playlistCount = videoPlaylistHits.size + musicPlaylistHits.size
-    // a film in two libraries (Movies and 4K Movies) is one result
-    val movieHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.movies.filter {
-        matchesTokens(it.title, it.studio, it.year?.toString(), it.genres.joinToString(" "))
-    }, q) { it.title }.distinctBy { it.tmdbId ?: -it.id }.take(24)
-    val showHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.shows.filter {
-        matchesTokens(it.title, it.network, it.year?.toString(), it.genres.joinToString(" "))
-    }, q) { it.title }.distinctBy { it.tmdbId ?: -it.id }.take(24)
-    val ytHits = if (q.isEmpty()) emptyList() else SearchRank.rank(catalog.youtube.filter {
-        matchesTokens(it.title, it.channelTitle)
-    }, q) { it.title }.take(20)
-    val podcastHits = if (q.isEmpty()) emptyList() else SearchRank.rank(podcasts.filter {
-        matchesTokens(it.title, it.author)
-    }, q) { it.title }.take(12)
-    val bookHits = if (q.isEmpty()) emptyList() else SearchRank.rank(books.filter {
-        matchesTokens(it.title, it.author)
-    }, q) { it.title }.take(12)
+    val movieHits = results.movieHits
+    val showHits = results.showHits
+    val ytHits = results.ytHits
+    val podcastHits = results.podcastHits
+    val bookHits = results.bookHits
+    val artists = results.artists
+    val albums = results.albums
+    val songs = results.songs
+    val searchingMusic = results.musicPending
 
     val musicCount = artists.size + albums.size + songs.size
     val totalCount = channelHits.size + playlistCount + movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size
@@ -556,14 +563,29 @@ fun SearchScreen(
                 query = it
                 filter = "all"
             },
-            onSubmit = { recent = SearchHistory.remember(context, query) },
+            onSubmit = {
+                recent = SearchHistory.remember(context, query)
+                if (query.isNotBlank()) runner.submit(query)
+            },
             autoFocus = !isTv,
             modifier = Modifier.fillMaxWidth(),
             downTo = if (q.isNotEmpty() && tabs.size > 1) chipsFocus else null,
         )
 
+        // searching: a thin line under the field, in space that's always there (no jump)
+        Box(modifier = Modifier.fillMaxWidth().height(3.dp).padding(horizontal = 24.dp)) {
+            // still, not animated: an animated bar redrew the whole screen every frame while a search ran
+            if (searching || results.musicPending) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(SoulSyncColors.AccentLight.copy(alpha = 0.7f)),
+                )
+            }
+        }
         if (q.isNotEmpty() && tabs.size > 1) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tabs, key = { it.first }) { (key, label) ->
                     val on = filter == key

@@ -378,7 +378,8 @@ class PlayerApiClient(
             .addQueryParameter("albums", albums.toString())
             .addQueryParameter("songs", songs.toString())
             .build()
-        return getJson(url.toString()) { body -> json.decodeFromString<MusicQuickSearch>(body) }
+        // search as you type: a newer search cancels this one, and the socket goes with it
+        return getJsonCancellable(url.toString()) { body -> json.decodeFromString<MusicQuickSearch>(body) }
     }
 
     suspend fun fetchPlaylists(): MusicApiResult<List<MusicPlaylist>> =
@@ -2381,6 +2382,38 @@ class PlayerApiClient(
         withContext(Dispatchers.IO) {
             execute(Request.Builder().url(url).get().build(), parser)
         }
+
+    /** [getJson] whose http call is cancelled with the coroutine (a blocking execute ran on to the end) */
+    private suspend fun <T> getJsonCancellable(url: String, parser: (String) -> T): MusicApiResult<T> =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val call = pinnedAuthenticatedClient.newCall(Request.Builder().url(url).get().build())
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.success(MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")))
+                }
+
+                // parsed here, on okhttp's thread: nothing heavy reaches the main thread
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use { readResponse(it, parser) }
+                    } catch (e: Exception) {
+                        MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")
+                    }
+                    if (cont.isActive) cont.resumeWith(Result.success(result))
+                }
+            })
+        }
+
+    private fun <T> readResponse(response: okhttp3.Response, parser: (String) -> T): MusicApiResult<T> {
+        val body = response.body?.string().orEmpty()
+        return when {
+            response.isSuccessful -> MusicApiResult.Success(parser(body))
+            response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
+            response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
+            else -> MusicApiResult.Error("Server returned HTTP ${response.code}")
+        }
+    }
 
     private fun <T> execute(request: Request, parser: (String) -> T): MusicApiResult<T> {
         return try {

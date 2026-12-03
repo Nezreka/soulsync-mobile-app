@@ -96,4 +96,5 @@ dependencies {
     implementation("androidx.mediarouter:mediarouter:1.7.0")
 
     testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
