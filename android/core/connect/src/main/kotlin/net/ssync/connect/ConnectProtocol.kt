@@ -87,6 +87,32 @@ data class CandidateAddress(
             return CandidateScope.CUSTOM
         }
 
+        /**
+         * the server on tailscale: a connect name (or raw ip) in 100.64.0.0/10 or
+         * fd7a:115c:a1e0::/48, or a MagicDNS name. tried after home, before a
+         * tunnel; pinned like every other connect name.
+         */
+        fun isTailnetUrl(url: String): Boolean {
+            val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return false
+            if (host.endsWith(".ts.net")) return true
+            val ip = runCatching { IpLabelCodec.decodeLabel(host.substringBefore('.')) }.getOrNull()
+                ?: runCatching {
+                    val bare = host.removePrefix("[").removeSuffix("]")
+                    if (bare.all { it.isDigit() || it == '.' } || bare.contains(':')) InetAddress.getByName(bare) else null
+                }.getOrNull()
+                ?: return false
+            val b = ip.address
+            if (ip is Inet4Address) {
+                val b0 = b[0].toInt() and 0xFF
+                val b1 = b[1].toInt() and 0xFF
+                return b0 == 100 && b1 in 64..127
+            }
+            // fd7a:115c:a1e0::/48
+            return b.size == 16 && (b[0].toInt() and 0xFF) == 0xfd && (b[1].toInt() and 0xFF) == 0x7a &&
+                (b[2].toInt() and 0xFF) == 0x11 && (b[3].toInt() and 0xFF) == 0x5c &&
+                (b[4].toInt() and 0xFF) == 0xa1 && (b[5].toInt() and 0xFF) == 0xe0
+        }
+
         private fun isPrivateOrLinkLocal(addr: InetAddress): Boolean {
             if (addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isLoopbackAddress) return true
             if (addr is Inet4Address) {

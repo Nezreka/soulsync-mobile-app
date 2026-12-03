@@ -140,8 +140,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.R
-import net.ssync.connect.CandidateAddress
-import net.ssync.connect.CandidateScope
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.pairing.theme.SoulSyncColors
@@ -245,18 +243,12 @@ fun PlayerShell(
         }
     }
 
-    // Refresh live LAN + WAN candidate addresses from /api/devices/me (picks up UPnP port changes without re-pairing)
+    // Refresh live LAN + WAN candidate addresses from /api/devices/me (picks up UPnP port changes,
+    // tailscale and a proved tunnel address without re-pairing)
     LaunchedEffect(api, currentRecord.lookupId) {
-        val urls = (api.fetchDeviceAddresses() as? MusicApiResult.Success)?.data.orEmpty()
-        if (urls.isNotEmpty()) {
-            val fresh = urls.map { url ->
-                val host = url.removePrefix("https://").substringBefore("/").substringBefore(":")
-                val firstLabel = host.substringBefore(".")
-                val isLan = firstLabel.startsWith("10-") ||
-                    firstLabel.startsWith("192-168-") ||
-                    (firstLabel.startsWith("172-") && (firstLabel.split("-").getOrNull(1)?.toIntOrNull() in 16..31))
-                CandidateAddress(url = url, scope = if (isLan) CandidateScope.LAN else CandidateScope.WAN)
-            }
+        reproveSavedPublic(currentRecord)
+        val fresh = refreshCandidates(api, currentRecord)
+        if (fresh != null) {
             if (fresh != currentRecord.candidateAddresses) {
                 val updated = currentRecord.copy(candidateAddresses = fresh)
                 currentRecord = updated
@@ -267,6 +259,7 @@ fun PlayerShell(
 
     // Seamless Wi-Fi <-> 5G LAN/WAN failover: race cached candidate addresses on start & network change
     LaunchedEffect(currentRecord.lookupId, pinnedClient, networkEpoch) {
+        reproveSavedPublic(currentRecord)
         if (currentRecord.candidateAddresses.size > 1) {
             val best = CandidateAddressRacer(pinnedClient).selectBestBaseUrl(currentRecord.candidateAddresses)
             if (best != null && best != activeBaseUrl) {

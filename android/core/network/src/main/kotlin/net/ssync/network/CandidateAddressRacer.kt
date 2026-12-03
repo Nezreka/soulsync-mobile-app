@@ -43,9 +43,12 @@ class CandidateAddressRacer(
             if (lanWinner != null) return@withContext lanWinner
         }
 
-        // Phase 2: Fall back to WAN / Custom candidates
+        // Phase 2: Fall back to WAN / Custom candidates. raced together, and when
+        // several answer the order below wins: the direct public one, then
+        // tailscale, then a tunnel (its own address, last: it carries everything
+        // through someone else's network)
         if (nonLanCandidates.isNotEmpty()) {
-            return@withContext raceGroup(nonLanCandidates)
+            return@withContext raceGroup(awayOrder(nonLanCandidates))
         }
 
         null
@@ -75,3 +78,13 @@ class CandidateAddressRacer(
         }
     }
 }
+
+/** away from home: direct public first, then tailscale, then the rest (a tunnel) */
+fun awayOrder(candidates: List<CandidateAddress>): List<CandidateAddress> =
+    candidates.sortedBy {
+        when {
+            CandidateAddress.isTailnetUrl(it.url) -> 1
+            it.scope == CandidateScope.WAN -> 0
+            else -> 2
+        }
+    }

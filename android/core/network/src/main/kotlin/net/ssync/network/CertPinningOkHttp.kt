@@ -6,6 +6,7 @@ import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okhttp3.internal.tls.OkHostnameVerifier
 import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -28,13 +29,15 @@ object CertPinningOkHttp {
         onUnauthorized: (() -> Unit)? = null,
         connectTimeoutSeconds: Long = 10,
         readTimeoutSeconds: Long = 30,
+        // a tunnel's ordinary certificate, for hosts in TrustedPublicHosts only
+        publicTrust: () -> X509TrustManager = { PlatformTrust.manager },
     ): OkHttpClient {
         val normalizedPin = expectedCertFingerprintSha256.lowercase().replace(":", "")
         require(normalizedPin.length == 64 && normalizedPin.all { it in '0'..'9' || it in 'a'..'f' }) {
             "Expected 64-char lowercase hex SHA-256 leaf cert fingerprint"
         }
 
-        val trustManager = LeafCertPinTrustManager(normalizedPin)
+        val trustManager = LeafCertPinTrustManager(normalizedPin, publicTrust)
         val sslContext = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf(trustManager), SecureRandom())
         }
@@ -50,10 +53,10 @@ object CertPinningOkHttp {
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             // Leaf cert fingerprint pin is the cryptographic server identity binding,
             // allowing direct IP/LAN fallback without weakening MITM protection.
-            .hostnameVerifier { _, session ->
+            .hostnameVerifier { host, session ->
                 val peerLeaf = session.peerCertificates.firstOrNull() as? X509Certificate
                     ?: return@hostnameVerifier false
-                KeyPinStore.accepts(peerLeaf, normalizedPin)
+                KeyPinStore.accepts(peerLeaf, normalizedPin) || publicHostOk(host, session)
             }
             .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
@@ -69,8 +72,18 @@ object CertPinningOkHttp {
     }
 }
 
+/**
+ * not the pinned certificate: only a server's public address that proved itself
+ * with the server's key (TrustedPublicHosts), with a CA-valid certificate for
+ * that exact name. checked right after the handshake, before any request (or
+ * token) is sent.
+ */
+internal fun publicHostOk(host: String, session: javax.net.ssl.SSLSession): Boolean =
+    TrustedPublicHosts.contains(host) && OkHostnameVerifier.verify(host, session)
+
 private class LeafCertPinTrustManager(
     private val expectedSha256Hex: String,
+    private val publicTrust: () -> X509TrustManager,
 ) : X509TrustManager {
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         throw CertificateException("Client certificates are not supported")
@@ -80,8 +93,13 @@ private class LeafCertPinTrustManager(
         val leaf = chain?.firstOrNull()
             ?: throw CertificateException("Server presented an empty certificate chain")
         // the pinned certificate, or a renewal of it under the same key (KeyPinStore)
-        if (!KeyPinStore.accepts(leaf, expectedSha256Hex)) {
-            throw CertificateException("TLS leaf certificate SHA-256 fingerprint mismatch")
+        if (KeyPinStore.accepts(leaf, expectedSha256Hex)) return
+        // else it has to be a CA-valid chain, and the hostname check then
+        // refuses it unless the host is a proved public address (publicHostOk)
+        try {
+            publicTrust().checkServerTrusted(chain, authType)
+        } catch (e: CertificateException) {
+            throw CertificateException("TLS leaf certificate SHA-256 fingerprint mismatch", e)
         }
     }
 
