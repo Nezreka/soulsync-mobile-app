@@ -577,6 +577,7 @@ fun AudioNowPlayingSheet(
                         }
                     }
 
+                    AudioResumedChip(coordinator) { runCatching { playPauseFocus.requestFocus() } }
                     // Signature Plexamp Sonic Waveform Scrubber + Timestamps
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SonicWaveformScrubber(
@@ -639,6 +640,7 @@ fun AudioNowPlayingSheet(
                             ) {
                                 Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(26.dp))
                             }
+                            AudioStartOverButton(coordinator)
                             IconButton(
                                 onClick = {
                                     coordinator.stopPlayback()
@@ -989,6 +991,7 @@ fun AudioNowPlayingSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                AudioResumedChip(coordinator)
                 // Signature Plexamp Sonic Waveform Scrubber
                 SonicWaveformScrubber(
                     seedKey = item.itemId,
@@ -1046,6 +1049,7 @@ fun AudioNowPlayingSheet(
                         IconButton(onClick = { coordinator.skipNext() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape)) {
                             Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
+                        AudioStartOverButton(coordinator, size = 38.dp)
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))

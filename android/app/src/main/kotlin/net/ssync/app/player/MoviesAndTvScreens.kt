@@ -88,6 +88,8 @@ import net.ssync.player.DetailEpisode
 import net.ssync.player.MovieDetail
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.ResumeRules
+import net.ssync.player.StartIntent
 import net.ssync.player.PlayerNote
 import net.ssync.player.ShowDetail
 import net.ssync.player.TitleExtras
@@ -171,6 +173,23 @@ fun MovieDetailScreen(
         api = api,
     )
 
+    // partway through: Resume 42:10 and Start over, like the web
+    val movieResumeMs = rememberResumePoint(api, "movie", movie.id.toString())
+    val moviePlayable = {
+        ActivePlayable(
+            itemType = "movie",
+            itemId = movie.id.toString(),
+            title = movie.title,
+            subtitle = movie.year?.toString().orEmpty(),
+            artworkUrl = api.artwork.moviePoster(movie.id),
+            streamUrl = api.streamUrl("movie", movie.id.toString()),
+            isVideo = true,
+            durationMs = (movie.runtimeMinutes ?: 0) * 60_000L,
+        )
+    }
+    val moviePlayLabel = if (movieResumeMs > 0L) ResumeRules.resumeLabel(movieResumeMs) else "Play"
+    val movieStartOver: () -> Unit = { coordinator.playVideo(moviePlayable().startOverFrom(movieResumeMs)) }
+
     if (LocalIsTv.current) {
         TvCinemaMovieDetail(
             movie = movie,
@@ -179,20 +198,9 @@ fun MovieDetailScreen(
             inWatchlist = inWatchlist,
             api = api,
             coordinator = coordinator,
-            onPlay = {
-                coordinator.playVideo(
-                    ActivePlayable(
-                        itemType = "movie",
-                        itemId = movie.id.toString(),
-                        title = movie.title,
-                        subtitle = movie.year?.toString().orEmpty(),
-                        artworkUrl = api.artwork.moviePoster(movie.id),
-                        streamUrl = api.streamUrl("movie", movie.id.toString()),
-                        isVideo = true,
-                        durationMs = (movie.runtimeMinutes ?: 0) * 60_000L,
-                    ),
-                )
-            },
+            onPlay = { coordinator.playVideo(moviePlayable().resumeAt(movieResumeMs)) },
+            playLabel = moviePlayLabel,
+            onStartOver = movieStartOver,
             onPlayVersion = { v ->
                 coordinator.playVideo(
                     ActivePlayable(
@@ -287,19 +295,9 @@ fun MovieDetailScreen(
                 backdropUrl = api.artwork.movieBackdrop(movie.id),
                 inWatchlist = inWatchlist,
                 onTrailer = rememberTrailerAction(extras?.trailer?.key, movie.title),
-                onPlay = {
-                    coordinator.playVideo(
-                        ActivePlayable(
-                            itemType = "movie",
-                            itemId = movie.id.toString(),
-                            title = movie.title,
-                            subtitle = movie.year?.toString().orEmpty(),
-                            artworkUrl = api.artwork.moviePoster(movie.id),
-                            streamUrl = api.streamUrl("movie", movie.id.toString()),
-                            isVideo = true,
-                        ),
-                    )
-                },
+                onPlay = { coordinator.playVideo(moviePlayable().resumeAt(movieResumeMs)) },
+                playLabel = moviePlayLabel,
+                onStartOver = movieStartOver.takeIf { movieResumeMs > 0L },
                 onToggleWatchlist = {
                     scope.launch {
                         if (inWatchlist) {
@@ -1125,7 +1123,18 @@ fun ShowDetailScreen(
             ?: all.firstOrNull { (_, ep) -> ep.owned }
     }
 
-    fun playEpisode(seasonNum: Int, ep: net.ssync.player.DetailEpisode) {
+    fun nextUpOffsetMs(seasonNum: Int, ep: net.ssync.player.DetailEpisode): Long = show.nextUp
+        ?.takeIf { it.resume && (it.episodeId == ep.id || (it.seasonNumber == seasonNum && it.episodeNumber == ep.episodeNumber)) }
+        ?.viewOffsetMs ?: 0L
+
+    // a card resumes on its own (the chip, or the ask sheet); the hero's Resume
+    // and Start over say which
+    fun playEpisode(
+        seasonNum: Int,
+        ep: net.ssync.player.DetailEpisode,
+        intent: StartIntent = StartIntent.SAVED,
+        atMs: Long = nextUpOffsetMs(seasonNum, ep),
+    ) {
         if (!ep.owned) return
         coordinator.playVideo(
             ActivePlayable(
@@ -1139,11 +1148,19 @@ fun ShowDetailScreen(
                 durationMs = (ep.runtimeMinutes ?: 0) * 60_000L,
                 parentId = show.id.toString(),
                 // part-watched (here or on plex): pick up where it was left
-                resumePositionMs = show.nextUp
-                    ?.takeIf { it.resume && (it.episodeId == ep.id || (it.seasonNumber == seasonNum && it.episodeNumber == ep.episodeNumber)) }
-                    ?.viewOffsetMs ?: 0L,
+                resumePositionMs = atMs,
+                startIntent = intent,
             ),
         )
+    }
+    val upNextResumeMs = rememberResumePoint(
+        api, "episode", upNext?.second?.id?.toString(),
+        fallbackMs = upNext?.let { (se, ep) -> nextUpOffsetMs(se.seasonNumber, ep) } ?: 0L,
+    )
+    fun resumeUpNext(startOver: Boolean) {
+        val (se, ep) = upNext ?: return
+        if (startOver) playEpisode(se.seasonNumber, ep, StartIntent.START_OVER, upNextResumeMs)
+        else playEpisode(se.seasonNumber, ep, if (upNextResumeMs > 0L) StartIntent.RESUME else StartIntent.AUTO, upNextResumeMs)
     }
 
     val activeEpisodes = remember(activeSeason, ownedOnly) {
@@ -1186,6 +1203,7 @@ fun ShowDetailScreen(
             api = api,
             coordinator = coordinator,
             onPlayEpisode = { ep, sNum -> playEpisode(sNum, ep) },
+            onPlayEpisodeAt = { ep, sNum, intent, at -> playEpisode(sNum, ep, intent, at) },
             onToggleWatchlist = {
                 scope.launch {
                     if (inWatchlist) api.removeFromWatchlist("show", show.id.toString())
@@ -1248,9 +1266,9 @@ fun ShowDetailScreen(
                 eyebrow = upNextLabel,
                 inWatchlist = inWatchlist,
                 onTrailer = rememberTrailerAction(extras?.trailer?.key),
-                onPlay = {
-                    upNext?.let { (se, ep) -> playEpisode(se.seasonNumber, ep) }
-                },
+                onPlay = { resumeUpNext(startOver = false) },
+                playLabel = if (upNextResumeMs > 0L) ResumeRules.resumeLabel(upNextResumeMs) else "Play",
+                onStartOver = if (upNextResumeMs > 0L) ({ resumeUpNext(startOver = true) }) else null,
                 onToggleWatchlist = {
                     scope.launch {
                         if (inWatchlist) {
@@ -2535,7 +2553,12 @@ fun EpisodeDetailScreen(
     val code = "S${season.seasonNumber.toString().padStart(2, '0')} · E${ep.episodeNumber.toString().padStart(2, '0')}"
     val seasonLabel = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}"
 
-    fun playEpisode(targetSeasonNum: Int, target: net.ssync.player.DetailEpisode) {
+    fun playEpisode(
+        targetSeasonNum: Int,
+        target: net.ssync.player.DetailEpisode,
+        intent: StartIntent = StartIntent.AUTO,
+        atMs: Long = 0L,
+    ) {
         if (!target.owned) return
         coordinator.playVideo(
             ActivePlayable(
@@ -2548,9 +2571,12 @@ fun EpisodeDetailScreen(
                 isVideo = true,
                 durationMs = (target.runtimeMinutes ?: 0) * 60_000L,
                 parentId = show.id.toString(),
+                resumePositionMs = atMs,
+                startIntent = intent,
             ),
         )
     }
+    val epResumeMs = rememberResumePoint(api, "episode", ep.id.takeIf { ep.owned }?.toString())
 
     // a tv never lands here: PlayerShell opens the season view for an episode link
 
@@ -2595,7 +2621,12 @@ fun EpisodeDetailScreen(
                     ).joinToString("  •  "),
                     backdropUrl = api.artwork.episodeStill(ep.id),
                     eyebrow = "$seasonLabel • $code",
-                    onPlay = { playEpisode(season.seasonNumber, ep) },
+                    onPlay = {
+                        if (epResumeMs > 0L) playEpisode(season.seasonNumber, ep, StartIntent.RESUME, epResumeMs)
+                        else playEpisode(season.seasonNumber, ep)
+                    },
+                    playLabel = if (epResumeMs > 0L) ResumeRules.resumeLabel(epResumeMs) else "Play",
+                    onStartOver = if (epResumeMs > 0L) ({ playEpisode(season.seasonNumber, ep, StartIntent.START_OVER, epResumeMs) }) else null,
                 )
             }
         }

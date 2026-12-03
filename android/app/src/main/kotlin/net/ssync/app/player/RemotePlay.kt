@@ -159,7 +159,7 @@ private fun handle(api: PlayerApiClient, coordinator: PlaybackCoordinator, cmd: 
             val ms = a.long("ms") ?: return
             if (video) RemoteVideoBus.commands.tryEmit("seek_by" to ms) else coordinator.seekTo(coordinator.positionMs + ms)
         }
-        "next" -> if (video) coordinator.playNextVideo() else coordinator.skipNext()
+        "next" -> if (video) coordinator.playNextVideo(autoplay = false) else coordinator.skipNext()
         "prev" -> if (video) RemoteVideoBus.commands.tryEmit("seek" to 0L) else coordinator.skipPrevious()
         "stop" -> if (video) RemoteVideoBus.commands.tryEmit("stop" to 0L) else coordinator.stopPlayback()
     }

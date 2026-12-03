@@ -199,7 +199,7 @@ internal fun TvYoutubeChannelDetail(
             ?: api.artwork.resolve(channel?.avatar)
     }
 
-    fun play(v: YtVideo) {
+    fun playAt(v: YtVideo, intent: net.ssync.player.StartIntent, atMs: Long) {
         coordinator.playVideo(
             ActivePlayable(
                 itemType = "youtube",
@@ -212,9 +212,13 @@ internal fun TvYoutubeChannelDetail(
                 durationMs = (v.durationSeconds ?: 0) * 1000L,
                 // the channel, so continue watching opens it on this video
                 parentId = channelId,
+                resumePositionMs = atMs,
+                startIntent = intent,
             ),
         )
     }
+
+    fun play(v: YtVideo) = playAt(v, net.ssync.player.StartIntent.AUTO, 0L)
 
     val scope = rememberCoroutineScope()
     // the season view's first button: play, or the request for a missing video
@@ -433,14 +437,19 @@ internal fun TvYoutubeChannelDetail(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 // only a video with a file plays, like a show's owned episodes
                                 val next = nextYtVideo(videos, ::watched)
+                                val nextResumeMs = rememberResumePoint(api, "youtube", next?.id)
                                 if (next != null) {
+                                    val short = next.title.take(28) + if (next.title.length > 28) "…" else ""
                                     TvHeroButton(
-                                        label = "Play " + next.title.take(28) + if (next.title.length > 28) "…" else "",
+                                        label = if (nextResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(nextResumeMs) + " · " + short else "Play $short",
                                         icon = Icons.Default.PlayArrow,
                                         primary = true,
                                         modifier = Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
-                                        onClick = { play(next) },
+                                        onClick = {
+                                            if (nextResumeMs > 0L) playAt(next, net.ssync.player.StartIntent.RESUME, nextResumeMs) else play(next)
+                                        },
                                     )
+                                    TvStartOverButton(visible = nextResumeMs > 0L) { playAt(next, net.ssync.player.StartIntent.START_OVER, nextResumeMs) }
                                 }
                                 TvHeroButton(
                                     label = if (allWatched) "Watched" else "Mark watched",
@@ -523,6 +532,7 @@ internal fun TvYoutubeChannelDetail(
                                     api = api,
                                     actionFocus = videoActionFocus,
                                     onPlay = ::play,
+                                    onPlayAt = ::playAt,
                                     onToggleWatched = onToggleVideoWatched,
                                     onRequested = onVideoRequested,
                                     yearWatched = tabSeason.episodes.isNotEmpty() && tabSeason.episodes.all { watchedEp(it) },
@@ -571,11 +581,13 @@ private fun TvYoutubeVideoButtons(
     api: PlayerApiClient,
     actionFocus: FocusRequester,
     onPlay: (YtVideo) -> Unit,
+    onPlayAt: (YtVideo, net.ssync.player.StartIntent, Long) -> Unit,
     onToggleWatched: (YtVideo) -> Unit,
     onRequested: (YtVideo, VideoRequestResult) -> Unit,
     yearWatched: Boolean,
     onMarkYear: () -> Unit,
 ) {
+    val videoResumeMs = rememberResumePoint(api, "youtube", video.id.takeIf { video.downloaded })
     Row(
         modifier = Modifier.padding(start = TvDetailGutter, end = 36.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -583,12 +595,15 @@ private fun TvYoutubeVideoButtons(
     ) {
         if (video.downloaded) {
             TvHeroButton(
-                label = "Play",
+                label = if (videoResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(videoResumeMs) else "Play",
                 icon = Icons.Default.PlayArrow,
                 primary = true,
                 modifier = Modifier.focusRequester(actionFocus),
-                onClick = { onPlay(video) },
+                onClick = {
+                    if (videoResumeMs > 0L) onPlayAt(video, net.ssync.player.StartIntent.RESUME, videoResumeMs) else onPlay(video)
+                },
             )
+            TvStartOverButton(visible = videoResumeMs > 0L) { onPlayAt(video, net.ssync.player.StartIntent.START_OVER, videoResumeMs) }
         } else {
             TvYoutubeRequestButton(
                 video = video,

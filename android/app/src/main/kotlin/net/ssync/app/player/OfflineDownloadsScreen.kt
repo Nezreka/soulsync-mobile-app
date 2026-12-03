@@ -144,6 +144,7 @@ internal fun playDownloaded(coordinator: PlaybackCoordinator, api: PlayerApiClie
         isVideo = t.isVideo,
         // a finished one starts over; otherwise it picks up where it stopped
         resumePositionMs = if (t.watched || t.positionS < 10) 0L else (t.positionS * 1000).toLong(),
+        startIntent = net.ssync.player.StartIntent.SAVED,
         durationMs = (t.durationS * 1000).toLong(),
         parentId = t.parentId,
     )

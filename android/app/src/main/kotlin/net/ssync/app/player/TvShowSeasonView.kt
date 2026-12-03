@@ -650,6 +650,8 @@ internal fun TvSeasonButtons(
     posterUrl: String?,
     actionFocus: FocusRequester,
     onPlay: (DetailEpisode) -> Unit,
+    /** Resume or Start over, from the episode's saved point */
+    onPlayAt: ((DetailEpisode, net.ssync.player.StartIntent, Long) -> Unit)? = null,
     onToggleWatched: (DetailEpisode) -> Unit,
     onToggleSeasonWatched: () -> Unit,
     onStartWatchParty: () -> Unit,
@@ -670,6 +672,10 @@ internal fun TvSeasonButtons(
     var seasonIssue by remember(show.id, season.seasonNumber) { mutableStateOf(false) }
     if (seasonIssue) TvSeasonReport(api, show, season) { seasonIssue = false }
     val reportSeason: () -> Unit = { seasonIssue = true }
+    val epResumeMs = rememberResumePoint(
+        api, "episode", ep?.takeIf { it.owned }?.id?.toString(),
+        fallbackMs = if (resume) show.nextUp?.viewOffsetMs ?: 0L else 0L,
+    )
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = TvDetailGutter, end = 36.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -678,12 +684,18 @@ internal fun TvSeasonButtons(
         if (ep == null) return@Row
         if (ep.owned) {
             TvHeroButton(
-                label = if (resume) "Resume" else "Play",
+                label = if (epResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(epResumeMs) else "Play",
                 icon = Icons.Default.PlayArrow,
                 primary = true,
                 modifier = Modifier.focusRequester(actionFocus),
-                onClick = { onPlay(ep) },
+                onClick = {
+                    val at = onPlayAt
+                    if (at != null && epResumeMs > 0L) at(ep, net.ssync.player.StartIntent.RESUME, epResumeMs) else onPlay(ep)
+                },
             )
+            if (onPlayAt != null) {
+                TvStartOverButton(visible = epResumeMs > 0L) { onPlayAt(ep, net.ssync.player.StartIntent.START_OVER, epResumeMs) }
+            }
         } else {
             TvEpisodeRequestButton(show, season.seasonNumber, ep, api, Modifier.focusRequester(actionFocus))
         }

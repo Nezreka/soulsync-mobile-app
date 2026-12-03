@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -925,61 +926,30 @@ fun AudiobookDetailScreen(
         Spacer(modifier = Modifier.height(12.dp))
         HeroRating(api, bookRate)
         Spacer(modifier = Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-        Button(
-            onClick = {
-                coordinator.playAudio(
-                    ActivePlayable(
-                        itemType = "audiobook",
-                        itemId = book.asin,
-                        title = book.title,
-                        subtitle = book.author.orEmpty(),
-                        artworkUrl = api.artwork.resolve(book.coverUrl),
-                        streamUrl = api.streamUrl("audiobook", book.asin),
-                    ),
-                )
-            },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = SoulSyncColors.Accent,
-                contentColor = SoulSyncColors.OnAccent,
-            ),
-            modifier = Modifier.weight(1f).height(50.dp).dpadFocusable(),
-        ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Listen")
-        }
-        OutlinedButton(
-            onClick = {
+        // partway through: Resume 1:02:03 and Start over, like the web
+        val bookResumeMs = rememberResumePoint(api, "audiobook", book.asin)
+        val bookPlayable = ActivePlayable(
+            itemType = "audiobook",
+            itemId = book.asin,
+            title = book.title,
+            subtitle = book.author.orEmpty(),
+            artworkUrl = api.artwork.resolve(book.coverUrl),
+            streamUrl = api.streamUrl("audiobook", book.asin),
+        )
+        AudiobookActions(
+            resumeMs = bookResumeMs,
+            watched = bookWatched,
+            onPlay = { coordinator.playAudio(bookPlayable.resumeAt(bookResumeMs)) },
+            onStartOver = { coordinator.playAudio(bookPlayable.startOverFrom(bookResumeMs)) },
+            onToggleWatched = {
                 val next = !bookWatched
                 bookWatched = next
                 scope.launch {
                     api.markWatched("audiobook", book.asin, watched = next)
                 }
             },
-            border = BorderStroke(1.dp, if (bookWatched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = if (bookWatched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
-                contentColor = Color.White,
-            ),
-            modifier = Modifier.height(50.dp).dpadFocusable(),
-        ) {
-            Icon(
-                imageVector = if (bookWatched) Icons.Default.CheckCircle else Icons.Default.Visibility,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(if (bookWatched) "Watched" else "Mark Watched", fontSize = 13.sp)
-        }
-        PhoneRateButton(api, bookRate, book.title, book.author, book.coverUrl, height = 50.dp)
-        // download, info and report live behind one ⋯
-        MoreActionsButton(
-            item = MediaContextItem(
+            // download, info and report live behind one ⋯
+            menuItem = MediaContextItem(
                 itemType = "audiobook",
                 itemId = book.asin,
                 title = book.title,
@@ -988,11 +958,9 @@ fun AudiobookDetailScreen(
                 actionsOnly = true,
                 groupTitle = book.title,
             ),
-            size = 50.dp,
-            iconSize = 22.dp,
-            outlined = true,
+            // the book's stars beside Watched (ratings-reviews)
+            rate = { PhoneRateButton(api, bookRate, book.title, book.author, book.coverUrl, height = 50.dp) },
         )
-        }
         Spacer(modifier = Modifier.height(18.dp))
         ServerReviewsSection(api, bookRate, book.title)
     }
@@ -1122,6 +1090,92 @@ private fun TvPodcastHeader(
                         }
                     }
                     MoreActionsButton(item = menuItem, outlined = true)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * which buttons share a line on the audiobook page. partway through, Resume
+ * and Start over get a line to themselves: four buttons in one row clipped
+ * "Resume 1:02:03" on a 360 dp phone
+ */
+internal fun audiobookActionRows(resuming: Boolean): List<List<String>> =
+    if (resuming) listOf(listOf("resume", "start_over"), listOf("watched", "more"))
+    else listOf(listOf("play", "watched", "more"))
+
+@Composable
+private fun AudiobookActions(
+    resumeMs: Long,
+    watched: Boolean,
+    onPlay: () -> Unit,
+    onStartOver: () -> Unit,
+    onToggleWatched: () -> Unit,
+    menuItem: MediaContextItem,
+    /** the Rate button (only shows on a server with ratings), drawn before the ⋯ */
+    rate: (@Composable () -> Unit)? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        audiobookActionRows(resuming = resumeMs > 0L).forEach { line ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                line.forEach { b ->
+                    when (b) {
+                        "play", "resume" -> Button(
+                            onClick = onPlay,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SoulSyncColors.Accent,
+                                contentColor = SoulSyncColors.OnAccent,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.weight(1f).height(50.dp).dpadFocusable(),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (b == "resume") net.ssync.player.ResumeRules.resumeLabel(resumeMs) else "Listen",
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                        "start_over" -> OutlinedButton(
+                            onClick = onStartOver,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.weight(1f).height(50.dp).dpadFocusable(),
+                        ) {
+                            Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Start over", fontSize = 13.sp, maxLines = 1)
+                        }
+                        "watched" -> OutlinedButton(
+                            onClick = onToggleWatched,
+                            border = BorderStroke(1.dp, if (watched) SoulSyncColors.Accent else Color.White.copy(alpha = 0.25f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (watched) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier.height(50.dp).dpadFocusable(),
+                        ) {
+                            Icon(
+                                imageVector = if (watched) Icons.Default.CheckCircle else Icons.Default.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (watched) "Watched" else "Mark Watched", fontSize = 13.sp, maxLines = 1)
+                        }
+                        else -> {
+                            rate?.invoke()
+                            MoreActionsButton(item = menuItem, size = 50.dp, iconSize = 22.dp, outlined = true)
+                        }
+                    }
                 }
             }
         }

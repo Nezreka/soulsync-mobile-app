@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Layers
@@ -109,6 +110,8 @@ import net.ssync.player.ExtraTitle
 import net.ssync.player.MovieDetail
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.ResumeRules
+import net.ssync.player.StartIntent
 import net.ssync.player.ShowDetail
 import net.ssync.player.TitleExtras
 import net.ssync.player.VideoRequestResult
@@ -133,6 +136,10 @@ internal fun TvCinemaMovieDetail(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
     onPlay: () -> Unit,
+    /** "Resume 42:10" when partway through */
+    playLabel: String = "Play",
+    /** set when partway through: Start over beside Resume */
+    onStartOver: (() -> Unit)? = null,
     onToggleWatchlist: () -> Unit,
     onStartWatchParty: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
@@ -413,12 +420,13 @@ internal fun TvCinemaMovieDetail(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TvHeroButton(
-                            label = "Play",
+                            label = playLabel,
                             icon = Icons.Default.PlayArrow,
                             primary = true,
                             modifier = Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
                             onClick = onPlay,
                         )
+                        onStartOver?.let { TvStartOverButton(visible = playLabel != "Play", onClick = it) }
                         trailerAction?.let { play ->
                             TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
                         }
@@ -665,6 +673,8 @@ internal fun TvCinemaShowDetail(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
     onPlayEpisode: (DetailEpisode, Int) -> Unit,
+    /** Resume or Start over on an episode, from its saved point */
+    onPlayEpisodeAt: (DetailEpisode, Int, StartIntent, Long) -> Unit = { ep, s, _, _ -> onPlayEpisode(ep, s) },
     onToggleWatchlist: () -> Unit,
     onStartWatchParty: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
@@ -1022,13 +1032,20 @@ internal fun TvCinemaShowDetail(
                             val (sNum, ep) = firstPlayable
                             val resume = show.nextUp?.resume == true && show.nextUp?.episodeNumber == ep.episodeNumber &&
                                 show.nextUp?.seasonNumber == sNum
+                            val heroResumeMs = rememberResumePoint(
+                                api, "episode", ep.id.toString(),
+                                fallbackMs = if (resume) show.nextUp?.viewOffsetMs ?: 0L else 0L,
+                            )
                             TvHeroButton(
-                                label = (if (resume) "Resume" else "Play") + " S$sNum E${ep.episodeNumber}",
+                                label = (if (heroResumeMs > 0L) ResumeRules.resumeLabel(heroResumeMs) + " ·" else "Play") + " S$sNum E${ep.episodeNumber}",
                                 icon = Icons.Default.PlayArrow,
                                 primary = true,
                                 modifier = Modifier.focusRequester(playFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
-                                onClick = { onPlayEpisode(ep, sNum) },
+                                onClick = {
+                                    onPlayEpisodeAt(ep, sNum, if (heroResumeMs > 0L) StartIntent.RESUME else StartIntent.AUTO, heroResumeMs)
+                                },
                             )
+                            TvStartOverButton(visible = heroResumeMs > 0L) { onPlayEpisodeAt(ep, sNum, StartIntent.START_OVER, heroResumeMs) }
                         }
                         trailerAction?.let { play ->
                             TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
@@ -1176,6 +1193,7 @@ internal fun TvCinemaShowDetail(
                             posterUrl = posterUrl,
                             actionFocus = seasonActionFocus,
                             onPlay = { ep -> onPlayEpisode(ep, tabSeason.seasonNumber) },
+                            onPlayAt = { ep, intent, at -> onPlayEpisodeAt(ep, tabSeason.seasonNumber, intent, at) },
                             onToggleWatched = { ep ->
                                 val next = !isEpWatched(ep)
                                 epWatchedOverrides[ep.id] = next

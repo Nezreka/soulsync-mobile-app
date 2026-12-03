@@ -869,6 +869,7 @@ fun HomeScreen(
                                 streamUrl = api.streamUrl(item.itemType, item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                startIntent = net.ssync.player.StartIntent.SAVED,
                                 durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
                             ),
                         )
@@ -904,6 +905,7 @@ fun HomeScreen(
                                 streamUrl = api.streamUrl("youtube", item.itemId),
                                 isVideo = true,
                                 resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                                startIntent = net.ssync.player.StartIntent.SAVED,
                                 durationMs = ((item.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
                                 parentId = chId,
                             ),
@@ -919,6 +921,7 @@ fun HomeScreen(
                             streamUrl = api.streamUrl(item.itemType, item.itemId),
                             isVideo = true,
                             resumePositionMs = (item.positionSeconds * 1000.0).toLong(),
+                            startIntent = net.ssync.player.StartIntent.SAVED,
                         ),
                     )
                 }

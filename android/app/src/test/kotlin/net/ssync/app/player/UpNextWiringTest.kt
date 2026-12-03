@@ -46,7 +46,7 @@ class UpNextWiringTest {
         assertTrue(Regex("""\n\s+if \(VideoUpNext\.asksStillWatching\(autoRun, stillWatchingAfter\)\) \{\n\s+stillWatching = true\n\s+return\n""").containsMatchIn(ended))
         assertTrue(Regex("""\n\s+autoRun\+\+\n\s+playNextVideo\(auto = true\)$""").containsMatchIn(ended))
         // a person's pick starts the count over
-        val next = coord.substringAfter("fun playNextVideo(auto: Boolean = false): Boolean {").substringBefore("\n    }\n")
+        val next = coord.substringAfter("fun playNextVideo(auto: Boolean = false, autoplay: Boolean = true): Boolean {").substringBefore("\n    }\n")
         assertTrue(Regex("""\n\s+if \(!auto\) autoRun = 0\n""").containsMatchIn(next))
         assertTrue(Regex("""\n\s+fun noteActivity\(\) \{\n\s+autoRun = 0\n""").containsMatchIn(coord))
     }
@@ -64,6 +64,7 @@ class UpNextWiringTest {
     fun aChannelCardPlaysOneAndTheChannelDecides() {
         val phone = src("PhoneYoutubeChannel.kt")
         assertTrue(Regex("""\n\s+val play: \(\) -> Unit = \{ onPlay\(video, emptyList\(\)\) \}\n""").containsMatchIn(phone))
-        assertTrue(Regex("""\n\s+next\?\.let \{ v -> play\(v, emptyList\(\)\) \}\n""").containsMatchIn(phone))
+        // the channel's next one plays alone too (resume-start-over resumes it first)
+        assertTrue(Regex("""\n\s+coordinator\.playVideo\(first, emptyList\(\)\)\n""").containsMatchIn(phone))
     }
 }

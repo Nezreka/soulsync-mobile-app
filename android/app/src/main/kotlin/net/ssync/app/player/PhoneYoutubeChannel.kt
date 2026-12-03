@@ -143,10 +143,16 @@ private fun PhoneYoutubeChannelBody(
         coordinator.playVideo(ytPlayable(api, v, name, channelId), upcoming.map { ytPlayable(api, it, name, channelId) })
     }
     // on its own: the server queues the channel's next one after it (catch-up
-    // order, skipping what you finished), the same as a card from anywhere
-    val onPlayNext: () -> Unit = {
-        next?.let { v -> play(v, emptyList()) }
+    // order, skipping what you finished), the same as a card from anywhere.
+    // partway through: Resume 4:10 and Start over, like a show's next episode
+    val nextResumeMs = rememberResumePoint(api, "youtube", next?.id)
+    val playNextAt: (Boolean) -> Unit = { startOver ->
+        next?.let { v ->
+            val first = ytPlayable(api, v, name, channelId).let { if (startOver) it.startOverFrom(nextResumeMs) else it.resumeAt(nextResumeMs) }
+            coordinator.playVideo(first, emptyList())
+        }
     }
+    val onPlayNext: () -> Unit = { playNextAt(false) }
     // the whole channel asks first, then goes by the server's list (past the page's 400 too)
     val onToggleAllWatched: () -> Unit = {
         ask = YtAsk(ytMarkWords("channel", videos.count { !watched(it) }, videos.size), videos, wholeChannel = true)
@@ -215,6 +221,8 @@ private fun PhoneYoutubeChannelBody(
                 backdropUrl = backdropUrl,
                 eyebrow = next?.let { "Up Next • " + it.title.take(40) } ?: "YouTube Channel",
                 onPlay = onPlayNext,
+                playLabel = if (nextResumeMs > 0L) net.ssync.player.ResumeRules.resumeLabel(nextResumeMs) else "Play",
+                onStartOver = if (nextResumeMs > 0L) ({ playNextAt(true) }) else null,
             )
         }
         item(key = "actions") {
