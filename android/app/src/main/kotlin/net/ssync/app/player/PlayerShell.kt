@@ -300,6 +300,15 @@ fun PlayerShell(
             },
         )
     }
+
+    // a video playing keeps the screen on: the phone dimmed and slept mid-film.
+    // paused, closed, finished or only music: the system's own sleep again
+    val keepAwakeView = androidx.compose.ui.platform.LocalView.current
+    val watching = coordinator.isPlaying && coordinator.showVideoOverlay
+    DisposableEffect(keepAwakeView, watching) {
+        keepAwakeView.keepScreenOn = watching
+        onDispose { keepAwakeView.keepScreenOn = false }
+    }
     SideEffect { coordinator.api = api }
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
