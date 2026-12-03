@@ -1622,7 +1622,9 @@ fun HomeScreen(
                                     subtitle = yt.channelTitle,
                                     artworkUrl = ytArt,
                                     inLibrary = null,
-                                    watched = yt.id in catalog.watched.youtubeIds,
+                                    progress = yt.progress,
+                                    // a part watched card shows its bar instead
+                                    watched = yt.progress == null && (yt.watched || yt.id in catalog.watched.youtubeIds),
                                     contextItem = MediaContextItem(
                                         itemType = "youtube",
                                         itemId = yt.id,

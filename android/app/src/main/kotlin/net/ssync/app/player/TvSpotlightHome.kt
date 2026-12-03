@@ -708,7 +708,9 @@ internal fun TvSpotlightHome(
                             posterUrl = channelCover,
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
-                            watched = yt.id in catalog.watched.youtubeIds,
+                            progress = yt.progress,
+                            // a part watched card shows its bar instead
+                            watched = yt.progress == null && (yt.watched || yt.id in catalog.watched.youtubeIds),
                             onClick = {
                                 // its channel, on this video, like an episode opens its
                                 // season: browse first, one more press plays it

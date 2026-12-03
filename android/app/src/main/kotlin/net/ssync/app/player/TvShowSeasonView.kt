@@ -313,6 +313,7 @@ internal fun TvSeasonEpisodeCard(
         )
         cornerTag?.let { TvTinyTag(it, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp)) }
         if (watched) TvTinyCheck(Modifier.align(Alignment.TopStart).padding(5.dp))
+        else CardProgressBar(ep.progress, Modifier.align(Alignment.BottomCenter))
         val word = when (state) {
             EpisodeState.UPCOMING -> prettyEpisodeDay(ep.airDate)?.let { "Airs $it" } ?: "Not aired yet"
             EpisodeState.MISSING -> if (ep.wanted == PREVIEW_EPISODE) null else wantedWord(ep) ?: "Missing"

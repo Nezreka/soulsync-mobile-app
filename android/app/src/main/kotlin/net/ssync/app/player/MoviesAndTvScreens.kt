@@ -2081,6 +2081,7 @@ internal fun ShowEpisodeCard(
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
+                    CardProgressBar(episode.progress, Modifier.align(Alignment.BottomCenter))
                     // Top-right watched badge
                     if (episode.watched == true) {
                         Box(

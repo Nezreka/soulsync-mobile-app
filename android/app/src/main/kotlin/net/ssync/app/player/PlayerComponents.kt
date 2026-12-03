@@ -650,6 +650,18 @@ fun SquareMediaCard(
     }
 }
 
+/** the watched bar along a card's bottom edge; nothing when not started */
+@Composable
+fun CardProgressBar(progress: Float?, modifier: Modifier = Modifier) {
+    if (progress == null || progress <= 0f) return
+    LinearProgressIndicator(
+        progress = { progress },
+        color = SoulSyncColors.AccentLight,
+        trackColor = Color.Black.copy(alpha = 0.7f),
+        modifier = modifier.fillMaxWidth().height(3.dp),
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WideMediaCard(

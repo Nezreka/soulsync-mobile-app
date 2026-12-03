@@ -205,6 +205,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -222,6 +223,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v, owned = v.downloaded),
                                         onClick = { openYt(v) },
                                     )
@@ -264,6 +266,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = ch.title,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -304,6 +307,7 @@ fun YouTubeScreen(
                                                 title = v.title,
                                                 subtitle = v.channelTitle,
                                                 artworkUrl = thumbOf(v),
+                                                progress = v.progress,
                                                 contextItem = ytContext(v),
                                                 onClick = { openYt(v) },
                                             )
@@ -335,11 +339,14 @@ fun YouTubeScreen(
                                 border = BorderStroke(1.dp, SoulSyncColors.Line),
                             ) {
                                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    SoulSyncArtwork(
-                                        url = thumbOf(v),
-                                        contentDescription = v.title,
-                                        modifier = Modifier.size(width = 118.dp, height = 68.dp).clip(RoundedCornerShape(8.dp)),
-                                    )
+                                    Box(Modifier.size(width = 118.dp, height = 68.dp).clip(RoundedCornerShape(8.dp))) {
+                                        SoulSyncArtwork(
+                                            url = thumbOf(v),
+                                            contentDescription = v.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        CardProgressBar(v.progress, Modifier.align(Alignment.BottomCenter))
+                                    }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(v.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -401,6 +408,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -416,6 +424,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -431,6 +440,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )
@@ -446,6 +456,7 @@ fun YouTubeScreen(
                                         title = v.title,
                                         subtitle = v.channelTitle,
                                         artworkUrl = thumbOf(v),
+                                        progress = v.progress,
                                         contextItem = ytContext(v),
                                         onClick = { openYt(v) },
                                     )

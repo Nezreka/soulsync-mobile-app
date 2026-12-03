@@ -59,6 +59,8 @@ private fun ytSeason(
             owned = v.downloaded,
             wanted = if (v.downloaded) null else wantedOf(v),
             watched = watched(v),
+            // a part watched video's bar; a watched one has the check
+            progress = if (watched(v)) null else v.progress,
         )
     },
 )
