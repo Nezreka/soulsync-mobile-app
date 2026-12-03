@@ -1337,20 +1337,16 @@ fun HomeScreen(
                     }
                 }
                 row.id == "collections" && studioCollections.isNotEmpty() -> {
-                    val visibleCols = studioCollections.mapNotNull { c ->
-                        val members = c.members.filter { id ->
-                            if (c.mediaType == "movie") moviesById.containsKey(id) else showsById.containsKey(id)
-                        }
-                        if (members.isEmpty()) null else c to members
-                    }
+                    // the first 30 in the server's order, see all has every one
+                    val visibleCols = CollectionShelves.homeRow(studioCollections, moviesById.keys, showsById.keys)
                     if (visibleCols.isNotEmpty()) {
                         item(key = "row-collections") {
                             MediaRail(
                                 title = "Collections",
                                 actionLabel = "See all",
-                                onAction = { onNavigate(PlayerDestination.Movies) },
+                                onAction = { onNavigate(PlayerDestination.AllCollections) },
                             ) {
-                                items(visibleCols, key = { (c, _) -> "col-${c.id}" }) { (c, members) ->
+                                items(visibleCols, key = { "col-${it.collection.id}" }) { (c, members) ->
                                     val safePoster = c.poster?.takeIf { !it.startsWith("/api/video/collections/") }
                                     val art = api.artwork.resolve(safePoster ?: c.memberPosters.firstOrNull())
                                         ?: api.artwork.forItem(

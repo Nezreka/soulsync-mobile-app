@@ -2558,6 +2558,7 @@ private fun PlayerContent(
         is PlayerDestination.HomeVideoAlbum -> HomeVideoAlbumScreen(current.library, current.album, api, coordinator, isAdmin, onDeviceRevoked)
         is PlayerDestination.MovieDetail -> MovieDetailScreen(current.movieId, api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.CollectionDetail -> CollectionDetailScreen(current.collection, api, onNavigate, onDeviceRevoked)
+        PlayerDestination.AllCollections -> AllCollectionsScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.Tv -> TvScreen(api, { onNavigate(PlayerDestination.ShowDetail(it)) }, onDeviceRevoked, coordinator = coordinator, onNavigate = onNavigate)
         is PlayerDestination.ShowDetail -> ShowDetailScreen(
             showId = current.showId,

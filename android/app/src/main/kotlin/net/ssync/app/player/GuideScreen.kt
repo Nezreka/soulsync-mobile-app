@@ -107,7 +107,7 @@ import kotlin.math.abs
 
 // ── Desktop-Parity Channel Model & Grouping (mirrors webui/.../channels.ts) ──
 
-private enum class ChannelKind(val groupLabel: String) {
+internal enum class ChannelKind(val groupLabel: String) {
     LIVE_TV("Live TV"),
     NETWORK("Networks"),
     PICK("Picks"),
@@ -124,7 +124,7 @@ private enum class ChannelKind(val groupLabel: String) {
     MUSIC("Music"),
 }
 
-private data class PoolItem(
+internal data class PoolItem(
     val key: String,
     val itemType: String, // "movie" | "episode" | "youtube" | "home" | "track"
     val itemId: String,
@@ -136,7 +136,7 @@ private data class PoolItem(
     val backdropUrl: String?,
 )
 
-private data class EpgProgram(
+internal data class EpgProgram(
     val itemType: String,
     val itemId: String,
     val detailId: Int?,
@@ -195,7 +195,7 @@ private fun premieresByChannel(
     return out
 }
 
-private data class EpgChannel(
+internal data class EpgChannel(
     val id: String,
     val number: Int,
     val name: String,
@@ -804,7 +804,7 @@ private data class RawChannel(
     val ordered: Boolean = false,
 )
 
-private fun buildDesktopParityChannels(
+internal fun buildDesktopParityChannels(
     catalog: VideoCatalog,
     musicPoolSongs: List<LibSong>,
     playlists: List<PlaylistDetail>,
@@ -1102,11 +1102,12 @@ private fun buildDesktopParityChannels(
             )
         }
 
-    // 7b. SoulSync Collection Studio 24/7 Channels (1:1 parity with Desktop studioCollectionChannels)
-    if (studioCollections.isNotEmpty()) {
+    // 7b. SoulSync Collection Studio 24/7 Channels: pinned ones only, the full list is hundreds
+    val guideCollections = CollectionShelves.forGuide(studioCollections)
+    if (guideCollections.isNotEmpty()) {
         val moviesById = movies.associateBy { it.id }
         val showsById = shows.associateBy { it.id }
-        studioCollections.forEach { col ->
+        guideCollections.forEach { col ->
             val pool = if (col.mediaType == "movie") {
                 col.members
                     .mapNotNull { moviesById[it] }
