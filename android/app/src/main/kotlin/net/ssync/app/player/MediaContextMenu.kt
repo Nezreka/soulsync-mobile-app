@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SendToMobile
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Shuffle
@@ -566,6 +567,26 @@ fun MediaContextMenuSheet(
                     onClick = {
                         onDismiss()
                         onNavigate(goTo.second)
+                    },
+                )
+            }
+
+            // an album or song: its artist, read off the album (a song carries its album id)
+            val artistAlbumId = when (item.itemType) {
+                "album" -> item.itemId.toIntOrNull()
+                "track" -> item.parentId?.toIntOrNull()
+                else -> null
+            }
+            if (artistAlbumId != null) {
+                ContextMenuRow(
+                    icon = Icons.Default.Person,
+                    label = "Go to artist",
+                    onClick = {
+                        scope.launch {
+                            val al = (api.fetchAlbumDetail(artistAlbumId) as? MusicApiResult.Success)?.data
+                            onDismiss()
+                            al?.primaryArtist?.id?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
+                        }
                     },
                 )
             }
