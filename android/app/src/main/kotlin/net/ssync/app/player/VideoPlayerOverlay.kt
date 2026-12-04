@@ -698,8 +698,31 @@ fun VideoPlayerOverlay(
     }
     val closeSyncSheet: () -> Unit = remember { { showSyncSheet = false } }
 
+    // auto quality (the device's Auto, the default): a video that keeps
+    // stalling steps down a rung instead of spinning (AutoQualityStepper)
+    val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
+    var autoRung by remember(item.streamUrl) { mutableStateOf("direct") }
+    fun autoStepDown() {
+        if (PlayerDevicePrefs.state.value.videoQuality != "auto") return
+        if (item.isLiveGuide || item.itemType == "trailer" || !item.partyId.isNullOrBlank()) return
+        if (!item.streamUrl.startsWith("http")) return // a downloaded file plays from the phone
+        if (selectedQuality != autoRung) return // picked by hand: leave it
+        val next = autoStepper.onStall(android.os.SystemClock.elapsedRealtime(), selectedQuality) ?: return
+        autoRung = next
+        android.widget.Toast.makeText(context, "It kept stalling, so it's playing at $next now", android.widget.Toast.LENGTH_SHORT).show()
+        startHlsQualityAt(next, effectivePositionMs())
+    }
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) autoStepper.settle(android.os.SystemClock.elapsedRealtime())
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) playbackError = null
@@ -750,6 +773,11 @@ fun VideoPlayerOverlay(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                when (playbackState) {
+                    Player.STATE_READY -> autoStepper.ready(android.os.SystemClock.elapsedRealtime())
+                    Player.STATE_BUFFERING -> if (exoPlayer.playWhenReady) autoStepDown()
+                    else -> Unit
+                }
                 val exoDur = exoPlayer.duration
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur
