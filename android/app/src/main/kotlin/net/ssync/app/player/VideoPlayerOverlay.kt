@@ -327,6 +327,9 @@ fun VideoPlayerOverlay(
     var audioIndex by remember(item.streamUrl) { mutableIntStateOf(0) }
     var directAudioPending by remember(item.streamUrl) { mutableStateOf(false) }
 
+    // auto quality's stall count (AutoQualityStepper): up here so a skip can reset it
+    val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
+
     fun effectivePositionMs(): Long {
         val raw = exoPlayer.currentPosition.coerceAtLeast(0L)
         return when {
@@ -593,6 +596,7 @@ fun VideoPlayerOverlay(
     }
 
     fun seekOrTranscode(targetMs: Long) {
+        autoStepper.settle(android.os.SystemClock.elapsedRealtime()) // a skip is not a stall
         val clamped = targetMs.coerceAtLeast(0L).let {
             if (durationMs > 0L) it.coerceAtMost(durationMs) else it
         }
@@ -700,13 +704,15 @@ fun VideoPlayerOverlay(
 
     // auto quality (the device's Auto, the default): a video that keeps
     // stalling steps down a rung instead of spinning (AutoQualityStepper)
-    val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
     var autoRung by remember(item.streamUrl) { mutableStateOf("direct") }
     fun autoStepDown() {
         if (PlayerDevicePrefs.state.value.videoQuality != "auto") return
         if (item.isLiveGuide || item.itemType == "trailer" || !item.partyId.isNullOrBlank()) return
         if (!item.streamUrl.startsWith("http")) return // a downloaded file plays from the phone
         if (selectedQuality != autoRung) return // picked by hand: leave it
+        // only the original file played as it is: a converted stream restarts on
+        // every skip, and those restarts are not the connection running dry
+        if (usingTranscode || activeHlsSessionId != null) return
         val next = autoStepper.onStall(android.os.SystemClock.elapsedRealtime(), selectedQuality) ?: return
         autoRung = next
         android.widget.Toast.makeText(context, "It kept stalling, so it's playing at $next now", android.widget.Toast.LENGTH_SHORT).show()
