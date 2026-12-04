@@ -327,6 +327,8 @@ fun VideoPlayerOverlay(
     var audioIndex by remember(item.streamUrl) { mutableIntStateOf(0) }
     var directAudioPending by remember(item.streamUrl) { mutableStateOf(false) }
 
+    // the first ready of this item: did its resume land (resume on an unseekable file)
+    var resumeChecked by remember(item.streamUrl) { mutableStateOf(false) }
     // auto quality's stall count (AutoQualityStepper): up here so a skip can reset it
     val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
 
@@ -603,6 +605,10 @@ fun VideoPlayerOverlay(
         when {
             activeHlsSessionId != null && selectedQuality != "direct" -> startHlsQualityAt(selectedQuality, clamped)
             usingTranscode -> startTranscodeAt(clamped)
+            // a file the player can't jump into (an mkv whose index sits only at
+            // its end, say): seekTo would start it over, the converter starts anywhere
+            exoPlayer.playbackState != Player.STATE_IDLE && !exoPlayer.isCurrentMediaItemSeekable ->
+                startTranscodeAt(clamped)
             else -> exoPlayer.seekTo(clamped)
         }
     }
@@ -780,7 +786,17 @@ fun VideoPlayerOverlay(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 when (playbackState) {
-                    Player.STATE_READY -> autoStepper.ready(android.os.SystemClock.elapsedRealtime())
+                    Player.STATE_READY -> {
+                        autoStepper.ready(android.os.SystemClock.elapsedRealtime())
+                        // resume on a file the player can't jump into started it at 0:
+                        // the converter picks it up where it was left instead
+                        if (!resumeChecked) {
+                            resumeChecked = true
+                            if (!usingTranscode && item.resumePositionMs > 5_000L &&
+                                !exoPlayer.isCurrentMediaItemSeekable
+                            ) startTranscodeAt(item.resumePositionMs)
+                        }
+                    }
                     Player.STATE_BUFFERING -> if (exoPlayer.playWhenReady) autoStepDown()
                     else -> Unit
                 }
