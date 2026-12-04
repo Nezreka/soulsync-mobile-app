@@ -89,7 +89,16 @@ data class CatalogMovie(
     /** the library its files sit in (a title in no library folder is in the main one) */
     @SerialName("library_id")
     val libraryId: Int? = null,
+    /** where this profile is in it (core/player/watched_overlay.with_place): 0 unless part watched */
+    @SerialName("position_seconds")
+    val positionSeconds: Double = 0.0,
+    @SerialName("duration_seconds")
+    val durationSeconds: Int? = null,
+    val watched: Boolean = false,
 ) {
+    /** the card's bar, like a youtube video's */
+    val progress: Float? get() = ytProgress(positionSeconds, durationSeconds, watched)
+
     /**
      * Two rows are the same title in the same state. Written out, and without
      * walking the genre list: the interface compares whole catalogs (a
@@ -184,7 +193,16 @@ data class CatalogRecentEpisode(
     @SerialName("air_date")
     val airDate: String? = null,
     val overview: String? = null,
-)
+    /** where this profile is in it (core/player/watched_overlay.with_place): 0 unless part watched */
+    @SerialName("position_seconds")
+    val positionSeconds: Double = 0.0,
+    @SerialName("duration_seconds")
+    val durationSeconds: Int? = null,
+    val watched: Boolean = false,
+) {
+    /** the card's bar, like a youtube video's */
+    val progress: Float? get() = ytProgress(positionSeconds, durationSeconds, watched)
+}
 
 /** a home video the guide may schedule (only home libraries switched into the guide, guide=1) */
 @Serializable

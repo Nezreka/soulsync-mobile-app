@@ -1445,7 +1445,9 @@ fun HomeScreen(
                                         (ep.title?.let { " · $it" } ?: ""),
                                     artworkUrl = art,
                                     inLibrary = null,
-                                    watched = ep.id.toString() in catalog.watched.episodes,
+                                    // part watched: the bar, like a youtube card
+                                    progress = ep.progress,
+                                    watched = ep.progress == null && ep.id.toString() in catalog.watched.episodes,
                                     contextItem = MediaContextItem(
                                         itemType = "episode",
                                         itemId = ep.id.toString(),
@@ -1569,7 +1571,8 @@ fun HomeScreen(
                                         contextItem = mCtx,
                                         chip = movie4k(m.id),
                                         inLibrary = null,
-                                        watched = m.id.toString() in catalog.watched.movies,
+                                        progress = m.progress,
+                                        watched = m.progress == null && m.id.toString() in catalog.watched.movies,
                                         onClick = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
                                     )
                                 }

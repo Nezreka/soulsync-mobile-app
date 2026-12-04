@@ -254,9 +254,10 @@ internal fun TvSpotlightHome(
             posterUrl = api.artwork.moviePoster(m.id, width = 500),
             backdropUrl = if (m.hasBackdrop) api.artwork.movieBackdrop(m.id, width = 1280) else api.artwork.moviePoster(m.id, width = 780),
             fallbackIcon = Icons.Default.Movie,
-            progress = progress,
+            // continue watching passes its own; every other row has the server's place
+            progress = progress ?: m.progress,
             // a part-watched card shows its bar instead
-            watched = progress == null && m.id.toString() in catalog.watched.movies,
+            watched = progress == null && m.progress == null && m.id.toString() in catalog.watched.movies,
             detailKind = "movie",
             detailId = m.id,
             tmdbId = m.tmdbId,
@@ -577,7 +578,8 @@ internal fun TvSpotlightHome(
                             backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
                             fallbackIcon = Icons.Default.Tv,
                             badge = epTag,
-                            watched = ep.id.toString() in catalog.watched.episodes,
+                            progress = ep.progress,
+                            watched = ep.progress == null && ep.id.toString() in catalog.watched.episodes,
                             detailKind = if (show != null) "show" else null,
                             detailId = show?.id,
                             tmdbId = show?.tmdbId,
