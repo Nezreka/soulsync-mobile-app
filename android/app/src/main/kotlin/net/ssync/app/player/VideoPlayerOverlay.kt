@@ -1168,6 +1168,7 @@ fun VideoPlayerOverlay(
                             }
                             Text(
                                 text = item.title,
+                                modifier = Modifier.titleOpensItsPage(item, onOpenPage, onOpenChannel),
                                 color = Color.White,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1800,6 +1801,7 @@ fun VideoPlayerOverlay(
                                 }
                                 Text(
                                     text = item.title,
+                                    modifier = Modifier.titleOpensItsPage(item, onOpenPage, onOpenChannel),
                                     color = Color.White,
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,

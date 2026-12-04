@@ -548,6 +548,28 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // go to the page it belongs to: an episode's show, a movie's page, a video's channel
+            val goTo: Pair<String, PlayerDestination>? = when (item.itemType) {
+                "episode" -> item.parentId?.toIntOrNull()?.let {
+                    "Go to show" to PlayerDestination.ShowDetail(it, highlightEpisode = item.itemId.toIntOrNull())
+                }
+                "movie" -> if (item.onOpenDetails == null) item.itemId.toIntOrNull()?.let { "Go to movie" to PlayerDestination.MovieDetail(it) } else null
+                "youtube" -> item.parentId?.takeIf { it.isNotBlank() }?.let {
+                    "Go to channel" to PlayerDestination.YouTubeChannel(it, item.subtitle.ifBlank { "Channel" }, item.itemId)
+                }
+                else -> null
+            }
+            if (goTo != null) {
+                ContextMenuRow(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    label = goTo.first,
+                    onClick = {
+                        onDismiss()
+                        onNavigate(goTo.second)
+                    },
+                )
+            }
+
             screens.take(2).forEach { tv ->
                 val name = tv.name.ifBlank { "TV" }
                 fun args(withStart: Boolean) = kotlinx.serialization.json.buildJsonObject {
