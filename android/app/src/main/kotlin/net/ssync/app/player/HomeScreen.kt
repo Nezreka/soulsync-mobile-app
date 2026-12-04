@@ -770,7 +770,24 @@ fun HomeScreen(
     }
     val continueCard: @Composable (ProgressRow) -> Unit = { item ->
         val idInt = item.itemId.toIntOrNull()
-        val parentInt = item.meta?.parentId?.toIntOrNull()
+        // a progress row often comes without its show's id: find the show the
+        // way the artwork does (the recent episodes, then the show's name), so
+        // Open details and Go to show have somewhere to go
+        val parentInt = item.meta?.parentId?.toIntOrNull() ?: if (item.itemType == "episode") {
+            idInt?.let { id -> catalog.recentEpisodes.firstOrNull { it.id == id }?.showId }
+                ?: listOfNotNull(
+                    item.meta?.parentTitle,
+                    item.meta?.subtitle?.substringBefore("•")?.substringBefore("·"),
+                ).firstNotNullOfOrNull { cand ->
+                    val low = cand.trim().lowercase()
+                    catalog.shows.firstOrNull { it.title.trim().lowercase() == low }?.id
+                }
+        } else null
+        // a youtube video's channel, for Go to channel
+        val ytChannelId = if (item.itemType == "youtube") {
+            catalog.youtube.firstOrNull { it.id == item.itemId || it.youtubeId == item.itemId }?.channelId
+                ?: item.meta?.parentId
+        } else null
         val catalogTitle = when (item.itemType) {
             "movie" -> idInt?.let { moviesById[it]?.title }
             "show" -> idInt?.let { showsById[it]?.title }
@@ -838,7 +855,11 @@ fun HomeScreen(
                 artworkUrl = resolvedArt,
                 streamUrl = api.streamUrl(item.itemType, item.itemId),
                 isVideo = item.itemType in setOf("movie", "episode", "youtube", "home"),
-                parentId = item.meta?.parentId,
+                parentId = when (item.itemType) {
+                    "episode" -> parentInt?.toString()
+                    "youtube" -> ytChannelId
+                    else -> item.meta?.parentId
+                },
                 // off the row, or watched (which takes it off too), like the web player
                 extraActions = continueRowActions { dropContinue(item, null) },
                 watched = false.takeIf { item.itemType in CONTINUE_MARKABLE },
