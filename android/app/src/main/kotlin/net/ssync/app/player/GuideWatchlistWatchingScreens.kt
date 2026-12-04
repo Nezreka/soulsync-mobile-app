@@ -335,15 +335,23 @@ fun SearchScreen(
         }
     }
 
-    val liveChannels = remember(catalog, studioCollections, savedChannels, guideLineup, musicChannels, api) {
-        buildAllLiveGuideChannels(
-            catalog = catalog,
-            studioCollections = studioCollections,
-            savedChannels = savedChannels,
-            lineup = guideLineup,
-            musicChannels = musicChannels,
-            api = api,
-        )
+    // the whole guide's channels, built off the main thread: built while the
+    // screen drew, a big library held the remote over 5s and android closed
+    // the app (Shield ANR, Dec 4). search works at once; channels join when ready
+    val liveChannels by androidx.compose.runtime.produceState(
+        initialValue = emptyList(),
+        catalog, studioCollections, savedChannels, guideLineup, musicChannels, api,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildAllLiveGuideChannels(
+                catalog = catalog,
+                studioCollections = studioCollections,
+                savedChannels = savedChannels,
+                lineup = guideLineup,
+                musicChannels = musicChannels,
+                api = api,
+            )
+        }
     }
     // search runs off the main thread and only after typing settles: every
     // letter used to filter and rank the whole catalogue on the main thread
