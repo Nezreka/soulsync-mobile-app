@@ -477,7 +477,16 @@ data class DetailEpisode(
     /** the card's watched bar (a youtube video's place); not from the server */
     @kotlinx.serialization.Transient
     val progress: Float? = null,
-)
+    /** this profile's place, from the show page (api/video/detail._episode_places):
+     *  a part-watched episode's bar, like Home's recently added ones */
+    @SerialName("position_seconds")
+    val positionSeconds: Double = 0.0,
+    @SerialName("duration_seconds")
+    val durationSeconds: Double? = null,
+) {
+    /** the bar to draw: a youtube episode's own, else its place on the server */
+    val bar: Float? get() = progress ?: ytProgress(positionSeconds, durationSeconds?.toInt(), watched == true)
+}
 
 @Serializable
 data class DetailSeason(
@@ -2428,7 +2437,7 @@ internal object VideoCatalogDecoder {
             ?.toMap()
             ?: emptyMap()
 
-        val movies = parseMovies(root["movies"], movieFields, genreMap)
+        val movies = withMoviePlaces(parseMovies(root["movies"], movieFields, genreMap), root["progress"])
         val shows = parseShows(root["shows"], showFields, genreMap)
         val recent = parseRecentEpisodes(root["recent_episodes"])
         val youtube = parseYoutube(root["youtube"])
@@ -2456,7 +2465,7 @@ internal object VideoCatalogDecoder {
                 CatalogHome(id = v.id, title = v.title, durationS = v.durationS, thumbUrl = v.thumbUrl, album = v.album, filmedAt = v.filmedAt)
             }
         } ?: emptyList()
-        return VideoCatalog(movies, shows, recent, youtube, kinds, libraries, home)
+        return VideoCatalog(movies, shows, recent, youtube, kinds, libraries, home, watched = parseWatched(root["watched"]))
     }
 
     private fun JsonElement?.strOrNull(): String? {
@@ -2613,6 +2622,33 @@ internal object VideoCatalogDecoder {
                 hasSeasonPoster = obj["has_season_poster"].boolOrNull() ?: false,
                 airDate = obj["air_date"].strOrNull(),
                 overview = obj["overview"].strOrNull(),
+                // this profile's place (core/player/watched_overlay.with_place):
+                // the decoder listed its fields and skipped these, so the home
+                // rows' episode cards never got a bar (Dec 4)
+                positionSeconds = obj["position_seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                durationSeconds = obj["duration_seconds"]?.jsonPrimitive?.doubleOrNull?.toInt(),
+                watched = obj["watched"].boolOrNull() ?: false,
+            )
+        }
+    }
+
+    /** the profile's watched ids per kind: the cards' check */
+    private fun parseWatched(el: JsonElement?): CatalogWatched {
+        val obj = el as? JsonObject ?: return CatalogWatched()
+        fun ids(key: String) = (obj[key] as? JsonArray)?.mapNotNull { it.strOrNull() } ?: emptyList()
+        return CatalogWatched(movie = ids("movie"), episode = ids("episode"), youtube = ids("youtube"))
+    }
+
+    /** a movie's place rides beside the compact movie rows, keyed by id */
+    private fun withMoviePlaces(movies: List<CatalogMovie>, el: JsonElement?): List<CatalogMovie> {
+        val places = ((el as? JsonObject)?.get("movie") as? JsonObject) ?: return movies
+        if (places.isEmpty()) return movies
+        return movies.map { m ->
+            val place = places[m.id.toString()] as? JsonObject ?: return@map m
+            m.copy(
+                positionSeconds = place["position_seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                durationSeconds = place["duration_seconds"]?.jsonPrimitive?.doubleOrNull?.toInt(),
+                watched = place["watched"].boolOrNull() ?: false,
             )
         }
     }
