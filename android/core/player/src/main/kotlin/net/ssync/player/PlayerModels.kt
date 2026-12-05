@@ -751,6 +751,14 @@ data class TrackRadio(
     val tracks: List<ArtistTopTrack>,
 )
 
+/** a sonic adventure: the songs from one to another, both ends included.
+ *  [reason] says why there are none: "not_analysed" or "not_playable" */
+data class SonicAdventure(
+    val kind: String,
+    val reason: String?,
+    val tracks: List<ArtistTopTrack>,
+)
+
 @Serializable
 data class ArtistListeningMonth(
     val month: String = "",

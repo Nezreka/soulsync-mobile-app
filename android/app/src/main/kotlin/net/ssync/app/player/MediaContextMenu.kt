@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -200,6 +201,7 @@ fun MediaContextMenuSheet(
     var dlSheet by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    var showAdventure by remember { mutableStateOf(false) }
     var showVideoPlaylistSheet by remember { mutableStateOf(false) }
     var infoSheet by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
@@ -492,6 +494,15 @@ fun MediaContextMenuSheet(
                             onDismiss()
                         }
                     },
+                )
+            }
+
+            // 3c. Sonic adventure (a library song): from here to a song you pick
+            if (!item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
+                ContextMenuRow(
+                    icon = Icons.Default.Explore,
+                    label = "Sonic adventure",
+                    onClick = { showAdventure = true },
                 )
             }
 
@@ -838,6 +849,19 @@ fun MediaContextMenuSheet(
             askCopy = about?.askCopy ?: false,
             onDismiss = {
                 reportOpen = false
+                onDismiss()
+            },
+        )
+    }
+
+    if (showAdventure) {
+        SonicAdventureSheet(
+            fromId = item.itemId.toIntOrNull() ?: 0,
+            fromTitle = item.title,
+            api = api,
+            coordinator = coordinator,
+            onDismiss = {
+                showAdventure = false
                 onDismiss()
             },
         )

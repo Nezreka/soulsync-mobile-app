@@ -2212,6 +2212,23 @@ class PlayerApiClient(
         }?.sortedBy { it.startMs }.orEmpty()
     }
 
+    /**
+     * plexamp's sonic adventure: a path of songs from [fromId] to [toId], each
+     * the song nearest that point between them, only ones this profile may
+     * play. an older server without the route answers 404: a failure
+     */
+    suspend fun fetchSonicAdventure(fromId: Int, toId: Int, steps: Int = 12): MusicApiResult<SonicAdventure> =
+        getJson("$base/api/player/music/adventure?from=$fromId&to=$toId&steps=$steps") { body -> parseSonicAdventure(body) }
+
+    internal fun parseSonicAdventure(body: String): SonicAdventure {
+        val root = json.parseToJsonElement(body).jsonObject
+        return SonicAdventure(
+            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
+            reason = root["reason"]?.jsonPrimitive?.contentOrNull,
+            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
+        )
+    }
+
     internal fun parseTrackRadio(body: String): TrackRadio {
         val root = json.parseToJsonElement(body).jsonObject
         return TrackRadio(

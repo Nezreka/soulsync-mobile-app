@@ -182,6 +182,12 @@ fun AudioNowPlayingSheet(
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
     var showEq by remember { mutableStateOf(false) }
     if (showEq) EqualizerSheet(onDismiss = { showEq = false })
+    // a sonic adventure from the song playing to one you pick
+    var showAdventure by remember { mutableStateOf(false) }
+    val adventureFrom = item.takeIf { it.itemType == "track" }?.itemId?.toIntOrNull()
+    if (showAdventure && adventureFrom != null) {
+        SonicAdventureSheet(adventureFrom, item.title, api, coordinator, onDismiss = { showAdventure = false })
+    }
     val shuffleOn = coordinator.shuffleEnabled
     val repeatMode = coordinator.repeatMode
     val repeatOn = repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
@@ -702,6 +708,7 @@ fun AudioNowPlayingSheet(
                                 )
                             }
                             EqPill(prefs) { showEq = true }
+                        if (adventureFrom != null) AdventurePill { showAdventure = true }
                         }
                     }
                 }
@@ -1129,6 +1136,7 @@ fun AudioNowPlayingSheet(
                             )
                         }
                         EqPill(prefs) { showEq = true }
+                        if (adventureFrom != null) AdventurePill { showAdventure = true }
                     }
                 }
 
