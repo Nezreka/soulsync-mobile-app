@@ -30,8 +30,10 @@ internal object TrackRadioStarter {
     fun message(radio: TrackRadio, seedTitle: String?): String {
         val name = seedTitle?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "this song"
         return when (radio.kind) {
-            "sonic" -> "Radio: songs that sound like $name"
-            "artist" -> "Radio from $name: its artist's songs (the sound analysis hasn't reached it yet)"
+            // sonic: the songs that sound like it. artist: the sound analysis
+            // hasn't reached this song yet, so its artist's songs for now
+            "sonic" -> "Sonic radio from $name"
+            "artist" -> "Artist radio from $name"
             else -> "No songs to make a radio from $name"
         }
     }

@@ -103,6 +103,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         return future
     }
     private var fadeOutPlayer: ExoPlayer? = null
+    /** the equalizer on both decks (AudioEqualizer.kt) */
+    private var equalizer: AudioEqualizer? = null
+    /** songs skipped back to back because they wouldn't play (SkipOnError) */
+    private var skippedInARow = 0
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
@@ -166,9 +170,43 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         val prefs = applicationContext.getSharedPreferences("soulsync_player_device_prefs", Context.MODE_PRIVATE)
 
+        // the equalizer shapes both decks, so a crossfade doesn't jump between
+        // an equalized song and a flat one. a deck can move to a new audio
+        // session (a new audio track): the equalizer follows it
+        val eq = AudioEqualizer(prefs).also { equalizer = it }
+        listOfNotNull(player, fadeOutPlayer).forEach { deck ->
+            var session = deck.audioSessionId
+            eq.attach(session)
+            deck.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    eq.moveSession(session, audioSessionId)
+                    session = audioSessionId
+                }
+            })
+        }
+
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
+            }
+
+            // a song the server won't stream (403: not this profile's to play,
+            // 404: its file is gone) or can't be read is skipped, the way
+            // plexamp does, instead of the whole queue stopping on it. a run
+            // of them in a row stops after a few, so a dead server doesn't spin
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val next = SkipOnError.decide(error.errorCode, player.hasNextMediaItem(), skippedInARow)
+                if (next) {
+                    skippedInARow++
+                    android.util.Log.w("SoulSyncPlayback", "skipping a song that won't play: ${error.errorCodeName}")
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) skippedInARow = 0
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -655,6 +693,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         activeFadeJob?.cancel()
         prefetchJob?.cancel()
         serviceScope.cancel()
+        equalizer?.release()
+        equalizer = null
         fadeOutPlayer?.release()
         fadeOutPlayer = null
         mediaSession?.run {

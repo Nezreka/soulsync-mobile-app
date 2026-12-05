@@ -1250,6 +1250,30 @@ fun SettingsScreen(
 
                 SettingsDivider()
 
+                // the equalizer: presets or a curve of your own, on every song this device plays
+                var eqOpen by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dpadFocusable(RoundedCornerShape(12.dp))
+                        .clickable { eqOpen = true }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = "Equalizer", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (devicePrefs.eqEnabled) eqLabel(devicePrefs).removePrefix("EQ \u00B7 ") + " is on" else "Off. Presets like Bass boost, Vocal and Late night, or your own curve.",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Text(text = "\u203A", color = SoulSyncColors.TextSecondary, fontSize = 22.sp)
+                }
+                if (eqOpen) EqualizerSheet(onDismiss = { eqOpen = false })
+
+                SettingsDivider()
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

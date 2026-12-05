@@ -32,8 +32,8 @@ class AudioQueueEditTest {
     @Test
     fun theRadioSaysWhatKindItIs() {
         fun radio(kind: String) = net.ssync.player.TrackRadio(kind, null, emptyList())
-        assertEquals("Radio: songs that sound like \u201CGeyser\u201D", TrackRadioStarter.message(radio("sonic"), "Geyser"))
-        assertTrue(TrackRadioStarter.message(radio("artist"), "Geyser").contains("hasn't reached it yet"))
+        assertEquals("Sonic radio from \u201CGeyser\u201D", TrackRadioStarter.message(radio("sonic"), "Geyser"))
+        assertEquals("Artist radio from \u201CGeyser\u201D", TrackRadioStarter.message(radio("artist"), "Geyser"))
         assertEquals("No songs to make a radio from this song", TrackRadioStarter.message(radio("none"), null))
     }
 

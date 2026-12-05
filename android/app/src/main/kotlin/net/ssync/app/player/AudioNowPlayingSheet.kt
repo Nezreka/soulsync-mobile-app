@@ -180,6 +180,8 @@ fun AudioNowPlayingSheet(
     var visualizerTheme by remember { mutableStateOf(DesktopVisualizerTheme.BARSCOPE) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
+    var showEq by remember { mutableStateOf(false) }
+    if (showEq) EqualizerSheet(onDismiss = { showEq = false })
     val shuffleOn = coordinator.shuffleEnabled
     val repeatMode = coordinator.repeatMode
     val repeatOn = repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
@@ -699,6 +701,7 @@ fun AudioNowPlayingSheet(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                            EqPill(prefs) { showEq = true }
                         }
                     }
                 }
@@ -1125,6 +1128,7 @@ fun AudioNowPlayingSheet(
                                 maxLines = 1,
                             )
                         }
+                        EqPill(prefs) { showEq = true }
                     }
                 }
 
