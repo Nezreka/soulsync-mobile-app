@@ -350,6 +350,29 @@ class PlaybackCoordinator(
         }
     }
 
+    /**
+     * everything after the song playing becomes [items] (a radio started from
+     * it): the song keeps playing, what was queued after it goes. nothing
+     * playing, or a video: they play
+     */
+    fun replaceUpNext(items: List<ActivePlayable>) {
+        if (items.isEmpty()) return
+        val cur = activeItem
+        if (cur == null || cur.isVideo) {
+            playAudio(items.first(), items.drop(1))
+            return
+        }
+        val resolved = items.map { resolveOffline(it) }
+        val controller = controllerProvider()
+        val at = AudioQueueEdit.currentIndex(queue, cur.itemType, cur.itemId, controller?.currentMediaItemIndex)
+        queue = AudioQueueEdit.replaceAfter(queue, at, resolved)
+        controller?.let { c ->
+            val playing = c.currentMediaItemIndex
+            if (playing >= 0 && playing + 1 < c.mediaItemCount) c.removeMediaItems(playing + 1, c.mediaItemCount)
+            c.addMediaItems(resolved.map { toMediaItem(it) })
+        }
+    }
+
     /** songs at the end of the queue, in their order (a playlist's add to queue); nothing playing: they play */
     fun enqueueAudio(items: List<ActivePlayable>) {
         if (items.isEmpty()) return

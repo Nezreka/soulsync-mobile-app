@@ -21,6 +21,12 @@ internal object AudioQueueEdit {
         return queue.subList(0, at + 1) + items + queue.subList(at + 1, queue.size)
     }
 
+    /** [items] replace everything after [at] (a radio from the song playing); at -1 the queue is just them */
+    fun <T> replaceAfter(queue: List<T>, at: Int, items: List<T>): List<T> {
+        if (at !in queue.indices) return items
+        return queue.subList(0, at + 1) + items
+    }
+
     /** the playlist's play next and add to queue show while music plays and it has songs in the library */
     fun showsPlaylistQueueActions(songsInLibrary: Int, playing: ActivePlayable?): Boolean =
         songsInLibrary > 0 && playing != null && !playing.isVideo

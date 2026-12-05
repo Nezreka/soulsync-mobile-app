@@ -2158,22 +2158,43 @@ class PlayerApiClient(
     suspend fun fetchArtistTopTracks(artistId: Int, limit: Int = 10): MusicApiResult<List<ArtistTopTrack>> =
         getJson("$base/api/player/music/artist/$artistId/top?limit=$limit") { body ->
             val root = json.parseToJsonElement(body).jsonObject
-            (root["tracks"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
-                val id = (o["track_id"] ?: o["id"])?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                ArtistTopTrack(
-                    id = id,
-                    title = title,
-                    artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    album = o["album"]?.jsonPrimitive?.contentOrNull,
-                    albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
-                    durationMs = (o["duration_ms"] ?: o["duration"])?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
-                    playCount = (o["play_count"] ?: o["plays"])?.jsonPrimitive?.intOrNull ?: 0,
-                    imageUrl = (o["image_url"] ?: o["artwork"] ?: o["thumb_url"])?.jsonPrimitive?.contentOrNull,
-                )
-            }.orEmpty()
+            (root["tracks"] as? JsonArray)?.mapNotNull { el -> topTrackFrom(el as? JsonObject) }.orEmpty()
         }
+
+    /** a row of an artist's top songs, or of a radio: the same shape */
+    private fun topTrackFrom(o: JsonObject?): ArtistTopTrack? {
+        if (o == null) return null
+        val id = (o["track_id"] ?: o["id"])?.jsonPrimitive?.intOrNull ?: return null
+        val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+        return ArtistTopTrack(
+            id = id,
+            title = title,
+            artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            album = o["album"]?.jsonPrimitive?.contentOrNull,
+            albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
+            durationMs = (o["duration_ms"] ?: o["duration"])?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+            playCount = (o["play_count"] ?: o["plays"])?.jsonPrimitive?.intOrNull ?: 0,
+            imageUrl = (o["image_url"] ?: o["artwork"] ?: o["thumb_url"])?.jsonPrimitive?.contentOrNull,
+        )
+    }
+
+    /**
+     * a radio from one song: the songs that sound like it (the server's sonic
+     * index), or the artist's songs while the analysis hasn't reached it.
+     * an older server without the route answers 404: a failure, and the
+     * caller falls back to what it did before
+     */
+    suspend fun fetchTrackRadio(trackId: Int, count: Int = 50): MusicApiResult<TrackRadio> =
+        getJson("$base/api/player/music/radio/$trackId?count=$count") { body -> parseTrackRadio(body) }
+
+    internal fun parseTrackRadio(body: String): TrackRadio {
+        val root = json.parseToJsonElement(body).jsonObject
+        return TrackRadio(
+            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
+            seed = topTrackFrom(root["seed"] as? JsonObject),
+            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
+        )
+    }
 
     suspend fun fetchArtistYourPlays(artistId: Int): MusicApiResult<ArtistListeningStats?> =
         getJson("$base/api/library/v2/artists/$artistId/your-plays") { body ->

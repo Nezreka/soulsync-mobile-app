@@ -729,6 +729,17 @@ data class ArtistTopTrack(
     val imageUrl: String? = null,
 )
 
+/**
+ * a radio from one song (GET /api/player/music/radio/<id>). [kind] is
+ * "sonic" (the songs that sound like it), "artist" (the analysis hasn't
+ * reached it, so the artist's songs) or "none"; the seed is never in [tracks]
+ */
+data class TrackRadio(
+    val kind: String,
+    val seed: ArtistTopTrack?,
+    val tracks: List<ArtistTopTrack>,
+)
+
 @Serializable
 data class ArtistListeningMonth(
     val month: String = "",

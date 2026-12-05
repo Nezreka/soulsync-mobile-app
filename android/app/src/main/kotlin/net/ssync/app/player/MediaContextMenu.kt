@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -190,6 +192,7 @@ fun MediaContextMenuSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val downloads by OfflineDownloads.tasks.collectAsState()
     val dlKey = net.ssync.player.offlineKey(item.itemType, item.itemId)
     val savedDownload = downloads.firstOrNull { it.key == dlKey }
@@ -439,7 +442,60 @@ fun MediaContextMenuSheet(
                 )
             }
 
-            // 3. Add to Queue (owned audio items only)
+            // 3. Play next (owned audio items only): right after the song playing
+            if (!item.actionsOnly && item.owned && !item.isVideo && !item.streamUrl.isNullOrBlank() &&
+                item.itemType in setOf("track", "podcast_episode", "audiobook")
+            ) {
+                ContextMenuRow(
+                    icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                    label = "Play next",
+                    onClick = {
+                        coordinator.playAudioNext(
+                            listOf(
+                                ActivePlayable(
+                                    itemType = item.itemType,
+                                    itemId = item.itemId,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    artworkUrl = item.artworkUrl,
+                                    streamUrl = item.streamUrl,
+                                    isVideo = false,
+                                    parentId = item.parentId,
+                                ),
+                            ),
+                        )
+                        onDismiss()
+                    },
+                )
+            }
+
+            // 3b. Start radio (a library song): the songs that sound like it
+            if (!item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
+                ContextMenuRow(
+                    icon = Icons.Default.Radio,
+                    label = "Start radio",
+                    onClick = {
+                        val seed = item.streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                            ActivePlayable(
+                                itemType = "track",
+                                itemId = item.itemId,
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                artworkUrl = item.artworkUrl,
+                                streamUrl = url,
+                                parentId = item.parentId,
+                            )
+                        }
+                        scope.launch {
+                            val line = TrackRadioStarter.start(api, coordinator, item.itemId.toInt(), seed)
+                            android.widget.Toast.makeText(appContext, line, android.widget.Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }
+                    },
+                )
+            }
+
+            // 4. Add to Queue (owned audio items only)
             if (!item.actionsOnly && item.owned && !item.isVideo && !item.streamUrl.isNullOrBlank()) {
                 ContextMenuRow(
                     icon = Icons.AutoMirrored.Filled.QueueMusic,

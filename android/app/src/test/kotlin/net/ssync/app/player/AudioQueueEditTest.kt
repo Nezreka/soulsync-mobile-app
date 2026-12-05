@@ -21,6 +21,23 @@ class AudioQueueEditTest {
     }
 
     @Test
+    fun aRadioReplacesEverythingAfterTheOnePlaying() {
+        val q = listOf("a", "b", "c", "d")
+        assertEquals(listOf("a", "b", "x", "y"), AudioQueueEdit.replaceAfter(q, 1, listOf("x", "y")))
+        assertEquals(listOf("a", "b", "c", "d", "x"), AudioQueueEdit.replaceAfter(q, 3, listOf("x")))
+        // the song playing isn't in the queue: the radio is the queue
+        assertEquals(listOf("x", "y"), AudioQueueEdit.replaceAfter(q, -1, listOf("x", "y")))
+    }
+
+    @Test
+    fun theRadioSaysWhatKindItIs() {
+        fun radio(kind: String) = net.ssync.player.TrackRadio(kind, null, emptyList())
+        assertEquals("Radio: songs that sound like \u201CGeyser\u201D", TrackRadioStarter.message(radio("sonic"), "Geyser"))
+        assertTrue(TrackRadioStarter.message(radio("artist"), "Geyser").contains("hasn't reached it yet"))
+        assertEquals("No songs to make a radio from this song", TrackRadioStarter.message(radio("none"), null))
+    }
+
+    @Test
     fun theOnePlayingIsThePlayersIndexWhenTheyAgree() {
         val q = listOf(song("a"), song("b"), song("a"))
         assertEquals(2, AudioQueueEdit.currentIndex(q, "track", "a", 2))

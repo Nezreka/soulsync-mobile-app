@@ -97,6 +97,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -155,6 +156,17 @@ fun AudioNowPlayingSheet(
     val isTv = LocalIsTv.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // a radio from the song playing: it keeps playing, the radio replaces what's queued after it
+    val startRadioHere: () -> Unit = {
+        val now = coordinator.activeItem
+        val id = now?.takeIf { it.itemType == "track" }?.itemId?.toIntOrNull()
+        if (id != null) {
+            scope.launch {
+                val line = TrackRadioStarter.start(api, coordinator, id, now)
+                android.widget.Toast.makeText(context.applicationContext, line, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     LaunchedEffect(context) { PlayerDevicePrefs.init(context) }
     val prefs by PlayerDevicePrefs.state.collectAsState()
 
@@ -438,6 +450,17 @@ fun AudioNowPlayingSheet(
                                     contentDescription = "Add to playlist",
                                     tint = Color.White.copy(alpha = 0.85f),
                                     modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { startRadioHere() },
+                                modifier = Modifier.size(40.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Radio,
+                                    contentDescription = "Start radio",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }
@@ -943,6 +966,17 @@ fun AudioNowPlayingSheet(
                                 contentDescription = "Add to playlist",
                                 tint = Color.White.copy(alpha = 0.8f),
                                 modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { startRadioHere() },
+                            modifier = Modifier.size(38.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Radio,
+                                contentDescription = "Start radio",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                     }
