@@ -382,6 +382,7 @@ internal fun TvCinemaMoviesHub(
                 rating = m.rating ?: 0.0,
                 genres = m.genres,
                 groupKey = m.collection ?: m.studio,
+                facts = SmartFilters.movieFacts(m),
             )
         }
     }
@@ -653,6 +654,7 @@ internal fun TvCinemaTvHub(
                 rating = s.rating ?: 0.0,
                 genres = s.genres,
                 groupKey = s.network,
+                facts = SmartFilters.showFacts(s),
             )
         }
     }
@@ -683,6 +685,8 @@ private data class TvLibrarySortable(
     val rating: Double,
     val genres: List<String>,
     val groupKey: String?,
+    /** what the smart filter pills look at */
+    val facts: LibraryFacts,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -706,22 +710,23 @@ private fun TvCinemaBrowseScaffold(
     val density = LocalDensity.current
 
     var mode by remember { mutableStateOf(TvBrowseMode.DISCOVER) }
-    var sortKey by remember { mutableStateOf("added") } // added | title | year | rating
+    // plex's smart filters, remote-friendly: each pill steps through its choices
+    var smart by remember { mutableStateOf(SmartFilter()) }
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var selectedGroup by remember { mutableStateOf<String?>(null) }
 
-    val filteredLibrary = remember(allItems, selectedGenre, selectedGroup, sortKey) {
+    val filteredLibrary = remember(allItems, selectedGenre, selectedGroup, smart) {
         val base = allItems.filter { item ->
             (selectedGenre == null || item.genres.any { it.equals(selectedGenre, ignoreCase = true) }) &&
                 (selectedGroup == null || item.groupKey.equals(selectedGroup, ignoreCase = true))
         }
-        when (sortKey) {
-            "title" -> base.sortedBy { it.title.lowercase().removePrefix("the ").removePrefix("a ") }
-            "year" -> base.sortedByDescending { it.year }
-            "rating" -> base.sortedByDescending { it.rating }
-            else -> base.sortedByDescending { it.addedAt }
-        }
+        SmartFilters.apply(base, smart) { it.facts }
     }
+    val libraryDecades = remember(allItems) {
+        allItems.mapNotNull { SmartFilters.decadeOf(it.facts.year) }.distinct().sortedDescending()
+    }
+    // movies know what this profile has seen and how long each is; the show catalog doesn't
+    val libraryKnowsWatch = remember(allItems) { allItems.any { it.facts.watched != null } }
 
     val defaultCard = discoverShelves.firstOrNull()?.items?.firstOrNull() ?: allItems.firstOrNull()?.card
     var focusedCard by remember { mutableStateOf<TvBrowseCard?>(null) }
@@ -1202,18 +1207,12 @@ private fun TvCinemaBrowseScaffold(
                             },
                         )
                     }
-                    listOf(
-                        "added" to "Recently Added",
-                        "rating" to "Highest Rated",
-                        "year" to "Newest",
-                        "title" to "A–Z",
-                    ).forEach { (k, lbl) ->
-                        TvCinemaPillTab(
-                            label = lbl,
-                            selected = sortKey == k,
-                            onClick = { sortKey = k },
-                        )
-                    }
+                    TvSmartFilterPills(
+                        filter = smart,
+                        onChange = { smart = it },
+                        decades = libraryDecades,
+                        knowsWatch = libraryKnowsWatch,
+                    )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = "${filteredLibrary.size} titles",

@@ -66,13 +66,6 @@ private enum class VideoBrowseTab(val label: String) {
     CATEGORIES("Categories"),
 }
 
-private enum class VideoSort(val label: String) {
-    ADDED("Recently added"),
-    TITLE("A to Z"),
-    YEAR("Newest"),
-    RATING("Highest rated"),
-}
-
 private fun decadeOf(year: Int?): String? = year?.let { "${(it / 10) * 10}s" }
 
 @Composable
@@ -97,7 +90,8 @@ fun MoviesScreen(
     }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var tab by remember { mutableStateOf(VideoBrowseTab.FOR_YOU) }
-    var sort by remember { mutableStateOf(VideoSort.ADDED) }
+    val filterPage = library?.let { "movies:lib:${it.id}" } ?: "movies"
+    val smartFilters = rememberSmartFilterState(filterPage)
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var selectedDecade by remember { mutableStateOf<String?>(null) }
     var selectedCollection by remember { mutableStateOf<String?>(null) }
@@ -182,19 +176,25 @@ fun MoviesScreen(
         }
     }
 
-    val filtered = remember(movies, selectedGenre, selectedDecade, selectedCollection, selectedStudioIds, sort) {
+    val filtered = remember(movies, selectedGenre, selectedDecade, selectedCollection, selectedStudioIds, smartFilters.filter) {
         val base = movies.filter { m ->
             (selectedGenre == null || m.genres.any { it.equals(selectedGenre, ignoreCase = true) }) &&
                 (selectedDecade == null || decadeOf(m.year) == selectedDecade) &&
                 (selectedStudioIds == null || selectedStudioIds!!.contains(m.id)) &&
                 (selectedStudioIds != null || selectedCollection == null || m.collection == selectedCollection || m.studio == selectedCollection)
         }
-        when (sort) {
-            VideoSort.ADDED -> base.sortedByDescending { it.addedAt.orEmpty() }
-            VideoSort.TITLE -> base.sortedBy { it.title.lowercase().removePrefix("the ").removePrefix("a ") }
-            VideoSort.YEAR -> base.sortedByDescending { it.year ?: 0 }
-            VideoSort.RATING -> base.sortedByDescending { it.rating ?: 0.0 }
-        }
+        SmartFilters.apply(base, smartFilters.filter, SmartFilters::movieFacts)
+    }
+    val filterChoices = remember(movies, genres) {
+        SmartFilterChoices(
+            genres = genres,
+            decades = movies.mapNotNull { SmartFilters.decadeOf(it.year) }.distinct().sortedDescending(),
+            contentRatings = SmartFilters.options(movies) { it.contentRating },
+            studios = SmartFilters.options(movies) { it.studio },
+            studioLabel = "Studio",
+            offersWatch = true,
+            offersLength = true,
+        )
     }
 
     pendingRequest?.let { target ->
@@ -259,8 +259,7 @@ fun MoviesScreen(
             VideoBrowseTab.LIBRARY -> {
                 LibraryFilterBar(
                     countLabel = "${filtered.size} ${if (filtered.size == 1) "film" else "films"}",
-                    sort = sort,
-                    onSortChange = { sort = it },
+                    strip = { SmartFilterBarFor(smartFilters, filtered.size, filterChoices) },
                     genres = genres,
                     selectedGenre = selectedGenre,
                     onGenreChange = { selectedGenre = it },
@@ -422,7 +421,8 @@ fun TvScreen(
     }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var tab by remember { mutableStateOf(VideoBrowseTab.FOR_YOU) }
-    var sort by remember { mutableStateOf(VideoSort.ADDED) }
+    val filterPage = library?.let { "shows:lib:${it.id}" } ?: "shows"
+    val smartFilters = rememberSmartFilterState(filterPage)
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var selectedDecade by remember { mutableStateOf<String?>(null) }
     var selectedNetwork by remember { mutableStateOf<String?>(null) }
@@ -504,18 +504,24 @@ fun TvScreen(
             .entries.sortedByDescending { it.value.size }
     }
 
-    val filtered = remember(shows, selectedGenre, selectedDecade, selectedNetwork, sort) {
+    val filtered = remember(shows, selectedGenre, selectedDecade, selectedNetwork, smartFilters.filter) {
         val base = shows.filter { s ->
             (selectedGenre == null || s.genres.any { it.equals(selectedGenre, ignoreCase = true) }) &&
                 (selectedDecade == null || decadeOf(s.year) == selectedDecade) &&
                 (selectedNetwork == null || s.network == selectedNetwork)
         }
-        when (sort) {
-            VideoSort.ADDED -> base.sortedByDescending { it.addedAt.orEmpty() }
-            VideoSort.TITLE -> base.sortedBy { it.title.lowercase().removePrefix("the ").removePrefix("a ") }
-            VideoSort.YEAR -> base.sortedByDescending { it.year ?: 0 }
-            VideoSort.RATING -> base.sortedByDescending { it.rating ?: 0.0 }
-        }
+        SmartFilters.apply(base, smartFilters.filter, SmartFilters::showFacts)
+    }
+    val filterChoices = remember(shows, genres) {
+        SmartFilterChoices(
+            genres = genres,
+            decades = shows.mapNotNull { SmartFilters.decadeOf(it.year) }.distinct().sortedDescending(),
+            contentRatings = SmartFilters.options(shows) { it.contentRating },
+            studios = SmartFilters.options(shows) { it.network },
+            studioLabel = "Network",
+            offersWatch = false,
+            offersLength = false,
+        )
     }
 
     pendingRequest?.let { target ->
@@ -580,8 +586,7 @@ fun TvScreen(
             VideoBrowseTab.LIBRARY -> {
                 LibraryFilterBar(
                     countLabel = "${filtered.size} ${if (filtered.size == 1) "show" else "shows"}",
-                    sort = sort,
-                    onSortChange = { sort = it },
+                    strip = { SmartFilterBarFor(smartFilters, filtered.size, filterChoices) },
                     genres = genres,
                     selectedGenre = selectedGenre,
                     onGenreChange = { selectedGenre = it },
@@ -763,8 +768,8 @@ internal fun <T> BrowseHeaderAndTabs(
 @Composable
 private fun LibraryFilterBar(
     countLabel: String,
-    sort: VideoSort,
-    onSortChange: (VideoSort) -> Unit,
+    /** filters and sort: the smart filter strip */
+    strip: @Composable () -> Unit,
     genres: List<String>,
     selectedGenre: String?,
     onGenreChange: (String?) -> Unit,
@@ -821,26 +826,7 @@ private fun LibraryFilterBar(
                 )
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(VideoSort.entries, key = { it.name }) { s ->
-                val on = s == sort
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (on) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
-                        .border(1.dp, if (on) Color.White.copy(alpha = 0.35f) else SoulSyncColors.Line, RoundedCornerShape(8.dp))
-                        .clickable { onSortChange(s) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = s.label,
-                        color = if (on) Color.White else SoulSyncColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
+        strip()
         if (genres.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item(key = "all-genres") {
