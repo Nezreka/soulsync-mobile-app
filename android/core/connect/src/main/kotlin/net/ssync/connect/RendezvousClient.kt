@@ -135,8 +135,8 @@ class RendezvousClient(
                         sealedBytes = sealedBytes,
                         requestedCodeHash = pairingCode.codeHash,
                     )
-                } catch (_: Exception) {
-                    return@withContext badAnswer()
+                } catch (e: Exception) {
+                    return@withContext badAnswer(e)
                 }
                 LookupOutcome.Verified(verified)
             }
@@ -172,8 +172,8 @@ class RendezvousClient(
     private fun relayError() =
         LookupOutcome.Unreachable(PairingMessages.RELAY_ERROR, LookupOutcome.Reason.RELAY_ERROR)
 
-    private fun badAnswer() =
-        LookupOutcome.Unreachable(PairingMessages.BAD_ANSWER, LookupOutcome.Reason.BAD_ANSWER)
+    private fun badAnswer(error: Throwable? = null) =
+        LookupOutcome.Unreachable(PairingMessages.forBadAnswer(error), LookupOutcome.Reason.BAD_ANSWER)
 
     private fun decodeSealedBytes(encoded: String): ByteArray? {
         val trimmed = encoded.trim()

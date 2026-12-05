@@ -74,6 +74,20 @@ class RendezvousAnswerVerifierTest {
     }
 
     @Test
+    fun `an answer with no address says so, with what to do`() {
+        // a server reached through a reverse proxy or a name, in docker, with
+        // nothing open to the outside: it signs a good answer that lists no
+        // address. "didn't check out" sent people chasing the code
+        val sealed = buildSealed(validPayload().copy(addresses = emptyList()))
+        val error = assertThrows(NoAddressesException::class.java) {
+            verifier.verifyAndUnseal(appKeyPair.privateKey, sealed, code.codeHash)
+        }
+        assertEquals(PairingMessages.NO_HOME_ADDRESS, PairingMessages.forBadAnswer(error))
+        // every other failed check still reads as before
+        assertEquals(PairingMessages.BAD_ANSWER, PairingMessages.forBadAnswer(AnswerVerificationException("x")))
+    }
+
+    @Test
     fun `rejects cross-server replay when derived lookup_id mismatches payload lookup_id`() {
         val forgedLookupId = "00".repeat(32)
         val sealed = buildSealed(validPayload(lookupId = forgedLookupId))

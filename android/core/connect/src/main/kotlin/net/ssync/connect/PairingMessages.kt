@@ -20,6 +20,16 @@ object PairingMessages {
     const val NO_INTERNET =
         "Couldn't reach the pairing service. Check this phone's internet connection and try again."
 
+    /** the server answered, but doesn't know an address a phone can use */
+    const val NO_HOME_ADDRESS =
+        "Your server answered, but it doesn't know an address this phone can reach. Open SoulSync once at the " +
+            "server's own address (like http://192.168.1.20:8008), not through a proxy or a name, go to Settings, " +
+            "Devices, make a new code there and try again. Settings, Devices says which addresses it knows."
+
+    /** what a sealed answer that failed its checks says */
+    fun forBadAnswer(error: Throwable?): String =
+        if (error is NoAddressesException) NO_HOME_ADDRESS else BAD_ANSWER
+
     const val BAD_ANSWER =
         "Your server's answer didn't check out, so pairing stopped. Make a new code in SoulSync and try again."
 

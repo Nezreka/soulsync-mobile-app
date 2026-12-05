@@ -114,8 +114,8 @@ class LocalServerFinder(
                         sealedBytes = sealed,
                         requestedCodeHash = code.codeHash,
                     )
-                } catch (_: Exception) {
-                    return@withContext LookupOutcome.Unreachable(PairingMessages.BAD_ANSWER, LookupOutcome.Reason.BAD_ANSWER)
+                } catch (e: Exception) {
+                    return@withContext LookupOutcome.Unreachable(PairingMessages.forBadAnswer(e), LookupOutcome.Reason.BAD_ANSWER)
                 }
                 LookupOutcome.Verified(verified)
             }

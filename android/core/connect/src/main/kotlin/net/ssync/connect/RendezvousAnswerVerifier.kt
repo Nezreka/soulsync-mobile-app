@@ -87,7 +87,15 @@ class JsonSealedPayloadCodec(
     }
 }
 
-class AnswerVerificationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class AnswerVerificationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * the answer checked out but carries no address this phone could use: the
+ * server doesn't know its own home address (it's reached through a reverse
+ * proxy or a hostname, or runs in docker), and nothing reaches it from outside.
+ * its own message tells the person what to do instead of "didn't check out"
+ */
+class NoAddressesException : AnswerVerificationException("Sealed answer contains no candidate addresses")
 
 /**
  * DESIGN-CONNECT v0 Section 6 (Amended Nov 21, 2026 Option B) verification pipeline:
@@ -169,7 +177,7 @@ class RendezvousAnswerVerifier(
             throw AnswerVerificationException("Invalid cert_fingerprint SHA-256 hex")
         }
         if (payload.addresses.isEmpty()) {
-            throw AnswerVerificationException("Sealed answer contains no candidate addresses")
+            throw NoAddressesException()
         }
 
         return VerifiedServerAnswer(
