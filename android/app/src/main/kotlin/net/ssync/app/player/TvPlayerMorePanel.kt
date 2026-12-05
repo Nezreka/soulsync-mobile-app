@@ -621,3 +621,10 @@ private fun clockText(seconds: Double): String {
     val sec = t % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
+/** the player's deck behind this panel: a focus group nothing can move into
+ *  while [closed] (the focus already in it stays). hidden, it was still there,
+ *  and Down in the panel jumped onto a button nobody could see */
+internal fun Modifier.closedWhile(closed: Boolean): Modifier =
+    focusProperties { enter = { if (closed) FocusRequester.Cancel else FocusRequester.Default } }
+        .focusGroup()

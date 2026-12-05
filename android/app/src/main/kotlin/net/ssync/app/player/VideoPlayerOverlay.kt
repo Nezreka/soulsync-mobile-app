@@ -83,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1042,6 +1043,8 @@ fun VideoPlayerOverlay(
     // plex's "more" under the picture (tv): Down past the buttons
     var showMorePanel by remember(item.itemId) { mutableStateOf(false) }
     var morePanelClosedAt by remember(item.itemId) { mutableStateOf(0L) }
+    // the tv deck's height, so Skip credits sits above it instead of over Ends at
+    var tvDeckPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel) {
         if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel) {
             delay(if (isTv) 5000L else 3500L)
@@ -1834,6 +1837,11 @@ fun VideoPlayerOverlay(
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
                             .graphicsLayer { alpha = deckAlpha }
+                            .onSizeChanged { tvDeckPx = it.height }
+                            // hidden behind the panel the deck is still there: Down in the
+                            // panel jumped onto a button nobody could see. nothing enters it
+                            // while the panel is up (the focus already in it stays)
+                            .closedWhile(showMorePanel)
                             .background(
                                 Brush.verticalGradient(
                                     0.0f to Color.Transparent,
@@ -2794,7 +2802,7 @@ fun VideoPlayerOverlay(
                     onReleaseFocus = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } },
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .padding(end = if (isTv) 56.dp else 20.dp, bottom = if (showHud) (if (isTv) 230.dp else 190.dp) else (if (isTv) 72.dp else 40.dp)),
+                        .padding(end = if (isTv) 56.dp else 20.dp, bottom = skipBottom(isTv, showHud, tvDeckPx)),
                 )
             }
         }
@@ -4043,4 +4051,15 @@ internal object PipState {
     var canEnter by androidx.compose.runtime.mutableStateOf(false)
     /** the activity is the small window now: only the picture shows */
     var inPip by androidx.compose.runtime.mutableStateOf(false)
+}
+
+/** the skip button's gap from the bottom: above the tv deck as it really is
+ *  (the deck grew rows, and a fixed 230dp put Skip credits over Ends at) */
+@Composable
+private fun skipBottom(isTv: Boolean, hud: Boolean, deckPx: Int): androidx.compose.ui.unit.Dp {
+    if (!hud) return if (isTv) 72.dp else 40.dp
+    if (!isTv) return 190.dp
+    if (deckPx <= 0) return 230.dp
+    val deck = with(androidx.compose.ui.platform.LocalDensity.current) { deckPx.toDp() }
+    return deck + 4.dp
 }
