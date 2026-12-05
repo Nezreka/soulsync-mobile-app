@@ -152,6 +152,17 @@ import kotlin.math.roundToInt
 private val VIDEO_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @OptIn(UnstableApi::class)
+// the remote keys that move or press: with the controls up and nothing
+// selected, the first of these selects play/pause
+private val TV_NAV_KEYS = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_UP,
+    android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+    android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+)
+
 @Composable
 fun VideoPlayerOverlay(
     item: ActivePlayable,
@@ -1361,6 +1372,12 @@ fun VideoPlayerOverlay(
             if (showHud) {
                 delay(60L)
                 runCatching { playPauseFocus.requestFocus() }
+                // play/pause may not be there yet (re-buffering after a skip):
+                // once more, so the controls never come up with nothing selected
+                delay(240L)
+                if (rootFocused && showHud) {
+                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
+                }
             } else {
                 runCatching { rootFocus.requestFocus() }
             }
@@ -1451,6 +1468,17 @@ fun VideoPlayerOverlay(
                 }
                 rateFocus.keys(code, showHud)?.let { return@onPreviewKeyEvent it }
                 resumeChip.onRootKey(code, showHud)?.let { return@onPreviewKeyEvent it }
+                // the controls are up but the highlight is on nothing (the picture
+                // holds it): the first arrow or OK puts it on play/pause. a skip
+                // that re-buffered could swallow the hand-off, and every key then
+                // went nowhere until the controls hid and came back (Dec 4)
+                if (isTv && showHud && rootFocused && !showTracksSheet && !showSyncSheet &&
+                    !showMorePanel && !reactOpen && code in TV_NAV_KEYS
+                ) {
+                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
+                    hudPoke++
+                    return@onPreviewKeyEvent true
+                }
                 when (code) {
                     android.view.KeyEvent.KEYCODE_CHANNEL_UP,
                     android.view.KeyEvent.KEYCODE_PAGE_UP -> {
