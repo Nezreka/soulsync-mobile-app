@@ -66,6 +66,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -320,6 +322,9 @@ fun VideoPlayerOverlay(
     var showTracksSheet by remember { mutableStateOf(false) }
     // the audio sync control, opened from its own pill next to Audio & Subs
     var showSyncSheet by remember { mutableStateOf(false) }
+    // plex's chapter picker: the server's chapters (with pictures once made), asked for once per video
+    val chapters = rememberChapters(api, item.itemType, item.itemId, item.part)
+    var showChapters by remember(item.itemId) { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var hasRenderedFirstFrame by remember(item.streamUrl) { mutableStateOf(false) }
 
@@ -1789,6 +1794,14 @@ fun VideoPlayerOverlay(
                 hudPoke++
             },
             exit = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+            openChapters = if (chapters.isNotEmpty()) {
+                {
+                    showChapters = true
+                    hudPoke++
+                }
+            } else {
+                null
+            },
         )
 
         // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
@@ -2223,7 +2236,10 @@ fun VideoPlayerOverlay(
                                 onOpenPage?.invoke(dest)
                             },
                             positionMs = { effectivePositionMs() },
-                            onSeek = { ms -> exoPlayer.seekTo(ms) },
+                            // the item's own clock: a converted stream's player clock starts
+                            // where the stream did, so a plain seekTo landed in the wrong place
+                            onSeek = { ms -> seekOrTranscode(ms) },
+                            chapters = chapters,
                             onClose = {
                                 morePanelClosedAt = System.currentTimeMillis()
                                 // focus moves to play/pause BEFORE the panel goes: removed with
@@ -2668,6 +2684,16 @@ fun VideoPlayerOverlay(
                                 },
                             )
                         }
+                        if (chapters.isNotEmpty()) item {
+                            CinemaPill(
+                                icon = Icons.Default.VideoLibrary,
+                                label = "Chapters",
+                                onClick = {
+                                    showChapters = true
+                                    hudPoke++
+                                },
+                            )
+                        }
                         if (canAudioSync) item { SyncPill(audioDelayMs, openSyncSheet) }
                         if (!isTv) item {
                             CinemaPill(
@@ -2866,6 +2892,17 @@ fun VideoPlayerOverlay(
             onDone = doneWatching,
         )
 
+        if (showChapters && chapters.isNotEmpty()) {
+            ChaptersSheet(
+                chapters = chapters,
+                positionMs = effectivePositionMs(),
+                onSeek = { ms ->
+                    seekOrTranscode(ms)
+                    hudPoke++
+                },
+                onDismiss = { showChapters = false },
+            )
+        }
         if (showTracksSheet) {
             AudioSubsSheet(
                 player = exoPlayer,
@@ -2895,6 +2932,8 @@ private class TvPillActions(
     val openInfo: () -> Unit,
     val openReport: () -> Unit,
     val exit: () -> Unit,
+    /** null: this video has no chapters */
+    val openChapters: (() -> Unit)? = null,
 )
 
 /** the tv's pills right of play/pause. syncMs null hides Sync */
@@ -2908,12 +2947,16 @@ private fun TvRightPills(
     showInfo: Boolean,
     actions: TvPillActions,
 ) {
+    // more pills than fit (Chapters, Sync, React and Send all showing) squeezed
+    // the last one to a sliver: the row scrolls instead, and focus brings each into view
     Row(
+        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showSocial) SocialPills(onReact, onSend)
         CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
+        actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
         if (syncMs != null) SyncPill(syncMs, actions.openSync)
         CinemaPill(icon = Icons.Default.Speed, label = speedLabel, onClick = actions.cycleSpeed)
         if (showInfo) CinemaPill(icon = Icons.Outlined.Info, label = "Info", onClick = actions.openInfo)

@@ -734,6 +734,17 @@ data class ArtistTopTrack(
  * "sonic" (the songs that sound like it), "artist" (the analysis hasn't
  * reached it, so the artist's songs) or "none"; the seed is never in [tracks]
  */
+/**
+ * a chapter of a video (GET /api/player/chapters/<type>/<id>): where it
+ * starts and ends, its name, and its picture once the server has made one
+ */
+data class VideoChapter(
+    val startMs: Long,
+    val endMs: Long?,
+    val title: String,
+    val thumbUrl: String?,
+)
+
 data class TrackRadio(
     val kind: String,
     val seed: ArtistTopTrack?,

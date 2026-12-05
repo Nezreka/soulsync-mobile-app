@@ -2187,6 +2187,31 @@ class PlayerApiClient(
     suspend fun fetchTrackRadio(trackId: Int, count: Int = 50): MusicApiResult<TrackRadio> =
         getJson("$base/api/player/music/radio/$trackId?count=$count") { body -> parseTrackRadio(body) }
 
+    /**
+     * a video's chapters, plex's chapter picker. the server never reads the
+     * file for this (only what the player and its worker already know), so
+     * it's cheap to ask when a video opens. none is an empty list
+     */
+    suspend fun fetchChapters(itemType: String, itemId: String, part: String? = null): MusicApiResult<List<VideoChapter>> =
+        getJson(
+            "$base/api/player/chapters/${encodeSeg(itemType)}/${encodeSeg(itemId)}" +
+                (part?.takeIf { it.isNotBlank() }?.let { "?part=${encodeSeg(it)}" } ?: ""),
+        ) { body -> parseChapters(body) }
+
+    internal fun parseChapters(body: String): List<VideoChapter> {
+        val root = json.parseToJsonElement(body).jsonObject
+        return (root["chapters"] as? JsonArray)?.mapIndexedNotNull { i, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val start = o["start"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return@mapIndexedNotNull null
+            VideoChapter(
+                startMs = (start * 1000).toLong().coerceAtLeast(0L),
+                endMs = o["end"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.let { (it * 1000).toLong() },
+                title = o["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}",
+                thumbUrl = artwork.resolve(o["thumb"]?.jsonPrimitive?.contentOrNull),
+            )
+        }?.sortedBy { it.startMs }.orEmpty()
+    }
+
     internal fun parseTrackRadio(body: String): TrackRadio {
         val root = json.parseToJsonElement(body).jsonObject
         return TrackRadio(

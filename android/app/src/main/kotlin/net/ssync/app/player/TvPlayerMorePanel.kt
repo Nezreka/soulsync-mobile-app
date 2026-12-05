@@ -105,6 +105,8 @@ internal fun TvPlayerMorePanel(
     positionMs: () -> Long = { 0L },
     /** a mark jumps the video to its moment */
     onSeek: (Long) -> Unit = {},
+    /** the video's chapters: a row of them, a press jumps there */
+    chapters: List<net.ssync.player.VideoChapter> = emptyList(),
     onClose: () -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -269,6 +271,16 @@ internal fun TvPlayerMorePanel(
                             .then(if (season == null || season.episodes.isEmpty()) Modifier.onFocusChanged { topHasFocus = it.hasFocus } else Modifier),
                     ) {
                         MorePanelAbout(d, focus = if (season == null) firstFocus else null)
+                    }
+                }
+                if (chapters.isNotEmpty()) {
+                    item(key = "chapters") {
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowSpec) {
+                            MorePanelChapters(chapters, positionMs()) { ms ->
+                                onSeek(ms)
+                                onClose()
+                            }
+                        }
                     }
                 }
                 val allNotes = notes ?: d.notes
