@@ -1343,6 +1343,11 @@ fun VideoPlayerOverlay(
     val doneWatching: () -> Unit = { onClose(effectivePositionMs(), effectiveDurationMs()) }
     // the picture itself holds the focus (the card only takes it from there)
     var rootFocused by remember { mutableStateOf(false) }
+    // the root itself holds the highlight (nothing on the controls does).
+    // rootFocused can't say that: observed after .focusable() it also reads
+    // true while any button inside has focus, so 0.7.2's self-heal grabbed
+    // every arrow and sent it back to play/pause (Dec 4)
+    var rootSelfFocused by remember { mutableStateOf(false) }
     val releaseUpNextFocus: () -> Unit = {
         if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
     }
@@ -1375,7 +1380,7 @@ fun VideoPlayerOverlay(
                 // play/pause may not be there yet (re-buffering after a skip):
                 // once more, so the controls never come up with nothing selected
                 delay(240L)
-                if (rootFocused && showHud) {
+                if (rootSelfFocused && showHud) {
                     if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
                 }
             } else {
@@ -1444,6 +1449,7 @@ fun VideoPlayerOverlay(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocus)
+            .onFocusChanged { rootSelfFocused = it.isFocused }
             .focusable()
             .onFocusChanged { rootFocused = it.isFocused }
             .playerActivity(onActivity)
@@ -1472,7 +1478,7 @@ fun VideoPlayerOverlay(
                 // holds it): the first arrow or OK puts it on play/pause. a skip
                 // that re-buffered could swallow the hand-off, and every key then
                 // went nowhere until the controls hid and came back (Dec 4)
-                if (isTv && showHud && rootFocused && !showTracksSheet && !showSyncSheet &&
+                if (isTv && showHud && rootSelfFocused && !showTracksSheet && !showSyncSheet &&
                     !showMorePanel && !reactOpen && code in TV_NAV_KEYS
                 ) {
                     if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
