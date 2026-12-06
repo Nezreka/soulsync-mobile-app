@@ -309,7 +309,7 @@ fun HeroSpotlight(
                 )
                 val playFg by androidx.compose.animation.animateColorAsState(
                     targetValue = when {
-                        heroTv && playFocused -> Color(0xFF0B0D14)
+                        heroTv && playFocused -> SoulSyncColors.Ink
                         heroTv -> Color.White
                         playFocused -> Color.White
                         else -> Color.Black

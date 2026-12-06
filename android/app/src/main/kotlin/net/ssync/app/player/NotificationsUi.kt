@@ -117,7 +117,7 @@ internal fun NotificationBellButton(
             Icon(
                 imageVector = if (count > 0) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
                 contentDescription = label,
-                tint = if (isTv && focused) Color(0xFF0B0D14) else Color.White,
+                tint = if (isTv && focused) SoulSyncColors.Ink else Color.White,
                 modifier = Modifier.size(size * 0.5f),
             )
         }

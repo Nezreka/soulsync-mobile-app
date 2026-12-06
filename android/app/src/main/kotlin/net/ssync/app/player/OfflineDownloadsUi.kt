@@ -391,7 +391,7 @@ fun DownloadItemMenu(
     val context = LocalContext.current
     val tasks by OfflineDownloads.tasks.collectAsState()
     val t = tasks.firstOrNull { it.key == task.key } ?: task
-    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520)) {
+    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = SoulSyncColors.Panel2) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),

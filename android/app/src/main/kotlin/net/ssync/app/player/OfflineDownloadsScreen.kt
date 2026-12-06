@@ -219,7 +219,7 @@ fun DownloadsScreen(
     val watchedAll = OfflineStorage.freeUpPlan(tasks, 0)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B0D14), SoulSyncColors.BgPrimary))),
+        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(SoulSyncColors.Ink, SoulSyncColors.BgPrimary))),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -897,7 +897,7 @@ private fun TvDeviceDownloads(api: PlayerApiClient) {
         }
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.10f), Color(0xFF0A0C16)))),
+        modifier = Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.10f), SoulSyncColors.Ink))),
         contentPadding = PaddingValues(start = 78.dp, end = 32.dp, top = 20.dp, bottom = 60.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

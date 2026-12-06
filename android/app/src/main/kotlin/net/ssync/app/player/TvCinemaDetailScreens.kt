@@ -1568,7 +1568,7 @@ private fun TvClickableTagChip(
     ) {
         Text(
             text = label,
-            color = if (focused) Color(0xFF0B0D14) else Color.White.copy(alpha = 0.88f),
+            color = if (focused) SoulSyncColors.Ink else Color.White.copy(alpha = 0.88f),
             fontSize = 11.5.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
         )
@@ -1620,7 +1620,7 @@ internal fun TvDetailOwnedDiscoveryShelf(
                                 .fillMaxWidth()
                                 .height(188.dp)
                                 .clip(shape)
-                                .background(Color(0xFF141622))
+                                .background(SoulSyncColors.Panel2)
                                 .then(
                                     if (focused) Modifier.border(2.5.dp, Color.White, shape)
                                     else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape),
@@ -1715,7 +1715,7 @@ internal fun TvDetailExtraTitlesShelf(
                                 .fillMaxWidth()
                                 .height(188.dp)
                                 .clip(shape)
-                                .background(Color(0xFF141622))
+                                .background(SoulSyncColors.Panel2)
                                 .then(
                                     if (focused) Modifier.border(2.5.dp, Color.White, shape)
                                     else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape),

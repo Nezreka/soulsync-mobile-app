@@ -113,7 +113,7 @@ fun AdminUsersScreen(
             .fillMaxSize()
             .background(
                 androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16)),
+                    colors = listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink),
                 ),
             ),
     ) {

@@ -383,7 +383,7 @@ private fun RemoteButton(icon: ImageVector, label: String, big: Boolean = false,
             .background(if (big) Color.White else Color.White.copy(alpha = 0.08f))
             .dpadFocusable(CircleShape).clickable(onClick = onClick),
     ) {
-        Icon(icon, contentDescription = label, tint = if (big) Color(0xFF0B0D14) else Color.White, modifier = Modifier.size(if (big) 32.dp else 24.dp))
+        Icon(icon, contentDescription = label, tint = if (big) SoulSyncColors.Ink else Color.White, modifier = Modifier.size(if (big) 32.dp else 24.dp))
     }
 }
 

@@ -206,7 +206,7 @@ fun WatchingNowScreen(
             .fillMaxSize()
             .then(
                 if (isTv) Modifier.background(
-                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16))),
+                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
                 ) else Modifier,
             ),
         contentPadding = PaddingValues(

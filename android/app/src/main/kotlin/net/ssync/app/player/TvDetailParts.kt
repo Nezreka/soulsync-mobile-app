@@ -193,7 +193,7 @@ internal fun TvHeroButton(
         label = "heroBtnBg",
     )
     val fg = when {
-        focused -> Color(0xFF0B0D14)
+        focused -> SoulSyncColors.Ink
         primary -> Color.White
         active -> SoulSyncColors.AccentLight
         else -> Color.White
@@ -281,7 +281,7 @@ internal fun TvFocusableSynopsis(
 /** a side panel with a title and long text: the full synopsis, a whole review */
 @Composable
 internal fun TvTextPanel(title: String, subtitle: String?, body: String, onDismiss: () -> Unit) {
-    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520), panelWidth = 520.dp) {
+    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = SoulSyncColors.Panel2, panelWidth = 520.dp) {
         val focus = remember { FocusRequester() }
         val scroll = rememberScrollState()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -371,7 +371,7 @@ internal fun TvExtrasShelf(
                                 .fillMaxWidth()
                                 .height(130.dp)
                                 .clip(shape)
-                                .background(Color(0xFF141622))
+                                .background(SoulSyncColors.Panel2)
                                 .border(if (focused) 2.5.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.10f), shape),
                         ) {
                             SoulSyncArtwork(

@@ -47,7 +47,7 @@ import net.ssync.pairing.ui.TV_SOLID_FOCUS_KEY
  */
 internal object TvFocusLook {
     val Focus = Color.White
-    val OnFocus = Color(0xFF0B0D14)
+    val OnFocus = SoulSyncColors.Ink
     val PrimaryRest: Color get() = SoulSyncColors.Accent
     val QuietRest = Color.White.copy(alpha = 0.12f)
 

@@ -195,7 +195,7 @@ fun YouTubeScreen(
             .fillMaxSize()
             .then(
                 if (isTv) Modifier.background(
-                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16))),
+                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
                 ) else Modifier,
             ),
     ) {
@@ -564,7 +564,7 @@ fun PodcastsScreen(
             .fillMaxSize()
             .then(
                 if (isTv) Modifier.background(
-                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16))),
+                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
                 ) else Modifier,
             ),
     ) {
@@ -850,7 +850,7 @@ fun AudiobooksScreen(
             .fillMaxSize()
             .then(
                 if (isTv) Modifier.background(
-                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16))),
+                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
                 ) else Modifier,
             ),
     ) {
@@ -1069,7 +1069,7 @@ private fun TvPodcastHeader(
                     if (onPlayLatest != null) {
                         TvAwareButton(
                             onClick = onPlayLatest,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0B0D14)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = SoulSyncColors.Ink),
                             modifier = Modifier.dpadFocusable(onLightSurface = true),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

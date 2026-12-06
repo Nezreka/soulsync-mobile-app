@@ -1532,7 +1532,7 @@ private fun TvCinemaPosterTile(
                 else Modifier,
             )
             .clip(shape)
-            .background(Color(0xFF141622))
+            .background(SoulSyncColors.Panel2)
             .then(
                 if (focused) Modifier.border(2.5.dp, Color.White, shape)
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.08f), shape),

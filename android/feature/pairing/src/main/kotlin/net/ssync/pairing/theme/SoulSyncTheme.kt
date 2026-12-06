@@ -25,6 +25,37 @@ data class SoulSyncAccentSwatch(
     val onAccent: Color,
 )
 
+/** a player background: the manager's dark themes (webui/src/platform/theme.ts) */
+data class SoulSyncCanvas(
+    val id: String,
+    val label: String,
+    val bg: Color,
+    val ink: Color,
+    val panel: Color,
+    val panelSolid: Color,
+    val panel2: Color,
+    val surface: Color,
+    val card: Color,
+    val cardRaised: Color,
+    val bgSecondary: Color,
+    val bgRaised2: Color,
+)
+
+val SOULSYNC_CANVASES: List<SoulSyncCanvas> = listOf(
+    SoulSyncCanvas("dark", "Dark", Color(0xFF07070A), Color(0xFF0B0D14), Color(0xFF101017), Color(0xFF16161E), Color(0xFF131520),
+        Color(0xFF121212), Color(0xFF14141C), Color(0xFF1A1A24), Color(0xFF1E1E2E), Color(0xFF2A2A2A)),
+    SoulSyncCanvas("dim", "Dim", Color(0xFF161A22), Color(0xFF181C25), Color(0xFF1E2330), Color(0xFF232838), Color(0xFF232838),
+        Color(0xFF1B1F29), Color(0xFF222736), Color(0xFF2A3042), Color(0xFF2B3144), Color(0xFF333A4D)),
+    SoulSyncCanvas("oled", "OLED", Color(0xFF000000), Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF0E0E0E), Color(0xFF101010),
+        Color(0xFF050505), Color(0xFF0C0C0C), Color(0xFF141414), Color(0xFF161616), Color(0xFF1E1E1E)),
+    SoulSyncCanvas("nord", "Nord", Color(0xFF242933), Color(0xFF262B35), Color(0xFF2E3440), Color(0xFF333A47), Color(0xFF343B48),
+        Color(0xFF2B303B), Color(0xFF313744), Color(0xFF3B4252), Color(0xFF3B4252), Color(0xFF434C5E)),
+    SoulSyncCanvas("catppuccin", "Catppuccin", Color(0xFF11111B), Color(0xFF181825), Color(0xFF1E1E2E), Color(0xFF24243A), Color(0xFF262637),
+        Color(0xFF181825), Color(0xFF232336), Color(0xFF313244), Color(0xFF313244), Color(0xFF45475A)),
+    SoulSyncCanvas("forest", "Forest", Color(0xFF07100B), Color(0xFF0A140F), Color(0xFF0F1A14), Color(0xFF132019), Color(0xFF15221B),
+        Color(0xFF0C1410), Color(0xFF111C16), Color(0xFF17241D), Color(0xFF1B2A22), Color(0xFF24352B)),
+)
+
 val SOULSYNC_ACCENT_SWATCHES: List<SoulSyncAccentSwatch> = listOf(
     SoulSyncAccentSwatch("emerald", "Emerald", Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF22FF6B), Color(0xFF04140A)),
     SoulSyncAccentSwatch("violet", "Violet", Color(0xFFA855F7), Color(0xFFC084FC), Color(0xFFD8B4FE), Color(0xFFFFFFFF)),
@@ -61,15 +92,50 @@ object SoulSyncColors {
         OnAccent = swatch.onAccent
     }
 
-    val BgPrimary = Color(0xFF07070A)     // --pl-ink-rgb: 7, 7, 10 (premier /player canvas)
-    val Panel = Color(0xFF101017)         // --sa-panel: #101017
-    val PanelGlass = Color(0xB816161E)    // --pl-panel: rgba(22, 22, 30, 0.72)
-    val PanelSolid = Color(0xFF16161E)    // --pl-panel-solid: #16161e
-    val Surface = Color(0xFF121212)       // --bg-surface: #121212
-    val Card = Color(0xFF14141C)          // --sa-card
-    val CardRaised = Color(0xFF1A1A24)    // --sa-card-raised
-    val BgSecondary = Color(0xFF1E1E2E)   // --bg-secondary: #1e1e2e
-    val BgRaised2 = Color(0xFF2A2A2A)     // --bg-raised-2: #2a2a2a
+    // the canvas: swapped as a set by [applyCanvas] (the profile's player
+    // theme). every background reads from here, so a theme reaches every page
+    var ActiveCanvasId by mutableStateOf("dark")
+        private set
+    var BgPrimary by mutableStateOf(Color(0xFF07070A))     // --pl-ink-rgb: 7, 7, 10 (premier /player canvas)
+        private set
+    var Panel by mutableStateOf(Color(0xFF101017))         // --sa-panel: #101017
+        private set
+    var PanelGlass by mutableStateOf(Color(0xB816161E))    // --pl-panel: rgba(22, 22, 30, 0.72)
+        private set
+    var PanelSolid by mutableStateOf(Color(0xFF16161E))    // --pl-panel-solid: #16161e
+        private set
+    var Surface by mutableStateOf(Color(0xFF121212))       // --bg-surface: #121212
+        private set
+    var Card by mutableStateOf(Color(0xFF14141C))          // --sa-card
+        private set
+    var CardRaised by mutableStateOf(Color(0xFF1A1A24))    // --sa-card-raised
+        private set
+    var BgSecondary by mutableStateOf(Color(0xFF1E1E2E))   // --bg-secondary: #1e1e2e
+        private set
+    var BgRaised2 by mutableStateOf(Color(0xFF2A2A2A))     // --bg-raised-2: #2a2a2a
+        private set
+    /** the deep ink of sheets, dialogs and overlays (was #0b0d14 / #0a0c14 / #0a0c16, written out by hand) */
+    var Ink by mutableStateOf(Color(0xFF0B0D14))
+        private set
+    /** the raised panel of sheets and rows (was #131520 / #141622 / #141620 / #12141e by hand) */
+    var Panel2 by mutableStateOf(Color(0xFF131520))
+        private set
+
+    fun applyCanvas(key: String?) {
+        val c = SOULSYNC_CANVASES.firstOrNull { it.id == key?.trim()?.lowercase() } ?: SOULSYNC_CANVASES.first()
+        ActiveCanvasId = c.id
+        BgPrimary = c.bg
+        Ink = c.ink
+        Panel = c.panel
+        PanelGlass = c.panelSolid.copy(alpha = 0.72f)
+        PanelSolid = c.panelSolid
+        Panel2 = c.panel2
+        Surface = c.surface
+        Card = c.card
+        CardRaised = c.cardRaised
+        BgSecondary = c.bgSecondary
+        BgRaised2 = c.bgRaised2
+    }
 
     val TextPrimary = Color(0xFFF4F5F7)   // --text-bright: #f4f5f7
     val TextSoft = Color(0xFFB3B3B3)      // --text-soft: #b3b3b3
@@ -83,33 +149,6 @@ object SoulSyncColors {
     val Info = Color(0xFF38BDF8)          // --info: #38bdf8
     val HiRes = Color(0xFFD9F99D)         // --hires: #d9f99d
 }
-
-private val SoulSyncDarkColorScheme = darkColorScheme(
-    primary = SoulSyncColors.Accent,
-    onPrimary = SoulSyncColors.OnAccent,
-    primaryContainer = Color(0xFF0D331B),
-    onPrimaryContainer = SoulSyncColors.AccentLight,
-    secondary = SoulSyncColors.Info,
-    onSecondary = SoulSyncColors.BgPrimary,
-    secondaryContainer = SoulSyncColors.BgSecondary,
-    onSecondaryContainer = SoulSyncColors.TextPrimary,
-    tertiary = SoulSyncColors.HiRes,
-    onTertiary = SoulSyncColors.OnAccent,
-    background = SoulSyncColors.BgPrimary,
-    onBackground = SoulSyncColors.TextPrimary,
-    surface = SoulSyncColors.Panel,
-    onSurface = SoulSyncColors.TextPrimary,
-    surfaceVariant = SoulSyncColors.Card,
-    onSurfaceVariant = SoulSyncColors.TextSecondary,
-    surfaceContainerLow = SoulSyncColors.Panel,
-    surfaceContainer = SoulSyncColors.Card,
-    surfaceContainerHigh = SoulSyncColors.CardRaised,
-    surfaceContainerHighest = SoulSyncColors.BgSecondary,
-    outline = SoulSyncColors.LineStrong,
-    outlineVariant = SoulSyncColors.Line,
-    error = SoulSyncColors.Danger,
-    onError = Color.White,
-)
 
 private val SoulSyncShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),  // --radius-sm

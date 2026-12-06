@@ -103,7 +103,7 @@ internal fun ResumeAskHost(coordinator: PlaybackCoordinator) {
     val ask = coordinator.pendingAsk ?: return
     AdaptiveTvSheet(
         onDismissRequest = { coordinator.cancelResumeAsk() },
-        containerColor = Color(0xFF131520),
+        containerColor = SoulSyncColors.Panel2,
         panelWidth = 400.dp,
     ) {
         Column(

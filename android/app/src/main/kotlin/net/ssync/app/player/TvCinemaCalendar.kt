@@ -780,7 +780,7 @@ private fun TvCinemaCalendarCard(
                 else Modifier,
             )
             .clip(shape)
-            .background(Color(0xFF141622))
+            .background(SoulSyncColors.Panel2)
             .then(
                 if (focused) Modifier.border(2.5.dp, Color.White, shape)
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape),
@@ -912,7 +912,7 @@ private fun TvCalDayPill(
         isToday -> Color.White.copy(alpha = 0.14f)
         else -> Color.Black.copy(alpha = 0.32f)
     }
-    val fg = if (focused) Color(0xFF0B0D14) else Color.White
+    val fg = if (focused) SoulSyncColors.Ink else Color.White
     val subFg = if (focused) Color(0xFF334155) else Color.White.copy(alpha = 0.68f)
     val borderColor = when {
         focused -> Color.White
@@ -985,7 +985,7 @@ private fun TvCalChipPill(
         selected -> SoulSyncColors.Accent.copy(alpha = 0.34f)
         else -> Color.Black.copy(alpha = 0.32f)
     }
-    val fg = if (focused) Color(0xFF0B0D14) else Color.White
+    val fg = if (focused) SoulSyncColors.Ink else Color.White
     val borderColor = when {
         focused -> Color.White
         selected -> SoulSyncColors.AccentLight.copy(alpha = 0.85f)
@@ -1035,7 +1035,7 @@ private fun TvCalIconPill(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (focused) Color(0xFF0B0D14) else Color.White,
+            tint = if (focused) SoulSyncColors.Ink else Color.White,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -1054,7 +1054,7 @@ private fun TvCalFilterChip(
         selected -> Color.White.copy(alpha = 0.18f)
         else -> Color.Black.copy(alpha = 0.28f)
     }
-    val fg = if (focused) Color(0xFF0B0D14) else Color.White
+    val fg = if (focused) SoulSyncColors.Ink else Color.White
     Row(
         modifier = Modifier
             .clip(CircleShape)

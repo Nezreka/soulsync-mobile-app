@@ -1524,6 +1524,15 @@ data class PlayerSettings(
     val showEpisodeBadges: Boolean = false,
     @SerialName("accent_color")
     val accentColor: String = "emerald",
+    /**
+     * the player's background (dark, dim, oled, nord, catppuccin, forest).
+     * null when the server doesn't know it (before 3.7.2): never sent then,
+     * since an older server refuses a whole save with a key it doesn't know
+     */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("canvas_theme")
+    val canvasTheme: String? = null,
     @SerialName("commercials_enabled")
     val commercialsEnabled: Boolean = false,
     @SerialName("commercials_era")

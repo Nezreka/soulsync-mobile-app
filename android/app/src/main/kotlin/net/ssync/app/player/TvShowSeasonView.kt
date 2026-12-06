@@ -135,7 +135,7 @@ private fun TvTab(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             label,
-            color = if (focused) Color(0xFF0B0D14) else if (selected) Color.White else Color.White.copy(alpha = 0.66f),
+            color = if (focused) SoulSyncColors.Ink else if (selected) Color.White else Color.White.copy(alpha = 0.66f),
             fontSize = 12.5.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -201,7 +201,7 @@ internal fun TvSeasonsShelf(
                                 .fillMaxWidth()
                                 .height(177.dp)
                                 .clip(shape)
-                                .background(Color(0xFF141622))
+                                .background(SoulSyncColors.Panel2)
                                 .border(if (focused) 2.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape),
                         ) {
                             SoulSyncArtwork(
@@ -293,7 +293,7 @@ internal fun TvSeasonEpisodeCard(
                 scaleY = scale
             }
             .clip(shape)
-            .background(Color(0xFF141622))
+            .background(SoulSyncColors.Panel2)
             .border(if (focused) 2.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
             .onFocusChanged {
                 focused = it.isFocused || it.hasFocus

@@ -258,7 +258,7 @@ fun MediaContextMenuSheet(
 
     if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131520),
+        containerColor = SoulSyncColors.Panel2,
         contentColor = Color.White,
     ) {
         Column(

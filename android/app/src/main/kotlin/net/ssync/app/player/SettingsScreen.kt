@@ -106,7 +106,7 @@ private fun CinemaSettingsCategoryPill(
         else -> Color.White.copy(alpha = 0.04f)
     }
     val fg = when {
-        isTv && focused -> Color(0xFF0B0D14)
+        isTv && focused -> SoulSyncColors.Ink
         selected -> Color.White
         else -> SoulSyncColors.TextSoft
     }
@@ -138,7 +138,7 @@ private fun CinemaSettingsCategoryPill(
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(
-                        if (focused) Color(0xFF0B0D14).copy(alpha = 0.10f)
+                        if (focused) SoulSyncColors.Ink.copy(alpha = 0.10f)
                         else if (selected) SoulSyncColors.Accent.copy(alpha = 0.35f)
                         else Color.White.copy(alpha = 0.07f),
                     ),
@@ -147,7 +147,7 @@ private fun CinemaSettingsCategoryPill(
                 Icon(
                     imageVector = category.icon,
                     contentDescription = null,
-                    tint = if (focused) Color(0xFF0B0D14) else if (selected) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.78f),
+                    tint = if (focused) SoulSyncColors.Ink else if (selected) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.78f),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -274,7 +274,7 @@ fun SettingsScreen(
             .fillMaxWidth()
             .then(if (isTv) Modifier.background(
                 Brush.radialGradient(
-                    colors = listOf(SoulSyncColors.Accent.copy(alpha = 0.14f), Color(0xFF0A0C16)),
+                    colors = listOf(SoulSyncColors.Accent.copy(alpha = 0.14f), SoulSyncColors.Ink),
                 ),
             ) else Modifier),
     ) {
@@ -884,6 +884,68 @@ fun SettingsScreen(
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 )
+                            }
+                        }
+                    }
+                    // the canvas, beside the accent: the manager's dark themes. only
+                    // when the server knows the setting (3.7.2 and later)
+                    if (profileSettings.canvasTheme != null) {
+                        Text(
+                            text = "Background",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val activeCanvas = (profileSettings.canvasTheme ?: "dark").lowercase()
+                            net.ssync.pairing.theme.SOULSYNC_CANVASES.forEach { canvas ->
+                                val selected = activeCanvas == canvas.id
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) SoulSyncColors.AccentLight else SoulSyncColors.Line,
+                                            shape = RoundedCornerShape(999.dp),
+                                        )
+                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                        .clickable(enabled = loadedProfile) {
+                                            SoulSyncColors.applyCanvas(canvas.id)
+                                            saveProfile(profileSettings.copy(canvasTheme = canvas.id))
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(canvas.panelSolid)
+                                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(11.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = canvas.label,
+                                        color = if (selected) Color.White else SoulSyncColors.TextSoft,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                     }

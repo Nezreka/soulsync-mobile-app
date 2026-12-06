@@ -98,7 +98,7 @@ internal fun LazyListScope.phoneExtrasRail(videos: List<TitleVideo>, onPlay: (Ti
                             .fillMaxWidth()
                             .height(124.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF141622)),
+                            .background(SoulSyncColors.Panel2),
                     ) {
                         SoulSyncArtwork(
                             url = "https://i.ytimg.com/vi/${v.key}/hqdefault.jpg",
@@ -189,7 +189,7 @@ internal fun ReviewHeader(r: TitleReview) {
 /** a whole review in a bottom sheet (a side panel on a tv) */
 @Composable
 internal fun ReviewSheet(review: TitleReview, onDismiss: () -> Unit) {
-    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520)) {
+    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = SoulSyncColors.Panel2) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

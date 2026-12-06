@@ -546,6 +546,9 @@ fun PlayerShell(
     LaunchedEffect(playerSettings.accentColor) {
         SoulSyncColors.applyAccent(playerSettings.accentColor)
     }
+    LaunchedEffect(playerSettings.canvasTheme) {
+        SoulSyncColors.applyCanvas(playerSettings.canvasTheme)
+    }
     LaunchedEffect(playerSettings.asksToResume, coordinator) { coordinator.askResume = playerSettings.asksToResume }
 
     LaunchedEffect(api) {
@@ -1667,7 +1670,7 @@ private fun ProfileMenuSheet(
                         )
                         Text(
                             text = p.name,
-                            color = if (pFocused) Color(0xFF0A0C14) else Color.White,
+                            color = if (pFocused) SoulSyncColors.Ink else Color.White,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
@@ -1755,7 +1758,7 @@ private fun ProfileMenuSheet(
                                 .dpadFocusable(CircleShape, onLightSurface = true),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = Color(0xFF0A0C14),
+                                contentColor = SoulSyncColors.Ink,
                             ),
                         ) {
                             Text(if (switching) "Switching…" else "Switch to ${authTarget.name}", fontWeight = FontWeight.ExtraBold)
@@ -1847,7 +1850,7 @@ private fun TvCinemaExitConfirmDialog(
                 ) {
                     Text(
                         text = "Stay",
-                        color = if (stayFocused) Color(0xFF0A0C14) else Color.White,
+                        color = if (stayFocused) SoulSyncColors.Ink else Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1893,12 +1896,12 @@ private fun ProfileSheetAction(icon: ImageVector, label: String, onClick: () -> 
         Icon(
             icon,
             contentDescription = null,
-            tint = if (focused) Color(0xFF0A0C14) else Color.White.copy(alpha = 0.80f),
+            tint = if (focused) SoulSyncColors.Ink else Color.White.copy(alpha = 0.80f),
             modifier = Modifier.size(20.dp),
         )
         Text(
             text = label,
-            color = if (focused) Color(0xFF0A0C14) else Color.White,
+            color = if (focused) SoulSyncColors.Ink else Color.White,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
@@ -2178,7 +2181,7 @@ private fun PlayerSidebar(
                     )
                 } else {
                     Brush.verticalGradient(
-                        listOf(Color(0xFF0A0C16), Color(0xFF0D101D)),
+                        listOf(SoulSyncColors.Ink, Color(0xFF0D101D)),
                     )
                 },
             )
@@ -2276,7 +2279,7 @@ private fun PlayerSidebar(
                     )
                     Text(
                         text = profileName,
-                        color = if (profileFocused) Color(0xFF0B0D14) else Color.White,
+                        color = if (profileFocused) SoulSyncColors.Ink else Color.White,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -2286,7 +2289,7 @@ private fun PlayerSidebar(
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = if (profileFocused) Color(0xFF0B0D14) else SoulSyncColors.TextSecondary,
+                        tint = if (profileFocused) SoulSyncColors.Ink else SoulSyncColors.TextSecondary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -2458,12 +2461,12 @@ private fun SidebarItem(
     val isTv = LocalIsTv.current
     var focused by remember { mutableStateOf(false) }
     val fg = when {
-        isTv && focused -> Color(0xFF0B0D14)
+        isTv && focused -> SoulSyncColors.Ink
         selected || focused -> Color.White
         else -> SoulSyncColors.TextSoft
     }
     val iconTint = when {
-        isTv && focused -> Color(0xFF0B0D14)
+        isTv && focused -> SoulSyncColors.Ink
         focused -> Color.White
         selected -> SoulSyncColors.AccentLight
         else -> SoulSyncColors.TextSoft

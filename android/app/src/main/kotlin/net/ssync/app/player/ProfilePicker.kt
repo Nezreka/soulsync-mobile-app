@@ -584,7 +584,7 @@ private fun PadKey(label: String, enabled: Boolean, modifier: Modifier = Modifie
                 onClick = onClick,
             ),
     ) {
-        val color = if (focused) Color(0xFF0B0D14) else Color.White
+        val color = if (focused) SoulSyncColors.Ink else Color.White
         when (label) {
             "del" -> Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete", tint = color, modifier = Modifier.size(20.dp))
             "ok" -> Text("OK", color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)

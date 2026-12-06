@@ -137,13 +137,13 @@ internal fun PlayVersionSheet(
                     Icon(
                         Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = if (focused) Color(0xFF0B0D14) else Color.White.copy(alpha = 0.7f),
+                        tint = if (focused) SoulSyncColors.Ink else Color.White.copy(alpha = 0.7f),
                         modifier = Modifier.size(22.dp),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             versionHeadline(v) + if (playing) "   (playing)" else "",
-                            color = if (focused) Color(0xFF0B0D14) else Color.White,
+                            color = if (focused) SoulSyncColors.Ink else Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -151,7 +151,7 @@ internal fun PlayVersionSheet(
                         )
                         Text(
                             versionDetail(v),
-                            color = if (focused) Color(0xFF0B0D14).copy(alpha = 0.7f) else Color.White.copy(alpha = 0.6f),
+                            color = if (focused) SoulSyncColors.Ink.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.6f),
                             fontSize = 12.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

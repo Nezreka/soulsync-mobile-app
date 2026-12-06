@@ -97,7 +97,7 @@ internal fun YtMarkAsk(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131520),
+        containerColor = SoulSyncColors.Panel2,
         title = { Text(words.title, color = Color.White, fontWeight = FontWeight.Bold) },
         text = { Text("$name: ${words.body}", color = Color.White.copy(alpha = 0.72f)) },
         confirmButton = {

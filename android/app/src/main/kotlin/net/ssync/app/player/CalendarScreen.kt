@@ -468,7 +468,7 @@ fun CalendarScreen(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFF141620))
+                            .background(SoulSyncColors.Panel2)
                             .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -492,7 +492,7 @@ fun CalendarScreen(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFF141620))
+                            .background(SoulSyncColors.Panel2)
                             .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
                             .padding(3.dp),
                     ) {
@@ -529,7 +529,7 @@ fun CalendarScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (active) Color.White.copy(alpha = 0.14f) else Color(0xFF12141E))
+                                .background(if (active) Color.White.copy(alpha = 0.14f) else SoulSyncColors.Panel2)
                                 .border(
                                     1.dp,
                                     if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f),
@@ -584,7 +584,7 @@ fun CalendarScreen(
                         modifier = Modifier
                             .width(56.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color(0xFF12141E))
+                            .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else SoulSyncColors.Panel2)
                             .border(1.dp, if (on) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
                             .clickable { selectedDay = null }
                             .padding(vertical = 8.dp, horizontal = 6.dp),
@@ -608,7 +608,7 @@ fun CalendarScreen(
                                 when {
                                     on -> SoulSyncColors.Accent.copy(alpha = 0.24f)
                                     isToday -> Color(0xFF191C2B)
-                                    else -> Color(0xFF12141E)
+                                    else -> SoulSyncColors.Panel2
                                 },
                             )
                             .border(
@@ -902,7 +902,7 @@ private fun ManagerStyleTile(
     onClick: (() -> Unit)?,
 ) {
     val accent = acqColor(acq)
-    val bgColor = if (isMovie) Color(0xFF1A192D) else Color(0xFF141620)
+    val bgColor = if (isMovie) Color(0xFF1A192D) else SoulSyncColors.Panel2
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = bgColor,
@@ -1066,7 +1066,7 @@ private fun CalendarVisualCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF141620),
+        color = SoulSyncColors.Panel2,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -1185,7 +1185,7 @@ private fun CalendarEpisodeModal(
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF131520),
+            color = SoulSyncColors.Panel2,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1217,8 +1217,8 @@ private fun CalendarEpisodeModal(
                                 Brush.verticalGradient(
                                     listOf(
                                         Color.Black.copy(alpha = 0.25f),
-                                        Color(0xFF131520).copy(alpha = 0.65f),
-                                        Color(0xFF131520),
+                                        SoulSyncColors.Panel2.copy(alpha = 0.65f),
+                                        SoulSyncColors.Panel2,
                                     ),
                                 ),
                             ),
@@ -1448,7 +1448,7 @@ private fun CalendarMovieModal(
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF131520),
+            color = SoulSyncColors.Panel2,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1477,8 +1477,8 @@ private fun CalendarMovieModal(
                                 Brush.verticalGradient(
                                     listOf(
                                         Color.Black.copy(alpha = 0.25f),
-                                        Color(0xFF131520).copy(alpha = 0.65f),
-                                        Color(0xFF131520),
+                                        SoulSyncColors.Panel2.copy(alpha = 0.65f),
+                                        SoulSyncColors.Panel2,
                                     ),
                                 ),
                             ),

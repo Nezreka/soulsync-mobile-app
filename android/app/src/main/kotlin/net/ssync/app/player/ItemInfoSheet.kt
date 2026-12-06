@@ -114,7 +114,7 @@ fun ItemInfoSheet(
 
     AdaptiveTvSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131520),
+        containerColor = SoulSyncColors.Panel2,
         contentColor = Color.White,
         panelWidth = 520.dp,
     ) {

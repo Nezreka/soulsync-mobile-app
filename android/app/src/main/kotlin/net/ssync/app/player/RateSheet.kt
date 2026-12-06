@@ -79,7 +79,7 @@ internal fun RateSheet(
             kotlinx.coroutines.delay(100)
         }
     }
-    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520)) {
+    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = SoulSyncColors.Panel2) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -171,7 +171,7 @@ private fun SheetRow(label: String, onClick: () -> Unit) {
 /** a title's reviews in a sheet: a song has no page, an episode on a tv has none either */
 @Composable
 internal fun ReviewsSheet(api: PlayerApiClient, t: RateTarget, title: String, onDismiss: () -> Unit) {
-    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF131520), panelWidth = 620.dp) {
+    AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = SoulSyncColors.Panel2, panelWidth = 620.dp) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 14.dp),
         ) {

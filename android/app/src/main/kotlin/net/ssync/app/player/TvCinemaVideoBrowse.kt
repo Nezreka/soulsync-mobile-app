@@ -1386,7 +1386,7 @@ private fun TvBrowsePosterTile(
                 else Modifier,
             )
             .clip(shape)
-            .background(Color(0xFF141622))
+            .background(SoulSyncColors.Panel2)
             .then(
                 if (focused) Modifier.border(2.5.dp, Color.White, shape)
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.08f), shape),
@@ -1458,7 +1458,7 @@ internal fun TvCinemaPillTab(
         selected -> Color.White.copy(alpha = 0.20f)
         else -> Color.Black.copy(alpha = 0.34f)
     }
-    val fg = if (focused) Color(0xFF0B0D14) else Color.White
+    val fg = if (focused) SoulSyncColors.Ink else Color.White
     val borderColor = when {
         focused -> Color.White
         selected -> Color.White.copy(alpha = 0.72f)
@@ -1525,7 +1525,7 @@ private fun TvCinemaCollectionRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = title,
-                color = if (focused) Color(0xFF0B0D14) else Color.White,
+                color = if (focused) SoulSyncColors.Ink else Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -1561,7 +1561,7 @@ private fun TvCinemaGenreTile(
     ) {
         Text(
             text = title,
-            color = if (focused) Color(0xFF0B0D14) else Color.White,
+            color = if (focused) SoulSyncColors.Ink else Color.White,
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,

@@ -172,7 +172,7 @@ fun WatchlistScreen(
             .then(
                 if (isTv) Modifier.background(
                     androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), Color(0xFF0A0C16)),
+                        listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink),
                     ),
                 ) else Modifier,
             ),

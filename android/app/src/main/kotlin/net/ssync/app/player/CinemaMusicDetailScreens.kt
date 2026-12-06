@@ -225,8 +225,8 @@ private fun CinemaMusicActionPill(
         else -> Color.White.copy(alpha = 0.12f)
     }
     val fg = when {
-        focused -> Color(0xFF0A0C14)
-        primary && !tvLook -> Color(0xFF0A0C14)
+        focused -> SoulSyncColors.Ink
+        primary && !tvLook -> SoulSyncColors.Ink
         else -> Color.White
     }
     val borderColor = when {
@@ -279,7 +279,7 @@ private fun CinemaMusicTagChip(
         else -> Color.White.copy(alpha = 0.10f)
     }
     val fg = when {
-        focused -> Color(0xFF0A0C14)
+        focused -> SoulSyncColors.Ink
         accent -> Color(0xFF6EE7B7)
         else -> Color.White.copy(alpha = 0.88f)
     }
@@ -505,7 +505,7 @@ fun CinemaArtistDetailScreen(
                     Brush.verticalGradient(
                         0.0f to Color.Black.copy(alpha = 0.20f),
                         0.42f to ambient.copy(alpha = 0.84f),
-                        0.68f to Color(0xFF0A0C16),
+                        0.68f to SoulSyncColors.Ink,
                         1.0f to Color(0xFF080A12),
                     ),
                 ),
@@ -874,7 +874,7 @@ fun CinemaArtistDetailScreen(
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
                                         contentDescription = "Playing",
-                                        tint = if (rowFocused) Color(0xFF0A0C14) else Color.White,
+                                        tint = if (rowFocused) SoulSyncColors.Ink else Color.White,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 } else {
@@ -895,7 +895,7 @@ fun CinemaArtistDetailScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tr.title,
-                                    color = if (rowFocused) Color(0xFF0A0C14) else Color.White,
+                                    color = if (rowFocused) SoulSyncColors.Ink else Color.White,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1401,7 +1401,7 @@ fun CinemaAlbumDetailScreen(
                     Brush.verticalGradient(
                         0.0f to Color.Black.copy(alpha = 0.18f),
                         0.42f to ambient.copy(alpha = 0.86f),
-                        0.72f to Color(0xFF0A0C16),
+                        0.72f to SoulSyncColors.Ink,
                         1.0f to Color(0xFF080A12),
                     ),
                 ),
@@ -1475,7 +1475,7 @@ fun CinemaAlbumDetailScreen(
                                     var artistLinkFocused by remember { mutableStateOf(false) }
                                     Text(
                                         text = artistName,
-                                        color = if (artistLinkFocused) Color(0xFF0A0C14) else Color.White.copy(alpha = 0.88f),
+                                        color = if (artistLinkFocused) SoulSyncColors.Ink else Color.White.copy(alpha = 0.88f),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
@@ -1776,7 +1776,7 @@ fun CinemaAlbumDetailScreen(
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
                                         contentDescription = "Playing",
-                                        tint = if (rowFocused) Color(0xFF0A0C14) else Color.White,
+                                        tint = if (rowFocused) SoulSyncColors.Ink else Color.White,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 } else {
@@ -1792,7 +1792,7 @@ fun CinemaAlbumDetailScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = tr.displayTitle(idx + 1),
-                                        color = if (rowFocused) Color(0xFF0A0C14) else Color.White.copy(alpha = if (owned) 1f else 0.45f),
+                                        color = if (rowFocused) SoulSyncColors.Ink else Color.White.copy(alpha = if (owned) 1f else 0.45f),
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -1808,7 +1808,7 @@ fun CinemaAlbumDetailScreen(
                                         ) {
                                             Text(
                                                 text = "E",
-                                                color = if (rowFocused) Color(0xFF0A0C14) else Color.White.copy(alpha = 0.78f),
+                                                color = if (rowFocused) SoulSyncColors.Ink else Color.White.copy(alpha = 0.78f),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                             )

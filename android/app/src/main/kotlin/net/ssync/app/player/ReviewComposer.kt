@@ -111,7 +111,7 @@ internal fun ReviewComposerSheet(
             }
         }
     }
-    AdaptiveTvSheet(onDismissRequest = onDone, containerColor = Color(0xFF131520), panelWidth = 520.dp) {
+    AdaptiveTvSheet(onDismissRequest = onDone, containerColor = SoulSyncColors.Panel2, panelWidth = 520.dp) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -339,7 +339,7 @@ internal fun SheetButton(label: String, primary: Boolean, enabled: Boolean = tru
 /** "are you sure": Cancel first, so a stray OK on a remote never deletes */
 @Composable
 internal fun ConfirmSheet(title: String, body: String, confirm: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    AdaptiveTvSheet(onDismissRequest = onCancel, containerColor = Color(0xFF131520), panelWidth = 440.dp) {
+    AdaptiveTvSheet(onDismissRequest = onCancel, containerColor = SoulSyncColors.Panel2, panelWidth = 440.dp) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
