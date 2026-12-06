@@ -493,10 +493,21 @@ internal fun TvCinemaTvHub(
 
         // 1. New Episodes
         if (recentEpisodes.isNotEmpty()) {
-            val epCards = recentEpisodes.take(20).map { ep ->
+            // one card a show, its newest episode, and how many landed: four new
+            // episodes of one show were four identical posters in a row (Dec 6)
+            val byShow = recentEpisodes.groupBy { it.showId }
+            val epCards = byShow.values.take(20).map { eps ->
+                val ep = eps.first()
+                val more = eps.size
+                // opens on the earliest of them, to watch in order
+                val start = eps.minWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
                 val show = showsById[ep.showId]
-                val tag = "S${ep.seasonNumber}·E${ep.episodeNumber}"
-                val sub = listOfNotNull("S${ep.seasonNumber} • E${ep.episodeNumber}", ep.title?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                val tag = if (more > 1) "$more new" else "S${ep.seasonNumber}·E${ep.episodeNumber}"
+                val sub = if (more > 1) {
+                    "$more new episodes · latest S${ep.seasonNumber} • E${ep.episodeNumber}"
+                } else {
+                    listOfNotNull("S${ep.seasonNumber} • E${ep.episodeNumber}", ep.title?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                }
                 TvBrowseCard(
                     key = "newep-${ep.id}",
                     title = ep.showTitle.ifBlank { show?.title ?: "Episode" },
@@ -515,7 +526,7 @@ internal fun TvCinemaTvHub(
                     detailId = show?.id,
                     tmdbId = show?.tmdbId,
                     isShow = true,
-                    onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
+                    onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId, initialSeason = start.seasonNumber, highlightEpisode = start.episodeNumber)) },
                 )
             }
             out += TvBrowseShelf("new-eps", "New Episodes", items = epCards)

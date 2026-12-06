@@ -1452,7 +1452,11 @@ fun HomeScreen(
                 row.id == "new-episodes" && catalog.recentEpisodes.isNotEmpty() -> {
                     item(key = "row-new-episodes") {
                         MediaRail("Recently Added Episodes", actionLabel = "TV", onAction = { onNavigate(PlayerDestination.Tv) }) {
-                            items(catalog.recentEpisodes.take(18), key = { it.id }) { ep ->
+                            // one poster a show, its newest episode and how many landed
+                            // (four of one show were four identical posters, Dec 6)
+                            val newByShow = catalog.recentEpisodes.groupBy { it.showId }.values.take(18)
+                            items(newByShow, key = { it.first().id }) { eps ->
+                                val ep = eps.first()
                                 // the season's poster, else the show's, like plex and the tv
                                 // and web home rows: not the episode still
                                 val art = if (ep.hasSeasonPoster && ep.seasonId != null) {
@@ -1462,8 +1466,11 @@ fun HomeScreen(
                                 }
                                 PosterCard(
                                     title = ep.showTitle,
-                                    subtitle = "S${ep.seasonNumber} E${ep.episodeNumber}" +
-                                        (ep.title?.let { " · $it" } ?: ""),
+                                    subtitle = if (eps.size > 1) {
+                                        "${eps.size} new · latest S${ep.seasonNumber} E${ep.episodeNumber}"
+                                    } else {
+                                        "S${ep.seasonNumber} E${ep.episodeNumber}" + (ep.title?.let { " · $it" } ?: "")
+                                    },
                                     artworkUrl = art,
                                     inLibrary = null,
                                     // part watched: the bar, like a youtube card

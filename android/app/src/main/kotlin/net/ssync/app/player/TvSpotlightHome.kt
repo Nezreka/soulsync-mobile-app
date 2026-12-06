@@ -554,10 +554,20 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "new-episodes" && catalog.recentEpisodes.isNotEmpty() -> {
-                    val cards = catalog.recentEpisodes.take(50).map { ep ->
+                    // one card a show, its newest episode, and how many landed
+                    // (four of one show were four identical posters, Dec 6)
+                    val cards = catalog.recentEpisodes.groupBy { it.showId }.values.take(50).map { eps ->
+                        val ep = eps.first()
+                        val more = eps.size
+                        // opens on the earliest of them, to watch in order
+                        val start = eps.minWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
                         val show = showsById[ep.showId]
-                        val epTag = "S${ep.seasonNumber}·E${ep.episodeNumber}"
-                        val sub = listOfNotNull("S${ep.seasonNumber} • E${ep.episodeNumber}", ep.title?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        val epTag = if (more > 1) "$more new" else "S${ep.seasonNumber}·E${ep.episodeNumber}"
+                        val sub = if (more > 1) {
+                            "$more new episodes · latest S${ep.seasonNumber} • E${ep.episodeNumber}"
+                        } else {
+                            listOfNotNull("S${ep.seasonNumber} • E${ep.episodeNumber}", ep.title?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        }
                         TvSpotlightCard(
                             key = "ep-${ep.id}",
                             title = ep.showTitle.ifBlank { show?.title ?: "Episode" },
@@ -584,7 +594,7 @@ internal fun TvSpotlightHome(
                             detailId = show?.id,
                             tmdbId = show?.tmdbId,
                             // its season, with it focused (Plex's way)
-                            onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId, initialSeason = ep.seasonNumber, highlightEpisode = ep.episodeNumber)) },
+                            onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId, initialSeason = start.seasonNumber, highlightEpisode = start.episodeNumber)) },
                         )
                     }
                     out += TvSpotlightShelf("new-episodes", "Recently Added Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
@@ -691,6 +701,10 @@ internal fun TvSpotlightHome(
                 }
 
                 row.id == "youtube" && catalog.youtube.isNotEmpty() -> {
+                    // the row's own style (the server's default is wide): a video is
+                    // known by its thumbnail. as posters every card showed the
+                    // channel's season art, a big "2026" and no video (Dec 6)
+                    val ytWide = row.style != "standard"
                     val cards = catalog.youtube.take(50).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
                         val channelCover = api.artwork.resolve(
@@ -710,7 +724,7 @@ internal fun TvSpotlightHome(
                             title = yt.title,
                             subtitle = yt.channelTitle ?: "YouTube",
                             metaChips = ytChips,
-                            posterUrl = channelCover,
+                            posterUrl = if (ytWide) thumb else channelCover,
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
                             progress = yt.progress,
@@ -739,7 +753,10 @@ internal fun TvSpotlightHome(
                             },
                         )
                     }
-                    out += TvSpotlightShelf("youtube", "Recently Added YouTube", cardStyle = TvCardStyle.POSTER, items = cards)
+                    out += TvSpotlightShelf(
+                        "youtube", "Recently Added YouTube",
+                        cardStyle = if (ytWide) TvCardStyle.WIDESCREEN else TvCardStyle.POSTER, items = cards,
+                    )
                 }
 
                 row.id == "recent-music" && albums.isNotEmpty() -> {

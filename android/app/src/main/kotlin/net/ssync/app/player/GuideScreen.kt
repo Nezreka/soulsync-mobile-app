@@ -2599,7 +2599,13 @@ fun GuideScreen(
                         for (i in 0 until slots) {
                             val slotTime = windowStartSec + i * 1800L
                             val slotX = PX_PER_MIN * (i * 30f)
-                            Box(
+                            // the now pill sits over a slot's label: "1:03 AM" covered
+                            // "1:00 AM" and left its "M" poking out (Dec 6). a label the
+                            // pill touches steps aside
+                            val pillStart = nowNeedleX - 28.dp
+                            val pillEnd = nowNeedleX + 64.dp
+                            val underPill = nowVisible && slotX + 4.dp < pillEnd && slotX + 74.dp > pillStart
+                            if (!underPill) Box(
                                 modifier = Modifier
                                     .offset(x = slotX)
                                     .width(PX_PER_MIN * 30)

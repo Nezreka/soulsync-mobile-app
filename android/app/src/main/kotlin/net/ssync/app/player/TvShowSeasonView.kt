@@ -158,7 +158,18 @@ internal fun TvSeasonsShelf(
     countWord: String = "Episode",
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TvSectionTitle(heading ?: if (seasons.size == 1) "1 Season" else "${seasons.size} Seasons")
+        // specials aren't a season: the facts line above counts without them, and
+        // "11 Seasons" over "12 Seasons" read as a mistake (Dec 6)
+        val numbered = seasons.count { it.seasonNumber > 0 }
+        val specials = seasons.any { it.seasonNumber == 0 }
+        TvSectionTitle(
+            heading ?: when {
+                numbered == 0 -> "Specials"
+                specials -> "${if (numbered == 1) "1 Season" else "$numbered Seasons"} + Specials"
+                numbered == 1 -> "1 Season"
+                else -> "$numbered Seasons"
+            },
+        )
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(
                 contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
