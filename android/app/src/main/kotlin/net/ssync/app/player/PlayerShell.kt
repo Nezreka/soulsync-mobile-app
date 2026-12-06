@@ -95,6 +95,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
@@ -118,6 +119,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -1020,6 +1023,7 @@ fun PlayerShell(
                                 watchingCount = watchingOthersCount,
                                 isAdmin = isAdminUser,
                                 showCollapseToggle = false,
+                                skyVisible = drawerState.currentValue != DrawerValue.Closed || drawerState.targetValue != DrawerValue.Closed,
                                 onNavigate = { dest ->
                                     scope.launch { drawerState.close() }
                                     navigateTo(dest, clearToRoot = true)
@@ -2029,6 +2033,8 @@ private fun PlayerSidebar(
     /** focus is parked on the pill on the way back to the page: it neither
      *  reports focus (which would open the sidebar again) nor hands it on */
     parkOnPill: () -> Boolean = { false },
+    /** false while a modal drawer is closed off-screen so the sky pauses */
+    skyVisible: Boolean = true,
     onNavigate: (PlayerDestination) -> Unit,
     onToggleCollapse: () -> Unit,
 ) {
@@ -2212,54 +2218,71 @@ private fun PlayerSidebar(
                 onFocusStateChanged?.invoke(nowFocused)
             },
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .statusBarsPadding()
-                .verticalScroll(sidebarScrollState)
-                .padding(horizontal = if (isTv) 8.dp else 10.dp, vertical = if (isTv) 8.dp else 16.dp),
-            horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
+        val skyEnabled = !collapsed && skyVisible
+        val density = LocalDensity.current.density
+        var headerBottomDp by remember { mutableFloatStateOf(if (isTv) 52f else 68f) }
+
+        SidebarSky(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            enabled = skyEnabled,
+            skyTopDp = headerBottomDp,
         ) {
-            // Animated SoulSync cinema brand header, under the sky the manager's
-            // sidebar paints: its weather, day or night, and the holiday
-            SidebarSky(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
-                enabled = !collapsed,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .verticalScroll(sidebarScrollState)
+                    .padding(horizontal = if (isTv) 8.dp else 10.dp, vertical = if (isTv) 8.dp else 16.dp),
+                horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                Row(
+                // Animated SoulSync cinema brand header, with weather label and header holiday props
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (collapsed) 0.dp else 6.dp, vertical = if (isTv) 2.dp else 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start,
+                        .clip(RoundedCornerShape(14.dp))
+                        .onSizeChanged { headerBottomDp = it.height / density + (if (isTv) 8f else 16f) },
                 ) {
-                    SoulSyncAnimatedBrandMark(size = if (isTv) 28.dp else 32.dp)
-                    if (!collapsed) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = PlayerNavPrefs.serverName.value,
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
-                                letterSpacing = (-0.2).sp,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(44.dp)
-                                    .height(2.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFFF43F5E), SoulSyncColors.AccentLight, Color(0xFF38BDF8)),
+                    SidebarHolidayHeaderProps(
+                        enabled = skyEnabled,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (collapsed) 0.dp else 6.dp, vertical = if (isTv) 2.dp else 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start,
+                    ) {
+                        SoulSyncAnimatedBrandMark(size = if (isTv) 28.dp else 32.dp)
+                        if (!collapsed) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = PlayerNavPrefs.serverName.value,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                    letterSpacing = (-0.2).sp,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(44.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0xFFF43F5E), SoulSyncColors.AccentLight, Color(0xFF38BDF8)),
+                                            ),
                                         ),
-                                    ),
-                            )
+                                )
+                            }
                         }
                     }
+                    SidebarWeatherLabel(
+                        enabled = skyEnabled,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp),
+                    )
                 }
-            }
 
             Spacer(modifier = Modifier.height(if (isTv) 10.dp else 14.dp))
 
@@ -2379,10 +2402,18 @@ private fun PlayerSidebar(
             }
 
             Spacer(modifier = Modifier.weight(1f))
-            HorizontalDivider(
-                color = Color.White.copy(alpha = 0.08f),
-                modifier = Modifier.padding(horizontal = if (collapsed) 10.dp else 4.dp, vertical = 8.dp),
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier.padding(horizontal = if (collapsed) 10.dp else 4.dp, vertical = 8.dp),
+                )
+                SidebarHolidayDividerProps(
+                    enabled = skyEnabled,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = if (collapsed) 10.dp else 4.dp),
+                )
+            }
 
             if (isAdmin) {
                 SidebarItem(
@@ -2414,6 +2445,12 @@ private fun PlayerSidebar(
                     onClick = onToggleCollapse,
                 )
             }
+            }
+            // bottom-edge holiday props (pumpkins, turkey, snowcap + tree, spill light)
+            SidebarHolidayCardProps(
+                enabled = skyEnabled,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
         if (!tvFloatingDrawer) {
             // Subtle luminous right-edge separator
