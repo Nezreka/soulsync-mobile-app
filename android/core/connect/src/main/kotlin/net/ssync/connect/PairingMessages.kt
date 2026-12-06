@@ -36,7 +36,8 @@ object PairingMessages {
     /** the relay found the server, but none of its addresses answered */
     const val CANT_CONNECT =
         "Found your server, but couldn't connect to it. Put this phone on the same wifi as the server. " +
-            "SoulSync's port 8443 has to be open (in Docker, publish 8443:8443). " +
+            "SoulSync's port 8443 has to be open (in Docker, publish 8443:8443, or if you publish another port, " +
+            "set SOULSYNC_CONNECT_PUBLISHED_PORT to it). " +
             "Away from home, turn on automatic remote access in SoulSync, Settings, Devices, or forward port 8443."
 
     const val CODE_USED =
