@@ -49,14 +49,21 @@ internal object SidebarSkyState {
     val weather = mutableStateOf<SidebarWeather?>(null)
 }
 
-/** keeps [SidebarSkyState] fresh: now, then every 15 minutes (the server caches the provider) */
+/**
+ * keeps [SidebarSkyState] fresh: now, then every 15 minutes (the server caches
+ * the provider). weather is per profile, so a profile switch asks again at
+ * once and drops the last profile's sky first: keyed on the server alone, the
+ * kids' "no weather" stayed on a parent's sidebar (and a parent's town would
+ * have stayed on the kids') for up to 15 minutes
+ */
 @Composable
-internal fun SidebarSkyUpdater(api: PlayerApiClient) {
-    LaunchedEffect(api.baseUrl) {
+internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
+    LaunchedEffect(api.baseUrl, profileKey) {
+        SidebarSkyState.weather.value = null
         while (true) {
-            when (val r = api.fetchSidebarWeather()) {
-                is MusicApiResult.Success -> SidebarSkyState.weather.value = r.data
-                else -> Unit // an older server or weather off: no sky, the plain header
+            SidebarSkyState.weather.value = when (val r = api.fetchSidebarWeather()) {
+                is MusicApiResult.Success -> r.data
+                else -> null // an older server or weather off: no sky, the plain header
             }
             delay(15 * 60_000L)
         }
@@ -75,7 +82,9 @@ internal fun SidebarSky(
     Box(modifier) {
         if (weather != null) {
             val holiday = remember(weather) { weather.holiday() }
-            SkyCanvas(weather, holiday, Modifier.matchParentSizeCompat())
+            // the header's own size: fillMaxSize in the sidebar's scrolling column
+            // had no height to fill and drew nothing (only the label showed)
+            SkyCanvas(weather, holiday, Modifier.matchParentSize())
             content()
             val label = listOfNotNull(weather.tempLabel, holiday?.label ?: weather.condition).joinToString(" · ")
             if (label.isNotBlank()) {
@@ -93,8 +102,6 @@ internal fun SidebarSky(
         }
     }
 }
-
-private fun Modifier.matchParentSizeCompat(): Modifier = this.then(Modifier.fillMaxSize())
 
 private data class Mote(val x: Float, val y: Float, val speed: Float, val size: Float, val phase: Float)
 
@@ -123,6 +130,7 @@ private fun SkyCanvas(weather: SidebarWeather, holiday: Holiday?, modifier: Modi
             weather.scene == "snow" || christmasSnow -> snow(motes, t)
             weather.scene == "rain" -> rain(motes, t)
             weather.scene == "wind" -> wind(motes, t)
+            weather.cloudy -> clouds(t, weather.isDay)
             weather.isDay -> sun(t)
             else -> stars(motes, t)
         }
@@ -179,6 +187,26 @@ private fun DrawScope.sun(t: Float) {
         Brush.radialGradient(listOf(Color(0xFFFDE68A).copy(alpha = 0.35f), Color.Transparent), center = c, radius = size.height * 0.9f * pulse),
         radius = size.height * 0.9f * pulse, center = c,
     )
+}
+
+private fun DrawScope.clouds(t: Float, day: Boolean) {
+    // three soft banks drifting right at their own pace, lighter by day
+    val tone = if (day) Color.White.copy(alpha = 0.16f) else Color(0xFF94A3B8).copy(alpha = 0.14f)
+    listOf(Triple(0.15f, 0.30f, 1.0f), Triple(0.55f, 0.18f, 0.7f), Triple(0.85f, 0.42f, 0.85f)).forEach { (x0, y, speed) ->
+        val cx = ((x0 + t * 0.25f * speed) % 1.25f - 0.12f) * size.width
+        val cy = size.height * y
+        val r = size.height * 0.26f
+        // one shape per cloud: three see-through circles drawn apart darkened where
+        // they overlapped and read as bubbles. a single path fills its union once
+        val puff = androidx.compose.ui.graphics.Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(Offset(cx, cy), r))
+            addOval(androidx.compose.ui.geometry.Rect(Offset(cx - r * 0.9f, cy + r * 0.2f), r * 0.8f))
+            addOval(androidx.compose.ui.geometry.Rect(Offset(cx + r * 0.95f, cy + r * 0.25f), r * 0.75f))
+            // a flat base, the way a cloud sits
+            addRect(androidx.compose.ui.geometry.Rect(cx - r * 1.6f, cy + r * 0.2f, cx + r * 1.65f, cy + r * 0.95f))
+        }
+        drawPath(puff, tone)
+    }
 }
 
 private fun DrawScope.stars(motes: List<Mote>, t: Float) {

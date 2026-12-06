@@ -1662,8 +1662,9 @@ fun HomeScreen(
                     item(key = "row-yt") {
                         MediaRail("Recently Added YouTube", actionLabel = "All", onAction = { onNavigate(PlayerDestination.YouTube) }) {
                             items(catalog.youtube.take(15), key = { it.id }) { yt ->
-                                // the channel's season poster for the year, like the tv and web
-                                val ytArt = api.artwork.resolve(yt.seasonPoster ?: yt.thumbnailUrl)
+                                // the channel's own picture: its season poster is the year
+                                // drawn big ("2026"), which said nothing about the video
+                                val ytArt = api.artwork.resolve(yt.channelAvatar ?: yt.seasonPoster ?: yt.thumbnailUrl)
                                     ?: api.artwork.forItem("youtube", yt.id)
                                 val seen = ytWatchedNow[yt.id] ?: (yt.watched || yt.id in catalog.watched.youtubeIds)
                                 PosterCard(

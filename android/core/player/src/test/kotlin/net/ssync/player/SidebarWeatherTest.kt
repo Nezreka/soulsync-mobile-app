@@ -45,4 +45,14 @@ class SidebarWeatherTest {
         val w = SidebarWeather("clear", 30.0, "Clear", true, "fahrenheit", false, 0, "US")
         assertNull(w.holiday(java.time.LocalDate.of(2026, 12, 25).atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()))
     }
+
+    @Test
+    fun `an overcast day the server calls clear draws clouds, not a sun`() {
+        val overcast = SidebarWeather.parse("""{"scene":"clear","snapshot":{"current":{"temp":40,"condition":"Overcast","is_day":true,"weather_code":3,"cloud_cover":100},"utc_offset_seconds":-28800},"units":"fahrenheit","holidays":true}""")!!
+        assertTrue(overcast.cloudy)
+        val sunny = SidebarWeather.parse("""{"scene":"clear","snapshot":{"current":{"temp":70,"is_day":true,"weather_code":0,"cloud_cover":5}}}""")!!
+        assertFalse(sunny.cloudy)
+        val rainy = SidebarWeather.parse("""{"scene":"rain","snapshot":{"current":{"weather_code":3,"cloud_cover":100}}}""")!!
+        assertFalse(rainy.cloudy)
+    }
 }

@@ -396,10 +396,13 @@ internal fun TvSpotlightHome(
                 val channelName = yt?.channelTitle ?: item.meta?.subtitle
                 val videoThumb = api.artwork.resolve(yt?.thumbnailUrl ?: item.meta?.backdrop ?: item.meta?.artwork)
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
+                // the channel's own picture, as a show's poster stands for its episode.
+                // the season poster is the year drawn big ("2026"): it said nothing
+                // about which video this was, so it's only the fallback now
                 val channelCover = api.artwork.resolve(
-                    yt?.seasonPoster
-                        ?: yt?.channelAvatar
-                        ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                    yt?.channelAvatar
+                        ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] }
+                        ?: yt?.seasonPoster,
                 ) ?: videoThumb
                 val ytChips = buildList {
                     formatPrettyDate(yt?.publishedAt ?: yt?.addedAt)?.let { add(it) }
@@ -708,9 +711,9 @@ internal fun TvSpotlightHome(
                     val cards = catalog.youtube.take(50).map { yt ->
                         val thumb = api.artwork.resolve(yt.thumbnailUrl) ?: api.artwork.forItem("youtube", yt.id, preferBackdrop = true)
                         val channelCover = api.artwork.resolve(
-                            yt.seasonPoster
-                                ?: yt.channelAvatar
-                                ?: yt.channelTitle?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] },
+                            yt.channelAvatar
+                                ?: yt.channelTitle?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] }
+                                ?: yt.seasonPoster,
                         ) ?: thumb
                         val ytChips = buildList {
                             formatPrettyDate(yt.publishedAt ?: yt.addedAt)?.let { add(it) }

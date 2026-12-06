@@ -27,7 +27,17 @@ data class SidebarWeather(
     val holidaysOn: Boolean,
     val utcOffsetSeconds: Int,
     val countryCode: String?,
+    /** open-meteo's code: 2 partly cloudy, 3 overcast, 45/48 fog */
+    val weatherCode: Int? = null,
+    val cloudCover: Int? = null,
 ) {
+    /**
+     * a grey day the server still calls "clear" (it only splits out rain, snow and
+     * wind): clouds, not a sun under the word Overcast
+     */
+    val cloudy: Boolean
+        get() = scene == "clear" && (weatherCode in CLOUD_CODES || (cloudCover ?: 0) >= 70)
+
     val tempLabel: String?
         get() = temp?.let { "${Math.round(it)}°" }
 
@@ -39,6 +49,7 @@ data class SidebarWeather(
     }
 
     companion object {
+        private val CLOUD_CODES = setOf(2, 3, 45, 48)
         private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 
         /** null when weather is off, not set up, or unreadable */
@@ -57,6 +68,8 @@ data class SidebarWeather(
                 holidaysOn = (root["holidays"] as? JsonPrimitive)?.booleanOrNull ?: false,
                 utcOffsetSeconds = (snap["utc_offset_seconds"] as? JsonPrimitive)?.intOrNull ?: 0,
                 countryCode = (location?.get("country_code") as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                weatherCode = (cur["weather_code"] as? JsonPrimitive)?.intOrNull,
+                cloudCover = (cur["cloud_cover"] as? JsonPrimitive)?.intOrNull,
             )
         }.getOrNull()
     }

@@ -374,7 +374,7 @@ fun PlayerShell(
     }
 
     // the sidebar's sky (weather and holidays), kept fresh while the player is open
-    SidebarSkyUpdater(api)
+    SidebarSkyUpdater(api, currentRecord.profileId)
 
     fun navigateTo(dest: PlayerDestination, clearToRoot: Boolean = false) {
         // offline: say why the page won't open rather than quietly showing downloads again
