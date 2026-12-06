@@ -610,6 +610,8 @@ internal fun TvSeasonMissingButton(
             busy = true
             scope.launch {
                 var ok = 0
+                // already in the library through another copy of the show: not "added"
+                var had = 0
                 var failed: String? = null
                 for (ep in missing) {
                     when (
@@ -619,15 +621,18 @@ internal fun TvSeasonMissingButton(
                             get = requestMode == "download",
                         )
                     ) {
-                        is MusicApiResult.Success ->
-                            if (res.data is VideoRequestResult.Error) failed = (res.data as VideoRequestResult.Error).message
-                            else ok++
+                        is MusicApiResult.Success -> when (val r = res.data) {
+                            is VideoRequestResult.Error -> failed = r.message
+                            VideoRequestResult.Owned -> had++
+                            else -> ok++
+                        }
                         is MusicApiResult.Error -> failed = res.message
                         MusicApiResult.DeviceRevoked -> return@launch
                     }
                 }
                 busy = false
                 done = when {
+                    ok == 0 && had > 0 && failed == null -> "Already in your library"
                     ok == 0 -> failed ?: "Couldn't request them"
                     requestMode == "download" -> "$ok added to wishlist"
                     else -> "$ok requested"

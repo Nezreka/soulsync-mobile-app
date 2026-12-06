@@ -148,6 +148,11 @@ internal fun TvCinemaMoviesHub(
 ) {
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
     val moviesById = remember(movies) { movies.associateBy { it.id } }
+    // the shelves show a film once: Movies 4K's copy (or a second row of it) folds
+    // into the main one. the library grid below still lists every copy
+    val rowMovies = remember(movies) {
+        net.ssync.player.TitleCopies.of(movies, emptyList(), HomeWarmCache.catalog.libraries).movies(movies)
+    }
 
     fun toCard(prefix: String, m: CatalogMovie, rank: Int? = null, badge: String? = null): TvBrowseCard {
         val chips = buildList {
@@ -181,7 +186,7 @@ internal fun TvCinemaMoviesHub(
     var discoverShelves by remember { mutableStateOf<List<TvBrowseShelf>>(emptyList()) }
     var tmdbCollections by remember { mutableStateOf<List<Map.Entry<String, List<CatalogMovie>>>>(emptyList()) }
 
-    LaunchedEffect(movies, studioCollections, currentYear) {
+    LaunchedEffect(rowMovies, studioCollections, currentYear) {
         // Curated cinema quality score: avoids obscure 1-vote 10.0 outliers dominating every shelf
         // and favors real, rich-metadata theatrical films with posters, backdrops, studio & rating.
         fun movieScore(m: CatalogMovie): Double {
@@ -204,7 +209,7 @@ internal fun TvCinemaMoviesHub(
         val (phase1, phase1Seen) = withContext(Dispatchers.Default) {
             val seen = HashSet<Int>(256)
             val firstRows = mutableListOf<TvBrowseShelf>()
-            val newReleases = movies
+            val newReleases = rowMovies
                 .filter { (it.year ?: 0) >= currentYear - 1 && it.hasPoster }
                 .sortedWith(compareByDescending<CatalogMovie> { it.year ?: 0 }.thenByDescending { movieScore(it) }.thenByDescending { it.addedAt.orEmpty() })
                 .take(20)
@@ -212,7 +217,7 @@ internal fun TvCinemaMoviesHub(
                 newReleases.forEach { seen.add(it.id) }
                 firstRows += TvBrowseShelf("new-releases", "New Releases", "${currentYear - 1}–$currentYear", newReleases.map { toCard("new", it) })
             }
-            val recent = movies
+            val recent = rowMovies
                 .filter { it.id !in seen }
                 .sortedByDescending { it.addedAt.orEmpty() }
                 .take(20)
@@ -226,7 +231,7 @@ internal fun TvCinemaMoviesHub(
 
         // Phase 2 (background off main thread): all remaining curated rows — ZERO duplicate movies across rows!
         val (computedGenres, fullShelves, computedCols) = withContext(Dispatchers.Default) {
-            val gList = movies.flatMap { it.genres }.groupingBy { it }.eachCount()
+            val gList = rowMovies.flatMap { it.genres }.groupingBy { it }.eachCount()
                 .entries.sortedByDescending { it.value }.map { it.key to it.value }
             val out = phase1.toMutableList()
             val seen = HashSet(phase1Seen)
@@ -238,7 +243,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val top10 = pickUnique(
-                movies.filter { (it.rating ?: 0.0) in 7.2..9.5 && it.hasBackdrop && it.hasPoster }
+                rowMovies.filter { (it.rating ?: 0.0) in 7.2..9.5 && it.hasBackdrop && it.hasPoster }
                     .sortedByDescending { movieScore(it) },
                 10,
             )
@@ -272,7 +277,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val acclaimed = pickUnique(
-                movies.filter { (it.rating ?: 0.0) in 7.6..9.5 && it.hasPoster }
+                rowMovies.filter { (it.rating ?: 0.0) in 7.6..9.5 && it.hasPoster }
                     .sortedByDescending { movieScore(it) },
                 18,
             )
@@ -281,7 +286,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val edgeOfSeat = pickUnique(
-                movies.filter { m ->
+                rowMovies.filter { m ->
                     m.genres.any { it.equals("Thriller", true) || it.equals("Action", true) || it.equals("Sci-Fi", true) || it.equals("Science Fiction", true) } &&
                         (m.rating ?: 0.0) in 6.8..9.5 && m.hasPoster
                 }.sortedByDescending { movieScore(it) },
@@ -292,7 +297,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val feelGood = pickUnique(
-                movies.filter { m ->
+                rowMovies.filter { m ->
                     m.genres.any { it.equals("Comedy", true) || it.equals("Romance", true) || it.equals("Family", true) || it.equals("Animation", true) } &&
                         (m.rating ?: 0.0) in 6.8..9.5 && m.hasPoster
                 }.sortedByDescending { movieScore(it) },
@@ -303,7 +308,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val quickWatches = pickUnique(
-                movies.filter { (it.runtimeSeconds ?: 0) in 3600..6000 && (it.rating ?: 0.0) in 6.6..9.5 && it.hasPoster }
+                rowMovies.filter { (it.runtimeSeconds ?: 0) in 3600..6000 && (it.rating ?: 0.0) in 6.6..9.5 && it.hasPoster }
                     .sortedByDescending { movieScore(it) },
                 18,
             )
@@ -312,7 +317,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val epics = pickUnique(
-                movies.filter { (it.runtimeSeconds ?: 0) >= 8100 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
+                rowMovies.filter { (it.runtimeSeconds ?: 0) >= 8100 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
                     .sortedByDescending { movieScore(it) },
                 18,
             )
@@ -321,7 +326,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val hiddenGems = pickUnique(
-                movies.filter { m ->
+                rowMovies.filter { m ->
                     (m.rating ?: 0.0) in 7.3..9.5 && (m.year ?: 9999) in 2005..(currentYear - 3) && m.hasPoster
                 }.sortedByDescending { movieScore(it) },
                 18,
@@ -331,7 +336,7 @@ internal fun TvCinemaMoviesHub(
             }
 
             val classics = pickUnique(
-                movies.filter { (it.year ?: 9999) in 1970..2004 && (it.rating ?: 0.0) in 7.0..9.5 && it.hasPoster }
+                rowMovies.filter { (it.year ?: 9999) in 1970..2004 && (it.rating ?: 0.0) in 7.0..9.5 && it.hasPoster }
                     .sortedByDescending { movieScore(it) },
                 18,
             )
@@ -339,7 +344,7 @@ internal fun TvCinemaMoviesHub(
                 out += TvBrowseShelf("classics", "Timeless Classics", "1970–2004", classics.map { toCard("cls", it) })
             }
 
-            val cols = movies.filter { !it.collection.isNullOrBlank() }
+            val cols = rowMovies.filter { !it.collection.isNullOrBlank() }
                 .groupBy { it.collection!! }
                 .filter { it.value.size >= 2 }
                 .entries
@@ -417,6 +422,10 @@ internal fun TvCinemaTvHub(
     pageTitle: String = "TV Shows",
 ) {
     val showsById = remember(shows) { shows.associateBy { it.id } }
+    // the shelves show a series once, like the movies hub
+    val rowShows = remember(shows) {
+        net.ssync.player.TitleCopies.of(emptyList(), shows, HomeWarmCache.catalog.libraries).shows(shows)
+    }
 
     fun toCard(prefix: String, s: CatalogShow, rank: Int? = null, badge: String? = null): TvBrowseCard {
         val chips = buildList {
@@ -456,7 +465,7 @@ internal fun TvCinemaTvHub(
             .sortedByDescending { it.value.size }
     }
 
-    val discoverShelves = remember(shows, recentEpisodes, studioCollections, networks) {
+    val discoverShelves = remember(rowShows, recentEpisodes, studioCollections, networks) {
         fun showScore(s: CatalogShow): Double {
             val raw = s.rating ?: 0.0
             val clamped = when {
@@ -513,14 +522,14 @@ internal fun TvCinemaTvHub(
         }
 
         // 2. Recently Added Shows
-        val recent = pickUniqueShows(shows.sortedByDescending { it.addedAt.orEmpty() }, 20)
+        val recent = pickUniqueShows(rowShows.sortedByDescending { it.addedAt.orEmpty() }, 20)
         if (recent.isNotEmpty()) {
             out += TvBrowseShelf("recent", "Recently Added Series", items = recent.map { toCard("rec", it) })
         }
 
         // 3. Top 10 Highest Rated Series
         val top10 = pickUniqueShows(
-            shows.filter { (it.rating ?: 0.0) in 7.2..9.5 && it.hasBackdrop && it.hasPoster }
+            rowShows.filter { (it.rating ?: 0.0) in 7.2..9.5 && it.hasBackdrop && it.hasPoster }
                 .sortedByDescending { showScore(it) },
             10,
         )
@@ -561,7 +570,7 @@ internal fun TvCinemaTvHub(
 
         // 5. Limited & Mini-Series (<= 12 episodes)
         val mini = pickUniqueShows(
-            shows.filter { it.episodeCount in 2..12 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
+            rowShows.filter { it.episodeCount in 2..12 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
                 .sortedByDescending { showScore(it) },
             18,
         )
@@ -571,7 +580,7 @@ internal fun TvCinemaTvHub(
 
         // 6. Long-Running Marathons (40+ episodes)
         val longRun = pickUniqueShows(
-            shows.filter { it.episodeCount >= 40 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
+            rowShows.filter { it.episodeCount >= 40 && (it.rating ?: 0.0) in 6.8..9.5 && it.hasPoster }
                 .sortedByDescending { showScore(it) },
             18,
         )
@@ -597,7 +606,7 @@ internal fun TvCinemaTvHub(
 
         // 8. Curated Editorial TV Rails (strictly unique!)
         val acclaimedTv = pickUniqueShows(
-            shows.filter { (it.rating ?: 0.0) in 7.8..9.5 && it.hasPoster }
+            rowShows.filter { (it.rating ?: 0.0) in 7.8..9.5 && it.hasPoster }
                 .sortedByDescending { showScore(it) },
             18,
         )
@@ -606,7 +615,7 @@ internal fun TvCinemaTvHub(
         }
 
         val comfortComedy = pickUniqueShows(
-            shows.filter { s ->
+            rowShows.filter { s ->
                 s.genres.any { it.equals("Comedy", true) || it.equals("Animation", true) } && (s.rating ?: 0.0) in 7.0..9.5 && s.hasPoster
             }.sortedByDescending { showScore(it) },
             18,
@@ -616,7 +625,7 @@ internal fun TvCinemaTvHub(
         }
 
         val mindBending = pickUniqueShows(
-            shows.filter { s ->
+            rowShows.filter { s ->
                 s.genres.any { it.contains("Sci-Fi", true) || it.equals("Mystery", true) || it.equals("Crime", true) || it.equals("Drama", true) } &&
                     (s.rating ?: 0.0) in 7.2..9.5 && s.hasPoster
             }.sortedByDescending { showScore(it) },

@@ -64,6 +64,14 @@ internal fun VideoForYouRows(
     onPickMaker: ((String) -> Unit)? = null,
 ) {
     val isMovie = kind == "movie"
+    // a film in Movies and Movies 4K (or twice in one library) is one card on these
+    // rows, as on the home rows. a library's own page is its own copies already
+    val copies = remember(movies, shows, page) {
+        if (":lib:" in page) net.ssync.player.TitleCopies.EMPTY
+        else net.ssync.player.TitleCopies.of(movies, shows, HomeWarmCache.catalog.libraries)
+    }
+    val rowMovies = remember(movies, copies) { copies.movies(movies) }
+    val rowShows = remember(shows, copies) { copies.shows(shows) }
     val state = rememberPageRows(api, page)
     val rows = state.rows
 
@@ -204,10 +212,10 @@ internal fun VideoForYouRows(
                         mixedRail(row, "row-${row.id}", list.second, split(curated[list.first].orEmpty()), api, onOpen, onRequest)
                     } else {
                         val shelves = if (isMovie) {
-                            PageShelves.movies(row.id, movies, today.year, dayKey, yearAgo)
+                            PageShelves.movies(row.id, rowMovies, today.year, dayKey, yearAgo)
                                 .map { Triple(it.title, it.items.map(::owned), it.key) to (it.genre to it.decade) }
                         } else {
-                            PageShelves.shows(row.id, shows, today.year, dayKey, yearAgo)
+                            PageShelves.shows(row.id, rowShows, today.year, dayKey, yearAgo)
                                 .map { Triple(it.title, it.items.map(::owned), it.key) to (it.genre to it.decade) }
                         }
                         for ((shelf, filter) in shelves) {

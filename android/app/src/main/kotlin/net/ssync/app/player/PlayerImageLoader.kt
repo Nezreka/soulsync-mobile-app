@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +119,8 @@ fun SoulSyncArtwork(
     fallbackIcon: ImageVector = Icons.Default.Movie,
     contentScale: ContentScale = ContentScale.Crop,
     maxPx: Int = 720,
+    /** every candidate failed to load: a caller with something better to draw takes over */
+    onAllFailed: (() -> Unit)? = null,
 ) {
     val loader = LocalSoulSyncImageLoader.current
     val context = LocalContext.current
@@ -146,6 +149,7 @@ fun SoulSyncArtwork(
             contentAlignment = Alignment.Center,
         ) {
             if (activeUrl == null) {
+                if (onAllFailed != null) LaunchedEffect(candidates) { onAllFailed() }
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = contentDescription,

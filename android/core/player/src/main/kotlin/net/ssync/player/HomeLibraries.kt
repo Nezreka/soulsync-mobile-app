@@ -136,10 +136,12 @@ object HomeLibraries {
 }
 
 /**
- * one card per title on the catalog-wide home rows: a film in Movies and in
- * Movies 4K is one card (same tmdb id, else same title and year), opening the
- * copy in the main library, with a 4K chip when another copy is 4K. library
- * pages don't use this; they show their own copy.
+ * one card per title on the catalog-wide rows (home, and the rows of the
+ * Movies and TV pages): a film in Movies and in Movies 4K is one card (same
+ * tmdb id, else same title and year), opening the copy in the main library,
+ * with a 4K chip when another copy is 4K. two rows of one film in a single
+ * library fold too: the Top 10 drew The Dark Knight twice (Dec 5). library
+ * grids don't use this; they list every copy.
  */
 class TitleCopies private constructor(
     private val movies: Map<Int, CatalogMovie>,
@@ -199,8 +201,6 @@ class TitleCopies private constructor(
         fun of(catalog: VideoCatalog): TitleCopies = of(catalog.movies, catalog.shows, catalog.libraries)
 
         fun of(movies: List<CatalogMovie>, shows: List<CatalogShow>, libraries: List<PlayerLibrary>): TitleCopies {
-            // one library of each kind: nothing can be in two
-            if (libraries.count { it.kind == "movie" } < 2 && libraries.count { it.kind == "show" } < 2) return EMPTY
             val fourK = libraries.filter(::is4kLibrary).mapTo(HashSet()) { it.id }
             val mv = group(movies, "movie", libraries, fourK, { it.id }, { it.libraryId }) { key(it.tmdbId, it.title, it.year) }
             val sh = group(shows, "show", libraries, fourK, { it.id }, { it.libraryId }) { key(it.tmdbId, it.title, it.year) }

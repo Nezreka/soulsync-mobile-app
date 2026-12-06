@@ -1425,12 +1425,16 @@ private fun MosaicArtwork(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    if (!primaryUrl.isNullOrBlank()) {
+    // a cover that won't load (Dec 5: Vibes, refused to the app) falls back to the
+    // playlist's own album covers, as the web player draws it, never an empty square
+    var primaryFailed by remember(primaryUrl) { mutableStateOf(false) }
+    if (!primaryUrl.isNullOrBlank() && !primaryFailed) {
         SoulSyncArtwork(
             url = primaryUrl,
             contentDescription = contentDescription,
             fallbackIcon = Icons.Default.MusicNote,
             modifier = modifier,
+            onAllFailed = if (mosaicUrls.isNotEmpty()) ({ primaryFailed = true }) else null,
         )
     } else if (mosaicUrls.size >= 4) {
         Column(modifier = modifier) {
@@ -1770,7 +1774,8 @@ private fun PlaylistsHubContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         shortcuts.take(if (isTv) 4 else 2).forEach { pl ->
-                            val art = api.artwork.resolve(pl.imageUrl ?: pl.coverTiles.firstOrNull())
+                            val art = api.artwork.resolve(pl.imageUrl)
+                            val tiles = remember(pl.coverTiles) { pl.coverTiles.mapNotNull { api.artwork.resolve(it) } }
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1795,10 +1800,10 @@ private fun PlaylistsHubContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                SoulSyncArtwork(
-                                    url = art,
+                                MosaicArtwork(
+                                    primaryUrl = art,
+                                    mosaicUrls = tiles,
                                     contentDescription = pl.name,
-                                    fallbackIcon = Icons.Default.MusicNote,
                                     modifier = Modifier
                                         .size(54.dp)
                                         .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)),

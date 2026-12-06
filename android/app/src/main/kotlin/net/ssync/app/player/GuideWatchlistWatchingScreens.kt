@@ -827,6 +827,8 @@ fun SearchScreen(
                                     title = mp.name,
                                     subtitle = "Music playlist · ${mp.trackCount} ${if (mp.trackCount == 1) "track" else "tracks"}",
                                     artworkUrl = api.artwork.resolve(mp.imageUrl ?: mp.coverTiles.firstOrNull()),
+                                    // a cover that won't load falls back to the playlist's first album
+                                    fallbackArtworkUrl = api.artwork.resolve(mp.coverTiles.firstOrNull()),
                                     width = wideWidth,
                                     onClick = {
                                         if (pid != null) onNavigate(PlayerDestination.PlaylistDetail(pid))

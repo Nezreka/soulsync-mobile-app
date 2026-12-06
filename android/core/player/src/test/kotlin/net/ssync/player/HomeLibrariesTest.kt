@@ -154,11 +154,17 @@ class HomeLibrariesTest {
         assertTrue(copies.movieHas4k(2))
     }
 
-    @Test fun `one library of each kind leaves lists alone`() {
-        val list = listOf(m(1, null, tmdb = 3), m(2, null, tmdb = 3))
+    @Test fun `two rows of one film in a single library are one card, with no chip`() {
+        // Dec 5: one Movies library holding a film twice drew it twice in the Top 10
+        val list = listOf(m(1, null, tmdb = 3), m(2, null, tmdb = 3), m(4, null, tmdb = 9))
         val copies = TitleCopies.of(list, emptyList(), listOf(movies, tv))
-        assertSame(list, copies.movies(list))
+        assertEquals(listOf(1, 4), copies.movies(list).map { it.id })
         assertFalse(copies.movieHas4k(1))
+    }
+
+    @Test fun `titles with no copies come back as they were`() {
+        val list = listOf(m(1, null, tmdb = 3), m(2, null, tmdb = 4))
+        assertSame(list, TitleCopies.of(list, emptyList(), listOf(movies, tv)).movies(list))
     }
 
     @Test fun `the server's uhd flag wins over the name`() {
