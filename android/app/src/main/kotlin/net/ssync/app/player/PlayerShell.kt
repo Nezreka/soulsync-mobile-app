@@ -373,6 +373,9 @@ fun PlayerShell(
         headerScrolled = false
     }
 
+    // the sidebar's sky (weather and holidays), kept fresh while the player is open
+    SidebarSkyUpdater(api)
+
     fun navigateTo(dest: PlayerDestination, clearToRoot: Boolean = false) {
         // offline: say why the page won't open rather than quietly showing downloads again
         if (!serverOnline && !isTv && dest != PlayerDestination.Settings && dest != PlayerDestination.Downloads) {
@@ -2210,36 +2213,42 @@ private fun PlayerSidebar(
                 .padding(horizontal = if (isTv) 8.dp else 10.dp, vertical = if (isTv) 8.dp else 16.dp),
             horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-            // Animated SoulSync cinema brand header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (collapsed) 0.dp else 6.dp, vertical = if (isTv) 2.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start,
+            // Animated SoulSync cinema brand header, under the sky the manager's
+            // sidebar paints: its weather, day or night, and the holiday
+            SidebarSky(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
+                enabled = !collapsed,
             ) {
-                SoulSyncAnimatedBrandMark(size = if (isTv) 28.dp else 32.dp)
-                if (!collapsed) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = PlayerNavPrefs.serverName.value,
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            letterSpacing = (-0.2).sp,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(44.dp)
-                                .height(2.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFFF43F5E), SoulSyncColors.AccentLight, Color(0xFF38BDF8)),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (collapsed) 0.dp else 6.dp, vertical = if (isTv) 2.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start,
+                ) {
+                    SoulSyncAnimatedBrandMark(size = if (isTv) 28.dp else 32.dp)
+                    if (!collapsed) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = PlayerNavPrefs.serverName.value,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp,
+                                letterSpacing = (-0.2).sp,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(44.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFFF43F5E), SoulSyncColors.AccentLight, Color(0xFF38BDF8)),
+                                        ),
                                     ),
-                                ),
-                        )
+                            )
+                        }
                     }
                 }
             }

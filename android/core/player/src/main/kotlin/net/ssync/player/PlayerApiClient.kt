@@ -1797,6 +1797,10 @@ class PlayerApiClient(
         execute(req) { }
     }
 
+    /** the profile's sidebar weather (null inside: weather off or not set up) */
+    suspend fun fetchSidebarWeather(): MusicApiResult<SidebarWeather?> =
+        getJson("$base/api/weather") { body -> SidebarWeather.parse(body) }
+
     suspend fun fetchVideoRequestOptions(): MusicApiResult<VideoRequestModes> =
         getJson("$base/api/video/requests/options") { body ->
             val root = json.parseToJsonElement(body).jsonObject
