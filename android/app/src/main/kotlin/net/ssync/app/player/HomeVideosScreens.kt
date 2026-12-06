@@ -766,7 +766,7 @@ private fun ClipCell(v: HomeVideo, home: HomeVideosApiClient, onClick: () -> Uni
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedCornerShape(6.dp))
-            .tvArtFocus(RoundedCornerShape(6.dp)).combinedClickable(
+            .tvArtFocus(RoundedCornerShape(6.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 onClickLabel = "Play",
                 onLongClickLabel = "More",
                 onClick = onClick,
@@ -811,7 +811,7 @@ internal fun MemoryCard(v: HomeVideo, home: HomeVideosApiClient, modifier: Modif
         modifier
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(14.dp))
-            .tvArtFocus(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { long ->
+            .tvArtFocus(RoundedCornerShape(14.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onClick = onClick, onLongClick = onLongClick?.let { long ->
                 {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     long()

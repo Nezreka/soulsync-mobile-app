@@ -1756,7 +1756,7 @@ fun CinemaAlbumDetailScreen(
                                     },
                                 )
                                 .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
-                                .combinedClickable(
+                                .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                                     enabled = owned,
                                     onClick = {
                                         val playIdx = playableTracks.indexOfFirst { it.itemId == tr.id.toString() }

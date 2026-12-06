@@ -2052,7 +2052,7 @@ internal fun ShowEpisodeCard(
                     .clip(RoundedCornerShape(10.dp))
                     .then(headerFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .tvArtFocus(RoundedCornerShape(10.dp))
-                    .combinedClickable(
+                    .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                         onClick = { expanded = !expanded },
                         onLongClick = { openContext(menuItem) },
                     )

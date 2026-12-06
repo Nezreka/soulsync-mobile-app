@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import net.ssync.pairing.ui.LocalIsTv
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -169,6 +170,7 @@ fun MusicScreen(
     val likedState = rememberLikedTracksState(api)
 
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
+    val settledRows = remember(api.baseUrl) { net.ssync.player.SettledRows() }
 
     LaunchedEffect(tab, api) {
         when (tab) {
@@ -800,11 +802,22 @@ fun MusicScreen(
                     statsAll.topAlbums.filter { it.id == null || it.id !in monthIds }.ifEmpty { statsAll.topAlbums }.take(18)
                 }
 
+                // rows from your listening land late (after your first song, say): once
+                // you've pressed a key here a new one waits for the next visit, rather than
+                // going in above the cursor and shifting the page (net.ssync.player.SettledRows)
+                val hasRecent = dedupedRecent.isNotEmpty() || recentMusic.isNotEmpty()
+                val lateRows = mapOf(
+                    "recent" to hasRecent,
+                    "top-albums" to topAlbumsMonth.isNotEmpty(),
+                    "top-tracks" to topTracksMonth.isNotEmpty(),
+                    "all-time" to topAlbumsAllTime.isNotEmpty(),
+                )
+                fun settleRows() = settledRows.settle(lateRows.filterValues { it }.keys)
                 // each row of the page as its own piece, so the page's layout (the same one
                 // the web player's Music page draws from) decides which show and in what order
                 val recentRows: LazyListScope.() -> Unit = {
                     // 1. Recently Played (REAL listening history from /api/stats/recent + in-app resume!)
-                    if (dedupedRecent.isNotEmpty() || recentMusic.isNotEmpty()) {
+                    if (settledRows.shows("recent", hasRecent)) {
                         item(key = "music-recently-played") {
                             MediaRail(title = "Recently Played") {
                                 if (dedupedRecent.isNotEmpty()) {
@@ -867,7 +880,7 @@ fun MusicScreen(
                 }
                 val topAlbumsRows: LazyListScope.() -> Unit = {
                     // 2. Most Played Last Month · Albums (REAL 30-day listening stats!)
-                    if (topAlbumsMonth.isNotEmpty()) {
+                    if (settledRows.shows("top-albums", topAlbumsMonth.isNotEmpty())) {
                         item(key = "music-top-albums-month") {
                             MediaRail(title = "Most Played Last Month") {
                                 itemsIndexed(topAlbumsMonth, key = { idx, al -> "tam-$idx-${al.id ?: al.name}" }) { _, al ->
@@ -900,7 +913,7 @@ fun MusicScreen(
                 }
                 val topTracksRows: LazyListScope.() -> Unit = {
                     // 3. Heavy Rotation · Most Played Tracks (REAL 30-day top tracks with play counts!)
-                    if (topTracksMonth.isNotEmpty()) {
+                    if (settledRows.shows("top-tracks", topTracksMonth.isNotEmpty())) {
                         item(key = "music-heavy-rotation-tracks") {
                             MediaRail(title = "Heavy Rotation · Last 30 Days") {
                                 itemsIndexed(topTracksMonth, key = { idx, tr -> "hrt-$idx-${tr.id ?: tr.name}" }) { idx, tr ->
@@ -1090,7 +1103,7 @@ fun MusicScreen(
                 }
                 val allTimeRows: LazyListScope.() -> Unit = {
                     // 9. Most Played Albums · All Time
-                    if (topAlbumsAllTime.isNotEmpty()) {
+                    if (settledRows.shows("all-time", topAlbumsAllTime.isNotEmpty())) {
                         item(key = "music-most-played-alltime") {
                             MediaRail(title = "Most Played · All Time") {
                                 itemsIndexed(topAlbumsAllTime, key = { idx, al -> "taa-$idx-${al.id ?: al.name}" }) { _, al ->
@@ -1262,6 +1275,10 @@ fun MusicScreen(
                 LazyColumn(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
+                    modifier = Modifier.onPreviewKeyEvent {
+                        if (it.type == KeyEventType.KeyDown && !settledRows.isSettled) settleRows()
+                        false
+                    },
                 ) {
                     // a piece two rows share (heavy rotation and most played tracks) draws once
                     val drawn = mutableSetOf<LazyListScope.() -> Unit>()
@@ -2033,11 +2050,19 @@ internal fun AlbumGridTile(
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
     val isIncomplete = trackCount > 0 && tracksPresent in 1 until trackCount
+    var tileFocused by remember { mutableStateOf(false) }
+    val tvRing = LocalIsTv.current && tileFocused
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .tvArtFocus(RoundedCornerShape(12.dp))
+            // the lift for the whole card, the ring round the picture only (below):
+            // round the whole card it ran through the title's first letter
+            .dpadFocusable(RoundedCornerShape(12.dp), scaleOnFocus = true, drawRim = false)
+            .onFocusChanged { tileFocused = it.isFocused || it.hasFocus }
             .combinedClickable(
+                // tv: the ring and lift show focus; the default highlight painted
+                // a grey box behind the title. phones keep the ripple
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = if (LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -2053,7 +2078,7 @@ internal fun AlbumGridTile(
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SoulSyncColors.CardRaised)
-                .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp)),
+                .border(if (tvRing) 3.dp else 0.75.dp, if (tvRing) Color.White else Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp)),
         ) {
             MosaicArtwork(
                 primaryUrl = artworkUrl,
@@ -2334,7 +2359,7 @@ private fun MusicTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
-            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 enabled = playable,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
@@ -3208,7 +3233,7 @@ private fun AlbumTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
-            .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(
+            .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->
                     {
@@ -3823,7 +3848,7 @@ fun SimpleTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .tvArtFocus(RoundedCornerShape(10.dp))
-            .combinedClickable(
+            .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci -> { openContext(ci) } },
             ),

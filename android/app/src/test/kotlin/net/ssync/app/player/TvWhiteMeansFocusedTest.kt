@@ -172,4 +172,19 @@ class TvWhiteMeansFocusedTest {
         val fill = src("TvFocusFill.kt")
         assertEquals(3, Regex("""CompositionLocalProvider\(LocalTvSolidFocus provides true, LocalRippleConfiguration provides null\)""").findAll(fill).count())
     }
+
+    @Test
+    fun aLongPressCardNeverPaintsTheDefaultHighlightOnATv() {
+        // combinedClickable's default highlight filled a grey box behind a focused
+        // card's title on the shield (the Flow mix): every one says what it shows
+        val misses = mutableListOf<String>()
+        dir.listFiles { f -> f.name.endsWith(".kt") }!!.forEach { f ->
+            val s = f.readText()
+            Regex("""\.combinedClickable\(""").findAll(s).forEach { m ->
+                val args = s.substring(m.range.last + 1, close(s, m.range.last + 1, '(', ')') - 1)
+                if ("indication" !in args) misses += "${f.name}:${s.substring(0, m.range.first).count { it == '\n' } + 1}"
+            }
+        }
+        assertEquals(emptyList<String>(), misses)
+    }
 }

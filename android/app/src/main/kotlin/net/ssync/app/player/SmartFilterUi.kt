@@ -82,7 +82,7 @@ internal fun SmartChip(
             .background(if (selected) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
             .border(1.dp, if (selected) SoulSyncColors.Accent.copy(alpha = 0.65f) else SoulSyncColors.Line, shape)
             .dpadFocusable(shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 13.dp, vertical = 7.dp),
     ) {
         Text(
