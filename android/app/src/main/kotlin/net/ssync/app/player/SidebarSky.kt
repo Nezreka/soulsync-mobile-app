@@ -58,10 +58,18 @@ internal object SidebarSkyState {
  */
 @Composable
 internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
-    LaunchedEffect(api.baseUrl, profileKey) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isTv = net.ssync.pairing.ui.LocalIsTv.current
+    LaunchedEffect(Unit) { WeatherHere.load(context) }
+    // a phone set to follow where it is asks for its own spot; a tv never does
+    val followPhone = !isTv && WeatherHere.on.value
+    LaunchedEffect(api.baseUrl, profileKey, followPhone) {
         SidebarSkyState.weather.value = null
         while (true) {
-            SidebarSkyState.weather.value = when (val r = api.fetchSidebarWeather()) {
+            val spot = if (followPhone) WeatherHere.spot(context) else null
+            val here = spot?.let { (lat, lon) -> api.fetchSidebarWeatherHere(lat, lon) as? MusicApiResult.Success }
+            // no fix, or a server without the route: home's weather, as before
+            SidebarSkyState.weather.value = here?.data ?: when (val r = api.fetchSidebarWeather()) {
                 is MusicApiResult.Success -> r.data
                 else -> null // an older server or weather off: no sky, the plain header
             }

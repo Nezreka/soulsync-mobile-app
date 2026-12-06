@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- the notifications check is a persisted job: it comes back after a reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- the sidebar's weather where a phone is (Settings, This phone; off until asked).
+         town level only; a tv never asks -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- Android TV optional Leanback readiness -->
     <uses-feature
@@ -17,6 +20,14 @@
         android:required="false" />
     <uses-feature
         android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <!-- the location permission above implies these: not required, or the
+         play store would hide the app from a tv with no location -->
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.network"
         android:required="false" />
 
     <!-- voice search: the system speech recognizer -->

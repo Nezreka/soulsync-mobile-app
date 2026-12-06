@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -422,6 +423,35 @@ fun SettingsScreen(
         }
 
         // 1b. Poster Cards (Synced across all screens)
+        if (activeCategory == SettingsCategory.DISPLAY && !isTv) {
+        item(key = "weather-here") {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                WeatherHere.set(ctx, granted)
+                if (!granted) {
+                    android.widget.Toast.makeText(ctx, "SoulSync can't see this phone's location, so the sky stays home", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            SettingsCard(
+                icon = Icons.Default.LocationOn,
+                title = "Sidebar weather",
+                scopeBadge = "THIS PHONE",
+                subtitle = "The sky behind the server's name in the sidebar.",
+            ) {
+                SettingsToggleRow(
+                    label = "Use this phone's location",
+                    help = "Show the weather where you are, rounded to your town, instead of home. Nothing is saved on the server, and home stays the same everywhere else.",
+                    checked = WeatherHere.on.value,
+                    onCheckedChange = { on ->
+                        if (on && !WeatherHere.allowed(ctx)) ask.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                        else WeatherHere.set(ctx, on)
+                    },
+                )
+            }
+        }
+        }
         if (activeCategory == SettingsCategory.DISPLAY) {
         item {
             SettingsCard(

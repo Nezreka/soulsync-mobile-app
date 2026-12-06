@@ -1821,6 +1821,12 @@ class PlayerApiClient(
     suspend fun fetchSidebarWeather(): MusicApiResult<SidebarWeather?> =
         getJson("$base/api/weather") { body -> SidebarWeather.parse(body) }
 
+    /** the weather at a point (a phone away from home); the server rounds it and keeps nothing (3.7.3) */
+    suspend fun fetchSidebarWeatherHere(lat: Double, lon: Double): MusicApiResult<SidebarWeather?> =
+        getJson("$base/api/weather/here?lat=${"%.3f".format(java.util.Locale.US, lat)}&lon=${"%.3f".format(java.util.Locale.US, lon)}") { body ->
+            SidebarWeather.parse(body)
+        }
+
     suspend fun fetchVideoRequestOptions(): MusicApiResult<VideoRequestModes> =
         getJson("$base/api/video/requests/options") { body ->
             val root = json.parseToJsonElement(body).jsonObject
