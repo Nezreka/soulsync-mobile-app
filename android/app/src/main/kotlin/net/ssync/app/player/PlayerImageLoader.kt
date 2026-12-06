@@ -156,10 +156,13 @@ fun SoulSyncArtwork(
                     tint = SoulSyncColors.TextSecondary,
                 )
             } else {
+                // decoded at the size it's drawn (coil reads the box's constraints when
+                // no size is given), not a fixed 720: a 264px poster at 720 made the
+                // shield's gpu sample ~7x the pixels it showed, every scroll frame.
+                // (maxPx stays in the signature for callers; every caller sizes its box)
                 val request = remember(context, activeUrl, maxPx) {
                     ImageRequest.Builder(context)
                         .data(activeUrl)
-                        .size(maxPx)
                         .precision(Precision.INEXACT)
                         .crossfade(160)
                         .build()
