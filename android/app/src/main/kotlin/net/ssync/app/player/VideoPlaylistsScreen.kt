@@ -83,6 +83,7 @@ fun VideoPlaylistsScreen(
     onDeviceRevoked: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val isTv = net.ssync.pairing.ui.LocalIsTv.current
     var playlists by remember { mutableStateOf<List<VideoPlaylistSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -129,7 +130,7 @@ fun VideoPlaylistsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(start = if (isTv) TvPageEdge else 20.dp, end = if (isTv) 40.dp else 20.dp, top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -302,7 +303,7 @@ fun VideoPlaylistsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(start = if (isTv) TvPageEdge else 20.dp, end = if (isTv) 40.dp else 20.dp, top = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(

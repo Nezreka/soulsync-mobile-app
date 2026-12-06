@@ -133,7 +133,7 @@ fun WatchlistScreen(
         return
     }
     if (items.isEmpty()) {
-        EmptyBox("Your Watchlist is empty. Save movies or shows to watch later.")
+        EmptyPage("Watchlist", "Nothing saved yet", "Press Watchlist on any movie or show and it waits here for later.")
         return
     }
 
@@ -465,7 +465,7 @@ fun SearchScreen(
         if (q.isEmpty()) return@remember null
         // Pick the single strongest match across all categories (exact or prefix match first);
         // each row is already best first, so its first hit is its best
-        fun scoreOf(t: String): Int = SearchRank.score(t, q)
+        fun scoreOf(t: String): Int = SearchRank.topScore(t, q)
         val candidates = mutableListOf<SearchTopCandidate>()
         channelHits.firstOrNull()?.let { ch ->
             candidates += SearchTopCandidate(

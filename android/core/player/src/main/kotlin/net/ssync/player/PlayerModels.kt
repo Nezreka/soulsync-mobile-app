@@ -1200,6 +1200,41 @@ data class OwnedBook(
     val runtimeMinutes: Int? = null,
     @SerialName("cover_url")
     val coverUrl: String? = null,
+    /** "6", "6.5": where it sits in its series */
+    @SerialName("series_sequence")
+    val seriesSequence: String? = null,
+    @SerialName("imported_at")
+    val importedAt: String? = null,
+)
+
+/** GET /api/audiobooks/library/<asin>/about (soulsync 3.7.3) */
+@Serializable
+data class BookAbout(
+    val book: OwnedBook? = null,
+    val about: BookStory = BookStory(),
+    val series: List<OwnedBook> = emptyList(),
+    @SerialName("by_author")
+    val byAuthor: List<OwnedBook> = emptyList(),
+)
+
+/** the catalogue's side of a book; empty when it isn't matched */
+@Serializable
+data class BookStory(
+    val summary: String? = null,
+    val subtitle: String? = null,
+    val publisher: String? = null,
+    @SerialName("release_date")
+    val releaseDate: String? = null,
+    val language: String? = null,
+    val genres: List<String> = emptyList(),
+    val rating: BookListenerRating? = null,
+)
+
+@Serializable
+data class BookListenerRating(
+    @Serializable(with = LenientDoubleSerializer::class)
+    val average: Double? = null,
+    val count: Int = 0,
 )
 
 // ── Watchlist, Presence (Who's Watching), Guide & Settings ───────────────────

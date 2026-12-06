@@ -97,4 +97,29 @@ class NotificationRoutesTest {
         assertNull(dest("/player/person/abc"))
         assertNull(dest("javascript:alert(1)"))
     }
+
+    @Test
+    fun everySidebarPageHasItsLink() {
+        // the sidebar's own places: a note or shortcut pointing at one lands there,
+        // not on the notification list (video playlists did)
+        val pages = mapOf(
+            "/player/home" to PlayerDestination.Home,
+            "/player/movies" to PlayerDestination.Movies,
+            "/player/tv" to PlayerDestination.Tv,
+            "/player/youtube" to PlayerDestination.YouTube,
+            "/player/video-playlists" to PlayerDestination.VideoPlaylists,
+            "/player/music" to PlayerDestination.Music,
+            "/player/music/playlists" to PlayerDestination.Playlists,
+            "/player/podcasts" to PlayerDestination.Podcasts,
+            "/player/audiobooks" to PlayerDestination.Audiobooks,
+            "/player/guide" to PlayerDestination.Guide,
+            "/player/calendar" to PlayerDestination.Calendar,
+            "/player/watchlist" to PlayerDestination.Watchlist,
+            "/player/ratings" to PlayerDestination.YourRatings,
+            "/player/watching" to PlayerDestination.WatchingNow,
+            "/player/downloads" to PlayerDestination.Downloads,
+            "/player/settings" to PlayerDestination.Settings,
+        )
+        pages.forEach { (link, page) -> assertEquals(link, page, dest(link)) }
+    }
 }

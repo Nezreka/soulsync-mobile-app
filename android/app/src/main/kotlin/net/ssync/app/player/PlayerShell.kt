@@ -678,6 +678,11 @@ fun PlayerShell(
                     current is PlayerDestination.VideoPlaylists ||
                     current is PlayerDestination.Podcasts ||
                     current is PlayerDestination.Audiobooks ||
+                    // a book's and a show's page open on their own hero, like a movie's
+                    current is PlayerDestination.AudiobookDetail ||
+                    current is PlayerDestination.PodcastDetail ||
+                    // the remote's back is the back button; the bell is the page itself
+                    current is PlayerDestination.Notifications ||
                     current is PlayerDestination.Watchlist ||
                     current is PlayerDestination.WatchingNow ||
                     current is PlayerDestination.YourRatings ||
@@ -2674,10 +2679,10 @@ private fun PlayerContent(
             )
         }
         PlayerDestination.VideoPlaylists -> VideoPlaylistsScreen(api, coordinator, onDeviceRevoked)
-        PlayerDestination.Podcasts -> PodcastsScreen(api, { onNavigate(PlayerDestination.PodcastDetail(it)) }, onDeviceRevoked)
+        PlayerDestination.Podcasts -> PodcastsScreen(api, coordinator, { onNavigate(PlayerDestination.PodcastDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.PodcastDetail -> PodcastDetailScreen(current.sub, api, coordinator, onDeviceRevoked)
-        PlayerDestination.Audiobooks -> AudiobooksScreen(api, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)
-        is PlayerDestination.AudiobookDetail -> AudiobookDetailScreen(current.book, api, coordinator)
+        PlayerDestination.Audiobooks -> AudiobooksScreen(api, coordinator, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)
+        is PlayerDestination.AudiobookDetail -> AudiobookDetailScreen(current.book, api, coordinator) { onNavigate(PlayerDestination.AudiobookDetail(it)) }
         PlayerDestination.Watchlist -> WatchlistScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.YourRatings -> YourRatingsScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.WatchingNow -> WatchingNowScreen(api, coordinator, onNavigate, onDeviceRevoked)

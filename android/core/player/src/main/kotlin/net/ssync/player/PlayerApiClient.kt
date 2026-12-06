@@ -468,6 +468,26 @@ class PlayerApiClient(
             json.decodeFromString<AudiobooksLibraryEnvelope>(body).books
         }
 
+    /**
+     * one book's page: its blurb and rating (when matched), the rest of its
+     * series in reading order and more by its author. an older server has no
+     * such route: an Error, and the page draws from the book alone
+     */
+    suspend fun fetchBookAbout(asin: String): MusicApiResult<BookAbout> =
+        getJson("$base/api/audiobooks/library/${encodeSeg(asin)}/about") { body ->
+            json.decodeFromString<BookAbout>(body)
+        }
+
+    /** a book's chapters, read from its files by the server (the playable route) */
+    suspend fun fetchBookChapters(asin: String): MusicApiResult<List<VideoChapter>> =
+        getJson("$base/api/player/playable/audiobook/${encodeSeg(asin)}") { body -> parseChapters(body) }
+
+    /** where you are in every book and episode you've started */
+    suspend fun fetchListening(limit: Int = 50): MusicApiResult<List<ProgressRow>> =
+        getJson("$base/api/player/continue?item_type=audiobook,podcast_episode&limit=$limit") { body ->
+            json.decodeFromString<ContinueResponse>(body).items
+        }
+
     // ── Guide, Watchlist, Presence & Settings ────────────────────────────────
 
     suspend fun fetchGuideChannels(): MusicApiResult<List<GuideChannel>> =

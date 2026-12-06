@@ -138,7 +138,7 @@ fun MoviesScreen(
         else allMovies.filter { it.libraryId == null || it.libraryId !in split }
     }
     if (movies.isEmpty()) {
-        EmptyBox(if (library != null) "Nothing in ${library.name} yet." else "No movies in your SoulSync library yet.")
+        EmptyPage(library?.name ?: "Movies", "Nothing here yet", "Movies show up here once SoulSync has them in this library.")
         return
     }
 
@@ -473,7 +473,7 @@ fun TvScreen(
         allRecentEpisodes.filter { it.showId in mine }
     }
     if (shows.isEmpty()) {
-        EmptyBox(if (library != null) "Nothing in ${library.name} yet." else "No TV shows in your SoulSync library yet.")
+        EmptyPage(library?.name ?: "TV Shows", "Nothing here yet", "Shows appear here once SoulSync has them in this library.")
         return
     }
 

@@ -746,7 +746,7 @@ internal fun TvSeasonButtons(
                         groupTitle = show.title,
                         report = IssueReport.episode(
                             ep.id,
-                            "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}${ep.title?.let { " — $it" } ?: ""}",
+                            "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}${ep.title?.let { " · $it" } ?: ""}",
                         ),
                         extraActions = if (guest) emptyList() else listOf(
                             ContextExtraAction(

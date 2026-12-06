@@ -23,6 +23,20 @@ object SearchRank {
         }
     }
 
+    /**
+     * the score that picks the one top result across every kind. a short word
+     * is an exact title for some small thing far more often than it's what you
+     * meant: "toy" is an album and also the start of toy story. up to four
+     * letters an exact title only counts as a start, so the film's lead (+3 for
+     * video) settles it; from five letters an exact title is a real signal.
+     */
+    fun topScore(title: String?, query: String): Int {
+        val s = score(title, query)
+        return if (s == 100 && query.trim().length <= SHORT_QUERY) 85 else s
+    }
+
+    const val SHORT_QUERY = 4
+
     /** best match first; equal matches keep their order (shorter titles first, so "Dune" before "Dune: Part Two") */
     fun <T> rank(items: List<T>, query: String, title: (T) -> String?): List<T> =
         items.withIndex()

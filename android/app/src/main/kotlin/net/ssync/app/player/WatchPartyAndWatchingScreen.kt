@@ -266,7 +266,7 @@ fun WatchingNowScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Activity sharing is off in Settings — others can't see what you're playing.",
+                        text = "Activity sharing is off in Settings, so others can't see what you're playing.",
                         color = SoulSyncColors.TextSecondary,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(12.dp),
@@ -516,11 +516,11 @@ fun WatchingNowScreen(
 
         // ── Section 2: On Air Right Now (Live Screens) ──
         item {
-            SectionHeader("On Air Right Now")
+            SectionHeader("On Air Right Now", flush = true)
         }
         if (sessions.isEmpty()) {
             item {
-                EmptyBox("All screens are quiet — live sessions appear here.")
+                EmptyBox("All screens are quiet. Live sessions show up here.")
             }
         } else {
             itemsIndexed(sessions, key = { idx, s -> "s-$idx-${s.profileId}-${s.itemType}-${s.itemId}" }) { _, s ->
@@ -570,7 +570,7 @@ fun WatchingNowScreen(
         if (together.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SectionHeader("Finish Together")
+                    SectionHeader("Finish Together", flush = true)
                     Text(
                         text = "Shared watch history · last 60 days",
                         color = SoulSyncColors.TextSecondary,
@@ -1018,7 +1018,7 @@ private fun WatchPartyCinemaCard(
             val lt = party.lobbyTrack
             if (lt != null && (party.status == "lobby" || party.status == "scheduled")) {
                 Text(
-                    text = "♪ Lobby music: ${lt.title}" + if (lt.artist.isNotBlank()) " — ${lt.artist}" else "",
+                    text = "♪ Lobby music: ${lt.title}" + if (lt.artist.isNotBlank()) " · ${lt.artist}" else "",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,

@@ -684,7 +684,7 @@ internal fun TvCinemaCalendar(
                                 modifier = Modifier.size(22.dp),
                             )
                             Text(
-                                text = "No releases match this day or filter — pick another day above or choose All 7 Days.",
+                                text = "Nothing out on this day for this filter. Pick another day, or All 7 Days.",
                                 color = Color.White.copy(alpha = 0.70f),
                                 fontSize = 14.sp,
                             )

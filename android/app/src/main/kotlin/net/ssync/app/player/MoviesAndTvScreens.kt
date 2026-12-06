@@ -117,7 +117,8 @@ fun MovieDetailScreen(
     }
     var isLoading by remember(movieId) { mutableStateOf(cachedDetail == null) }
 
-    LaunchedEffect(movieId, api) {
+    var attempt by remember(movieId) { mutableIntStateOf(0) }
+    LaunchedEffect(movieId, api, attempt) {
         if (detail == null) isLoading = true
         kotlinx.coroutines.coroutineScope {
             // Stream primary detail first -> render Hero/Cast immediately!
@@ -158,7 +159,7 @@ fun MovieDetailScreen(
         return
     }
     if (movie == null) {
-        EmptyBox("Couldn't load movie details.")
+        RetryBox("Couldn't load this movie") { attempt++ }
         return
     }
 
@@ -912,11 +913,11 @@ internal fun UnownedTitleRequestSheet(
             val doneMessage = when (val r = result) {
                 VideoRequestResult.Got -> "Added to your wishlist! SoulSync will grab it and it will appear here."
                 is VideoRequestResult.Asked -> if (r.already) {
-                    "Already requested — waiting for approval."
+                    "Already requested. Waiting for approval."
                 } else {
                     "Requested! Sent to whoever approves requests on this server."
                 }
-                VideoRequestResult.OnTheWay -> "Already on the way — SoulSync is grabbing it."
+                VideoRequestResult.OnTheWay -> "Already on the way. SoulSync is getting it."
                 VideoRequestResult.Owned -> "Already in your library!"
                 is VideoRequestResult.Error -> null
                 null -> null
@@ -1031,7 +1032,8 @@ fun ShowDetailScreen(
     }
     var showRequestMode by remember { mutableStateOf("ask") }
 
-    LaunchedEffect(showId, api) {
+    var attempt by remember(showId) { mutableIntStateOf(0) }
+    LaunchedEffect(showId, api, attempt) {
         if (detail == null) isLoading = true
         kotlinx.coroutines.coroutineScope {
             // Stream primary ShowDetail first -> render Hero/Seasons/Episodes immediately!
@@ -1077,7 +1079,7 @@ fun ShowDetailScreen(
         return
     }
     if (show == null) {
-        EmptyBox("Couldn't load show details.")
+        RetryBox("Couldn't load this show") { attempt++ }
         return
     }
 
@@ -1525,7 +1527,7 @@ fun ShowDetailScreen(
                     },
                     report = IssueReport.episode(
                         ep.id,
-                        "${show.title} · $epCode${ep.title?.let { " — $it" } ?: ""}",
+                        "${show.title} · $epCode${ep.title?.let { " · $it" } ?: ""}",
                     ),
                     onPersonClick = { pid, name ->
                         onNavigate(PlayerDestination.PersonDetail(pid, name))
@@ -2511,7 +2513,8 @@ fun EpisodeDetailScreen(
     // not the page: the show is already loaded, so nothing reloads and the row keeps its place
     var currentEpisodeId by remember(showId, episodeId) { mutableIntStateOf(episodeId) }
 
-    LaunchedEffect(showId, episodeId, api) {
+    var attempt by remember(showId, episodeId) { mutableIntStateOf(0) }
+    LaunchedEffect(showId, episodeId, api, attempt) {
         isLoading = true
         when (val res = api.fetchShowDetail(showId)) {
             is MusicApiResult.Success -> detail = res.data
@@ -2531,7 +2534,7 @@ fun EpisodeDetailScreen(
         return
     }
     if (show == null) {
-        EmptyBox("Couldn't load episode details.")
+        RetryBox("Couldn't load this episode") { attempt++ }
         return
     }
 
@@ -2719,7 +2722,7 @@ fun EpisodeDetailScreen(
                             actionsOnly = true,
                             groupTitle = show.title,
                             sortIndex = season.seasonNumber * 1000 + ep.episodeNumber,
-                            report = IssueReport.episode(ep.id, "${show.title} · $code${ep.title?.let { " — $it" } ?: ""}"),
+                            report = IssueReport.episode(ep.id, "${show.title} · $code${ep.title?.let { " · $it" } ?: ""}"),
                         ),
                         outlined = true,
                     )

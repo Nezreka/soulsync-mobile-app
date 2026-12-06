@@ -105,9 +105,11 @@ class ResumeWiringTest {
     }
 
     @Test
-    fun `audiobook buttons never share a line four wide`() {
-        assertEquals(listOf(listOf("resume", "start_over"), listOf("watched", "more")), audiobookActionRows(resuming = true))
-        assertEquals(listOf(listOf("play", "watched", "more")), audiobookActionRows(resuming = false))
-        assertTrue(audiobookActionRows(true).all { it.size <= 2 })
+    fun `listening heroes wrap their buttons, so a phone never runs six off the edge`() {
+        val screens = src("ListeningScreens.kt")
+        val row = body(screens, "internal fun HeroButtons(")
+        assertTrue(row.contains("FlowRow("))
+        // every hero's buttons go through it
+        assertEquals(Regex("""\bListenHero\(""").findAll(screens).count() - 1, Regex("""\n\s+HeroButtons \{""").findAll(screens).count())
     }
 }

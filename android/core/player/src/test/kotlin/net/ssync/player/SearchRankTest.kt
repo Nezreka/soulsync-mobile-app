@@ -29,4 +29,25 @@ class SearchRankTest {
     fun `equal matches keep their order, shorter first`() {
         assertEquals(listOf("Dune", "Dune: Part Two"), SearchRank.rank(listOf("Dune: Part Two", "Dune"), "dune") { it })
     }
+
+    @Test
+    fun `a short word's exact title doesn't beat a film that starts with it`() {
+        // the album "Toy" against Toy Story, as the search screen weighs them
+        val album = SearchRank.topScore("Toy", "toy")
+        val film = SearchRank.topScore("Toy Story", "toy") + 3
+        assertTrue(film > album)
+    }
+
+    @Test
+    fun `from five letters an exact title still wins`() {
+        val artist = SearchRank.topScore("Adele", "adele")
+        val film = SearchRank.topScore("Adele Live", "adele") + 3
+        assertTrue(artist > film)
+        assertEquals(100, SearchRank.topScore("Adele", "adele"))
+    }
+
+    @Test
+    fun `an exact film still tops its own row for a short word`() {
+        assertEquals(listOf("Up", "Upgrade"), SearchRank.rank(listOf("Upgrade", "Up"), "up") { it })
+    }
 }

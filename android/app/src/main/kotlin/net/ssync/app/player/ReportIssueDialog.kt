@@ -162,7 +162,7 @@ fun ReportIssueDialog(
         text = {
             if (done) {
                 Text(
-                    text = "Issue submitted — thanks for flagging it!",
+                    text = "Sent. Thanks for flagging it.",
                     color = Color(0xFF8FF0B3),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,

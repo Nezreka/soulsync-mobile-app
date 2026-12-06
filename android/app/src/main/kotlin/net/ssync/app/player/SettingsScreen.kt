@@ -84,12 +84,12 @@ private enum class SettingsCategory(
     val subtitle: String,
     val icon: ImageVector,
 ) {
-    PLAYBACK("Playback & Profile", "Accent theme, auto-play, and video quality", Icons.Default.PlayArrow),
-    DISPLAY("Music & Home", "Audio engine, visualizers, home & poster badges", Icons.Default.MusicNote),
-    SUBTITLES("Subtitles", "Live cinema preview, size, and style", Icons.Default.Subtitles),
-    LIVETV("Live TV & Issues", "Retro broadcast commercials & issue queue", Icons.Default.Tv),
-    NOTIFICATIONS("Notifications", "What reaches you, quiet hours, and this device", Icons.Default.Notifications),
-    SERVER("Server & Device", "Direct HTTPS pairing & security", Icons.Default.Lock),
+    PLAYBACK("Playback & Profile", "Colors, autoplay, video quality", Icons.Default.PlayArrow),
+    DISPLAY("Music & Home", "Audio, visualizers, home page", Icons.Default.MusicNote),
+    SUBTITLES("Subtitles", "Size, style, live preview", Icons.Default.Subtitles),
+    LIVETV("Live TV & Issues", "Commercials, issue reports", Icons.Default.Tv),
+    NOTIFICATIONS("Notifications", "What reaches you, quiet hours", Icons.Default.Notifications),
+    SERVER("Server & Device", "Pairing and security", Icons.Default.Lock),
 }
 
 @Composable
@@ -164,6 +164,7 @@ private fun CinemaSettingsCategoryPill(
                     color = subFg,
                     fontSize = 11.sp,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
@@ -252,7 +253,7 @@ fun SettingsScreen(
                     flashSaved()
                 }
                 else -> {
-                    saveError = "Couldn't save that change — try again in a moment."
+                    saveError = "Couldn't save that change. Try again in a moment."
                 }
             }
         }

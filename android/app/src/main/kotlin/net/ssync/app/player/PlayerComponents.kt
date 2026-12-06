@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -89,12 +90,14 @@ fun SectionHeader(
     title: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    /** on a page that already pads its content: no indent of its own, so it lines up */
+    flush: Boolean = false,
 ) {
     val isTv = LocalIsTv.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isTv) 24.dp else 18.dp, vertical = 6.dp),
+            .padding(horizontal = if (flush) 0.dp else if (isTv) 24.dp else 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -886,6 +889,60 @@ fun LoadingBox() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = SoulSyncColors.Accent)
     }
+}
+
+/**
+ * a page with nothing on it yet: its title where the title always is, then
+ * what's missing and how to fill it. a lone line in the middle of the screen
+ * read like a page that hadn't loaded
+ */
+@Composable
+fun EmptyPage(title: String, headline: String, hint: String) {
+    val isTv = LocalIsTv.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .then(if (isTv) Modifier else Modifier.statusBarsPadding())
+            .padding(start = if (isTv) TvPageEdge else 16.dp, end = if (isTv) 48.dp else 16.dp, top = if (isTv) 32.dp else 76.dp),
+    ) {
+        Text(title, color = SoulSyncColors.TextPrimary, fontSize = if (isTv) 34.sp else 28.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            headline,
+            color = SoulSyncColors.TextPrimary,
+            fontSize = if (isTv) 19.sp else 17.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = if (isTv) 40.dp else 28.dp),
+        )
+        Text(hint, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/**
+ * a page that couldn't load, with the way out: try again, focused on a tv so
+ * one press does it. a bare line left the remote with only back
+ */
+@Composable
+fun RetryBox(message: String, onRetry: () -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(message, color = SoulSyncColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Check that SoulSync is running, then try again.",
+            color = SoulSyncColors.TextSecondary,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
+        )
+        TvAwareButton(
+            onClick = onRetry,
+            modifier = Modifier.focusRequester(focus),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent),
+        ) { Text("Try again", fontWeight = FontWeight.Bold) }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 @Composable

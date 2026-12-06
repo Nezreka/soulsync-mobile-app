@@ -64,6 +64,7 @@ object NotificationRoutes {
             // ?video= lands on the channel with that video picked, like an episode on its show
             "youtube" -> second?.let { PlayerDestination.YouTubeChannel(it, query["title"] ?: "Channel", focusVideoId = query["video"]?.takeIf { v -> v.isNotBlank() }) }
                 ?: PlayerDestination.YouTube
+            "video-playlists" -> PlayerDestination.VideoPlaylists
             "podcasts" -> PlayerDestination.Podcasts
             "audiobooks" -> PlayerDestination.Audiobooks
             "home-videos" -> PlayerDestination.Home

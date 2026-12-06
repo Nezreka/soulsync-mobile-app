@@ -93,7 +93,8 @@ fun YourRatingsScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) -> U
     }
     val gutter = if (isTv) 48.dp else 16.dp
     LazyColumn(
-        Modifier.fillMaxSize(),
+        // the page's own gutter, moved clear of the sidebar rail on tv
+        Modifier.fillMaxSize().padding(start = if (isTv) TvPageEdge - gutter else 0.dp),
         contentPadding = PaddingValues(bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 8.dp else 4.dp),
     ) {

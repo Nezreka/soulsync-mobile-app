@@ -129,7 +129,7 @@ private fun fmtAlbumTotalRuntime(tracks: List<LibTrack>): String? {
 }
 
 @Composable
-private fun rememberMusicAmbientColor(artUrl: String?): Color {
+internal fun rememberMusicAmbientColor(artUrl: String?): Color {
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
     var target by remember(artUrl) { mutableStateOf(Color(0xFF141126)) }
@@ -158,7 +158,7 @@ private fun rememberMusicAmbientColor(artUrl: String?): Color {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberCinemaViewportSpec(): BringIntoViewSpec {
+internal fun rememberCinemaViewportSpec(): BringIntoViewSpec {
     val density = LocalDensity.current
     return remember(density) {
         val padPx = with(density) { 40.dp.toPx() }

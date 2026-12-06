@@ -3339,7 +3339,7 @@ private fun WatchPartyFullscreenReactions(
                         text = if (peeEndsRemainingSec > 0) {
                             "Stream paused · ${formatVideoTime(peeEndsRemainingSec * 1000L)} remaining"
                         } else {
-                            "5 minutes up — ready to resume!"
+                            "5 minutes up. Ready when you are."
                         },
                         color = Color(0xFFFCD34D),
                         fontSize = 11.5.sp,
