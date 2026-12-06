@@ -1,52 +1,75 @@
 package net.ssync.app.player
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import net.ssync.player.Holiday
+import net.ssync.player.ColorStop
 import net.ssync.player.HolidayId
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SceneBlendMode
+import net.ssync.player.SceneBrush
+import net.ssync.player.SceneCanvas
+import net.ssync.player.SceneCap
+import net.ssync.player.SceneColor
+import net.ssync.player.SceneConditions
+import net.ssync.player.SceneJoin
+import net.ssync.player.SceneSprite
 import net.ssync.player.SidebarWeather
+import net.ssync.player.WeatherSceneEngine
+import net.ssync.player.createHolidaySky
+import net.ssync.player.createWeatherScene
+import net.ssync.player.sceneConditions
+import net.ssync.player.sceneExtras
+import net.ssync.player.windStrength
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
- * the sky over the sidebar's header, the app's take on the manager's sidebar
- * weather (webui/src/shell/sidebar-weather.ts): the server's scene for this
- * profile, day or night, and the holiday when decorations are on. one clock
- * drives a few dozen particles, drawn behind the name and faint enough that
- * it never fights the words.
+ * full-height weather and holiday sky behind the sidebar, matching the
+ * manager's sidebar-weather.ts + weather-scene.ts + holiday-scene.ts.
+ * sprites bake once per scene into offscreen bitmaps; the draw loop reuses
+ * native paints, paths, and matrices so Shield stays well inside its frame
+ * budget.
  */
 internal object SidebarSkyState {
-    val weather = mutableStateOf<SidebarWeather?>(null)
+    val weather = androidx.compose.runtime.mutableStateOf<SidebarWeather?>(null)
 }
 
 /**
@@ -58,7 +81,7 @@ internal object SidebarSkyState {
  */
 @Composable
 internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
     LaunchedEffect(Unit) { WeatherHere.load(context) }
     // a phone set to follow where it is asks for its own spot; a tv never does
@@ -78,211 +101,615 @@ internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
     }
 }
 
-/** the scene behind [content]; just [content] when there's no weather */
+/** seconds between frames on mobile/tv: matches LITE_FRAME_GAP in sidebar-weather.ts */
+private const val LITE_FRAME_GAP = 1.0 / 31.0
+
+internal fun isReducedMotion(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+}.getOrDefault(false)
+
+/** mood shared between the sky canvas and the holiday props */
+internal data class SidebarHolidayMood(
+    val id: HolidayId,
+    val night: Boolean,
+    val wind: Double,
+    val moment: Boolean,
+)
+
+internal fun SidebarWeather.holidayMood(nowMs: Long = System.currentTimeMillis()): SidebarHolidayMood? {
+    val hm = holidayMoment(nowMs) ?: return null
+    val cond = sceneConditions(nowMs)
+    return SidebarHolidayMood(
+        id = hm.id,
+        night = !cond.isDay,
+        wind = windStrength(cond),
+        moment = hm.moment > 0.5,
+    )
+}
+
+/**
+ * full-height weather and holiday scene painted behind [content].
+ * when [enabled] is false (collapsed rail or closed phone drawer) the frame
+ * loop does not run at all.
+ */
 @Composable
 internal fun SidebarSky(
     modifier: Modifier = Modifier,
-    /** off for the collapsed rail: no room, and nothing to see */
+    /** off for the collapsed rail and closed drawer: no frames, nothing to see */
     enabled: Boolean = true,
+    /** height of the header row in dp so moons, stars and fireworks stay under it */
+    skyTopDp: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val weather = SidebarSkyState.weather.value?.takeIf { enabled }
     Box(modifier) {
         if (weather != null) {
-            val holiday = remember(weather) { weather.holiday() }
-            // the header's own size: fillMaxSize in the sidebar's scrolling column
-            // had no height to fill and drew nothing (only the label showed)
-            SkyCanvas(weather, holiday, Modifier.matchParentSize())
-            content()
-            val label = listOfNotNull(weather.tempLabel, holiday?.label ?: weather.condition).joinToString(" · ")
-            if (label.isNotBlank()) {
-                Text(
-                    text = label,
-                    color = Color.White.copy(alpha = 0.62f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp),
-                )
-            }
-        } else {
-            content()
+            SkySceneLayer(
+                weather = weather,
+                enabled = enabled,
+                skyTopDp = skyTopDp,
+                modifier = Modifier.matchParentSize(),
+            )
         }
+        content()
     }
 }
 
-private data class Mote(val x: Float, val y: Float, val speed: Float, val size: Float, val phase: Float)
+/** compact weather line for the sidebar header: "40° · Overcast" or "40° · Halloween" */
+@Composable
+internal fun SidebarWeatherLabel(
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val weather = SidebarSkyState.weather.value?.takeIf { enabled } ?: return
+    val holiday = remember(weather) { weather.holiday() }
+    val label = listOfNotNull(weather.tempLabel, holiday?.label ?: weather.condition).joinToString(" · ")
+    if (label.isNotBlank()) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.62f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = modifier,
+        )
+    }
+}
+
+private class SceneClockHolder {
+    var dt: Double = 0.0
+    var t: Double = 0.0
+    var lastW: Double = -1.0
+    var lastH: Double = -1.0
+    var lastTop: Double = -1.0
+    var lastDpr: Double = -1.0
+}
+
+private val SKY_SCRIM_BRUSH = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.45f to Color.Black.copy(alpha = 0.05f),
+    1.0f to Color.Black.copy(alpha = 0.16f),
+)
 
 @Composable
-private fun SkyCanvas(weather: SidebarWeather, holiday: Holiday?, modifier: Modifier) {
-    val clock = rememberInfiniteTransition(label = "sidebarSky")
-    // one 12s loop; every particle reads its place off it
-    val t by clock.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "sidebarSkyT",
-    )
-    val motes = remember(weather.scene) {
-        val r = java.util.Random(weather.scene.hashCode().toLong())
-        List(if (weather.scene == "clear") 18 else 34) {
-            Mote(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.9f, 0.6f + r.nextFloat() * 0.8f, r.nextFloat())
-        }
+private fun SkySceneLayer(
+    weather: SidebarWeather,
+    enabled: Boolean,
+    skyTopDp: Float,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val reducedMotion = remember(context) { isReducedMotion(context) }
+
+    val bundle = remember(weather) {
+        val nowMs = System.currentTimeMillis()
+        val canvas = AndroidSceneCanvas()
+        val cond: SceneConditions = weather.sceneConditions(nowMs)
+        val rng = Random.Default
+        val hSky = weather.holidaySky(nowMs)
+        val layer = hSky?.let { createHolidaySky(canvas, cond, rng, it) }
+        val extras = weather.sceneExtras(nowMs, layer = layer, light = false)
+        val engine = createWeatherScene(canvas, cond, rng, extras)
+        Triple(canvas, engine, SceneClockHolder())
     }
-    val christmasSnow = holiday?.id == HolidayId.CHRISTMAS && holiday.isDay
-    Canvas(modifier.alpha(0.9f)) {
-        // the sky: a faint wash, day blue or night navy, so the name stays the loudest thing
-        val top = if (weather.isDay) Color(0xFF3B82F6) else Color(0xFF1E1B4B)
-        drawRect(Brush.verticalGradient(listOf(top.copy(alpha = 0.22f), Color.Transparent)))
-        when {
-            weather.scene == "snow" || christmasSnow -> snow(motes, t)
-            weather.scene == "rain" -> rain(motes, t)
-            weather.scene == "wind" -> wind(motes, t)
-            weather.cloudy -> clouds(t, weather.isDay)
-            weather.isDay -> sun(t)
-            else -> stars(motes, t)
+    val (sceneCanvas, engine, clock) = bundle
+
+    // recycle baked offscreen bitmaps when the scene swaps or the sidebar leaves composition
+    DisposableEffect(sceneCanvas) {
+        onDispose { sceneCanvas.dispose() }
+    }
+
+    // read only inside Canvas.onDraw so advancing frames never triggers recomposition
+    val frameTick = remember(engine) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(engine, enabled, reducedMotion) {
+        if (!enabled) return@LaunchedEffect
+        if (reducedMotion) {
+            // one still frame at t = 0, then stop
+            clock.dt = 0.0
+            clock.t = 0.0
+            frameTick.longValue = 1L
+            return@LaunchedEffect
         }
-        when (holiday?.id) {
-            HolidayId.CHRISTMAS -> lights(t, holiday.isDay)
-            HolidayId.HALLOWEEN -> bats(t)
-            HolidayId.THANKSGIVING -> leaves(motes, t)
-            HolidayId.NEW_YEAR -> fireworks(t, listOf(Color(0xFFFDE68A), Color(0xFF93C5FD), Color(0xFFF9A8D4)))
-            HolidayId.LUNAR_NEW_YEAR -> {
-                lanterns(t)
-                fireworks(t, listOf(Color(0xFFFF5C48), Color(0xFFFFC860), Color(0xFFFFE8AA)))
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastNanos == 0L) {
+                    lastNanos = nanos
+                    clock.dt = 0.0
+                    frameTick.longValue = frameTick.longValue + 1L
+                    return@withFrameNanos
+                }
+                val elapsed = (nanos - lastNanos) / 1_000_000_000.0
+                if (elapsed < LITE_FRAME_GAP) return@withFrameNanos
+                val dt = elapsed.coerceIn(0.0, 0.1)
+                lastNanos = nanos
+                clock.dt = dt
+                clock.t += dt
+                frameTick.longValue = frameTick.longValue + 1L
             }
-            null -> Unit
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        // subscribe to the frame ticker in the draw phase only
+        frameTick.longValue
+        val dpr = density.toDouble()
+        val wDp = (size.width / density).toDouble()
+        val hDp = (size.height / density).toDouble()
+        if (wDp < 1.0 || hDp < 1.0) return@Canvas
+
+        // faint dark scrim matching sidebar-weather.css so nav text stays crisp
+        drawRect(brush = SKY_SCRIM_BRUSH)
+
+        val topDp = skyTopDp.toDouble().coerceIn(0.0, hDp * 0.8)
+        if (abs(wDp - clock.lastW) > 0.5 ||
+            abs(hDp - clock.lastH) > 0.5 ||
+            abs(topDp - clock.lastTop) > 0.5 ||
+            abs(dpr - clock.lastDpr) > 0.01
+        ) {
+            clock.lastW = wDp
+            clock.lastH = hDp
+            clock.lastTop = topDp
+            clock.lastDpr = dpr
+            engine.resize(wDp, hDp, dpr, topDp)
+        }
+
+        val dt = clock.dt
+        clock.dt = 0.0
+        drawIntoCanvas { composeCanvas ->
+            sceneCanvas.beginFrame(composeCanvas.nativeCanvas, density)
+            try {
+                engine.frame(dt, clock.t)
+            } finally {
+                sceneCanvas.endFrame()
+            }
         }
     }
 }
 
-private fun DrawScope.snow(motes: List<Mote>, t: Float) {
-    motes.forEach { m ->
-        val y = ((m.y + t * m.speed * 0.5f) % 1f) * size.height
-        val x = (m.x * size.width + sin((t * 2 * PI * m.speed + m.phase * 6).toFloat()) * 6f)
-        drawCircle(Color.White.copy(alpha = 0.55f), radius = 1.6f * m.size * density, center = Offset(x, y))
-    }
+/* ------------------------------------------------------------------ */
+/* android Canvas adapter for pure-kotlin SceneCanvas                  */
+/* ------------------------------------------------------------------ */
+
+private class AndroidSceneSprite(val bitmap: Bitmap) : SceneSprite {
+    override val width: Int get() = bitmap.width
+    override val height: Int get() = bitmap.height
 }
 
-private fun DrawScope.rain(motes: List<Mote>, t: Float) {
-    motes.forEach { m ->
-        val y = ((m.y + t * m.speed * 3f) % 1f) * size.height
-        val x = m.x * size.width
-        drawLine(
-            Color(0xFFBFDBFE).copy(alpha = 0.45f),
-            Offset(x, y), Offset(x - 2f * density, y + 7f * density * m.size),
-            strokeWidth = 1.1f * density, cap = StrokeCap.Round,
+private class AndroidSceneBrush(val shader: Shader) : SceneBrush
+
+private const val MAX_SAVE_DEPTH = 16
+
+internal class AndroidSceneCanvas(
+    private val ownedBitmaps: MutableList<Bitmap> = ArrayList(),
+) : SceneCanvas {
+    private var canvas: AndroidCanvas? = null
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val path = Path()
+    private val matrix = Matrix()
+    private val matrixValues = FloatArray(9)
+    private val dstRect = RectF()
+    private val ovalRect = RectF()
+
+    private val xferAdd = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    private val xferSrcAtop = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+
+    private var depth = 0
+    private val savedAlpha = DoubleArray(MAX_SAVE_DEPTH)
+    private val savedBlend = Array(MAX_SAVE_DEPTH) { SceneBlendMode.SOURCE_OVER }
+    private val savedLineWidth = DoubleArray(MAX_SAVE_DEPTH)
+    private val savedCap = Array(MAX_SAVE_DEPTH) { SceneCap.BUTT }
+    private val savedJoin = Array(MAX_SAVE_DEPTH) { SceneJoin.MITER }
+    private val hasTransform = BooleanArray(MAX_SAVE_DEPTH)
+
+    override var globalAlpha: Double = 1.0
+    override var blendMode: SceneBlendMode = SceneBlendMode.SOURCE_OVER
+    override var lineWidth: Double = 1.0
+    override var lineCap: SceneCap = SceneCap.BUTT
+    override var lineJoin: SceneJoin = SceneJoin.MITER
+
+    fun beginFrame(nativeCanvas: AndroidCanvas, density: Float) {
+        canvas = nativeCanvas
+        depth = 0
+        hasTransform[0] = false
+        globalAlpha = 1.0
+        blendMode = SceneBlendMode.SOURCE_OVER
+        lineWidth = 1.0
+        lineCap = SceneCap.BUTT
+        lineJoin = SceneJoin.MITER
+        nativeCanvas.save()
+        nativeCanvas.scale(density, density)
+    }
+
+    fun endFrame() {
+        val c = canvas ?: return
+        while (depth > 0) restore()
+        if (hasTransform[0]) {
+            c.restore()
+            hasTransform[0] = false
+        }
+        c.restore()
+        canvas = null
+    }
+
+    fun dispose() {
+        for (bmp in ownedBitmaps) {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        ownedBitmaps.clear()
+    }
+
+    override fun save() {
+        val c = canvas ?: return
+        if (depth + 1 < MAX_SAVE_DEPTH) {
+            savedAlpha[depth] = globalAlpha
+            savedBlend[depth] = blendMode
+            savedLineWidth[depth] = lineWidth
+            savedCap[depth] = lineCap
+            savedJoin[depth] = lineJoin
+            depth++
+            hasTransform[depth] = false
+        }
+        c.save()
+    }
+
+    override fun restore() {
+        val c = canvas ?: return
+        if (hasTransform[depth]) {
+            c.restore()
+            hasTransform[depth] = false
+        }
+        c.restore()
+        if (depth > 0) {
+            depth--
+            globalAlpha = savedAlpha[depth]
+            blendMode = savedBlend[depth]
+            lineWidth = savedLineWidth[depth]
+            lineCap = savedCap[depth]
+            lineJoin = savedJoin[depth]
+        }
+    }
+
+    override fun translate(x: Double, y: Double) {
+        canvas?.translate(x.toFloat(), y.toFloat())
+    }
+
+    override fun rotate(radians: Double) {
+        canvas?.rotate((radians * 180.0 / PI).toFloat())
+    }
+
+    override fun scale(sx: Double, sy: Double) {
+        canvas?.scale(sx.toFloat(), sy.toFloat())
+    }
+
+    override fun setTransform(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double) {
+        val target = canvas ?: return
+        if (hasTransform[depth]) target.restore()
+        target.save()
+        // Canvas2D (a,b,c,d,e,f) -> Android 3x3 row-major [a, c, e; b, d, f; 0, 0, 1]
+        matrixValues[0] = a.toFloat()
+        matrixValues[1] = c.toFloat()
+        matrixValues[2] = e.toFloat()
+        matrixValues[3] = b.toFloat()
+        matrixValues[4] = d.toFloat()
+        matrixValues[5] = f.toFloat()
+        matrixValues[6] = 0f
+        matrixValues[7] = 0f
+        matrixValues[8] = 1f
+        matrix.setValues(matrixValues)
+        target.concat(matrix)
+        hasTransform[depth] = true
+    }
+
+    override fun resetTransform() {
+        val target = canvas ?: return
+        if (hasTransform[depth]) {
+            target.restore()
+            hasTransform[depth] = false
+        }
+    }
+
+    override fun clearRect(x: Double, y: Double, w: Double, h: Double) {
+        // compose's canvas starts clean each frame; clearing would punch through the sidebar bg
+    }
+
+    private fun xferFor(mode: SceneBlendMode): PorterDuffXfermode? = when (mode) {
+        SceneBlendMode.SOURCE_OVER -> null
+        SceneBlendMode.LIGHTER -> xferAdd
+        SceneBlendMode.SOURCE_ATOP -> xferSrcAtop
+    }
+
+    private fun applyColor(paint: Paint, color: SceneColor) {
+        val argb = color.argb
+        val a = ((AndroidColor.alpha(argb) * globalAlpha.coerceIn(0.0, 1.0)) + 0.5).toInt().coerceIn(0, 255)
+        paint.shader = null
+        paint.color = (argb and 0x00FFFFFF) or (a shl 24)
+        paint.xfermode = xferFor(blendMode)
+    }
+
+    private fun applyBrush(paint: Paint, brush: SceneBrush) {
+        paint.shader = (brush as AndroidSceneBrush).shader
+        paint.color = AndroidColor.WHITE
+        paint.alpha = (globalAlpha.coerceIn(0.0, 1.0) * 255.0 + 0.5).toInt().coerceIn(0, 255)
+        paint.xfermode = xferFor(blendMode)
+    }
+
+    private fun applyStrokeStyle() {
+        strokePaint.strokeWidth = lineWidth.toFloat()
+        strokePaint.strokeCap = when (lineCap) {
+            SceneCap.BUTT -> Paint.Cap.BUTT
+            SceneCap.ROUND -> Paint.Cap.ROUND
+        }
+        strokePaint.strokeJoin = when (lineJoin) {
+            SceneJoin.MITER -> Paint.Join.MITER
+            SceneJoin.ROUND -> Paint.Join.ROUND
+        }
+    }
+
+    override fun fillRect(x: Double, y: Double, w: Double, h: Double, color: SceneColor) {
+        val c = canvas ?: return
+        applyColor(fillPaint, color)
+        c.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), fillPaint)
+    }
+
+    override fun fillRect(x: Double, y: Double, w: Double, h: Double, brush: SceneBrush) {
+        val c = canvas ?: return
+        applyBrush(fillPaint, brush)
+        c.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), fillPaint)
+    }
+
+    override fun drawSprite(sprite: SceneSprite, x: Double, y: Double, w: Double, h: Double) {
+        val c = canvas ?: return
+        val bmp = (sprite as AndroidSceneSprite).bitmap
+        if (bmp.isRecycled) return
+        bitmapPaint.alpha = (globalAlpha.coerceIn(0.0, 1.0) * 255.0 + 0.5).toInt().coerceIn(0, 255)
+        bitmapPaint.xfermode = xferFor(blendMode)
+        dstRect.set(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat())
+        c.drawBitmap(bmp, null, dstRect, bitmapPaint)
+    }
+
+    override fun createLinearGradient(
+        x0: Double,
+        y0: Double,
+        x1: Double,
+        y1: Double,
+        stops: List<ColorStop>,
+    ): SceneBrush {
+        val colors = IntArray(stops.size) { stops[it].color.argb }
+        val positions = FloatArray(stops.size) { stops[it].offset.toFloat() }
+        // guard zero-length gradient which android's shader rejects
+        val ex = if (abs(x1 - x0) < 1e-4 && abs(y1 - y0) < 1e-4) x0 + 0.01 else x1
+        return AndroidSceneBrush(
+            LinearGradient(
+                x0.toFloat(), y0.toFloat(), ex.toFloat(), y1.toFloat(),
+                colors, positions, Shader.TileMode.CLAMP,
+            ),
         )
     }
-}
 
-private fun DrawScope.wind(motes: List<Mote>, t: Float) {
-    motes.take(14).forEach { m ->
-        val x = ((m.x + t * m.speed * 1.4f) % 1f) * size.width
-        val y = m.y * size.height
-        drawLine(
-            Color.White.copy(alpha = 0.22f),
-            Offset(x, y), Offset(x + 18f * density * m.size, y),
-            strokeWidth = 1f * density, cap = StrokeCap.Round,
+    override fun createRadialGradient(
+        x0: Double,
+        y0: Double,
+        r0: Double,
+        x1: Double,
+        y1: Double,
+        r1: Double,
+        stops: List<ColorStop>,
+    ): SceneBrush {
+        val radius = max(0.001, r1)
+        val shift = hypot(x1 - x0, y1 - y0)
+        // android's RadialGradient takes one center + radius: remap inner radius stops
+        // when concentric (moon limb), or anchor at the highlight center when offset (moon face)
+        val cx: Float
+        val cy: Float
+        val finalRadius: Float
+        val finalColors: IntArray
+        val finalPositions: FloatArray
+
+        if (shift > 1e-3) {
+            cx = x0.toFloat()
+            cy = y0.toFloat()
+            finalRadius = (radius + shift).toFloat()
+            finalColors = IntArray(stops.size) { stops[it].color.argb }
+            finalPositions = FloatArray(stops.size) { stops[it].offset.toFloat() }
+        } else if (r0 > 1e-3 && r0 < radius) {
+            cx = x1.toFloat()
+            cy = y1.toFloat()
+            finalRadius = radius.toFloat()
+            val extra = 1
+            finalColors = IntArray(stops.size + extra)
+            finalPositions = FloatArray(stops.size + extra)
+            finalColors[0] = stops.first().color.argb
+            finalPositions[0] = 0f
+            for (i in stops.indices) {
+                finalColors[i + 1] = stops[i].color.argb
+                finalPositions[i + 1] = ((r0 + stops[i].offset * (radius - r0)) / radius).toFloat().coerceIn(0f, 1f)
+            }
+        } else {
+            cx = x1.toFloat()
+            cy = y1.toFloat()
+            finalRadius = radius.toFloat()
+            finalColors = IntArray(stops.size) { stops[it].color.argb }
+            finalPositions = FloatArray(stops.size) { stops[it].offset.toFloat() }
+        }
+
+        return AndroidSceneBrush(
+            RadialGradient(cx, cy, finalRadius, finalColors, finalPositions, Shader.TileMode.CLAMP),
         )
     }
-}
 
-private fun DrawScope.sun(t: Float) {
-    val pulse = 1f + 0.06f * sin((t * 2 * PI).toFloat())
-    val c = Offset(size.width * 0.9f, size.height * 0.08f)
-    drawCircle(
-        Brush.radialGradient(listOf(Color(0xFFFDE68A).copy(alpha = 0.35f), Color.Transparent), center = c, radius = size.height * 0.9f * pulse),
-        radius = size.height * 0.9f * pulse, center = c,
-    )
-}
-
-private fun DrawScope.clouds(t: Float, day: Boolean) {
-    // three soft banks drifting right at their own pace, lighter by day
-    val tone = if (day) Color.White.copy(alpha = 0.16f) else Color(0xFF94A3B8).copy(alpha = 0.14f)
-    listOf(Triple(0.15f, 0.30f, 1.0f), Triple(0.55f, 0.18f, 0.7f), Triple(0.85f, 0.42f, 0.85f)).forEach { (x0, y, speed) ->
-        val cx = ((x0 + t * 0.25f * speed) % 1.25f - 0.12f) * size.width
-        val cy = size.height * y
-        val r = size.height * 0.26f
-        // one shape per cloud: three see-through circles drawn apart darkened where
-        // they overlapped and read as bubbles. a single path fills its union once
-        val puff = androidx.compose.ui.graphics.Path().apply {
-            addOval(androidx.compose.ui.geometry.Rect(Offset(cx, cy), r))
-            addOval(androidx.compose.ui.geometry.Rect(Offset(cx - r * 0.9f, cy + r * 0.2f), r * 0.8f))
-            addOval(androidx.compose.ui.geometry.Rect(Offset(cx + r * 0.95f, cy + r * 0.25f), r * 0.75f))
-            // a flat base, the way a cloud sits
-            addRect(androidx.compose.ui.geometry.Rect(cx - r * 1.6f, cy + r * 0.2f, cx + r * 1.65f, cy + r * 0.95f))
-        }
-        drawPath(puff, tone)
+    override fun beginPath() {
+        path.rewind()
     }
-}
 
-private fun DrawScope.stars(motes: List<Mote>, t: Float) {
-    motes.forEach { m ->
-        val twinkle = 0.25f + 0.45f * ((sin((t * 2 * PI * m.speed + m.phase * 6).toFloat()) + 1f) / 2f)
-        drawCircle(Color.White.copy(alpha = twinkle), radius = 0.9f * m.size * density, center = Offset(m.x * size.width, m.y * size.height * 0.8f))
+    override fun closePath() {
+        path.close()
     }
-}
 
-private val BULBS = listOf(Color(0xFFEF4444), Color(0xFF22C55E), Color(0xFFFACC15), Color(0xFF3B82F6))
-
-private fun DrawScope.lights(t: Float, big: Boolean) {
-    // a sagging string of bulbs along the top, each blinking in turn
-    val n = if (big) 14 else 10
-    for (i in 0 until n) {
-        val fx = (i + 0.5f) / n
-        val sag = sin((fx * PI).toFloat()) * 5f * density
-        val c = Offset(fx * size.width, 3f * density + sag)
-        val on = ((t * n * 2).toInt() + i) % 3 != 0
-        val color = BULBS[i % BULBS.size]
-        if (on) drawCircle(color.copy(alpha = 0.35f), radius = 5f * density, center = c)
-        drawCircle(color.copy(alpha = if (on) 0.95f else 0.4f), radius = 2.2f * density, center = c)
+    override fun moveTo(x: Double, y: Double) {
+        path.moveTo(x.toFloat(), y.toFloat())
     }
-}
 
-private fun DrawScope.bats(t: Float) {
-    // two bats crossing, wings beating
-    listOf(0f, 0.5f).forEachIndexed { i, off ->
-        val p = (t + off) % 1f
-        val x = p * size.width
-        val y = size.height * (0.25f + 0.2f * i) + sin((p * 4 * PI).toFloat()) * 4f * density
-        val flap = sin((t * 60 * PI).toFloat()) * 3f * density
-        val c = Color(0xFFFB923C).copy(alpha = 0.7f)
-        drawLine(c, Offset(x - 6f * density, y - flap), Offset(x, y), strokeWidth = 1.6f * density, cap = StrokeCap.Round)
-        drawLine(c, Offset(x + 6f * density, y - flap), Offset(x, y), strokeWidth = 1.6f * density, cap = StrokeCap.Round)
+    override fun lineTo(x: Double, y: Double) {
+        path.lineTo(x.toFloat(), y.toFloat())
     }
-}
 
-private val LEAVES = listOf(Color(0xFFF97316), Color(0xFFDC2626), Color(0xFFEAB308))
-
-private fun DrawScope.leaves(motes: List<Mote>, t: Float) {
-    motes.take(10).forEachIndexed { i, m ->
-        val y = ((m.y + t * m.speed * 0.6f) % 1f) * size.height
-        val x = m.x * size.width + sin((t * 2 * PI * m.speed + m.phase * 6).toFloat()) * 10f
-        drawOval(LEAVES[i % LEAVES.size].copy(alpha = 0.7f), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(5f * density, 3f * density))
+    override fun quadraticCurveTo(cpx: Double, cpy: Double, x: Double, y: Double) {
+        path.quadTo(cpx.toFloat(), cpy.toFloat(), x.toFloat(), y.toFloat())
     }
-}
 
-private fun DrawScope.fireworks(t: Float, colors: List<Color>) {
-    // three bursts on their own beat: grow, then fade
-    listOf(0.2f to 0f, 0.55f to 0.33f, 0.85f to 0.66f).forEachIndexed { i, (fx, off) ->
-        val p = (t * 3f + off) % 1f
-        val c = Offset(size.width * fx, size.height * (0.3f + 0.15f * (i % 2)))
-        val r = p * 14f * density
-        val a = (1f - p).coerceIn(0f, 1f) * 0.8f
-        val color = colors[i % colors.size]
-        for (k in 0 until 8) {
-            val ang = k * PI / 4
-            drawCircle(color.copy(alpha = a), radius = 1.3f * density, center = Offset(c.x + (cos(ang) * r).toFloat(), c.y + (sin(ang) * r).toFloat()))
+    override fun arc(x: Double, y: Double, radius: Double, startAngle: Double, endAngle: Double) {
+        ellipse(x, y, radius, radius, 0.0, startAngle, endAngle)
+    }
+
+    override fun ellipse(
+        x: Double,
+        y: Double,
+        rx: Double,
+        ry: Double,
+        rotation: Double,
+        startAngle: Double,
+        endAngle: Double,
+    ) {
+        ovalRect.set((x - rx).toFloat(), (y - ry).toFloat(), (x + rx).toFloat(), (y + ry).toFloat())
+        val sweep = endAngle - startAngle
+        if (abs(sweep) >= PI * 2.0 - 1e-4) {
+            // android's arcTo wraps 360deg to 0 and draws nothing; addOval draws the full disc
+            path.addOval(ovalRect, Path.Direction.CW)
+        } else {
+            path.arcTo(ovalRect, (startAngle * 180.0 / PI).toFloat(), (sweep * 180.0 / PI).toFloat(), false)
         }
     }
+
+    override fun fill(color: SceneColor) {
+        val c = canvas ?: return
+        applyColor(fillPaint, color)
+        c.drawPath(path, fillPaint)
+    }
+
+    override fun fill(brush: SceneBrush) {
+        val c = canvas ?: return
+        applyBrush(fillPaint, brush)
+        c.drawPath(path, fillPaint)
+    }
+
+    override fun stroke(color: SceneColor) {
+        val c = canvas ?: return
+        applyStrokeStyle()
+        applyColor(strokePaint, color)
+        c.drawPath(path, strokePaint)
+    }
+
+    override fun stroke(brush: SceneBrush) {
+        val c = canvas ?: return
+        applyStrokeStyle()
+        applyBrush(strokePaint, brush)
+        c.drawPath(path, strokePaint)
+    }
+
+    override fun bake(
+        width: Int,
+        height: Int,
+        blurRadius: Double,
+        paint: (SceneCanvas) -> Unit,
+    ): SceneSprite? {
+        if (width <= 0 || height <= 0) return null
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val offscreen = AndroidSceneCanvas(ownedBitmaps)
+        offscreen.beginFrame(AndroidCanvas(bmp), 1f)
+        try {
+            paint(offscreen)
+        } finally {
+            offscreen.endFrame()
+        }
+        // skip blur on android < 12 (shield is android 11); the puffs are already soft radial gradients
+        if (blurRadius >= 1.0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            boxBlurInPlace(bmp, blurRadius.roundToInt().coerceIn(1, 16))
+        }
+        ownedBitmaps.add(bmp)
+        return AndroidSceneSprite(bmp)
+    }
 }
 
-private fun DrawScope.lanterns(t: Float) {
-    listOf(0.15f, 0.5f, 0.85f).forEachIndexed { i, fx ->
-        val swing = sin((t * 2 * PI + i).toFloat()) * 2f * density
-        val c = Offset(size.width * fx + swing, 9f * density)
-        drawCircle(Color(0xFFFF5C48).copy(alpha = 0.3f), radius = 7f * density, center = c)
-        drawOval(Color(0xFFEF4444).copy(alpha = 0.85f), topLeft = Offset(c.x - 4f * density, c.y - 3f * density), size = androidx.compose.ui.geometry.Size(8f * density, 6f * density))
+/**
+ * two-pass separable box blur on a baked ARGB_8888 sprite (runs once per scene on android 12+).
+ * keeps sprites purely offscreen without needing a hardware RenderNode.
+ */
+private fun boxBlurInPlace(bitmap: Bitmap, radius: Int) {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w < 2 || h < 2) return
+    val src = IntArray(w * h)
+    val tmp = IntArray(w * h)
+    bitmap.getPixels(src, 0, w, 0, 0, w, h)
+    val div = radius * 2 + 1
+    // two iterations approximate a smooth gaussian without per-pixel weights
+    repeat(2) {
+        // horizontal pass: src -> tmp
+        for (y in 0 until h) {
+            val row = y * w
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -radius..radius) {
+                val p = src[row + i.coerceIn(0, w - 1)]
+                sa += (p ushr 24) and 0xFF
+                sr += (p ushr 16) and 0xFF
+                sg += (p ushr 8) and 0xFF
+                sb += p and 0xFF
+            }
+            for (x in 0 until w) {
+                tmp[row + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val outP = src[row + max(0, x - radius)]
+                val inP = src[row + min(w - 1, x + radius + 1)]
+                sa += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                sr += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                sg += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                sb += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+        // vertical pass: tmp -> src
+        for (x in 0 until w) {
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -radius..radius) {
+                val p = tmp[i.coerceIn(0, h - 1) * w + x]
+                sa += (p ushr 24) and 0xFF
+                sr += (p ushr 16) and 0xFF
+                sg += (p ushr 8) and 0xFF
+                sb += p and 0xFF
+            }
+            for (y in 0 until h) {
+                src[y * w + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val outP = tmp[max(0, y - radius) * w + x]
+                val inP = tmp[min(h - 1, y + radius + 1) * w + x]
+                sa += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                sr += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                sg += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                sb += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
     }
+    bitmap.setPixels(src, 0, w, 0, 0, w, h)
 }
