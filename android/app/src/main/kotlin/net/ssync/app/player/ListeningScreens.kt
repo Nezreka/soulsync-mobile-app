@@ -847,7 +847,7 @@ private fun episodePlayable(api: PlayerApiClient, sub: PodcastSub, ep: PodcastEp
     title = ep.title,
     subtitle = sub.title,
     artworkUrl = api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl),
-    streamUrl = ep.enclosureUrl.orEmpty(),
+    streamUrl = ep.enclosureUrl?.let { api.podcastAudioUrl(it) }.orEmpty(),
 ).resumeAt(resumeMs)
 
 @Composable

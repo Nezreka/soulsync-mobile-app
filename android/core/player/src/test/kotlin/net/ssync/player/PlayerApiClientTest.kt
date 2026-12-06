@@ -148,4 +148,12 @@ class PlayerApiClientTest {
         assertTrue(body, body.contains("\"title\":\"Heat\""))
         assertTrue(body, body.contains("\"part\":\"9\""))
     }
+
+    @Test
+    fun `a podcast episode plays through this server, its address encoded whole`() {
+        val url = client.podcastAudioUrl("https://sphinx.acast.com/p/open/s/abc/e/def/media.mp3?x=1&y=2")
+        assertTrue(url.startsWith(server.url("/").toString().trimEnd('/') + "/api/podcasts/audio-proxy?url="))
+        // the episode's own query can't leak into the relay's
+        assertTrue(url.endsWith("media.mp3%3Fx%3D1%26y%3D2"))
+    }
 }

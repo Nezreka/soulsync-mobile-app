@@ -57,6 +57,15 @@ class PlayerApiClient(
     fun streamUrl(itemType: String, itemId: String): String =
         "$base/api/player/stream/$itemType/$itemId"
 
+    /**
+     * a podcast episode's audio through this server's relay: the player's
+     * connection trusts only this server, so the podcast's own host (acast,
+     * megaphone) was refused and nothing played. the server checks the
+     * address before it fetches anything
+     */
+    fun podcastAudioUrl(enclosureUrl: String): String =
+        "$base/api/podcasts/audio-proxy?url=" + java.net.URLEncoder.encode(enclosureUrl, "UTF-8")
+
     suspend fun fetchPlayable(
         itemType: String,
         itemId: String,
