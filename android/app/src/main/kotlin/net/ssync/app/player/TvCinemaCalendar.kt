@@ -340,7 +340,9 @@ internal fun TvCinemaCalendar(
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(url)
-                        .size(1920, 1080)
+                        // a backdrop that changes with focus: 720p is what it looks like faded under
+                        // the feathering, and a 1080p upload on every focus change was the slow frames
+                        .size(1280, 720)
                         .precision(Precision.INEXACT)
                         .crossfade(false)
                         .build(),

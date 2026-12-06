@@ -898,10 +898,26 @@ private fun TvCinemaBrowseScaffold(
         }
     }
 
+    // the gpu was the limit scrolling this page (p90 15ms of a 16.7ms frame): four
+    // full-screen layers drew over each other every frame. now the base carries the
+    // bottom shade itself and the feathering only covers the backdrop's own corner
+    //
+    // and the whole background (base, backdrop, feathering) is one cached gpu layer:
+    // it doesn't move while the rows scroll over it, so each scroll frame draws it
+    // as one texture instead of repainting four layers. it redraws only when the
+    // backdrop or its colour changes
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(animatedAmbient),
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .background(
+                Brush.verticalGradient(
+                    0.0f to animatedAmbient,
+                    0.70f to animatedAmbient,
+                    1.0f to androidx.compose.ui.graphics.lerp(animatedAmbient, Color.Black, 0.24f),
+                ),
+            ),
     ) {
         // 1. Feathered HD backdrop anchored top-right
         val activeBackdrop = activeCard?.backdropUrl ?: activeCard?.posterUrl
@@ -918,7 +934,9 @@ private fun TvCinemaBrowseScaffold(
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(url)
-                        .size(1920, 1080)
+                        // a backdrop that changes with focus: 720p is what it looks like faded under
+                        // the feathering, and a 1080p upload on every focus change was the slow frames
+                        .size(1280, 720)
                         .precision(Precision.INEXACT)
                         .crossfade(false)
                         .build(),
@@ -931,33 +949,33 @@ private fun TvCinemaBrowseScaffold(
             }
         }
 
-        // Seamless cinema feathering
+        // Seamless cinema feathering, over the backdrop's corner only (74% x 66%).
+        // the same stops as the full-screen version, remapped into this box: across,
+        // the full width's 0.26..1.0; down, the full height's 0..0.66
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.TopEnd)
+                .fillMaxWidth(0.74f)
+                .fillMaxHeight(0.66f)
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to animatedAmbient,
-                        0.34f to animatedAmbient.copy(alpha = 0.96f),
-                        0.56f to animatedAmbient.copy(alpha = 0.48f),
-                        0.78f to Color.Transparent,
+                        0.0f to animatedAmbient.copy(alpha = 0.97f),
+                        0.11f to animatedAmbient.copy(alpha = 0.96f),
+                        0.41f to animatedAmbient.copy(alpha = 0.48f),
+                        0.70f to Color.Transparent,
                         1.0f to Color.Transparent,
                     ),
-                ),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
+                )
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Black.copy(alpha = 0.16f),
-                        0.36f to Color.Transparent,
-                        0.56f to animatedAmbient.copy(alpha = 0.86f),
-                        0.70f to animatedAmbient,
-                        1.0f to Color.Black.copy(alpha = 0.24f),
+                        0.545f to Color.Transparent,
+                        0.85f to animatedAmbient.copy(alpha = 0.86f),
+                        1.0f to animatedAmbient,
                     ),
                 ),
         )
+    }
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Mode Strip: Page Title + Clean Pill Tabs (Discover / All Titles / Collections / Genres)
