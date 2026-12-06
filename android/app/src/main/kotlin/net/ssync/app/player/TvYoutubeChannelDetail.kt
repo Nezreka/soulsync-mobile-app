@@ -298,7 +298,7 @@ internal fun TvYoutubeChannelDetail(
     val playFocus = remember { FocusRequester() }
     var heroButtonFocused by remember(channelId) { mutableStateOf(false) }
     var userActed by remember(channelId) { mutableStateOf(false) }
-    FocusOnOpen(channelId, playFocus, holds = { heroButtonFocused }, userActed = { userActed })
+    FocusOnOpen(channelId, playFocus, holds = { heroButtonFocused }, userActed = { userActed }, playerOpen = coordinator.showVideoOverlay)
 
     val rowBringIntoView = remember(density) {
         val pillClearancePx = with(density) { 78.dp.toPx() }

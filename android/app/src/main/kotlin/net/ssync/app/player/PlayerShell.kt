@@ -1350,8 +1350,10 @@ private fun FloatingTopHeader(
                 Spacer(modifier = Modifier.width(8.dp))
             }
 
-            // Sleek Search pill right beside the logo mark
-            Row(
+            // Sleek Search pill right beside the logo mark. a phone only: the tv's
+            // sidebar has Search, and this pill sat a little left of the page, so
+            // left from a row landed on it instead of opening the sidebar (Dec 6)
+            if (!isTv) Row(
                 modifier = Modifier
                     .height(36.dp)
                     .clip(RoundedCornerShape(999.dp))

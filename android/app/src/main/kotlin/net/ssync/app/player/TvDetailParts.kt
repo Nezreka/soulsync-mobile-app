@@ -583,12 +583,37 @@ internal object TvSidebarDoor {
  * good the moment a key is pressed, so it never pulls focus back from you.
  */
 @Composable
-internal fun FocusOnOpen(key: Any, target: FocusRequester, holds: () -> Boolean, userActed: () -> Boolean) {
+internal fun FocusOnOpen(
+    key: Any,
+    target: FocusRequester,
+    holds: () -> Boolean,
+    userActed: () -> Boolean,
+    /** the video player is up over this page */
+    playerOpen: Boolean = false,
+) {
     LaunchedEffect(key) {
         repeat(16) {
             kotlinx.coroutines.delay(75L)
             if (userActed()) return@LaunchedEffect
             if (!holds()) runCatching { target.requestFocus() }
+        }
+    }
+    // a title played straight from a row opens this page under the player, so
+    // the asks above ran while the player held focus. when the player closes,
+    // focus fell on the first thing it found (the synopsis) and OK opened the
+    // overview instead of resuming. it goes back to play.
+    var wasOpen by remember(key) { mutableStateOf(playerOpen) }
+    LaunchedEffect(key, playerOpen) {
+        if (playerOpen) {
+            wasOpen = true
+            return@LaunchedEffect
+        }
+        if (!wasOpen) return@LaunchedEffect
+        wasOpen = false
+        repeat(8) {
+            kotlinx.coroutines.delay(75L)
+            if (holds()) return@LaunchedEffect
+            runCatching { target.requestFocus() }
         }
     }
 }

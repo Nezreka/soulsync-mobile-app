@@ -278,10 +278,18 @@ fun WatchlistScreen(
 fun SearchScreen(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
-    onNavigate: (PlayerDestination) -> Unit,
+    navigate: (PlayerDestination) -> Unit,
     onDeviceRevoked: () -> Unit,
     initialQuery: String = "",
 ) {
+    // a search is worth keeping when it led somewhere: a result opened, or the
+    // query sat still while its results were read. leaving with a half-typed
+    // word kept "hl" and "hlos" as recent searches (Dec 6)
+    var ledSomewhere by remember { mutableStateOf(false) }
+    val onNavigate: (PlayerDestination) -> Unit = { dest ->
+        ledSomewhere = true
+        navigate(dest)
+    }
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl
     // back from a result lands on the same search, not an empty one
     var query by remember(initialQuery) { mutableStateOf(initialQuery.ifBlank { SearchSession.query }) }
@@ -303,8 +311,15 @@ fun SearchScreen(
     var recent by remember { mutableStateOf(SearchHistory.read(context)) }
     // a search that got somewhere is kept for next time, like the web player's
     val latestQuery = androidx.compose.runtime.rememberUpdatedState(query)
+    var querySettled by remember { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        querySettled = false
+        kotlinx.coroutines.delay(2_500L)
+        querySettled = true
+    }
+    val keep = androidx.compose.runtime.rememberUpdatedState(ledSomewhere || querySettled)
     androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { SearchHistory.remember(context, latestQuery.value) }
+        onDispose { if (keep.value) SearchHistory.remember(context, latestQuery.value) }
     }
 
     LaunchedEffect(api) {

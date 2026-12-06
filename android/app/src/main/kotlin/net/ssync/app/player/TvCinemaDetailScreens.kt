@@ -217,7 +217,7 @@ internal fun TvCinemaMovieDetail(
     val playFocus = remember { FocusRequester() }
     var heroButtonFocused by remember(movie.id) { mutableStateOf(false) }
     var userActed by remember(movie.id) { mutableStateOf(false) }
-    FocusOnOpen(movie.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed })
+    FocusOnOpen(movie.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed }, playerOpen = coordinator.showVideoOverlay)
 
     val directors = remember(movie.crew) { movie.crew.filter { it.job.equals("Director", ignoreCase = true) } }
     val writers = remember(movie.crew) {
@@ -818,7 +818,7 @@ internal fun TvCinemaShowDetail(
     val playFocus = remember { FocusRequester() }
     var heroButtonFocused by remember(show.id) { mutableStateOf(false) }
     var userActed by remember(show.id) { mutableStateOf(false) }
-    FocusOnOpen(show.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed })
+    FocusOnOpen(show.id, playFocus, holds = { heroButtonFocused }, userActed = { userActed }, playerOpen = coordinator.showVideoOverlay)
 
     val creators = remember(show.crew) {
         show.crew.filter {

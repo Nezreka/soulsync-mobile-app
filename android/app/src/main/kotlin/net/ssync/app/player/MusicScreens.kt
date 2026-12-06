@@ -1124,16 +1124,13 @@ fun MusicScreen(
                 val stationsRows: LazyListScope.() -> Unit = {
                     // 10. Stations & Artist Mixes (Redesigned Cinema wide radio cards!)
                     item(key = "music-stations-mixes") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = "Stations & Artist Mixes",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                        // the same header and edge as every other row (MediaRail): its own
+                        // 16dp sat a step left of the rows under it on the tv (Dec 6)
+                        val railEdge = if (LocalIsTv.current) 24.dp else 18.dp
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SectionHeader(title = "Stations & Artist Mixes")
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                contentPadding = PaddingValues(horizontal = railEdge),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 item(key = "station-shuffle") {
@@ -1576,7 +1573,9 @@ private fun ArtistMixCard(
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
+                        // one line: a two line title moved its badge up, and the
+                        // cards in the row no longer lined up
+                        maxLines = 1,
                         lineHeight = 17.sp,
                         overflow = TextOverflow.Ellipsis,
                     )
