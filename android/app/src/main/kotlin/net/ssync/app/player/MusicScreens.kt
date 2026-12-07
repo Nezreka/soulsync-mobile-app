@@ -1,5 +1,7 @@
 package net.ssync.app.player
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -442,6 +444,10 @@ fun MusicScreen(
     }
 
     val isTv = LocalIsTv.current
+    // tv: Play on the Tracks tab sits at the far right, out of plain focus search's reach
+    // from the tabs and the first track, so both send focus to it
+    val tracksPlayFocus = remember { FocusRequester() }
+    val tracksPlayReachable = isTv && tab == MusicSubTab.SONGS && songs.isNotEmpty() && !isLoading
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -456,6 +462,7 @@ fun MusicScreen(
             tabs = MusicSubTab.entries.map { it to it.label },
             selected = tab,
             onSelect = { tab = it },
+            downTo = if (tracksPlayReachable) tracksPlayFocus else null,
         )
 
         if (isLoading) {
@@ -507,6 +514,7 @@ fun MusicScreen(
                                 icon = Icons.Default.PlayArrow,
                                 label = "Play",
                                 primary = true,
+                                modifier = Modifier.focusRequester(tracksPlayFocus),
                                 onClick = {
                                     val playables = songs.toPlayables(api)
                                     if (playables.isNotEmpty()) {
@@ -715,6 +723,10 @@ fun MusicScreen(
                                 artworkUrl = api.artwork.albumArtwork(song.albumId),
                                 streamUrl = api.streamUrl("track", song.id.toString()),
                             )
+                            // the row has no modifier: a wrapper's focus properties reach its focus targets
+                            Box(
+                                if (idx == 0 && tracksPlayReachable) Modifier.focusProperties { up = tracksPlayFocus } else Modifier,
+                            ) {
                             MusicTrackRow(
                                 title = song.title,
                                 subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
@@ -737,6 +749,7 @@ fun MusicScreen(
                                     }
                                 },
                             )
+                            }
                         }
                         if (hasMoreSongs) {
                             item {
@@ -1385,15 +1398,21 @@ private fun MiniActionPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     primary: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    // on a tv white means focused: the pill rests in its colour and turns white
+    // (dark words) on focus, like every other tv control
+    val fill = if (primary) SoulSyncColors.Accent else SoulSyncColors.Card
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (primary) SoulSyncColors.Accent else SoulSyncColors.Card,
+        color = Color.Transparent,
         border = if (primary) null else BorderStroke(1.dp, SoulSyncColors.Line),
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .dpadFocusable(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
+            .dpadFocusable(RoundedCornerShape(999.dp))
+            .tvFocusFill(RoundedCornerShape(999.dp), phoneFill = fill, restFill = fill)
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),

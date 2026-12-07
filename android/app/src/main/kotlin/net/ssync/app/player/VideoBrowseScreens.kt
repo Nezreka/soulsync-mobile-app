@@ -1,5 +1,10 @@
 package net.ssync.app.player
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
@@ -701,6 +706,8 @@ internal fun <T> BrowseHeaderAndTabs(
     tabs: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
+    /** tv: Down from the tabs lands here (a page's first action) instead of the nearest card */
+    downTo: FocusRequester? = null,
 ) {
     val isTv = LocalIsTv.current
     if (isTv) {
@@ -726,7 +733,14 @@ internal fun <T> BrowseHeaderAndTabs(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
-                    .focusGroup(),
+                    .focusGroup()
+                    .onPreviewKeyEvent { e ->
+                        if (downTo != null && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                            runCatching { downTo.requestFocus() }.isSuccess
+                        } else {
+                            false
+                        }
+                    },
             ) {
                 items(tabs, key = { it.second }) { (value, label) ->
                     if (value == selected) {
