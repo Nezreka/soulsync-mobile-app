@@ -141,7 +141,10 @@ internal fun SidebarSky(
     skyTopDp: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val weather = SidebarSkyState.weather.value?.takeIf { enabled }
+    // the scene stays built while it's off (frames stop, nothing drawn): on the
+    // tv the drawer opens and closes all the time, and rebuilding baked every
+    // sprite and blurred every cloud again on each open
+    val weather = SidebarSkyState.weather.value
     Box(modifier) {
         if (weather != null) {
             SkySceneLayer(
@@ -254,6 +257,7 @@ private fun SkySceneLayer(
     Canvas(modifier = modifier) {
         // subscribe to the frame ticker in the draw phase only
         frameTick.longValue
+        if (!enabled) return@Canvas
         val dpr = density.toDouble()
         val wDp = (size.width / density).toDouble()
         val hDp = (size.height / density).toDouble()

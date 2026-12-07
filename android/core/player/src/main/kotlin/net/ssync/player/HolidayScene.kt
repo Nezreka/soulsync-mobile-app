@@ -246,6 +246,16 @@ fun createHolidaySky(
     // sprites, baked once per scene
     val glow = softDot(ctx, SceneRgb(255, 255, 255))
     val ember = softDot(ctx, SceneRgb(255, 156, 64))
+    // a sky lantern's paper, top to bottom on a unit box: each lantern scales it
+    // to its size, so none is made per lantern per frame
+    val lanternPaper = ctx.createLinearGradient(
+        0.0, -0.5, 0.0, 0.5,
+        listOf(
+            ColorStop(0.0, SceneColor.rgba(255, 150, 80, 1.0)),
+            ColorStop(0.7, SceneColor.rgba(255, 214, 140, 1.0)),
+            ColorStop(1.0, SceneColor.rgba(255, 240, 190, 1.0)),
+        ),
+    )
     val warmDot = softDot(ctx, SceneRgb(255, 176, 96))
     val flake = softDot(ctx, SceneRgb(240, 246, 255))
     val fogPuff = if (id == HolidayId.HALLOWEEN) {
@@ -839,21 +849,17 @@ fun createHolidaySky(
                 ctx.globalAlpha = 0.9 * fade
                 val lw = 7.0 * s
                 val lh = 9.0 * s
-                val g = ctx.createLinearGradient(
-                    r.x, r.y - lh / 2.0, r.x, r.y + lh / 2.0,
-                    listOf(
-                        ColorStop(0.0, SceneColor.rgba(255, 150, 80, 1.0)),
-                        ColorStop(0.7, SceneColor.rgba(255, 214, 140, 1.0)),
-                        ColorStop(1.0, SceneColor.rgba(255, 240, 190, 1.0)),
-                    ),
-                )
+                ctx.save()
+                ctx.translate(r.x, r.y)
+                ctx.scale(lw, lh)
                 ctx.beginPath()
-                ctx.moveTo(r.x - lw * 0.5, r.y - lh / 2.0)
-                ctx.lineTo(r.x + lw * 0.5, r.y - lh / 2.0)
-                ctx.lineTo(r.x + lw * 0.36, r.y + lh / 2.0)
-                ctx.lineTo(r.x - lw * 0.36, r.y + lh / 2.0)
+                ctx.moveTo(-0.5, -0.5)
+                ctx.lineTo(0.5, -0.5)
+                ctx.lineTo(0.36, 0.5)
+                ctx.lineTo(-0.36, 0.5)
                 ctx.closePath()
-                ctx.fill(g)
+                ctx.fill(lanternPaper)
+                ctx.restore()
             } else {
                 // a will-o'-wisp: a mote of cold fire that wanders up and goes out
                 val life = r.age / r.life

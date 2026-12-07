@@ -613,6 +613,8 @@ fun createWeatherScene(
     var driftX = 0.0
     // light that never changes within a scene: built once per size, not per frame
     var lightGlow: SceneBrush? = null
+    /** one sun ray's fade along +x, built with the glow: each ray rotates it into place */
+    var rayBrush: SceneBrush? = null
     var ceiling: SceneBrush? = null
     var mist: SceneBrush? = null
     var sunX = 0.0
@@ -1078,6 +1080,12 @@ fun createWeatherScene(
                 lerp(208.0, 150.0, warm).roundToInt(),
                 lerp(150.0, 122.0, warm).roundToInt(),
             )
+            // the rays' fade, full strength: a ray's pulse is its globalAlpha, so
+            // no gradient is made per ray per frame (the shield collects every one)
+            rayBrush = ctx.createLinearGradient(
+                0.0, 0.0, h * 0.75, 0.0,
+                listOf(ColorStop(0.0, sunRgb.alpha(1.0)), ColorStop(1.0, sunRgb.alpha(0.0))),
+            )
             val glow = lerp(0.16, 0.035, smoothstep(0.1, 0.95, cover)) * (1.0 + warm * 0.5)
             val r = max(w, h * 0.45) * 1.2
             lightGlow = ctx.createRadialGradient(
@@ -1142,7 +1150,8 @@ fun createWeatherScene(
 
             // rays, only when the sun actually gets through
             val rays = 1.0 - smoothstep(0.25, 0.6, cover)
-            if (rays > 0.01) {
+            val rayFade = rayBrush
+            if (rays > 0.01 && rayFade != null) {
                 ctx.save()
                 ctx.translate(sunX, sunY)
                 ctx.blendMode = SceneBlendMode.LIGHTER
@@ -1151,22 +1160,20 @@ fun createWeatherScene(
                     val ang = PI / 2.0 + (i - 3) * 0.2 + sin(t * 0.05 + i * 1.7) * 0.06
                     val spread = 0.035 + (i % 3) * 0.012
                     val pulse = 0.6 + 0.4 * sin(t * 0.21 + i * 2.3)
-                    val a = 0.022 * rays * pulse * (1.0 + warm * 0.4)
-                    val lg = ctx.createLinearGradient(
-                        0.0, 0.0, cos(ang) * len, sin(ang) * len,
-                        listOf(
-                            ColorStop(0.0, sunRgb.alpha(a)),
-                            ColorStop(1.0, sunRgb.alpha(0.0)),
-                        ),
-                    )
+                    // the same ray as the ts draws: its fade turned to the ray's angle
+                    ctx.save()
+                    ctx.rotate(ang)
+                    ctx.globalAlpha = 0.022 * rays * pulse * (1.0 + warm * 0.4)
                     ctx.beginPath()
                     ctx.moveTo(0.0, 0.0)
-                    ctx.lineTo(cos(ang - spread) * len, sin(ang - spread) * len)
-                    ctx.lineTo(cos(ang + spread) * len, sin(ang + spread) * len)
+                    ctx.lineTo(cos(-spread) * len, sin(-spread) * len)
+                    ctx.lineTo(cos(spread) * len, sin(spread) * len)
                     ctx.closePath()
-                    ctx.fill(lg)
+                    ctx.fill(rayFade)
+                    ctx.restore()
                 }
                 ctx.restore()
+                ctx.globalAlpha = 1.0
             }
         } else {
             lightGlow?.let { ctx.fillRect(0.0, 0.0, w, h, it) }
