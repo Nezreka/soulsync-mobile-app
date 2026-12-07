@@ -156,8 +156,10 @@ class TvWhiteMeansFocusedTest {
         assertFalse(Regex("""\.background\(Color\.White\)\n\s+\.focusRequester\(playPauseFocus\)""").containsMatchIn(hud))
         assertFalse(hud.contains(".background(Color.White.copy(alpha = 0.14f))\n"))
         assertTrue(hud.contains(".tvFocusFill(CircleShape, HudPillRest, HudPillRest)"))
-        val sheet = src("AudioNowPlayingSheet.kt")
-        assertEquals(2, Regex("""\.tvFocusFill\(CircleShape, Color\.White, TvFocusLook\.PrimaryRest, Color\.White\)""").findAll(sheet).count())
+        // phone layout in the sheet, tv layout in TvMusicNowPlaying: each big play rests in the accent
+        val playFill = Regex("""\.tvFocusFill\(CircleShape, Color\.White, TvFocusLook\.PrimaryRest, Color\.White\)""")
+        assertEquals(1, playFill.findAll(src("AudioNowPlayingSheet.kt")).count())
+        assertEquals(1, playFill.findAll(src("TvMusicNowPlaying.kt")).count())
     }
 
     @Test

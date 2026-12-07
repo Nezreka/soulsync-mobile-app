@@ -325,6 +325,9 @@ internal fun TvMusicNowPlaying(
                     Spacer(Modifier.width(12.dp))
                     RoundButton(Icons.Default.SkipNext, "Next", size = 48) { coordinator.skipNext() }
                     Spacer(Modifier.width(10.dp))
+                    // only draws for an audiobook or a podcast episode
+                    AudioStartOverButton(coordinator, size = 42.dp)
+                    if (!isTrack) Spacer(Modifier.width(10.dp))
                     RoundButton(
                         if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         "Repeat",

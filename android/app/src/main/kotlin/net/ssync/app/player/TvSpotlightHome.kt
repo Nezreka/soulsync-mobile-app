@@ -1562,7 +1562,13 @@ internal fun TvCinemaPosterTile(
             }
             .then(
                 if (card.onLongClick != null) {
-                    Modifier.combinedClickable(onClick = card.onClick, onLongClick = card.onLongClick)
+                    // a tv-only tile: the default highlight would paint a grey box behind the title
+                    Modifier.combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = card.onClick,
+                        onLongClick = card.onLongClick,
+                    )
                 } else {
                     Modifier.clickable(onClick = card.onClick)
                 },

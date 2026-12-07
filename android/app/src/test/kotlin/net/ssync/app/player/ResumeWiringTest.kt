@@ -93,9 +93,14 @@ class ResumeWiringTest {
 
     @Test
     fun `the now playing sheet has the chip and start over, through the hold`() {
+        // the phone layout lives in the sheet, the tv one in TvMusicNowPlaying: one of each per layout
         val sheet = src("AudioNowPlayingSheet.kt")
-        assertEquals(2, Regex("""\n\s+AudioResumedChip\(coordinator""").findAll(sheet).count())
-        assertEquals(2, Regex("""\n\s+AudioStartOverButton\(coordinator""").findAll(sheet).count())
+        val tv = src("TvMusicNowPlaying.kt")
+        assertEquals(1, Regex("""\n\s+AudioResumedChip\(coordinator""").findAll(sheet).count())
+        assertEquals(1, Regex("""\n\s+AudioStartOverButton\(coordinator""").findAll(sheet).count())
+        assertEquals(1, Regex("""\n\s+AudioResumedChip\(coordinator""").findAll(tv).count())
+        assertEquals(1, Regex("""\n\s+AudioStartOverButton\(coordinator""").findAll(tv).count())
+        assertTrue(src("AudioNowPlayingSheet.kt").contains("TvMusicNowPlaying("))
         val over = body(src("PlaybackCoordinator.kt"), "fun startOverAudio(")
         val hold = over.indexOf("holds.hold(holdKey(item), positionMs)")
         assertTrue(hold > 0 && hold < over.indexOf("seekTo(0L)"))
