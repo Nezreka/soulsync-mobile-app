@@ -1,6 +1,7 @@
 package net.ssync.player
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -30,6 +31,16 @@ data class SidebarWeather(
     /** open-meteo's code: 2 partly cloudy, 3 overcast, 45/48 fog */
     val weatherCode: Int? = null,
     val cloudCover: Int? = null,
+    val windSpeed: Double? = null,
+    val windGusts: Double? = null,
+    val windDirection: Double? = null,
+    val precipitation: Double? = null,
+    /** location-local ISO time from daily[0], absent on older cached snapshots */
+    val sunrise: String? = null,
+    val sunset: String? = null,
+    val latitude: Double = 0.0,
+    /** null when an older cached snapshot omitted is_day so sunrise/sunset or clock decides */
+    val isDayProvided: Boolean? = isDay,
 ) {
     /**
      * a grey day the server still calls "clear" (it only splits out rain, snow and
@@ -48,6 +59,27 @@ data class SidebarWeather(
         return Holidays.on(y, m, d, countryCode)
     }
 
+    /** the holiday showing now and what its moment calls for (snow, fireworks) */
+    fun holidayMoment(nowMs: Long = System.currentTimeMillis()): HolidayMoment? {
+        val today = holiday(nowMs) ?: return null
+        val (_, m, d) = Holidays.localDate(utcOffsetSeconds, nowMs)
+        val minutes = Holidays.localMinutes(utcOffsetSeconds, nowMs)
+        return HolidayMoment(
+            id = today.id,
+            moment = today.moment,
+            snow = today.id == HolidayId.CHRISTMAS && Holidays.isChristmasDay(m, d),
+            fireworks = when {
+                today.id == HolidayId.NEW_YEAR -> Holidays.fireworksLevel(m, d, minutes)
+                today.id == HolidayId.LUNAR_NEW_YEAR && today.isDay -> Holidays.LUNAR_SHOW
+                else -> 0.0
+            },
+        )
+    }
+
+    /** the holiday's sky layer inputs, or null */
+    fun holidaySky(nowMs: Long = System.currentTimeMillis()): HolidaySky? =
+        holidayMoment(nowMs)?.let { HolidaySky(it.id, it.moment) }
+
     companion object {
         private val CLOUD_CODES = setOf(2, 3, 45, 48)
         private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -59,17 +91,28 @@ data class SidebarWeather(
             val snap = root["snapshot"] as? JsonObject ?: return null
             val cur = snap["current"] as? JsonObject ?: return null
             val location = root["location"] as? JsonObject
+            val daily = snap["daily"] as? JsonArray
+            val day0 = daily?.firstOrNull() as? JsonObject
+            val isDayProvided = (cur["is_day"] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.intOrNull?.let { n -> n == 1 } }
             SidebarWeather(
                 scene = scene,
                 temp = (cur["temp"] as? JsonPrimitive)?.doubleOrNull,
                 condition = (cur["condition"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-                isDay = (cur["is_day"] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.intOrNull == 1) } ?: true,
+                isDay = isDayProvided ?: true,
                 units = (root["units"] as? JsonPrimitive)?.content ?: "fahrenheit",
                 holidaysOn = (root["holidays"] as? JsonPrimitive)?.booleanOrNull ?: false,
                 utcOffsetSeconds = (snap["utc_offset_seconds"] as? JsonPrimitive)?.intOrNull ?: 0,
                 countryCode = (location?.get("country_code") as? JsonPrimitive)?.takeIf { it.isString }?.content,
                 weatherCode = (cur["weather_code"] as? JsonPrimitive)?.intOrNull,
                 cloudCover = (cur["cloud_cover"] as? JsonPrimitive)?.intOrNull,
+                windSpeed = (cur["wind_speed"] as? JsonPrimitive)?.doubleOrNull,
+                windGusts = (cur["wind_gusts"] as? JsonPrimitive)?.doubleOrNull,
+                windDirection = (cur["wind_direction"] as? JsonPrimitive)?.doubleOrNull,
+                precipitation = (cur["precipitation"] as? JsonPrimitive)?.doubleOrNull,
+                sunrise = (day0?.get("sunrise") as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                sunset = (day0?.get("sunset") as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                latitude = (location?.get("latitude") as? JsonPrimitive)?.doubleOrNull ?: 0.0,
+                isDayProvided = isDayProvided,
             )
         }.getOrNull()
     }
@@ -78,10 +121,38 @@ data class SidebarWeather(
 enum class HolidayId { HALLOWEEN, THANKSGIVING, CHRISTMAS, NEW_YEAR, LUNAR_NEW_YEAR }
 
 /** [isDay] the day itself (or its eve, where the eve is the big night): more of everything */
-data class Holiday(val id: HolidayId, val label: String, val isDay: Boolean)
+data class Holiday(val id: HolidayId, val label: String, val isDay: Boolean) {
+    /** 1 on the big day itself, 0 during the surrounding week */
+    val moment: Double get() = if (isDay) 1.0 else 0.0
+}
+
+/** what holiday-scene needs: which holiday and whether it's the big day (0..1) */
+data class HolidaySky(val id: HolidayId, val moment: Double)
+
+/** resolved holiday state for the scene canvas and decorations */
+data class HolidayMoment(
+    val id: HolidayId,
+    /** the big day itself, 0..1 */
+    val moment: Double,
+    /** christmas day: it snows whatever the sky says */
+    val snow: Boolean,
+    /** new year's fireworks, 0..1 (lunar new year's too, on the eve and the day) */
+    val fireworks: Double,
+)
 
 /** the same windows as the web's holidays.ts: about a week, so it stays a treat */
 object Holidays {
+    /** how busy lunar new year's fireworks are on the eve and the day */
+    const val LUNAR_SHOW = 0.45
+
+    /** lunar new year's fireworks: red and gold, not new year's pastels */
+    val LUNAR_FIREWORKS: List<String> = listOf(
+        "255,96,72",
+        "255,210,110",
+        "255,140,86",
+        "255,232,168",
+    )
+
     private val LUNAR_NEW_YEAR = mapOf(
         2026 to (2 to 17), 2027 to (2 to 6), 2028 to (1 to 26), 2029 to (2 to 13), 2030 to (2 to 3),
         2031 to (1 to 23), 2032 to (2 to 11), 2033 to (1 to 31), 2034 to (2 to 19), 2035 to (2 to 8),
@@ -102,6 +173,20 @@ object Holidays {
         "US" -> 11 to nthWeekday(year, 11, java.time.DayOfWeek.THURSDAY, 4)
         "CA" -> 10 to nthWeekday(year, 10, java.time.DayOfWeek.MONDAY, 2)
         else -> null
+    }
+
+    /** christmas day itself: it always snows */
+    fun isChristmasDay(month: Int, day: Int): Boolean = month == 12 && day == 25
+
+    /**
+     * new year's fireworks: a few rockets through the evening and early hours,
+     * and the full midnight show from 23:30 to 00:30. `minutes` is minutes since
+     * midnight in the location's time.
+     */
+    fun fireworksLevel(month: Int, day: Int, minutes: Int): Double {
+        if (month == 12 && day == 31) return if (minutes >= 23 * 60 + 30) 1.0 else 0.35
+        if (month == 1 && day == 1) return if (minutes < 30) 1.0 else 0.35
+        return 0.0
     }
 
     fun on(y: Int, m: Int, d: Int, countryCode: String? = null): Holiday? {
@@ -130,5 +215,12 @@ object Holidays {
         val d = java.time.Instant.ofEpochMilli(nowMs + utcOffsetSeconds * 1000L)
             .atZone(java.time.ZoneOffset.UTC).toLocalDate()
         return Triple(d.year, d.monthValue, d.dayOfMonth)
+    }
+
+    /** minutes since midnight in the location's time */
+    fun localMinutes(utcOffsetSeconds: Int, nowMs: Long): Int {
+        val t = java.time.Instant.ofEpochMilli(nowMs + utcOffsetSeconds * 1000L)
+            .atZone(java.time.ZoneOffset.UTC)
+        return t.hour * 60 + t.minute
     }
 }
