@@ -36,7 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -81,11 +89,12 @@ internal fun TvStageBrowse(
     // a refresh replaces the cards: keep the stage on the same one by key
     val activeCard = focusedCard?.let { f -> shelves.firstNotNullOfOrNull { s -> s.items.firstOrNull { it.key == f.key } } }
         ?: defaultCard
+    val firstFocus = remember(screenKey) { FocusRequester() }
 
     Box(modifier = modifier.fillMaxSize().background(SoulSyncColors.Ink)) {
         TvStageBackdrop(activeCard?.backdropUrl ?: activeCard?.posterUrl)
         Column(modifier = Modifier.fillMaxSize()) {
-            TvStageHeader(title = title, summary = summary, actions = actions)
+            TvStageHeader(title = title, summary = summary, actions = actions, downTo = if (shelves.isNotEmpty()) firstFocus else null)
             if (shelves.isEmpty() || activeCard == null) {
                 Box(Modifier.fillMaxSize().padding(start = TV_PAGE_START, end = 32.dp, top = 24.dp)) { empty() }
             } else {
@@ -100,6 +109,7 @@ internal fun TvStageBrowse(
                 TvStageShelves(
                     screenKey = screenKey,
                     shelves = shelves,
+                    firstFocus = firstFocus,
                     onFocused = settle,
                     modifier = Modifier.fillMaxWidth().weight(0.60f),
                 )
@@ -129,6 +139,11 @@ private fun TvStageBackdrop(url: String?) {
                     alignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize(),
                 )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0.5f to Color.Transparent, 1f to SoulSyncColors.Ink),
+                    ),
+                )
             }
         }
         Box(
@@ -155,7 +170,7 @@ private fun TvStageBackdrop(url: String?) {
 }
 
 @Composable
-private fun TvStageHeader(title: String, summary: String?, actions: @Composable RowScope.() -> Unit) {
+private fun TvStageHeader(title: String, summary: String?, actions: @Composable RowScope.() -> Unit, downTo: FocusRequester?) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = TV_PAGE_START, end = 28.dp, top = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +182,17 @@ private fun TvStageHeader(title: String, summary: String?, actions: @Composable 
                 Text(summary, color = Color.White.copy(alpha = 0.62f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        actions()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.onPreviewKeyEvent { e ->
+                if (downTo != null && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                    runCatching { downTo.requestFocus() }.isSuccess
+                } else {
+                    false
+                }
+            },
+        ) { actions() }
     }
 }
 
@@ -212,6 +237,7 @@ private fun TvStageMeta(card: TvSpotlightCard, extra: @Composable (TvSpotlightCa
 private fun TvStageShelves(
     screenKey: String,
     shelves: List<TvSpotlightShelf>,
+    firstFocus: FocusRequester,
     onFocused: (TvSpotlightCard) -> Unit,
     modifier: Modifier,
 ) {
@@ -219,17 +245,34 @@ private fun TvStageShelves(
     val startShelf = saved?.shelfIdx?.takeIf { it in shelves.indices } ?: 0
     val startCard = saved?.cardIdx?.takeIf { saved.shelfIdx == startShelf && it in shelves[startShelf].items.indices } ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startShelf)
-    val firstFocus = remember(screenKey) { FocusRequester() }
+    var rowsHaveFocus by remember(screenKey) { mutableStateOf(false) }
+    var lastFocusedKey by remember(screenKey) { mutableStateOf<String?>(null) }
+    // a refresh can drop the card focus is on (a session ended): focus would
+    // fall to the header, so put it back on the rows
+    val allKeys = shelves.flatMap { sh -> sh.items.map { it.key } }
+    LaunchedEffect(allKeys) {
+        val gone = lastFocusedKey?.let { it !in allKeys } ?: false
+        if (!gone) return@LaunchedEffect
+        repeat(10) {
+            delay(80L)
+            if (rowsHaveFocus) return@LaunchedEffect
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(screenKey) {
-        delay(120L)
-        runCatching { firstFocus.requestFocus() }
+        // up to ~1.5 s: stop as soon as a card holds focus
+        repeat(15) {
+            delay(100L)
+            if (rowsHaveFocus) return@LaunchedEffect
+            runCatching { firstFocus.requestFocus() }
+        }
     }
     val density = LocalDensity.current
     val shelfSpec = remember(density) { tvKeepClearSpec(with(density) { 40.dp.toPx() }) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides shelfSpec) {
         LazyColumn(
             state = listState,
-            modifier = modifier,
+            modifier = modifier.onFocusChanged { rowsHaveFocus = it.hasFocus },
             contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -240,13 +283,17 @@ private fun TvStageShelves(
                     shelf = shelf,
                     startCard = if (shelfIdx == startShelf) startCard else 0,
                     focusFirst = if (shelfIdx == startShelf) firstFocus else null,
-                    onFocused = onFocused,
+                    onFocused = { card ->
+                        lastFocusedKey = card.key
+                        onFocused(card)
+                    },
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TvStageShelf(
     screenKey: String,
@@ -280,7 +327,8 @@ private fun TvStageShelf(
                     style = shelf.cardStyle,
                     modifier = Modifier
                         .tvReturnTarget(screenKey, shelfIdx, card.key)
-                        .then(if (focusFirst != null && cardIdx == startCard) Modifier.focusRequester(focusFirst) else Modifier),
+                        .then(if (focusFirst != null && cardIdx == startCard) Modifier.focusRequester(focusFirst) else Modifier)
+                        .then(if (cardIdx == shelf.items.lastIndex) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier),
                     onFocused = {
                         TvFocusMemory.save(screenKey, shelfIdx, cardIdx, card.key)
                         onFocused(card)
