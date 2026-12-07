@@ -180,6 +180,13 @@ internal fun WhoIsWatching(
                     error = null
                 },
             )
+            // a phone gets one rail of bubbles, not a row of tv-sized tiles
+            !net.ssync.pairing.ui.LocalIsTv.current -> PhoneProfileRail(
+                profiles = list,
+                api = api,
+                error = error,
+                onChoose = { choose(it) },
+            )
             else -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(44.dp),

@@ -11,5 +11,10 @@
             android:name="net.ssync.app.player.RatingsSandboxActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name="net.ssync.app.player.ProfileRailSandboxActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>
