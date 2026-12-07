@@ -2385,13 +2385,26 @@ internal data class DiscoverPlaylistsEnvelope(
 // ── Internal Envelopes ───────────────────────────────────────────────────────
 
 @Serializable
-internal data class ArtistsEnvelope(val artists: List<LibArtist> = emptyList())
+internal data class ArtistsEnvelope(
+    val artists: List<LibArtist> = emptyList(),
+    val pagination: LibPagination? = null,
+)
+
+/** the server pages first and hides rows after (hidden, explicit), so a short page can still have a next one */
+@Serializable
+internal data class LibPagination(@SerialName("has_next") val hasNext: Boolean? = null)
+
+/** one page of a library list, and whether the server has another */
+data class LibPage<T>(val items: List<T>, val hasNext: Boolean)
 
 @Serializable
 internal data class ArtistDetailEnvelope(val artist: LibArtistDetail? = null)
 
 @Serializable
-internal data class AlbumsEnvelope(val albums: List<LibAlbum> = emptyList())
+internal data class AlbumsEnvelope(
+    val albums: List<LibAlbum> = emptyList(),
+    val pagination: LibPagination? = null,
+)
 
 @Serializable
 internal data class AlbumDetailEnvelope(val album: LibAlbumDetail? = null)
@@ -2405,6 +2418,7 @@ internal data class SongsEnvelope(
 @Serializable
 internal data class SongsPagination(
     @SerialName("total_pages") val totalPages: Int = 0,
+    @SerialName("has_next") val hasNext: Boolean? = null,
 )
 
 @Serializable

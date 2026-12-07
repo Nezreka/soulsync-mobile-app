@@ -208,15 +208,18 @@ class PlayerApiClient(
 
     // ── Music (Library v2 + Playlists + Lyrics) ──────────────────────────────
 
-    suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1): MusicApiResult<List<LibArtist>> {
+    suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<List<LibArtist>> =
+        fetchArtistsPage(search, limit, page, sort).items()
+
+    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<LibPage<LibArtist>> {
         val url = "$base/api/library/v2/artists".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("sort", "name")
+            .addQueryParameter("sort", sort)
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<ArtistsEnvelope>(body).artists
+            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit)) }
         }
     }
 
@@ -233,7 +236,15 @@ class PlayerApiClient(
         page: Int = 1,
         genre: String = "",
         sort: String = "added",
-    ): MusicApiResult<List<LibAlbum>> {
+    ): MusicApiResult<List<LibAlbum>> = fetchAlbumsPage(search, limit, page, genre, sort).items()
+
+    suspend fun fetchAlbumsPage(
+        search: String = "",
+        limit: Int = 80,
+        page: Int = 1,
+        genre: String = "",
+        sort: String = "added",
+    ): MusicApiResult<LibPage<LibAlbum>> {
         val url = "$base/api/library/v2/albums".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
@@ -244,7 +255,11 @@ class PlayerApiClient(
             }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<AlbumsEnvelope>(body).albums
+            json.decodeFromString<AlbumsEnvelope>(body).let { env ->
+                // a release the library has no title for still needs words on its tile
+                val albums = env.albums.map { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
+                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit))
+            }
         }
     }
 
@@ -253,7 +268,7 @@ class PlayerApiClient(
         getJson("$base/api/library/v2/albums/$albumId" + if (resolve) "?resolve=1" else "") { body ->
             requireNotNull(json.decodeFromString<AlbumDetailEnvelope>(body).album) {
                 "Album not found"
-            }
+            }.let { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
         }
 
     /**
@@ -349,15 +364,18 @@ class PlayerApiClient(
             execute(req) { }
         }
 
-    suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1): MusicApiResult<List<LibSong>> {
+    suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1, sort: String = "title"): MusicApiResult<List<LibSong>> =
+        fetchSongsPage(search, limit, page, sort).items()
+
+    suspend fun fetchSongsPage(search: String = "", limit: Int = 100, page: Int = 1, sort: String = "title"): MusicApiResult<LibPage<LibSong>> {
         val url = "$base/api/library/v2/songs".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("sort", "title")
+            .addQueryParameter("sort", sort)
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<SongsEnvelope>(body).songs
+            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit)) }
         }
     }
 
@@ -2557,3 +2575,12 @@ class PlayerApiClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }
+
+private fun <T> MusicApiResult<LibPage<T>>.items(): MusicApiResult<List<T>> = when (this) {
+    is MusicApiResult.Success -> MusicApiResult.Success(data.items)
+    is MusicApiResult.Error -> this
+    MusicApiResult.DeviceRevoked -> MusicApiResult.DeviceRevoked
+}
+
+/** what an album with no title in the library is called on screen */
+const val UNTITLED_ALBUM = "Untitled album"

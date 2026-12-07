@@ -1,5 +1,7 @@
 package net.ssync.app.player
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
@@ -154,6 +156,14 @@ fun MusicScreen(
     var hasMoreArtists by remember { mutableStateOf(true) }
     var hasMoreSongs by remember { mutableStateOf(true) }
     var gridView by remember { mutableStateOf(true) }
+    // the order each tab asks for, and the order its list was last loaded in
+    // (for you loads the defaults, so coming back re-sorts)
+    var albumSort by rememberSaveable { mutableStateOf(MusicSorts.ALBUMS.first().key) }
+    var artistSort by rememberSaveable { mutableStateOf(MusicSorts.ARTISTS.first().key) }
+    var songSort by rememberSaveable { mutableStateOf(MusicSorts.SONGS.first().key) }
+    var albumsSortedBy by remember { mutableStateOf(MusicSorts.ALBUMS.first().key) }
+    var artistsSortedBy by remember { mutableStateOf(MusicSorts.ARTISTS.first().key) }
+    var songsSortedBy by remember { mutableStateOf(MusicSorts.SONGS.first().key) }
     var albums by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.albums else emptyList()) }
     var artists by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicArtists else emptyList()) }
     var songs by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicSongs else emptyList()) }
@@ -174,19 +184,21 @@ fun MusicScreen(
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
     val settledRows = remember(api.baseUrl) { net.ssync.player.SettledRows() }
 
-    LaunchedEffect(tab, api) {
+    LaunchedEffect(tab, api, albumSort, artistSort, songSort) {
         when (tab) {
             MusicSubTab.FOR_YOU -> {
                 if (albums.isEmpty() && stats30d.topAlbums.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 // Stream primary music tabs in parallel with compact page sizes so switching tabs is instant.
                 coroutineScope {
                     launch {
-                        when (val r = api.fetchAlbums(limit = 40, page = 1)) {
+                        when (val r = api.fetchAlbumsPage(limit = 40, page = 1)) {
                             is MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                             is MusicApiResult.Success -> {
-                                albums = r.data
-                                HomeWarmCache.albums = r.data
-                                hasMoreAlbums = r.data.size >= 40
+                                albums = r.data.items
+                                albumsSortedBy = MusicSorts.ALBUMS.first().key
+                                albumsPage = 1
+                                HomeWarmCache.albums = r.data.items
+                                hasMoreAlbums = r.data.hasNext
                                 isLoading = false
                             }
                             is MusicApiResult.Error -> Unit
@@ -194,10 +206,12 @@ fun MusicScreen(
                     }
                     launch {
                         if (artists.isEmpty()) {
-                            (api.fetchArtists(limit = 40, page = 1) as? MusicApiResult.Success)?.let {
-                                artists = it.data
-                                HomeWarmCache.musicArtists = it.data
-                                hasMoreArtists = it.data.size >= 40
+                            (api.fetchArtistsPage(limit = 40, page = 1) as? MusicApiResult.Success)?.let {
+                                artists = it.data.items
+                                artistsSortedBy = MusicSorts.ARTISTS.first().key
+                                artistsPage = 1
+                                HomeWarmCache.musicArtists = it.data.items
+                                hasMoreArtists = it.data.hasNext
                             }
                         }
                     }
@@ -352,10 +366,12 @@ fun MusicScreen(
                         }
                     }
                     launch {
-                        (api.fetchSongs(limit = 50, page = 1) as? MusicApiResult.Success)?.let {
-                            songs = it.data
-                            HomeWarmCache.musicSongs = it.data
-                            hasMoreSongs = it.data.size >= 50
+                        (api.fetchSongsPage(limit = 50, page = 1) as? MusicApiResult.Success)?.let {
+                            songs = it.data.items
+                            songsSortedBy = MusicSorts.SONGS.first().key
+                            songsPage = 1
+                            HomeWarmCache.musicSongs = it.data.items
+                            hasMoreSongs = it.data.hasNext
                         }
                     }
                     launch {
@@ -373,43 +389,51 @@ fun MusicScreen(
                 isLoading = false
                 return@LaunchedEffect
             }
-            MusicSubTab.ALBUMS -> if (albums.isEmpty()) {
-                isLoading = true
-                when (val r = api.fetchAlbums(limit = 40, page = 1)) {
+            MusicSubTab.ALBUMS -> if (albums.isEmpty() || albumsSortedBy != albumSort) {
+                // a new order swaps the list in place, so focus stays on the sort pill
+                if (albums.isEmpty()) isLoading = true
+                when (val r = api.fetchAlbumsPage(limit = 40, page = 1, sort = albumSort)) {
                     is MusicApiResult.Success -> {
-                        albums = r.data
-                        HomeWarmCache.albums = r.data
+                        albums = r.data.items
+                        albumsSortedBy = albumSort
+                        // for you reads the warm list as recently added
+                        if (albumSort == MusicSorts.ALBUMS.first().key) HomeWarmCache.albums = r.data.items
                         albumsPage = 1
-                        hasMoreAlbums = r.data.size >= 40
+                        hasMoreAlbums = r.data.hasNext
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                    is MusicApiResult.Error -> Unit
+                    // a failed re-sort keeps the order on screen, so the list never stays dimmed
+                    is MusicApiResult.Error -> albumSort = albumsSortedBy
                 }
             }
-            MusicSubTab.ARTISTS -> if (artists.isEmpty()) {
-                isLoading = true
-                when (val r = api.fetchArtists(limit = 40, page = 1)) {
+            MusicSubTab.ARTISTS -> if (artists.isEmpty() || artistsSortedBy != artistSort) {
+                if (artists.isEmpty()) isLoading = true
+                when (val r = api.fetchArtistsPage(limit = 40, page = 1, sort = artistSort)) {
                     is MusicApiResult.Success -> {
-                        artists = r.data
-                        HomeWarmCache.musicArtists = r.data
+                        artists = r.data.items
+                        artistsSortedBy = artistSort
+                        if (artistSort == MusicSorts.ARTISTS.first().key) HomeWarmCache.musicArtists = r.data.items
                         artistsPage = 1
-                        hasMoreArtists = r.data.size >= 40
+                        hasMoreArtists = r.data.hasNext
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                    is MusicApiResult.Error -> Unit
+                    // a failed re-sort keeps the order on screen, so the list never stays dimmed
+                    is MusicApiResult.Error -> artistSort = artistsSortedBy
                 }
             }
-            MusicSubTab.SONGS -> if (songs.isEmpty()) {
-                isLoading = true
-                when (val r = api.fetchSongs(limit = 50, page = 1)) {
+            MusicSubTab.SONGS -> if (songs.isEmpty() || songsSortedBy != songSort) {
+                if (songs.isEmpty()) isLoading = true
+                when (val r = api.fetchSongsPage(limit = 50, page = 1, sort = songSort)) {
                     is MusicApiResult.Success -> {
-                        songs = r.data
-                        HomeWarmCache.musicSongs = r.data
+                        songs = r.data.items
+                        songsSortedBy = songSort
+                        if (songSort == MusicSorts.SONGS.first().key) HomeWarmCache.musicSongs = r.data.items
                         songsPage = 1
-                        hasMoreSongs = r.data.size >= 50
+                        hasMoreSongs = r.data.hasNext
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                    is MusicApiResult.Error -> Unit
+                    // a failed re-sort keeps the order on screen, so the list never stays dimmed
+                    is MusicApiResult.Error -> songSort = songsSortedBy
                 }
             }
             MusicSubTab.PLAYLISTS -> {
@@ -493,13 +517,37 @@ fun MusicScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = countLabel.uppercase(),
-                    color = SoulSyncColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = countLabel.uppercase(),
+                        color = SoulSyncColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                    )
+                    // one pill per list: OK moves to the next order
+                    val sortOptions = when (tab) {
+                        MusicSubTab.ALBUMS -> MusicSorts.ALBUMS to albumSort
+                        MusicSubTab.ARTISTS -> MusicSorts.ARTISTS to artistSort
+                        MusicSubTab.SONGS -> MusicSorts.SONGS to songSort
+                        else -> null
+                    }
+                    if (sortOptions != null) {
+                        MiniActionPill(
+                            icon = Icons.Default.SwapVert,
+                            label = MusicSorts.label(sortOptions.first, sortOptions.second),
+                            primary = false,
+                            onClick = {
+                                val nextKey = MusicSorts.next(sortOptions.first, sortOptions.second)
+                                when (tab) {
+                                    MusicSubTab.ALBUMS -> albumSort = nextKey
+                                    MusicSubTab.ARTISTS -> artistSort = nextKey
+                                    else -> songSort = nextKey
+                                }
+                            },
+                        )
+                    }
+                }
 
                 when (tab) {
                     MusicSubTab.ALBUMS, MusicSubTab.ARTISTS -> {
@@ -540,6 +588,15 @@ fun MusicScreen(
             }
         }
 
+        // a new order is on its way: the old list dims, so the pill never names an order the list isn't in
+        val sorting = when (tab) {
+            MusicSubTab.ALBUMS -> albumsSortedBy != albumSort
+            MusicSubTab.ARTISTS -> artistsSortedBy != artistSort
+            MusicSubTab.SONGS -> songsSortedBy != songSort
+            else -> false
+        }
+        val listAlpha by androidx.compose.animation.core.animateFloatAsState(if (sorting) 0.35f else 1f, label = "sorting")
+        Box(Modifier.weight(1f).fillMaxWidth().alpha(listAlpha)) {
         when (tab) {
             MusicSubTab.ALBUMS -> {
                 if (albums.isEmpty()) {
@@ -571,10 +628,10 @@ fun MusicScreen(
                                         loadingMore = true
                                         scope.launch {
                                             val next = albumsPage + 1
-                                            (api.fetchAlbums(limit = 80, page = next) as? MusicApiResult.Success)?.let { r ->
-                                                albums = (albums + r.data).distinctBy { it.id }
+                                            (api.fetchAlbumsPage(limit = 40, page = next, sort = albumsSortedBy) as? MusicApiResult.Success)?.let { r ->
+                                                albums = (albums + r.data.items).distinctBy { it.id }
                                                 albumsPage = next
-                                                hasMoreAlbums = r.data.size >= 80
+                                                hasMoreAlbums = r.data.hasNext
                                             }
                                             loadingMore = false
                                         }
@@ -606,10 +663,10 @@ fun MusicScreen(
                                             loadingMore = true
                                             scope.launch {
                                                 val next = albumsPage + 1
-                                                (api.fetchAlbums(limit = 80, page = next) as? MusicApiResult.Success)?.let { r ->
-                                                    albums = (albums + r.data).distinctBy { it.id }
+                                                (api.fetchAlbumsPage(limit = 40, page = next, sort = albumsSortedBy) as? MusicApiResult.Success)?.let { r ->
+                                                    albums = (albums + r.data.items).distinctBy { it.id }
                                                     albumsPage = next
-                                                    hasMoreAlbums = r.data.size >= 80
+                                                    hasMoreAlbums = r.data.hasNext
                                                 }
                                                 loadingMore = false
                                             }
@@ -649,10 +706,10 @@ fun MusicScreen(
                                         loadingMore = true
                                         scope.launch {
                                             val next = artistsPage + 1
-                                            (api.fetchArtists(limit = 80, page = next) as? MusicApiResult.Success)?.let { r ->
-                                                artists = (artists + r.data).distinctBy { it.id }
+                                            (api.fetchArtistsPage(limit = 40, page = next, sort = artistsSortedBy) as? MusicApiResult.Success)?.let { r ->
+                                                artists = (artists + r.data.items).distinctBy { it.id }
                                                 artistsPage = next
-                                                hasMoreArtists = r.data.size >= 80
+                                                hasMoreArtists = r.data.hasNext
                                             }
                                             loadingMore = false
                                         }
@@ -683,10 +740,10 @@ fun MusicScreen(
                                             loadingMore = true
                                             scope.launch {
                                                 val next = artistsPage + 1
-                                                (api.fetchArtists(limit = 80, page = next) as? MusicApiResult.Success)?.let { r ->
-                                                    artists = (artists + r.data).distinctBy { it.id }
+                                                (api.fetchArtistsPage(limit = 40, page = next, sort = artistsSortedBy) as? MusicApiResult.Success)?.let { r ->
+                                                    artists = (artists + r.data.items).distinctBy { it.id }
                                                     artistsPage = next
-                                                    hasMoreArtists = r.data.size >= 80
+                                                    hasMoreArtists = r.data.hasNext
                                                 }
                                                 loadingMore = false
                                             }
@@ -761,10 +818,10 @@ fun MusicScreen(
                                             loadingMore = true
                                             scope.launch {
                                                 val next = songsPage + 1
-                                                (api.fetchSongs(limit = 100, page = next) as? MusicApiResult.Success)?.let { r ->
-                                                    songs = (songs + r.data).distinctBy { it.id }
+                                                (api.fetchSongsPage(limit = 50, page = next, sort = songsSortedBy) as? MusicApiResult.Success)?.let { r ->
+                                                    songs = (songs + r.data.items).distinctBy { it.id }
                                                     songsPage = next
-                                                    hasMoreSongs = r.data.size >= 100
+                                                    hasMoreSongs = r.data.hasNext
                                                 }
                                                 loadingMore = false
                                             }
@@ -1306,6 +1363,7 @@ fun MusicScreen(
                 }
                 PageRowsEditor(pageRows, "Music")
             }
+        }
         }
         }
     }
