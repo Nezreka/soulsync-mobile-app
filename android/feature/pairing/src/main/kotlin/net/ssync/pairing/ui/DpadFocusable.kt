@@ -83,7 +83,18 @@ fun Context.isAndroidTv(): Boolean {
     val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return isTvMode || hasLeanback
+    return isTvMode || hasLeanback || debugForcedTv()
+}
+
+/** debug builds only: `adb shell setprop debug.ssync.force_tv 1` lays a phone
+ *  emulator out as the tv, so tv screens can be checked off the shared shields */
+private fun Context.debugForcedTv(): Boolean {
+    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+    return runCatching {
+        Class.forName("android.os.SystemProperties")
+            .getMethod("get", String::class.java, String::class.java)
+            .invoke(null, "debug.ssync.force_tv", "") == "1"
+    }.getOrDefault(false)
 }
 
 /**

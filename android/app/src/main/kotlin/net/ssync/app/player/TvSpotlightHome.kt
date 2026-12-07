@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -132,6 +133,8 @@ internal data class TvSpotlightCard(
     /** words over the picture (CardCaption): a youtube video's channel and title */
     val captionShow: String? = null,
     val captionTitle: String? = null,
+    /** hold OK: the card's full menu (TvStageBrowse pages) */
+    val onLongClick: (() -> Unit)? = null,
     val onClick: () -> Unit,
 )
 
@@ -1492,8 +1495,9 @@ internal fun TvSpotlightHome(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvCinemaPosterTile(
+internal fun TvCinemaPosterTile(
     card: TvSpotlightCard,
     style: TvCardStyle,
     modifier: Modifier = Modifier,
@@ -1556,7 +1560,13 @@ private fun TvCinemaPosterTile(
                     if (now) onFocused()
                 }
             }
-            .clickable(onClick = card.onClick),
+            .then(
+                if (card.onLongClick != null) {
+                    Modifier.combinedClickable(onClick = card.onClick, onLongClick = card.onLongClick)
+                } else {
+                    Modifier.clickable(onClick = card.onClick)
+                },
+            ),
     ) {
         SoulSyncArtwork(
             url = card.posterUrl,

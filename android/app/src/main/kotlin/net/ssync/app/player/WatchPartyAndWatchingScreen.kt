@@ -200,485 +200,579 @@ fun WatchingNowScreen(
         return
     }
 
+    fun joinSession(s: WatchingSession) {
+        val isAudio = WatchingNowText.isAudio(s.itemType)
+        val art = api.artwork.resolve(s.resolvedArtwork)
+            ?: api.artwork.forItem(s.itemType, s.itemId, preferBackdrop = !isAudio)
+        val playable = ActivePlayable(
+            itemType = s.itemType,
+            itemId = s.itemId,
+            title = s.resolvedTitle,
+            subtitle = s.resolvedSubtitle ?: s.resolvedName,
+            artworkUrl = art,
+            streamUrl = api.streamUrl(s.itemType, s.itemId),
+            isVideo = !isAudio,
+            resumePositionMs = (s.resolvedPosition * 1000.0).toLong(),
+        )
+        if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
+    }
+
+    fun partyFromSession(s: WatchingSession) {
+        createSeed = MobilePartySeed(
+            itemType = s.itemType,
+            itemId = s.itemId,
+            title = s.resolvedTitle,
+            subtitle = s.resolvedSubtitle,
+            artwork = s.meta?.artwork ?: s.artwork,
+            backdrop = s.meta?.backdrop,
+        )
+        showCreate = true
+    }
+
+    fun sessionDetails(s: WatchingSession): PlayerDestination? = PlayerLinks.watchingDetails(
+        s.itemType,
+        s.itemId,
+        s.meta?.parentId,
+        s.meta?.parentTitle ?: s.resolvedSubtitle,
+    )
+
+    fun resumeTogether(t: TogetherTitle) {
+        val mine = t.mine ?: return
+        val title = mine.meta?.parentTitle ?: mine.meta?.title ?: t.title.ifBlank { "Shared Title" }
+        val itemType = mine.itemType.ifBlank { t.itemType }
+        val itemId = mine.itemId.ifBlank { t.itemId }
+        val isAudio = WatchingNowText.isAudio(itemType)
+        val playable = ActivePlayable(
+            itemType = itemType,
+            itemId = itemId,
+            title = title,
+            subtitle = mine.meta?.subtitle ?: "",
+            artworkUrl = api.artwork.resolve(mine.meta?.artwork ?: t.artwork),
+            streamUrl = api.streamUrl(itemType, itemId),
+            isVideo = !isAudio,
+            resumePositionMs = (mine.position * 1000.0).toLong().coerceAtLeast(0L),
+        )
+        if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
+    }
+
+    fun partyFromTogether(t: TogetherTitle) {
+        val mine = t.mine
+        createSeed = MobilePartySeed(
+            itemType = mine?.itemType?.ifBlank { t.itemType } ?: t.itemType,
+            itemId = mine?.itemId?.ifBlank { t.itemId } ?: t.itemId,
+            title = mine?.meta?.parentTitle ?: mine?.meta?.title ?: t.title,
+            subtitle = mine?.meta?.subtitle,
+            artwork = mine?.meta?.artwork ?: t.artwork,
+            backdrop = mine?.meta?.backdrop,
+        )
+        showCreate = true
+    }
+
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (isTv) Modifier.background(
-                    Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
-                ) else Modifier,
+    if (isTv) {
+        TvWatchingNow(
+            api = api,
+            coordinator = coordinator,
+            onNavigate = onNavigate,
+            sessions = sessions,
+            parties = parties,
+            together = together,
+            sharing = sharing,
+            actions = WatchingNowActions(
+                join = { joinSession(it) },
+                partyFromSession = { partyFromSession(it) },
+                details = { s -> sessionDetails(s)?.let(onNavigate) },
+                canOpenDetails = { s -> sessionDetails(s) != null },
+                jumpIn = { jumpIntoLiveParty(it) },
+                openParty = { activePartyId = it.id },
+                resumeTogether = { resumeTogether(it) },
+                partyFromTogether = { partyFromTogether(it) },
+                startParty = {
+                    createSeed = null
+                    showCreate = true
+                },
             ),
-        contentPadding = PaddingValues(
-            start = if (isTv) 78.dp else 16.dp,
-            end = if (isTv) 32.dp else 16.dp,
-            top = if (isTv) 22.dp else 16.dp,
-            bottom = 36.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // Header + Start Watch Party CTA
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(
-                        text = "Watching Now",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "${parties.size} parties · ${sessions.size} live screens",
-                        color = SoulSyncColors.TextSecondary,
-                        fontSize = 12.sp,
-                    )
-                }
-                TvAwareButton(
-                    onClick = {
-                        createSeed = null
-                        showCreate = true
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SoulSyncColors.Accent,
-                        contentColor = SoulSyncColors.OnAccent,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.dpadFocusable(),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Watch Party", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        if (!sharing) {
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isTv) Modifier.background(
+                        Brush.radialGradient(listOf(SoulSyncColors.Accent.copy(alpha = 0.12f), SoulSyncColors.Ink)),
+                    ) else Modifier,
+                ),
+            contentPadding = PaddingValues(
+                start = if (isTv) 78.dp else 16.dp,
+                end = if (isTv) 32.dp else 16.dp,
+                top = if (isTv) 22.dp else 16.dp,
+                bottom = 36.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Header + Start Watch Party CTA
             item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SoulSyncColors.Card,
-                    border = BorderStroke(1.dp, SoulSyncColors.Line),
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "Activity sharing is off in Settings, so others can't see what you're playing.",
-                        color = SoulSyncColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-        }
-
-        // ── Section 1: Cinema Lounge Hero Spotlight / Active Watch Parties ──
-        if (parties.isEmpty()) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = SoulSyncColors.Card,
-                    border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.28f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
+                    Column {
+                        Text(
+                            text = "Watching Now",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "${parties.size} parties · ${sessions.size} live screens",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    TvAwareButton(
+                        onClick = {
                             createSeed = null
                             showCreate = true
                         },
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        SoulSyncColors.Accent.copy(alpha = 0.16f),
-                                        Color(0xFF0D121D),
-                                    ),
-                                ),
-                            )
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SoulSyncColors.Accent,
+                            contentColor = SoulSyncColors.OnAccent,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.dpadFocusable(),
                     ) {
-                        Text(
-                            text = "★ SOULSYNC THEATER LOUNGE",
-                            color = SoulSyncColors.AccentLight,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.4.sp,
-                        )
-                        Text(
-                            text = "Watch movies & shows together in sync",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Text(
-                            text = "Open a waiting room with music from your library, unfurl the velvet curtains when everyone is ready, and react live with floating emojis, chat, and pee-break pauses.",
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        TvAwareButton(
-                            onClick = {
-                                createSeed = null
-                                showCreate = true
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SoulSyncColors.Accent,
-                                contentColor = SoulSyncColors.OnAccent,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                        ) {
-                            Text("🍿 Open a Theater Room", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Watch Party", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        } else {
-            val featured = parties.first()
-            val extraParties = parties.drop(1)
-            item(key = "featured-party-${featured.id}") {
-                val bgUrl = api.artwork.resolve(featured.meta?.backdrop ?: featured.meta?.artwork)
-                    ?: api.artwork.forItem(featured.itemType, featured.itemId, preferBackdrop = true)
-                val isLive = featured.status == "playing" || featured.status == "paused"
-                val statusLabel = when (featured.status) {
-                    "playing" -> "LIVE NOW · ${formatClockSec(featured.livePosition)}"
-                    "paused" -> "PAUSED · ${formatClockSec(featured.livePosition)}"
-                    "scheduled" -> "SCHEDULED · ${formatCountdown(featured.scheduledFor)}"
-                    else -> "THEATER LOBBY · ${featured.readyCount}/${featured.memberCount} READY"
+
+            if (!sharing) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SoulSyncColors.Card,
+                        border = BorderStroke(1.dp, SoulSyncColors.Line),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Activity sharing is off in Settings, so others can't see what you're playing.",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(226.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF0D121D))
-                        .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
-                        .clickable {
-                            if (isLive) jumpIntoLiveParty(featured) else activePartyId = featured.id
-                        },
-                ) {
-                    SoulSyncArtwork(
-                        url = bgUrl,
-                        contentDescription = featured.title,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+            }
+
+            // ── Section 1: Cinema Lounge Hero Spotlight / Active Watch Parties ──
+            if (parties.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = SoulSyncColors.Card,
+                        border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                createSeed = null
+                                showCreate = true
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            SoulSyncColors.Accent.copy(alpha = 0.16f),
+                                            Color(0xFF0D121D),
+                                        ),
+                                    ),
+                                )
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "★ SOULSYNC THEATER LOUNGE",
+                                color = SoulSyncColors.AccentLight,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.4.sp,
+                            )
+                            Text(
+                                text = "Watch movies & shows together in sync",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "Open a waiting room with music from your library, unfurl the velvet curtains when everyone is ready, and react live with floating emojis, chat, and pee-break pauses.",
+                                color = SoulSyncColors.TextSecondary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            TvAwareButton(
+                                onClick = {
+                                    createSeed = null
+                                    showCreate = true
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SoulSyncColors.Accent,
+                                    contentColor = SoulSyncColors.OnAccent,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                            ) {
+                                Text("🍿 Open a Theater Room", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            } else {
+                val featured = parties.first()
+                val extraParties = parties.drop(1)
+                item(key = "featured-party-${featured.id}") {
+                    val bgUrl = api.artwork.resolve(featured.meta?.backdrop ?: featured.meta?.artwork)
+                        ?: api.artwork.forItem(featured.itemType, featured.itemId, preferBackdrop = true)
+                    val isLive = featured.status == "playing" || featured.status == "paused"
+                    val statusLabel = when (featured.status) {
+                        "playing" -> "LIVE NOW · ${formatClockSec(featured.livePosition)}"
+                        "paused" -> "PAUSED · ${formatClockSec(featured.livePosition)}"
+                        "scheduled" -> "SCHEDULED · ${formatCountdown(featured.scheduledFor)}"
+                        else -> "THEATER LOBBY · ${featured.readyCount}/${featured.memberCount} READY"
+                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0x55070A10),
-                                        Color(0xCC070A10),
-                                        Color(0xFA070A10),
+                            .fillMaxWidth()
+                            .height(226.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF0D121D))
+                            .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
+                            .clickable {
+                                if (isLive) jumpIntoLiveParty(featured) else activePartyId = featured.id
+                            },
+                    ) {
+                        SoulSyncArtwork(
+                            url = bgUrl,
+                            contentDescription = featured.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0x55070A10),
+                                            Color(0xCC070A10),
+                                            Color(0xFA070A10),
+                                        ),
                                     ),
                                 ),
-                            ),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xB8070A10))
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
-                                Box(
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
-                                        .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(if (isLive) Color(0xFF22C55E) else SoulSyncColors.AccentLight),
-                                )
+                                        .background(Color(0xB8070A10))
+                                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isLive) Color(0xFF22C55E) else SoulSyncColors.AccentLight),
+                                    )
+                                    Text(
+                                        text = statusLabel,
+                                        color = Color.White,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
                                 Text(
-                                    text = statusLabel,
+                                    text = "${featured.memberCount} ${if (featured.memberCount == 1) "viewer" else "viewers"}",
                                     color = Color.White,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0x99070A10))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
                                 )
                             }
-                            Text(
-                                text = "${featured.memberCount} ${if (featured.memberCount == 1) "viewer" else "viewers"}",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0x99070A10))
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = featured.title,
-                                color = Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = buildString {
-                                    append("Hosted by ${featured.hostProfile?.name ?: "Host"}")
-                                    featured.meta?.subtitle?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                                },
-                                color = SoulSyncColors.TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 4.dp),
-                            ) {
-                                if (isLive) {
-                                    TvAwareButton(
-                                        onClick = { jumpIntoLiveParty(featured) },
-                                        shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White,
-                                            contentColor = Color.Black,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                    ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "Jump In (${formatClockSec(featured.livePosition)})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
-                                    }
-                                    TvAwareOutlinedButton(
-                                        onClick = { activePartyId = featured.id },
-                                        shape = CircleShape,
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                    ) {
-                                        Text("Lounge", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                } else {
-                                    TvAwareButton(
-                                        onClick = { activePartyId = featured.id },
-                                        shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White,
-                                            contentColor = Color.Black,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                    ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = if (featured.status == "scheduled") "RSVP & Enter" else "Enter Theater Lobby",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = featured.title,
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("Hosted by ${featured.hostProfile?.name ?: "Host"}")
+                                        featured.meta?.subtitle?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                    },
+                                    color = SoulSyncColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) {
+                                    if (isLive) {
+                                        TvAwareButton(
+                                            onClick = { jumpIntoLiveParty(featured) },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color.White,
+                                                contentColor = Color.Black,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Jump In (${formatClockSec(featured.livePosition)})",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+                                        TvAwareOutlinedButton(
+                                            onClick = { activePartyId = featured.id },
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                                        ) {
+                                            Text("Lounge", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    } else {
+                                        TvAwareButton(
+                                            onClick = { activePartyId = featured.id },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color.White,
+                                                contentColor = Color.Black,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(34.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = if (featured.status == "scheduled") "RSVP & Enter" else "Enter Theater Lobby",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                if (extraParties.isNotEmpty()) {
+                    itemsIndexed(extraParties, key = { idx, party -> "party-$idx-${party.id}" }) { _, party ->
+                        WatchPartyCinemaCard(
+                            party = party,
+                            api = api,
+                            onOpen = { activePartyId = party.id },
+                        )
+                    }
+                }
             }
-            if (extraParties.isNotEmpty()) {
-                itemsIndexed(extraParties, key = { idx, party -> "party-$idx-${party.id}" }) { _, party ->
-                    WatchPartyCinemaCard(
-                        party = party,
+
+            // ── Section 2: On Air Right Now (Live Screens) ──
+            item {
+                SectionHeader("On Air Right Now", flush = true)
+            }
+            if (sessions.isEmpty()) {
+                item {
+                    EmptyBox("All screens are quiet. Live sessions show up here.")
+                }
+            } else {
+                itemsIndexed(sessions, key = { idx, s -> "s-$idx-${s.profileId}-${s.itemType}-${s.itemId}" }) { _, s ->
+                    CinemaWatchingCard(
+                        session = s,
                         api = api,
-                        onOpen = { activePartyId = party.id },
+                        onJoin = {
+                            val isAudio = s.itemType == "track" || s.itemType == "audiobook" || s.itemType == "podcast_episode"
+                            val art = api.artwork.resolve(s.resolvedArtwork)
+                                ?: api.artwork.forItem(s.itemType, s.itemId, preferBackdrop = !isAudio)
+                            val playable = ActivePlayable(
+                                itemType = s.itemType,
+                                itemId = s.itemId,
+                                title = s.resolvedTitle,
+                                subtitle = s.resolvedSubtitle ?: s.resolvedName,
+                                artworkUrl = art,
+                                streamUrl = api.streamUrl(s.itemType, s.itemId),
+                                isVideo = !isAudio,
+                                resumePositionMs = (s.resolvedPosition * 1000.0).toLong(),
+                            )
+                            if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
+                        },
+                        onWatchTogether = {
+                            createSeed = MobilePartySeed(
+                                itemType = s.itemType,
+                                itemId = s.itemId,
+                                title = s.resolvedTitle,
+                                subtitle = s.resolvedSubtitle,
+                                artwork = s.meta?.artwork ?: s.artwork,
+                                backdrop = s.meta?.backdrop,
+                            )
+                            showCreate = true
+                        },
+                        onDetails = {
+                            PlayerLinks.watchingDetails(
+                                s.itemType,
+                                s.itemId,
+                                s.meta?.parentId,
+                                s.meta?.parentTitle ?: s.resolvedSubtitle,
+                            )?.let(onNavigate)
+                        },
                     )
                 }
             }
-        }
 
-        // ── Section 2: On Air Right Now (Live Screens) ──
-        item {
-            SectionHeader("On Air Right Now", flush = true)
-        }
-        if (sessions.isEmpty()) {
-            item {
-                EmptyBox("All screens are quiet. Live sessions show up here.")
-            }
-        } else {
-            itemsIndexed(sessions, key = { idx, s -> "s-$idx-${s.profileId}-${s.itemType}-${s.itemId}" }) { _, s ->
-                CinemaWatchingCard(
-                    session = s,
-                    api = api,
-                    onJoin = {
-                        val isAudio = s.itemType == "track" || s.itemType == "audiobook" || s.itemType == "podcast_episode"
-                        val art = api.artwork.resolve(s.resolvedArtwork)
-                            ?: api.artwork.forItem(s.itemType, s.itemId, preferBackdrop = !isAudio)
-                        val playable = ActivePlayable(
-                            itemType = s.itemType,
-                            itemId = s.itemId,
-                            title = s.resolvedTitle,
-                            subtitle = s.resolvedSubtitle ?: s.resolvedName,
-                            artworkUrl = art,
-                            streamUrl = api.streamUrl(s.itemType, s.itemId),
-                            isVideo = !isAudio,
-                            resumePositionMs = (s.resolvedPosition * 1000.0).toLong(),
+            // ── Section 3: Finish Together (60-Day Shared Watch History — Horizontal Strip) ──
+            if (together.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        SectionHeader("Finish Together", flush = true)
+                        Text(
+                            text = "Shared watch history · last 60 days",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 11.5.sp,
                         )
-                        if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
-                    },
-                    onWatchTogether = {
-                        createSeed = MobilePartySeed(
-                            itemType = s.itemType,
-                            itemId = s.itemId,
-                            title = s.resolvedTitle,
-                            subtitle = s.resolvedSubtitle,
-                            artwork = s.meta?.artwork ?: s.artwork,
-                            backdrop = s.meta?.backdrop,
-                        )
-                        showCreate = true
-                    },
-                    onDetails = {
-                        PlayerLinks.watchingDetails(
-                            s.itemType,
-                            s.itemId,
-                            s.meta?.parentId,
-                            s.meta?.parentTitle ?: s.resolvedSubtitle,
-                        )?.let(onNavigate)
-                    },
-                )
-            }
-        }
-
-        // ── Section 3: Finish Together (60-Day Shared Watch History — Horizontal Strip) ──
-        if (together.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SectionHeader("Finish Together", flush = true)
-                    Text(
-                        text = "Shared watch history · last 60 days",
-                        color = SoulSyncColors.TextSecondary,
-                        fontSize = 11.5.sp,
-                    )
+                    }
                 }
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(
-                        together,
-                        key = { idx, t -> "tog-$idx-${t.key.ifBlank { "${t.itemType}:${t.itemId}" }}" },
-                    ) { _, t ->
-                        val mine = t.mine
-                        val title = mine?.meta?.parentTitle ?: mine?.meta?.title ?: t.title.ifBlank { "Shared Title" }
-                        val artUrl = api.artwork.resolve(mine?.meta?.artwork ?: t.artwork)
-                        val itemType = mine?.itemType?.ifBlank { t.itemType } ?: t.itemType
-                        val itemId = mine?.itemId?.ifBlank { t.itemId } ?: t.itemId
-                        val othersSummary = if (t.others.isNotEmpty()) {
-                            t.others.joinToString(" · ") { o -> o.profile?.name ?: "Someone" }
-                        } else {
-                            t.profiles.joinToString(", ")
-                        }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(
+                            together,
+                            key = { idx, t -> "tog-$idx-${t.key.ifBlank { "${t.itemType}:${t.itemId}" }}" },
+                        ) { _, t ->
+                            val mine = t.mine
+                            val title = mine?.meta?.parentTitle ?: mine?.meta?.title ?: t.title.ifBlank { "Shared Title" }
+                            val artUrl = api.artwork.resolve(mine?.meta?.artwork ?: t.artwork)
+                            val itemType = mine?.itemType?.ifBlank { t.itemType } ?: t.itemType
+                            val itemId = mine?.itemId?.ifBlank { t.itemId } ?: t.itemId
+                            val othersSummary = if (t.others.isNotEmpty()) {
+                                t.others.joinToString(" · ") { o -> o.profile?.name ?: "Someone" }
+                            } else {
+                                t.profiles.joinToString(", ")
+                            }
 
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = SoulSyncColors.Card,
-                            border = BorderStroke(1.dp, SoulSyncColors.Line),
-                            modifier = Modifier.width(276.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = SoulSyncColors.Card,
+                                border = BorderStroke(1.dp, SoulSyncColors.Line),
+                                modifier = Modifier.width(276.dp),
                             ) {
-                                SoulSyncArtwork(
-                                    url = artUrl,
-                                    contentDescription = title,
-                                    modifier = Modifier
-                                        .width(50.dp)
-                                        .height(74.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = title,
-                                        color = Color.White,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SoulSyncArtwork(
+                                        url = artUrl,
+                                        contentDescription = title,
+                                        modifier = Modifier
+                                            .width(50.dp)
+                                            .height(74.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
                                     )
-                                    if (othersSummary.isNotBlank()) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = "With $othersSummary",
-                                            color = SoulSyncColors.TextSecondary,
-                                            fontSize = 11.sp,
+                                            text = title,
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (mine != null && !mine.finished) {
-                                            TvAwareButton(
-                                                onClick = {
-                                                    val isAudio = itemType == "track" || itemType == "audiobook" || itemType == "podcast_episode"
-                                                    val playable = ActivePlayable(
-                                                        itemType = itemType,
-                                                        itemId = itemId,
-                                                        title = title,
-                                                        subtitle = mine.meta?.subtitle ?: "",
-                                                        artworkUrl = artUrl,
-                                                        streamUrl = api.streamUrl(itemType, itemId),
-                                                        isVideo = !isAudio,
-                                                        resumePositionMs = (mine.position * 1000.0).toLong().coerceAtLeast(0L),
-                                                    )
-                                                    if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
-                                                },
-                                                shape = CircleShape,
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = Color.White,
-                                                    contentColor = Color.Black,
-                                                ),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                                modifier = Modifier.height(28.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                            ) {
-                                                Text("Resume", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                                            }
+                                        if (othersSummary.isNotBlank()) {
+                                            Text(
+                                                text = "With $othersSummary",
+                                                color = SoulSyncColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
-                                        if (itemType == "movie" || itemType == "episode" || itemType == "youtube") {
-                                            TvAwareOutlinedButton(
-                                                onClick = {
-                                                    createSeed = MobilePartySeed(
-                                                        itemType = itemType,
-                                                        itemId = itemId,
-                                                        title = title,
-                                                        subtitle = mine?.meta?.subtitle,
-                                                        artwork = mine?.meta?.artwork ?: t.artwork,
-                                                        backdrop = mine?.meta?.backdrop,
-                                                    )
-                                                    showCreate = true
-                                                },
-                                                shape = CircleShape,
-                                                border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f)),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                                modifier = Modifier.height(28.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                            ) {
-                                                Text("🍿 Party", color = SoulSyncColors.AccentLight, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (mine != null && !mine.finished) {
+                                                TvAwareButton(
+                                                    onClick = {
+                                                        val isAudio = itemType == "track" || itemType == "audiobook" || itemType == "podcast_episode"
+                                                        val playable = ActivePlayable(
+                                                            itemType = itemType,
+                                                            itemId = itemId,
+                                                            title = title,
+                                                            subtitle = mine.meta?.subtitle ?: "",
+                                                            artworkUrl = artUrl,
+                                                            streamUrl = api.streamUrl(itemType, itemId),
+                                                            isVideo = !isAudio,
+                                                            resumePositionMs = (mine.position * 1000.0).toLong().coerceAtLeast(0L),
+                                                        )
+                                                        if (isAudio) coordinator.playAudio(playable) else coordinator.playVideo(playable)
+                                                    },
+                                                    shape = CircleShape,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = Color.White,
+                                                        contentColor = Color.Black,
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(28.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                                                ) {
+                                                    Text("Resume", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+                                            if (itemType == "movie" || itemType == "episode" || itemType == "youtube") {
+                                                TvAwareOutlinedButton(
+                                                    onClick = {
+                                                        createSeed = MobilePartySeed(
+                                                            itemType = itemType,
+                                                            itemId = itemId,
+                                                            title = title,
+                                                            subtitle = mine?.meta?.subtitle,
+                                                            artwork = mine?.meta?.artwork ?: t.artwork,
+                                                            backdrop = mine?.meta?.backdrop,
+                                                        )
+                                                        showCreate = true
+                                                    },
+                                                    shape = CircleShape,
+                                                    border = BorderStroke(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f)),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(28.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                                                ) {
+                                                    Text("🍿 Party", color = SoulSyncColors.AccentLight, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                }
                                             }
                                         }
                                     }
