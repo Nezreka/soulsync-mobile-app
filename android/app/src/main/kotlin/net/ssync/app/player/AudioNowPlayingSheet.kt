@@ -521,6 +521,7 @@ fun AudioNowPlayingSheet(
                                                 SoulSyncArtwork(
                                                     url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
                                                     contentDescription = item.title,
+                                                    fallbackIcon = audioFallbackIcon(item.itemType),
                                                     maxPx = 1080,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
@@ -1117,6 +1118,8 @@ private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
 internal fun UpNextQueueList(
     queue: List<ActivePlayable>,
     currentItem: ActivePlayable,
+    /** the tv player: tighter rows so four or five fit beside the cover, not two */
+    compact: Boolean = false,
     onSelect: (Int, ActivePlayable) -> Unit,
 ) {
     if (queue.isEmpty()) {
@@ -1128,7 +1131,7 @@ internal fun UpNextQueueList(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
     ) {
         itemsIndexed(queue, key = { idx, q -> "${idx}_${q.itemType}_${q.itemId}" }) { idx, qItem ->
             val isCurrent = qItem.itemId == currentItem.itemId && qItem.itemType == currentItem.itemType
@@ -1144,18 +1147,19 @@ internal fun UpNextQueueList(
                     )
                     .tvArtFocus(RoundedCornerShape(12.dp))
                     .clickable { onSelect(idx, qItem) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
             ) {
-                Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp))) {
-                    SoulSyncArtwork(url = qItem.artworkUrl, contentDescription = qItem.title, modifier = Modifier.fillMaxSize())
+                Box(modifier = Modifier.size(if (compact) 32.dp else 42.dp).clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))) {
+                    SoulSyncArtwork(url = qItem.artworkUrl, contentDescription = qItem.title, fallbackIcon = audioFallbackIcon(qItem.itemType), modifier = Modifier.fillMaxSize())
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = qItem.title,
                         color = if (isCurrent) SoulSyncColors.AccentLight else Color.White,
-                        fontSize = 14.sp,
+                        fontSize = if (compact) 13.sp else 14.sp,
+                        lineHeight = if (compact) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1164,7 +1168,8 @@ internal fun UpNextQueueList(
                         Text(
                             text = qItem.subtitle,
                             color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.sp,
+                            fontSize = if (compact) 11.sp else 12.sp,
+                            lineHeight = if (compact) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

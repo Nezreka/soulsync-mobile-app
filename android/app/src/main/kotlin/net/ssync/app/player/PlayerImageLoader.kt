@@ -1,5 +1,8 @@
 package net.ssync.app.player
 
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Headphones
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -102,6 +105,13 @@ private fun freshImageCacheDir(context: Context): File {
             ?.forEach { it.deleteRecursively() }
     }
     return current
+}
+
+/** what a song, a book or an episode with no cover shows (the default is a film, for video) */
+internal fun audioFallbackIcon(itemType: String): ImageVector = when (itemType) {
+    "audiobook", "audiobook_chapter" -> Icons.Default.Headphones
+    "podcast", "podcast_episode", "episode_audio" -> Icons.Default.Podcasts
+    else -> Icons.Default.MusicNote
 }
 
 /**

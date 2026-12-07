@@ -2969,7 +2969,7 @@ private fun MiniTransportBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))) {
-                    SoulSyncArtwork(url = item.artworkUrl, contentDescription = item.title, modifier = Modifier.fillMaxSize())
+                    SoulSyncArtwork(url = item.artworkUrl, contentDescription = item.title, fallbackIcon = audioFallbackIcon(item.itemType), modifier = Modifier.fillMaxSize())
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {

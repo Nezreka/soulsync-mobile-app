@@ -188,6 +188,7 @@ internal fun TvMusicNowPlaying(
                         SoulSyncArtwork(
                             url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
                             contentDescription = item.title,
+                            fallbackIcon = audioFallbackIcon(item.itemType),
                             maxPx = 1080,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -260,6 +261,7 @@ internal fun TvMusicNowPlaying(
                                 Middle.QUEUE -> UpNextQueueList(
                                     queue = upcoming,
                                     currentItem = item,
+                                    compact = true,
                                     onSelect = { idx, q -> coordinator.playAudio(q, upcoming.drop(idx + 1)) },
                                 )
                                 Middle.ABOUT -> AboutSong(facts.aboutBeyond(artist))
