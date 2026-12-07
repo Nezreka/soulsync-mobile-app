@@ -129,6 +129,9 @@ internal data class TvSpotlightCard(
     val detailKind: String? = null, // "movie" | "show"
     val detailId: Int? = null,
     val tmdbId: Int? = null,
+    /** words over the picture (CardCaption): a youtube video's channel and title */
+    val captionShow: String? = null,
+    val captionTitle: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -415,6 +418,8 @@ internal fun TvSpotlightHome(
                     key = "$prefix-yt-${item.itemId}",
                     title = item.meta?.title ?: yt?.title ?: "YouTube Video",
                     subtitle = channelName ?: "YouTube",
+                    captionShow = channelName ?: "YouTube",
+                    captionTitle = item.meta?.title ?: yt?.title,
                     metaChips = ytChips,
                     posterUrl = channelCover,
                     backdropUrl = videoThumb,
@@ -726,6 +731,8 @@ internal fun TvSpotlightHome(
                             key = "yt-${yt.id}",
                             title = yt.title,
                             subtitle = yt.channelTitle ?: "YouTube",
+                            captionShow = yt.channelTitle ?: "YouTube",
+                            captionTitle = yt.title,
                             metaChips = ytChips,
                             posterUrl = if (ytWide) thumb else channelCover,
                             backdropUrl = thumb,
@@ -1631,6 +1638,15 @@ private fun TvCinemaPosterTile(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
+        }
+
+        if (card.captionShow != null && card.captionTitle != null && youtubeTitlesOn()) {
+            CardCaption(
+                show = card.captionShow,
+                title = card.captionTitle,
+                overProgress = card.progress != null && card.progress > 0f,
+                compact = style == TvCardStyle.WIDESCREEN,
+            )
         }
 
         // Sleek Plex-style bottom progress bar on Continue Watching posters

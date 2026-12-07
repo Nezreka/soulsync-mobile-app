@@ -478,8 +478,12 @@ fun PosterCard(
     chip: String? = null,
     /** this profile has watched it: a small check top right (the home rows) */
     watched: Boolean = false,
+    /** words over the picture (CardCaption): a youtube video's channel and title */
+    captionShow: String? = null,
+    captionTitle: String? = null,
     onClick: () -> Unit,
 ) {
+    val showCaption = captionShow != null && captionTitle != null && youtubeTitlesOn()
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
     var cardFocused by remember { mutableStateOf(false) }
@@ -555,9 +559,11 @@ fun PosterCard(
                     val isRating = effectiveBadge.matches(Regex("^★?\\s*\\d+(\\.\\d+)?$"))
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
+                            // with a caption along the bottom, the badge moves to the top corner
+                            .align(if (showCaption) Alignment.TopEnd else Alignment.BottomEnd)
                             .padding(
                                 end = 6.dp,
+                                top = 6.dp,
                                 bottom = if (progress != null && progress > 0f) 8.dp else 6.dp,
                             )
                             .background(SoulSyncColors.BgPrimary.copy(alpha = 0.84f), RoundedCornerShape(6.dp))
@@ -571,6 +577,9 @@ fun PosterCard(
                             fontWeight = FontWeight.Bold,
                         )
                     }
+                }
+                if (showCaption) {
+                    CardCaption(captionShow!!, captionTitle!!, overProgress = progress != null && progress > 0f, compact = true)
                 }
                 if (progress != null && progress > 0f) {
                     LinearProgressIndicator(
@@ -715,8 +724,12 @@ fun WideMediaCard(
     chip: String? = null,
     /** this profile finished it: the check top right (a part watched one has its bar) */
     watched: Boolean = false,
+    /** words over the picture (CardCaption): a youtube video's channel and title */
+    captionShow: String? = null,
+    captionTitle: String? = null,
     onClick: () -> Unit,
 ) {
+    val showCaption = captionShow != null && captionTitle != null && youtubeTitlesOn()
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
     var cardFocused by remember { mutableStateOf(false) }
@@ -770,6 +783,9 @@ fun WideMediaCard(
                     TitleChip(chip, Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
                 if (watched) WatchedCornerCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
+                if (showCaption) {
+                    CardCaption(captionShow!!, captionTitle!!, overProgress = progress != null && progress > 0f)
+                }
                 if (progress != null && progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },

@@ -847,6 +847,8 @@ fun HomeScreen(
             subtitle = item.meta?.subtitle ?: item.itemType.replaceFirstChar { it.uppercase() },
             artworkUrl = resolvedArt,
             progress = item.progressFraction,
+            captionShow = if (item.itemType == "youtube") item.meta?.subtitle?.takeIf { it.isNotBlank() } ?: "YouTube" else null,
+            captionTitle = if (item.itemType == "youtube") displayTitle else null,
             contextItem = MediaContextItem(
                 itemType = item.itemType,
                 itemId = item.itemId,
@@ -1671,6 +1673,8 @@ fun HomeScreen(
                                     title = yt.title,
                                     subtitle = yt.channelTitle,
                                     artworkUrl = ytArt,
+                                    captionShow = yt.channelTitle ?: "YouTube",
+                                    captionTitle = yt.title,
                                     inLibrary = null,
                                     // a part watched card shows its bar, a watched one the check
                                     progress = yt.progress.takeUnless { seen },

@@ -1557,6 +1557,15 @@ data class PlayerSettings(
     /** resolution, runtime and rating on episode cards; off, a card shows only its number */
     @SerialName("show_episode_badges")
     val showEpisodeBadges: Boolean = false,
+    /**
+     * the channel and the video's title over youtube cards (soulsync 3.7.3).
+     * null on an older server: never sent back, so it can't refuse the key;
+     * the cards treat null as on
+     */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("show_youtube_titles")
+    val showYoutubeTitles: Boolean? = null,
     @SerialName("accent_color")
     val accentColor: String = "emerald",
     /**

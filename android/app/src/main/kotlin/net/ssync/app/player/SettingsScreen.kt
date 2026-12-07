@@ -491,6 +491,17 @@ fun SettingsScreen(
                     enabled = loadedProfile,
                     onCheckedChange = { saveProfile(profileSettings.copy(showEpisodeBadges = it)) },
                 )
+                // a server that doesn't know the setting sends none: no switch for it
+                if (profileSettings.showYoutubeTitles != null) {
+                    SettingsDivider()
+                    SettingsToggleRow(
+                        label = "Show titles on YouTube cards",
+                        help = "The channel and the video's title over the bottom of YouTube cards, where the picture alone doesn't say which video it is.",
+                        checked = profileSettings.showYoutubeTitles != false,
+                        enabled = loadedProfile,
+                        onCheckedChange = { saveProfile(profileSettings.copy(showYoutubeTitles = it)) },
+                    )
+                }
             }
         }
         }
