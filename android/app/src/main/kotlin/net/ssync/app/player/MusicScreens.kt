@@ -481,7 +481,8 @@ fun MusicScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                    // the corner mini player hangs down to here: start the row under it
+                    .padding(start = 18.dp, end = 16.dp, top = if (isTv && TvMiniPlayerState.shown) 16.dp else 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {

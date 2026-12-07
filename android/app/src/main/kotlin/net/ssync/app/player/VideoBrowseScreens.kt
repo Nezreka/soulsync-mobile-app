@@ -1,5 +1,10 @@
 package net.ssync.app.player
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -689,6 +694,7 @@ fun TvScreen(
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun <T> BrowseHeaderAndTabs(
     title: String,
@@ -713,12 +719,28 @@ internal fun <T> BrowseHeaderAndTabs(
                 letterSpacing = (-0.4).sp,
             )
             Spacer(modifier = Modifier.width(4.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // coming up from the page lands on the tab you're on, not the nearest one
+            val selectedTab = remember { FocusRequester() }
+            var selectedTabShown by remember { mutableStateOf(false) }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
+                    .focusGroup(),
+            ) {
                 items(tabs, key = { it.second }) { (value, label) ->
+                    if (value == selected) {
+                        // scrolled out of the row, its requester isn't attached: fall back to plain search
+                        DisposableEffect(Unit) {
+                            selectedTabShown = true
+                            onDispose { selectedTabShown = false }
+                        }
+                    }
                     TvCinemaPillTab(
                         label = label,
                         selected = value == selected,
                         onClick = { onSelect(value) },
+                        modifier = if (value == selected) Modifier.focusRequester(selectedTab) else Modifier,
                     )
                 }
             }

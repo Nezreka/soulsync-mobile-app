@@ -1471,15 +1471,16 @@ internal fun TvCinemaPillTab(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // white is focus; the tab you're on rests in the accent, so the two never look alike
     val bg = when {
         focused -> Color.White
-        selected -> Color.White.copy(alpha = 0.20f)
+        selected -> SoulSyncColors.Accent.copy(alpha = 0.30f)
         else -> Color.Black.copy(alpha = 0.34f)
     }
     val fg = if (focused) SoulSyncColors.Ink else Color.White
     val borderColor = when {
         focused -> Color.White
-        selected -> Color.White.copy(alpha = 0.72f)
+        selected -> SoulSyncColors.Accent
         else -> Color.White.copy(alpha = 0.14f)
     }
     Box(

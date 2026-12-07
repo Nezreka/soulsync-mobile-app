@@ -2773,11 +2773,23 @@ private fun clock(ms: Long): String {
  * fraction of all the room there was, so it grew a little wider every
  * second the song played.)
  */
+/** whether the corner mini player is on screen, so pages can keep its corner clear */
+internal object TvMiniPlayerState {
+    private var count by mutableIntStateOf(0)
+    val shown: Boolean get() = count > 0
+    fun add() { count += 1 }
+    fun remove() { count = (count - 1).coerceAtLeast(0) }
+}
+
 @Composable
 internal fun TvTopRightMiniPlayer(
     coordinator: PlaybackCoordinator,
     item: ActivePlayable,
 ) {
+    DisposableEffect(Unit) {
+        TvMiniPlayerState.add()
+        onDispose { TvMiniPlayerState.remove() }
+    }
     val isPlaying = coordinator.isPlaying
     val duration = coordinator.durationMs
     val position = coordinator.positionMs

@@ -1469,6 +1469,8 @@ fun CinemaAlbumDetailScreen(
                                     lineHeight = 32.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                    // wrap before the corner mini player instead of running under it
+                                    modifier = Modifier.padding(end = if (TvMiniPlayerState.shown) 300.dp else 0.dp),
                                 )
                                 if (!artistName.isNullOrBlank()) {
                                     // up from play lands here: it shows it like the buttons do
