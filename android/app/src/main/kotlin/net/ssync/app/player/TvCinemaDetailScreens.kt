@@ -1152,6 +1152,13 @@ internal fun TvCinemaShowDetail(
                             watched = focusedEp?.let { isEpWatched(it) } == true,
                             api = api,
                         )
+                        // Down from any episode lands on Play/Resume, not on
+                        // whichever button sits under the card (E50 went to More)
+                        Box(Modifier.onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                runCatching { seasonActionFocus.requestFocus() }.isSuccess
+                            } else false
+                        }) {
                         TvSeasonStrip(
                             season = tabSeason,
                             startEpisodeId = stripStart,
@@ -1168,6 +1175,7 @@ internal fun TvCinemaShowDetail(
                             },
                             onLongPress = { ep -> infoEpisode = ep to tabSeason.seasonNumber },
                         )
+                        }
                         // the season fills the screen, so cast isn't laid out
                             // yet and Down from the buttons found nothing: scroll
                             // it in, then focus its first face

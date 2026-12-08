@@ -1115,273 +1115,31 @@ fun VideoPlayerOverlay(
     }
 
     if (minimized && isTv) {
-        // the tv's tucked-away video: a live picture top right, under the clock,
-        // where the music player sits (a bar along the bottom covered the rows)
-        val frac = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-        var pipFocused by remember { mutableStateOf(false) }
-        val pipScale by animateFloatAsState(if (pipFocused) 1.05f else 1f, tween(160), label = "pipScale")
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 92.dp, end = 36.dp),
-            contentAlignment = Alignment.TopEnd,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(256.dp)
-                    .height(144.dp)
-                    .graphicsLayer {
-                        scaleX = pipScale
-                        scaleY = pipScale
-                    }
-                    .shadow(18.dp, RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black)
-                    .border(
-                        if (pipFocused) 3.dp else 1.dp,
-                        if (pipFocused) Color.White else Color.White.copy(alpha = 0.18f),
-                        RoundedCornerShape(16.dp),
-                    )
-                    .onFocusChanged { pipFocused = it.isFocused }
-                    .clickable { onExpand?.invoke() },
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            player = exoPlayer
-                            useController = false
-                            this.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            layoutParams = FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        }
-                    },
-                    update = { view -> if (view.player !== exoPlayer) view.player = exoPlayer },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(84.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        item.title,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.25f)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(frac)
-                                .height(3.dp)
-                                .background(SoulSyncColors.AccentLight),
-                        )
-                    }
-                }
-                if (pipFocused) {
-                    Text(
-                        "OK to go back",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.6f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
-            }
-        }
+        TvMiniVideo(exoPlayer, item.title, positionMs, durationMs, onExpand)
         return
     }
 
     if (minimized) {
-        val frac = if (durationMs > 0L) {
-            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xF20D111C))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                    .clickable { onExpand?.invoke() },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // Live 16:9 Mini Video Frame
-                    Box(
-                        modifier = Modifier
-                            .width(110.dp)
-                            .height(62.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                            .clickable { onExpand?.invoke() },
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = exoPlayer
-                                    useController = false
-                                    this.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    layoutParams = FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                }
-                            },
-                            update = { view ->
-                                if (view.player !== exoPlayer) {
-                                    view.player = exoPlayer
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+        PhoneMiniVideo(
+            exoPlayer, item, positionMs, durationMs, isPlaying,
+            hasNext = !nextVideoTitle.isNullOrBlank(),
+            onExpand = onExpand, onOpenPage = onOpenPage, onOpenChannel = onOpenChannel,
+            onPlayPause = {
+                val pid = item.partyId
+                if (!pid.isNullOrBlank()) {
+                    val wasPlaying = exoPlayer.isPlaying
+                    val posSec = effectivePositionMs() / 1000.0
+                    if (wasPlaying) exoPlayer.pause()
+                    scope.launch {
+                        api.updateWatchPartyState(pid, action = if (wasPlaying) "pause" else "resume", position = posSec)
                     }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onExpand?.invoke() },
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (!item.partyId.isNullOrBlank()) {
-                                Text(
-                                    text = "🍿 PARTY",
-                                    color = SoulSyncColors.AccentLight,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                )
-                            }
-                            Text(
-                                text = item.title,
-                                modifier = Modifier.titleOpensItsPage(item, onOpenPage, onOpenChannel),
-                                color = Color.White,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = item.subtitle.ifBlank { "${formatVideoTime(positionMs)} / ${formatVideoTime(durationMs)}" },
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            val pid = item.partyId
-                            if (!pid.isNullOrBlank()) {
-                                val wasPlaying = exoPlayer.isPlaying
-                                val posSec = effectivePositionMs() / 1000.0
-                                if (wasPlaying) {
-                                    exoPlayer.pause()
-                                    scope.launch {
-                                        api.updateWatchPartyState(pid, action = "pause", position = posSec)
-                                    }
-                                } else {
-                                    scope.launch {
-                                        api.updateWatchPartyState(pid, action = "resume", position = posSec)
-                                    }
-                                }
-                            } else {
-                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                        )
-                    }
-
-                    // the next queued video, when there is one
-                    IconButton(
-                        onClick = { onVideoEnded?.invoke() },
-                        enabled = onVideoEnded != null && !nextVideoTitle.isNullOrBlank(),
-                        modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next",
-                            tint = if (!nextVideoTitle.isNullOrBlank()) Color.White else Color.White.copy(alpha = 0.3f),
-                        )
-                    }
-
-                    // stop: saves the spot and closes the mini player
-                    IconButton(
-                        onClick = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Stop,
-                            contentDescription = "Stop",
-                            tint = SoulSyncColors.TextSecondary,
-                        )
-                    }
+                } else {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                 }
-                if (durationMs > 0L) {
-                    LinearProgressIndicator(
-                        progress = { frac },
-                        color = SoulSyncColors.AccentLight,
-                        trackColor = Color.White.copy(alpha = 0.12f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp),
-                    )
-                }
-            }
-        }
+            },
+            onNext = onVideoEnded,
+            onStop = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+        )
         return
     }
 
@@ -3026,7 +2784,7 @@ private fun CinemaPill(
 
 private val HudPillRest = Color.Black.copy(alpha = 0.55f)
 
-private fun formatVideoTime(ms: Long): String {
+internal fun formatVideoTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val hrs = totalSec / 3600L
     val mins = (totalSec % 3600L) / 60L
