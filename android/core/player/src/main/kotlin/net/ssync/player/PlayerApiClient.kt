@@ -575,7 +575,8 @@ class PlayerApiClient(
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         when (val res = executeSaying(req) { body -> json.decodeFromString<ResolvedLink>(body) }) {
-            is MusicApiResult.Error -> if ("HTTP 404" in res.message) MusicApiResult.Success(null) else res
+            // a server from before links: 404, or the device gate refusing a route it doesn't know
+            is MusicApiResult.Error -> if (linksMissing(res.message)) MusicApiResult.Success(null) else res
             else -> res
         }
     }
@@ -2723,3 +2724,7 @@ private fun <T> MusicApiResult<LibPage<T>>.items(): MusicApiResult<List<T>> = wh
 
 /** what an album with no title in the library is called on screen */
 const val UNTITLED_ALBUM = "Untitled album"
+
+/** the answers an older server gives for /api/links (no route there yet) */
+internal fun linksMissing(message: String): Boolean =
+    "HTTP 404" in message || "HTTP 405" in message || message.contains("Paired devices can't use this", ignoreCase = true)
