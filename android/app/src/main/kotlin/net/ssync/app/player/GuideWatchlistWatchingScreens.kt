@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -446,6 +447,7 @@ fun SearchScreen(
     val artists = results.artists
     val albums = results.albums
     val songs = results.songs
+    val searchLiked = rememberLikedTracksState(api)
     val searchingMusic = results.musicPending
 
     val musicCount = artists.size + albums.size + songs.size
@@ -983,6 +985,16 @@ fun SearchScreen(
                             song = song,
                             artworkUrl = api.artwork.albumArtwork(song.albumId),
                             showDivider = idx < songs.lastIndex,
+                            playable = ActivePlayable(
+                                itemType = "track",
+                                itemId = song.id.toString(),
+                                title = song.title,
+                                subtitle = song.artistName ?: "Unknown Artist",
+                                artworkUrl = api.artwork.albumArtwork(song.albumId),
+                                streamUrl = api.streamUrl("track", song.id.toString()),
+                                parentId = song.albumId?.toString(),
+                            ),
+                            likedState = searchLiked,
                             onClick = {
                                 val playables = songs.map { s ->
                                     ActivePlayable(
@@ -1075,23 +1087,39 @@ fun SearchScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SearchSongRow(
     song: net.ssync.player.LibSong,
     artworkUrl: String?,
     showDivider: Boolean,
+    playable: ActivePlayable,
+    likedState: LikedTracksState,
     onClick: () -> Unit,
 ) {
+    // like and ⋯ on a song found by search (it had neither, on any device), and
+    // on a tv the remote reaches them (TvTrackRowFocus)
+    val songRef = net.ssync.player.SongRefPayload(
+        title = song.title,
+        artist = song.artistName ?: "Unknown Artist",
+        album = song.albumTitle,
+        lib2TrackId = song.id,
+    )
+    val openContext = LocalMediaContextMenu.current
+    val menu = { openContext(playable.toContextItem(songRef)) }
+    val tvRow = rememberTvTrackRow()
     val rawDur = song.duration ?: 0L
     val durSec = (if (rawDur > 10_000L) rawDur / 1000L else rawDur).coerceAtLeast(0L)
     val durText = if (durSec > 0L) "%d:%02d".format(durSec / 60L, durSec % 60L) else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
+                .tvTrackRow(tvRow, onMenu = menu)
                 .tvArtFocus(RoundedCornerShape(10.dp))
-                .clickable(onClick = onClick)
+                .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onLongClick = menu, onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1132,12 +1160,7 @@ private fun SearchSongRow(
                     fontWeight = FontWeight.Medium,
                 )
             }
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play ${song.title}",
-                tint = SoulSyncColors.TextSoft,
-                modifier = Modifier.size(20.dp),
-            )
+            TrackRowActionIcons(song = songRef, playable = playable, likedState = likedState)
         }
         if (showDivider) {
             Box(
@@ -1148,6 +1171,7 @@ private fun SearchSongRow(
                     .background(Color.White.copy(alpha = 0.06f)),
             )
         }
+    }
     }
 }
 

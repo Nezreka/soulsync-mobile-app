@@ -783,7 +783,7 @@ internal fun TvSpotlightHome(
                             posterUrl = art,
                             backdropUrl = art,
                             fallbackIcon = Icons.Default.MusicNote,
-                            onClick = { onNavigate(PlayerDestination.AlbumDetail(alb.id)) },
+                            onClick = { onNavigate(PlayerDestination.AlbumDetail(alb.id, seed = alb.toSeed(api.artwork.resolve(alb.imageUrl ?: alb.remoteImageUrl) ?: api.artwork.albumArtwork(alb.id)))) },
                         )
                     }
                     out += TvSpotlightShelf("recent-music", "Recently Added Music", cardStyle = TvCardStyle.SQUARE, items = cards)

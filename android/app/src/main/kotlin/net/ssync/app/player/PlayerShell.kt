@@ -2683,6 +2683,7 @@ private fun PlayerContent(
             coordinator = coordinator,
             onNavigate = onNavigate,
             onDeviceRevoked = onDeviceRevoked,
+            seed = current.seed,
         )
         is PlayerDestination.AlbumDetail -> CinemaAlbumDetailScreen(
             albumId = current.albumId,
@@ -2691,6 +2692,7 @@ private fun PlayerContent(
             onDeviceRevoked = onDeviceRevoked,
             onNavigate = onNavigate,
             highlightTrackId = current.highlightTrackId,
+            seed = current.seed,
         )
         is PlayerDestination.PlaylistDetail -> PlaylistDetailScreen(current.playlistId, api, coordinator, onDeviceRevoked)
         is PlayerDestination.DiscoverPlaylistDetail ->

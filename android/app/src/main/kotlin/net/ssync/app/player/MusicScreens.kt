@@ -63,6 +63,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -616,7 +617,7 @@ fun MusicScreen(
                                     ?: api.artwork.albumArtwork(album.id),
                                 tracksPresent = album.tracksPresent,
                                 trackCount = album.trackCount,
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                             )
                         }
                         if (hasMoreAlbums) {
@@ -650,7 +651,7 @@ fun MusicScreen(
                                 artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                     ?: api.artwork.albumArtwork(album.id),
                                 showDivider = idx < albums.lastIndex,
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                             )
                         }
                         if (hasMoreAlbums) {
@@ -694,7 +695,7 @@ fun MusicScreen(
                                 name = artist.name,
                                 subtitle = formatArtistMeta(artist.albumCount, artist.trackCount),
                                 artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
-                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id)) },
+                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
                             )
                         }
                         if (hasMoreArtists) {
@@ -727,7 +728,7 @@ fun MusicScreen(
                                 artist = artist,
                                 artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
                                 showDivider = idx < artists.lastIndex,
-                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id)) },
+                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
                             )
                         }
                         if (hasMoreArtists) {
@@ -1075,9 +1076,9 @@ fun MusicScreen(
                                             subtitle = album.artistName.orEmpty(),
                                             artworkUrl = alArt,
                                             isVideo = false,
-                                            onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                            onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                         ),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                     )
                                 }
                             }
@@ -1099,7 +1100,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                     )
                                 }
                             }
@@ -1121,7 +1122,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                     )
                                 }
                             }
@@ -1143,7 +1144,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                     )
                                 }
                             }
@@ -1165,7 +1166,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id)) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
                                     )
                                 }
                             }
@@ -2433,10 +2434,14 @@ private fun MusicTrackRow(
 ) {
     val openContext = LocalMediaContextMenu.current
     val haptic = LocalHapticFeedback.current
+    // on a tv: Right walks to the row's like and ⋯, Menu opens the ⋯ (TvTrackRowFocus)
+    val tvRow = rememberTvTrackRow()
+    CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
+            .tvTrackRow(tvRow, onMenu = contextItem?.let { ci -> { openContext(ci) } })
             .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 enabled = playable,
                 onClick = onClick,
@@ -2560,6 +2565,7 @@ private fun MusicTrackRow(
                 color = SoulSyncColors.Line.copy(alpha = 0.5f),
             )
         }
+    }
     }
 }
 

@@ -34,6 +34,17 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import net.ssync.pairing.ui.LocalIsTv
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -105,6 +116,90 @@ internal fun rememberLikedTracksState(api: PlayerApiClient): LikedTracksState {
     return state
 }
 
+/**
+ * a track row on a tv is one stop (OK plays from it). its like and ⋯ sit
+ * inside the row, so the remote's Right never reached them: focus search
+ * looks for things beside the focused row, not inside it. the row hands
+ * Right to its first action, the first action hands Left back, the last
+ * action keeps Right, and Menu opens the same actions as ⋯ (a long press
+ * already did). phones don't get any of it.
+ */
+internal class TvTrackRowFocus {
+    val row = FocusRequester()
+    val firstAction = FocusRequester()
+    var hasActions = false
+    var rowSelfFocused = false
+}
+
+internal val LocalTvTrackRow = staticCompositionLocalOf<TvTrackRowFocus?> { null }
+
+internal enum class TrackRowKey { None, ToActions, ToRow, Menu, Stay }
+
+/** the remote rules for a track row and its actions, kept pure so they're tested */
+internal object TvTrackRowKeys {
+    fun onRow(key: Key, selfFocused: Boolean, hasActions: Boolean, hasMenu: Boolean): TrackRowKey = when {
+        !selfFocused -> TrackRowKey.None
+        key == Key.DirectionRight && hasActions -> TrackRowKey.ToActions
+        key == Key.Menu && hasMenu -> TrackRowKey.Menu
+        else -> TrackRowKey.None
+    }
+
+    fun onAction(key: Key, isFirst: Boolean, isLast: Boolean): TrackRowKey = when {
+        key == Key.DirectionLeft && isFirst -> TrackRowKey.ToRow
+        key == Key.DirectionRight && isLast -> TrackRowKey.Stay
+        else -> TrackRowKey.None
+    }
+}
+
+/** null on a phone */
+@Composable
+internal fun rememberTvTrackRow(): TvTrackRowFocus? {
+    val tv = LocalIsTv.current
+    return if (tv) remember { TvTrackRowFocus() } else null
+}
+
+/** goes on the row BEFORE its clickable, so it reads the row's own focus */
+internal fun Modifier.tvTrackRow(f: TvTrackRowFocus?, onMenu: (() -> Unit)?): Modifier =
+    if (f == null) {
+        this
+    } else {
+        this
+            .focusRequester(f.row)
+            .onFocusChanged { f.rowSelfFocused = it.isFocused }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (TvTrackRowKeys.onRow(ev.key, f.rowSelfFocused, f.hasActions, onMenu != null)) {
+                    TrackRowKey.ToActions -> runCatching { f.firstAction.requestFocus() }.isSuccess
+                    TrackRowKey.Menu -> {
+                        onMenu?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            }
+    }
+
+/** an action inside a track row (like, ⋯, request): the row's remote rules */
+@Composable
+internal fun tvRowAction(first: Boolean, last: Boolean): Modifier {
+    val f = LocalTvTrackRow.current ?: return Modifier
+    if (first) {
+        DisposableEffect(f) {
+            f.hasActions = true
+            onDispose { f.hasActions = false }
+        }
+    }
+    return (if (first) Modifier.focusRequester(f.firstAction) else Modifier)
+        .onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (TvTrackRowKeys.onAction(ev.key, first, last)) {
+                TrackRowKey.ToRow -> runCatching { f.row.requestFocus() }.isSuccess
+                TrackRowKey.Stay -> true
+                else -> false
+            }
+        }
+}
+
 /** a track row keeps the heart inline; everything else sits behind the ⋯ */
 @Composable
 internal fun TrackRowActionIcons(
@@ -119,19 +214,28 @@ internal fun TrackRowActionIcons(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(0.dp),
     ) {
+        val tv = LocalIsTv.current
         IconButton(
             onClick = { scope.launch { likedState.toggle(song) } },
-            modifier = Modifier.size(34.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape),
+            modifier = Modifier
+                .size(if (tv) 40.dp else 34.dp)
+                .then(tvRowAction(first = true, last = playable == null))
+                .dpadFocusable(androidx.compose.foundation.shape.CircleShape),
         ) {
             Icon(
                 imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = if (liked) "Unlike" else "Like",
                 tint = if (liked) Color(0xFFF43F5E) else SoulSyncColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if (tv) 20.dp else 18.dp),
             )
         }
         if (playable != null) {
-            MoreActionsButton(item = playable.toContextItem(song))
+            MoreActionsButton(
+                item = playable.toContextItem(song),
+                modifier = tvRowAction(first = false, last = true),
+                size = if (tv) 40.dp else 34.dp,
+                iconSize = if (tv) 20.dp else 18.dp,
+            )
         }
     }
 }

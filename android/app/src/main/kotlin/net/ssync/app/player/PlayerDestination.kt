@@ -42,10 +42,14 @@ sealed interface PlayerDestination {
     ) : PlayerDestination
     data object Music : PlayerDestination
     data object Playlists : PlayerDestination
-    data class ArtistDetail(val artistId: Int) : PlayerDestination
+    /** [seed]: the name and picture the card already had, drawn at once */
+    data class ArtistDetail(val artistId: Int, val seed: ArtistSeed? = null) : PlayerDestination
+    /** [seed]: what the card that opened it already showed, drawn at once
+     *  while the album loads (a slow server is never a blank screen) */
     data class AlbumDetail(
         val albumId: Int,
         val highlightTrackId: Int? = null,
+        val seed: AlbumSeed? = null,
     ) : PlayerDestination
     data class PlaylistDetail(val playlistId: Int) : PlayerDestination
     /** one of soulsync's own playlists (daily mixes, moods, flow): its key and name */
@@ -90,3 +94,19 @@ enum class BottomTab(val label: String) {
     MUSIC("Music"),
     MORE("More"),
 }
+
+/** an album as the card that opened it knew it: enough to draw the page's top at once */
+data class AlbumSeed(
+    val title: String,
+    val artist: String? = null,
+    val artUrl: String? = null,
+    val year: Int? = null,
+    val trackCount: Int = 0,
+)
+
+/** the seed an album card can hand its page */
+internal fun net.ssync.player.LibAlbum.toSeed(artUrl: String?): AlbumSeed =
+    AlbumSeed(title = title, artist = artistName, artUrl = artUrl, year = year, trackCount = trackCount)
+
+/** an artist as the card that opened it knew it */
+data class ArtistSeed(val name: String, val imageUrl: String? = null)

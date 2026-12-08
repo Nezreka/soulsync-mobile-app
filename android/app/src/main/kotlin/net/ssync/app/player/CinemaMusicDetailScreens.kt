@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -322,6 +323,7 @@ fun CinemaArtistDetailScreen(
     coordinator: PlaybackCoordinator,
     onNavigate: (PlayerDestination) -> Unit,
     onDeviceRevoked: () -> Unit,
+    seed: ArtistSeed? = null,
 ) {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
@@ -377,7 +379,7 @@ fun CinemaArtistDetailScreen(
 
     val a = artist
     if (isLoading && a == null) {
-        LoadingBox()
+        if (seed != null && seed.name.isNotBlank()) ArtistSeedSkeleton(seed, isTv) else LoadingBox()
         return
     }
     if (a == null) {
@@ -390,6 +392,7 @@ fun CinemaArtistDetailScreen(
     val ambient = rememberMusicAmbientColor(heroUrl)
     val bio = a.about?.bio ?: a.summary
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
+    val topLiked = rememberLikedTracksState(api)
     val sideStart = if (isTv) 78.dp else 18.dp
     val sideEnd = if (isTv) 32.dp else 18.dp
 
@@ -838,6 +841,29 @@ fun CinemaArtistDetailScreen(
                         val isPlaying = activeTrackId == tr.id.toString()
                         val art = api.artwork.resolve(tr.imageUrl) ?: tr.albumId?.let { api.artwork.albumArtwork(it) } ?: heroUrl
                         var rowFocused by remember { mutableStateOf(false) }
+                        var rowHasFocus by remember { mutableStateOf(false) }
+                        // like and ⋯ on a popular track too (they had neither, on any
+                        // device), and the remote reaches them (TvTrackRowFocus)
+                        val topSong = SongRefPayload(
+                            title = tr.title,
+                            artist = tr.artist.ifBlank { a.name },
+                            album = tr.album,
+                            durationMs = tr.durationMs,
+                            lib2TrackId = tr.id,
+                        )
+                        val topPlayable = ActivePlayable(
+                            itemType = "track",
+                            itemId = tr.id.toString(),
+                            title = tr.title,
+                            subtitle = tr.artist.ifBlank { a.name },
+                            artworkUrl = art,
+                            streamUrl = api.streamUrl("track", tr.id.toString()),
+                            parentId = tr.albumId?.toString(),
+                        )
+                        val openTopContext = LocalMediaContextMenu.current
+                        val topMenu = { openTopContext(topPlayable.toContextItem(topSong)) }
+                        val tvRow = rememberTvTrackRow()
+                        CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -846,12 +872,14 @@ fun CinemaArtistDetailScreen(
                                 .background(
                                     when {
                                         rowFocused -> Color.White
+                                        rowHasFocus -> Color.White.copy(alpha = 0.16f)
                                         isPlaying -> Color.White.copy(alpha = 0.14f)
                                         else -> Color.White.copy(alpha = 0.04f)
                                     },
                                 )
-                                .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
-                                .clickable {
+                                .onFocusChanged { rowFocused = it.isFocused; rowHasFocus = it.hasFocus }
+                                .tvTrackRow(tvRow, onMenu = topMenu)
+                                .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onLongClick = topMenu) {
                                     val queue = topTracks.map { q ->
                                         ActivePlayable(
                                             itemType = "track",
@@ -923,6 +951,8 @@ fun CinemaArtistDetailScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
+                            TrackRowActionIcons(song = topSong, playable = topPlayable, likedState = topLiked)
+                        }
                         }
                     }
                 }
@@ -936,7 +966,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { onNavigate(PlayerDestination.AlbumDetail(it)) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
                         )
                     }
                 }
@@ -948,7 +978,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { onNavigate(PlayerDestination.AlbumDetail(it)) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
                         )
                     }
                 }
@@ -960,7 +990,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { onNavigate(PlayerDestination.AlbumDetail(it)) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
                         )
                     }
                 }
@@ -972,7 +1002,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { onNavigate(PlayerDestination.AlbumDetail(it)) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
                         )
                     }
                 }
@@ -1118,7 +1148,7 @@ private fun CinemaDiscographyRail(
     api: PlayerApiClient,
     startPad: androidx.compose.ui.unit.Dp,
     endPad: androidx.compose.ui.unit.Dp,
-    onAlbumClick: (Int) -> Unit,
+    onAlbumClick: (LibAlbum) -> Unit,
 ) {
     val isTv = LocalIsTv.current
     Column(
@@ -1166,9 +1196,9 @@ private fun CinemaDiscographyRail(
                         subtitle = album.artistName.orEmpty(),
                         artworkUrl = alArt,
                         isVideo = false,
-                        onOpenDetails = { onAlbumClick(album.id) },
+                        onOpenDetails = { onAlbumClick(album) },
                     ),
-                    onClick = { onAlbumClick(album.id) },
+                    onClick = { onAlbumClick(album) },
                     modifier = Modifier.width(if (isTv) 162.dp else 144.dp),
                 )
             }
@@ -1187,6 +1217,7 @@ fun CinemaAlbumDetailScreen(
     onDeviceRevoked: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
     highlightTrackId: Int? = null,
+    seed: AlbumSeed? = null,
 ) {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
@@ -1242,7 +1273,8 @@ fun CinemaAlbumDetailScreen(
 
     val al = album
     if (isLoading && al == null) {
-        LoadingBox()
+        // the card's own title, artist, art and year at once, songs to follow
+        if (seed != null) AlbumSeedSkeleton(seed, isTv) else LoadingBox()
         return
     }
     if (al == null) {
@@ -1547,7 +1579,7 @@ fun CinemaAlbumDetailScreen(
                                         CinemaMusicActionPill(
                                             label = "Artist",
                                             icon = Icons.Default.Person,
-                                            onClick = { onNavigate(PlayerDestination.ArtistDetail(artistRefId)) },
+                                            onClick = { onNavigate(PlayerDestination.ArtistDetail(artistRefId, ArtistSeed(al.primaryArtist?.name.orEmpty()))) },
                                             // no songs here: artist is the first button
                                             onLeft = albumToSidebar?.takeIf { playableTracks.isEmpty() },
                                         )
@@ -1750,7 +1782,12 @@ fun CinemaAlbumDetailScreen(
                                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp, start = 8.dp),
                             )
                         }
+                        // the row itself lights white; one of its buttons focused
+                        // only tints it, so the button's own ring shows
                         var rowFocused by remember { mutableStateOf(false) }
+                        var rowHasFocus by remember { mutableStateOf(false) }
+                        val tvRow = rememberTvTrackRow()
+                        CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1758,11 +1795,13 @@ fun CinemaAlbumDetailScreen(
                                 .background(
                                     when {
                                         rowFocused -> Color.White
+                                        rowHasFocus -> Color.White.copy(alpha = 0.16f)
                                         isPlaying || isHighlighted -> Color.White.copy(alpha = 0.14f)
                                         else -> Color.White.copy(alpha = 0.03f)
                                     },
                                 )
-                                .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
+                                .onFocusChanged { rowFocused = it.isFocused; rowHasFocus = it.hasFocus }
+                                .tvTrackRow(tvRow, onMenu = pItem?.let { p -> { openContext(p.toContextItem(songRef)) } })
                                 .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                                     enabled = owned,
                                     onClick = {
@@ -1858,7 +1897,9 @@ fun CinemaAlbumDetailScreen(
                                     color = Color.White.copy(alpha = 0.12f),
                                     border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
                                     modifier = Modifier
+                                        .then(tvRowAction(first = pItem == null, last = true))
                                         .clip(CircleShape)
+                                        .dpadFocusable(CircleShape)
                                         .clickable { scope.launch { requestTrack(idx, tr, trackKey) } },
                                 ) {
                                     Text(
@@ -1878,6 +1919,7 @@ fun CinemaAlbumDetailScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -1942,7 +1984,7 @@ fun CinemaAlbumDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { onNavigate(PlayerDestination.AlbumDetail(it)) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
                         )
                     }
                 }
@@ -1950,5 +1992,130 @@ fun CinemaAlbumDetailScreen(
             }
         }
 
+    }
+}
+
+/**
+ * the album page before the album has loaded: what the card that opened it
+ * already knew (art, title, artist, year), with the song list sketched in.
+ * a busy server used to mean a blank screen for as long as it took.
+ */
+@Composable
+private fun AlbumSeedSkeleton(seed: AlbumSeed, isTv: Boolean) {
+    val ambient = rememberMusicAmbientColor(seed.artUrl)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "albumSkeleton").animateFloat(
+        initialValue = 0.04f,
+        targetValue = 0.10f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "albumSkeletonPulse",
+    )
+    val sideStart = if (isTv) 78.dp else 18.dp
+    val sideEnd = if (isTv) 32.dp else 18.dp
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.55f), Color(0xFF07080D)))),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = sideStart, end = sideEnd, top = if (isTv) 40.dp else 72.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Bottom) {
+                SoulSyncArtwork(
+                    url = seed.artUrl,
+                    contentDescription = seed.title,
+                    fallbackIcon = Icons.Default.MusicNote,
+                    modifier = Modifier
+                        .size(if (isTv) 220.dp else 150.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "ALBUM",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    Text(
+                        text = seed.title.ifBlank { "Untitled album" },
+                        color = Color.White,
+                        fontSize = if (isTv) 34.sp else 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val line = listOfNotNull(
+                        seed.artist?.takeIf { it.isNotBlank() },
+                        seed.year?.toString(),
+                        seed.trackCount.takeIf { it > 0 }?.let { "$it songs" },
+                    ).joinToString(" · ")
+                    if (line.isNotBlank()) {
+                        Text(text = line, color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1)
+                    }
+                }
+            }
+            repeat(if (isTv) 7 else 9) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isTv) 46.dp else 52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = pulse)),
+                )
+            }
+        }
+    }
+}
+
+/** the artist page before it loads: the name and picture the card had */
+@Composable
+private fun ArtistSeedSkeleton(seed: ArtistSeed, isTv: Boolean) {
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "artistSkeleton").animateFloat(
+        initialValue = 0.04f,
+        targetValue = 0.10f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "artistSkeletonPulse",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF07080D))
+            .padding(start = if (isTv) 78.dp else 18.dp, end = if (isTv) 32.dp else 18.dp, top = if (isTv) 48.dp else 72.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+            SoulSyncArtwork(
+                url = seed.imageUrl,
+                contentDescription = seed.name,
+                fallbackIcon = Icons.Default.Person,
+                modifier = Modifier.size(if (isTv) 150.dp else 110.dp).clip(CircleShape),
+            )
+            Text(
+                text = seed.name,
+                color = Color.White,
+                fontSize = if (isTv) 38.sp else 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        repeat(6) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = pulse)),
+            )
+        }
     }
 }
