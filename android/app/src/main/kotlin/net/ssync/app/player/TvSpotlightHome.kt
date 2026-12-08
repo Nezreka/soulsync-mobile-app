@@ -1096,6 +1096,23 @@ internal fun TvSpotlightHome(
     }
     val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
     val firstCardFocus = remember { FocusRequester() }
+    // the sidebar's Home (HomeTop): back to the first card of the first row,
+    // even from Home scrolled down. that row's scroll is kept out here so it
+    // can be put back to its start too
+    val topCardFocus = remember { FocusRequester() }
+    val topRowState = rememberLazyListState(initialFirstVisibleItemIndex = if (targetShelfIdx == 0) targetCardIdx else 0)
+    val topAsks by HomeTop.asks
+    LaunchedEffect(topAsks) {
+        if (topAsks == 0 || shelves.isEmpty()) return@LaunchedEffect
+        // after the shell hands the focus to the page (90 and 290ms)
+        delay(340L)
+        runCatching { shelfListState.scrollToItem(0) }
+        runCatching { topRowState.scrollToItem(0) }
+        repeat(10) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { topCardFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
     // up from the top shelf goes to the bell, never the sidebar rail: the rail
     // sits above the first cards, so plain focus search picked it. left at the
     // start of a row and back still open the sidebar.
@@ -1411,9 +1428,10 @@ internal fun TvSpotlightHome(
                                     )
                                 }
                             }
-                            val rowState = rememberLazyListState(
+                            val ownRowState = rememberLazyListState(
                                 initialFirstVisibleItemIndex = if (shelfIdx == targetShelfIdx) targetCardIdx else 0,
                             )
+                            val rowState = if (shelfIdx == 0) topRowState else ownRowState
                             CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                                 LazyRow(
                                     state = rowState,
@@ -1433,7 +1451,8 @@ internal fun TvSpotlightHome(
                                                     } else {
                                                         Modifier
                                                     },
-                                                ),
+                                                )
+                                                .then(if (shelfIdx == 0 && cardIdx == 0) Modifier.focusRequester(topCardFocus) else Modifier),
                                             onFocused = {
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
                                                 settleFocus(card)
