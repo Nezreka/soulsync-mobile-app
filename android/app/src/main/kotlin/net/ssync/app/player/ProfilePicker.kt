@@ -207,13 +207,18 @@ internal fun WhoIsWatching(
                     Text("Pick your profile", color = Color.White.copy(alpha = 0.55f), fontSize = 15.sp)
                 }
                 val first = remember { FocusRequester() }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(34.dp)) {
+                var tileFocused by remember { mutableStateOf(false) }
+                val target = PickerFocus.target(list)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(34.dp),
+                    modifier = Modifier.onFocusChanged { tileFocused = it.hasFocus },
+                ) {
                     itemsIndexed(list, key = { _, it -> it.id }) { i, p ->
                         ProfileTile(
                             profile = p,
                             api = api,
                             index = i,
-                            modifier = if (p == (list.firstOrNull { it.active } ?: list.first())) {
+                            modifier = if (p == target) {
                                 Modifier.focusRequester(first)
                             } else {
                                 Modifier
@@ -223,9 +228,19 @@ internal fun WhoIsWatching(
                     }
                 }
                 error?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 14.sp) }
-                LaunchedEffect(list) {
-                    delay(80L)
-                    runCatching { first.requestFocus() }
+                // the last-here profile is focused (and ringed) the moment the picker
+                // shows. one request 80 ms in wasn't enough: after the screensaver
+                // the window had no focus yet (and the lazy row's tile might not be
+                // laid out), the request fell through and nothing asked again, so no
+                // ring until a direction key. now: whenever the window has focus and
+                // no tile does, keep asking for a few frames until one holds it
+                val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+                LaunchedEffect(list, windowFocused) {
+                    repeat(PickerFocus.MAX_FRAMES) {
+                        if (!PickerFocus.shouldRequest(windowFocused, tileFocused, target != null)) return@LaunchedEffect
+                        androidx.compose.runtime.withFrameNanos { }
+                        runCatching { first.requestFocus() }
+                    }
                 }
             }
         }
@@ -637,4 +652,19 @@ private fun PasswordEntry(
         delay(80L)
         runCatching { field.requestFocus() }
     }
+}
+
+/** who the profile picker focuses, and when it asks (unit tested: PickerFocusTest) */
+internal object PickerFocus {
+    /** about a second of frames: long enough for the row to lay out after a wake */
+    const val MAX_FRAMES = 60
+
+    /** the profile that was here last, else the first */
+    fun target(list: List<DeviceProfileInfo>): DeviceProfileInfo? =
+        list.firstOrNull { it.active } ?: list.firstOrNull()
+
+    /** ask for focus only with the window focused (a request before that is lost)
+     *  and only while no tile has it (never steal it back from a move) */
+    fun shouldRequest(windowFocused: Boolean, tileFocused: Boolean, hasTarget: Boolean): Boolean =
+        windowFocused && !tileFocused && hasTarget
 }
