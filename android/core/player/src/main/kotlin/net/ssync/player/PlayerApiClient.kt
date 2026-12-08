@@ -560,6 +560,30 @@ class PlayerApiClient(
             executeSaying(req) { body -> json.decodeFromString<LyricsTranslateResponse>(body).lines }
         }
 
+    /** any music link (spotify, apple, tidal, youtube, song.link, ...): what it is and whether it's here.
+     *  null from a server that predates links (404) */
+    suspend fun resolveLink(url: String): MusicApiResult<ResolvedLink?> = withContext(Dispatchers.IO) {
+        val payload = json.encodeToString(LinkResolveRequest.serializer(), LinkResolveRequest(url))
+        val req = Request.Builder()
+            .url("$base/api/links/resolve")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        when (val res = executeSaying(req) { body -> json.decodeFromString<ResolvedLink>(body) }) {
+            is MusicApiResult.Error -> if ("HTTP 404" in res.message) MusicApiResult.Success(null) else res
+            else -> res
+        }
+    }
+
+    /** "wishlist" | "download": the server resolves the link again (it's cached) and queues it */
+    suspend fun linkAction(url: String, action: String): MusicApiResult<LinkActionResponse> = withContext(Dispatchers.IO) {
+        val payload = json.encodeToString(LinkActionRequest.serializer(), LinkActionRequest(action, url))
+        val req = Request.Builder()
+            .url("$base/api/links/action")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeSaying(req) { body -> json.decodeFromString<LinkActionResponse>(body) }
+    }
+
     /** admin: move the song's lyric timing for good (the .lrc and the tags) */
     suspend fun saveLyricsOffset(trackId: String, offsetMs: Int): MusicApiResult<Unit> =
         withContext(Dispatchers.IO) {

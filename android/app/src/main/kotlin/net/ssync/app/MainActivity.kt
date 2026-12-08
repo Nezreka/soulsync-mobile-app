@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
     private fun takeLink(intent: Intent?) {
         // a tapped notification: the shell opens its screen
         if (net.ssync.app.player.NotificationCenter.takeIntent(intent)) return
+        // a music link shared to the app (spotify, apple music, the pixel's now playing...)
+        if (net.ssync.app.player.SharedLinkInbox.take(intent)) return
         val raw = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         if (PairingLink.isPairingLink(raw)) incomingLink = raw
     }

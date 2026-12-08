@@ -400,6 +400,8 @@ fun PlayerShell(
 
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
     NotificationsWhileOpen(api, currentRecord, isTv)
+    // a music link shared to the app: what it is and what to do with it
+    SharedLinkDialog(api, coordinator, onNavigate = { navigateTo(it) })
     val notifyUnread by NotificationCenter.unread.collectAsState()
     val notifyTap by NotificationCenter.pendingTap.collectAsState()
     LaunchedEffect(notifyTap, api) {

@@ -635,6 +635,13 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // a pasted link (spotify, apple music, youtube...): what it is, not a text search
+        val pastedLink = remember(query) { query.trim().takeIf { MusicLinks.isLinkQuery(it) }?.let { MusicLinks.find(it) } }
+        if (pastedLink != null) {
+            PastedLinkCard(url = pastedLink, api = api, coordinator = coordinator, onNavigate = onNavigate)
+            return@Column
+        }
+
         if (q.isEmpty()) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()),

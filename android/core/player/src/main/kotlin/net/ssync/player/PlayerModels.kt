@@ -1100,6 +1100,75 @@ data class LyricsTranslateRequest(
     val lines: List<String>,
 )
 
+/** a pasted or shared music link, resolved by the server (core/search/link_resolver.py) */
+@Serializable
+data class ResolvedLink(
+    val available: Boolean = false,
+    val error: String? = null,
+    /** "track" | "album" | "artist" | "playlist" */
+    val kind: String? = null,
+    val source: String? = null,
+    @SerialName("resolved_via")
+    val resolvedVia: String? = null,
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    @SerialName("image_url")
+    val imageUrl: String? = null,
+    @SerialName("release_date")
+    val releaseDate: String? = null,
+    @SerialName("total_tracks")
+    val totalTracks: Int = 0,
+    val library: LinkLibrary = LinkLibrary(),
+    val actions: LinkActions = LinkActions(),
+)
+
+@Serializable
+data class LinkLibrary(
+    @SerialName("in_library")
+    val inLibrary: Boolean = false,
+    val playable: Boolean = false,
+    @SerialName("track_id")
+    val trackId: Int? = null,
+    @SerialName("album_id")
+    val albumId: Int? = null,
+    @SerialName("artist_id")
+    val artistId: Int? = null,
+    @SerialName("owned_tracks")
+    val ownedTracks: Int = 0,
+    @SerialName("total_tracks")
+    val totalTracks: Int = 0,
+)
+
+@Serializable
+data class LinkActions(
+    @SerialName("play_now")
+    val playNow: Boolean = false,
+    @SerialName("open_album")
+    val openAlbum: Boolean = false,
+    @SerialName("open_artist")
+    val openArtist: Boolean = false,
+    val wishlist: Boolean = false,
+    @SerialName("download_now")
+    val downloadNow: Boolean = false,
+)
+
+@Serializable
+data class LinkResolveRequest(val url: String)
+
+@Serializable
+data class LinkActionRequest(val action: String, val url: String)
+
+@Serializable
+data class LinkActionResponse(
+    val success: Boolean = false,
+    val added: Int = 0,
+    val updated: Int = 0,
+    val total: Int = 0,
+    @SerialName("triggered_download")
+    val triggeredDownload: Boolean = false,
+)
+
 @Serializable
 data class LyricsOffsetRequest(
     @SerialName("offset_ms")

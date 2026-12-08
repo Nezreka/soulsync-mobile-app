@@ -78,6 +78,13 @@
                     android:host="pair"
                     android:scheme="soulsync" />
             </intent-filter>
+            <!-- share a music link to SoulSync: it resolves it and offers play,
+                 wishlist or download (SharedLinkInbox) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- long-press the app icon: continue, search, the guide, music -->
             <meta-data
                 android:name="android.app.shortcuts"
