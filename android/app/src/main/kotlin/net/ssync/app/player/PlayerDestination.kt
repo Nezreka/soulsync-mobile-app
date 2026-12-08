@@ -104,9 +104,17 @@ data class AlbumSeed(
     val trackCount: Int = 0,
 )
 
+/** an album's cover the way its page draws it (seeds use the same, so nothing swaps in) */
+internal fun albumCoverUrl(api: net.ssync.player.PlayerApiClient, albumId: Int, imageUrl: String?): String? =
+    api.artwork.resolve(imageUrl) ?: api.artwork.albumArtwork(albumId)
+
 /** the seed an album card can hand its page */
-internal fun net.ssync.player.LibAlbum.toSeed(artUrl: String?): AlbumSeed =
-    AlbumSeed(title = title, artist = artistName, artUrl = artUrl, year = year, trackCount = trackCount)
+internal fun net.ssync.player.LibAlbum.toSeed(api: net.ssync.player.PlayerApiClient): AlbumSeed =
+    AlbumSeed(title = title, artist = artistName, artUrl = albumCoverUrl(api, id, imageUrl), year = year, trackCount = trackCount)
 
 /** an artist as the card that opened it knew it */
 data class ArtistSeed(val name: String, val imageUrl: String? = null)
+
+/** the seed an artist card can hand its page (the picture the page itself draws) */
+internal fun net.ssync.player.LibArtist.toSeed(api: net.ssync.player.PlayerApiClient): ArtistSeed =
+    ArtistSeed(name = name, imageUrl = api.artwork.resolve(imageUrl ?: remoteImageUrl))

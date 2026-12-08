@@ -840,8 +840,10 @@ fun CinemaArtistDetailScreen(
                     itemsIndexed(topTracks.take(8), key = { idx, t -> "top-$idx-${t.id}" }) { idx, tr ->
                         val isPlaying = activeTrackId == tr.id.toString()
                         val art = api.artwork.resolve(tr.imageUrl) ?: tr.albumId?.let { api.artwork.albumArtwork(it) } ?: heroUrl
-                        var rowFocused by remember { mutableStateOf(false) }
+                        var rowSelf by remember { mutableStateOf(false) }
                         var rowHasFocus by remember { mutableStateOf(false) }
+                        val topPaint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = true)
+                        val rowFocused = topPaint == TrackRowPaint.Lit
                         // like and ⋯ on a popular track too (they had neither, on any
                         // device), and the remote reaches them (TvTrackRowFocus)
                         val topSong = SongRefPayload(
@@ -858,6 +860,7 @@ fun CinemaArtistDetailScreen(
                             subtitle = tr.artist.ifBlank { a.name },
                             artworkUrl = art,
                             streamUrl = api.streamUrl("track", tr.id.toString()),
+                            durationMs = tr.durationMs ?: 0L,
                             parentId = tr.albumId?.toString(),
                         )
                         val openTopContext = LocalMediaContextMenu.current
@@ -870,14 +873,13 @@ fun CinemaArtistDetailScreen(
                                 .padding(start = sideStart, end = sideEnd)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    when {
-                                        rowFocused -> Color.White
-                                        rowHasFocus -> Color.White.copy(alpha = 0.16f)
-                                        isPlaying -> Color.White.copy(alpha = 0.14f)
-                                        else -> Color.White.copy(alpha = 0.04f)
+                                    when (topPaint) {
+                                        TrackRowPaint.Lit -> Color.White
+                                        TrackRowPaint.Tint -> Color.White.copy(alpha = 0.16f)
+                                        TrackRowPaint.Rest -> if (isPlaying) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f)
                                     },
                                 )
-                                .onFocusChanged { rowFocused = it.isFocused; rowHasFocus = it.hasFocus }
+                                .onFocusChanged { rowSelf = it.isFocused; rowHasFocus = it.hasFocus }
                                 .tvTrackRow(tvRow, onMenu = topMenu)
                                 .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onLongClick = topMenu) {
                                     val queue = topTracks.map { q ->
@@ -966,7 +968,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api))) },
                         )
                     }
                 }
@@ -978,7 +980,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api))) },
                         )
                     }
                 }
@@ -990,7 +992,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api))) },
                         )
                     }
                 }
@@ -1002,7 +1004,7 @@ fun CinemaArtistDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api))) },
                         )
                     }
                 }
@@ -1034,9 +1036,9 @@ fun CinemaArtistDetailScreen(
                                         modifier = Modifier.width(if (isTv) 156.dp else 138.dp),
                                         onClick = {
                                             if (sim.artistId != null) {
-                                                onNavigate(PlayerDestination.ArtistDetail(sim.artistId!!))
+                                                onNavigate(PlayerDestination.ArtistDetail(sim.artistId!!, sim.artistName?.takeIf { it.isNotBlank() }?.let { ArtistSeed(it) }))
                                             } else {
-                                                onNavigate(PlayerDestination.AlbumDetail(sim.id))
+                                                onNavigate(PlayerDestination.AlbumDetail(sim.id, seed = sim.toSeed(api)))
                                             }
                                         },
                                     )
@@ -1301,7 +1303,7 @@ fun CinemaAlbumDetailScreen(
     val reqState = remember(albumId) { mutableStateMapOf<String, String>() }
     var requestingAll by remember { mutableStateOf(false) }
 
-    val coverUrl = api.artwork.resolve(al.imageUrl) ?: api.artwork.albumArtwork(al.id)
+    val coverUrl = albumCoverUrl(api, al.id, al.imageUrl)
     val ambient = rememberMusicAmbientColor(coverUrl)
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
     val sideStart = if (isTv) 78.dp else 18.dp
@@ -1523,7 +1525,7 @@ fun CinemaAlbumDetailScreen(
                                             .then(if (albumToSidebar != null) Modifier.leftOpens(albumToSidebar) else Modifier)
                                             .onFocusChanged { artistLinkFocused = it.isFocused || it.hasFocus }
                                             .clickable(enabled = artistRefId != null) {
-                                                artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
+                                                artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it, ArtistSeed(al.primaryArtist?.name.orEmpty()))) }
                                             }
                                             .padding(horizontal = if (artistLinkFocused) 8.dp else 0.dp, vertical = 2.dp),
                                     )
@@ -1641,7 +1643,7 @@ fun CinemaAlbumDetailScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .dpadFocusable(RoundedCornerShape(8.dp)).clickable(enabled = artistRefId != null) {
-                                            artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
+                                            artistRefId?.let { onNavigate(PlayerDestination.ArtistDetail(it, ArtistSeed(al.primaryArtist?.name.orEmpty()))) }
                                         }
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
@@ -1784,9 +1786,13 @@ fun CinemaAlbumDetailScreen(
                         }
                         // the row itself lights white; one of its buttons focused
                         // only tints it, so the button's own ring shows
-                        var rowFocused by remember { mutableStateOf(false) }
+                        var rowSelf by remember { mutableStateOf(false) }
                         var rowHasFocus by remember { mutableStateOf(false) }
-                        val tvRow = rememberTvTrackRow()
+                        // a missing song's row can't take focus (its Request badge is
+                        // the stop): no row-to-button handoff, and never the row's white
+                        val tvRow = if (owned) rememberTvTrackRow() else null
+                        val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = owned)
+                        val rowFocused = paint == TrackRowPaint.Lit
                         CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
                         Row(
                             modifier = Modifier
@@ -1794,13 +1800,13 @@ fun CinemaAlbumDetailScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     when {
-                                        rowFocused -> Color.White
-                                        rowHasFocus -> Color.White.copy(alpha = 0.16f)
+                                        paint == TrackRowPaint.Lit -> Color.White
+                                        paint == TrackRowPaint.Tint -> Color.White.copy(alpha = 0.16f)
                                         isPlaying || isHighlighted -> Color.White.copy(alpha = 0.14f)
                                         else -> Color.White.copy(alpha = 0.03f)
                                     },
                                 )
-                                .onFocusChanged { rowFocused = it.isFocused; rowHasFocus = it.hasFocus }
+                                .onFocusChanged { rowSelf = it.isFocused; rowHasFocus = it.hasFocus }
                                 .tvTrackRow(tvRow, onMenu = pItem?.let { p -> { openContext(p.toContextItem(songRef)) } })
                                 .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                                     enabled = owned,
@@ -1897,7 +1903,7 @@ fun CinemaAlbumDetailScreen(
                                     color = Color.White.copy(alpha = 0.12f),
                                     border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
                                     modifier = Modifier
-                                        .then(tvRowAction(first = pItem == null, last = true))
+                                        .then(tvRowAction(first = owned && pItem == null, last = true))
                                         .clip(CircleShape)
                                         .dpadFocusable(CircleShape)
                                         .clickable { scope.launch { requestTrack(idx, tr, trackKey) } },
@@ -1984,7 +1990,7 @@ fun CinemaAlbumDetailScreen(
                             api = api,
                             startPad = sideStart,
                             endPad = sideEnd,
-                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api.artwork.resolve(rel.imageUrl ?: rel.remoteImageUrl) ?: api.artwork.albumArtwork(rel.id)))) },
+                            onAlbumClick = { rel -> onNavigate(PlayerDestination.AlbumDetail(rel.id, seed = rel.toSeed(api))) },
                         )
                     }
                 }
@@ -2043,7 +2049,7 @@ private fun AlbumSeedSkeleton(seed: AlbumSeed, isTv: Boolean) {
                         letterSpacing = 1.4.sp,
                     )
                     Text(
-                        text = seed.title.ifBlank { "Untitled album" },
+                        text = seed.title.ifBlank { net.ssync.player.UNTITLED_ALBUM },
                         color = Color.White,
                         fontSize = if (isTv) 34.sp else 24.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -2053,7 +2059,7 @@ private fun AlbumSeedSkeleton(seed: AlbumSeed, isTv: Boolean) {
                     val line = listOfNotNull(
                         seed.artist?.takeIf { it.isNotBlank() },
                         seed.year?.toString(),
-                        seed.trackCount.takeIf { it > 0 }?.let { "$it songs" },
+                        seed.trackCount.takeIf { it > 0 }?.let { "$it tracks" },
                     ).joinToString(" · ")
                     if (line.isNotBlank()) {
                         Text(text = line, color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1)

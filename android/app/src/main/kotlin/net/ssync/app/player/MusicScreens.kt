@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
+import net.ssync.pairing.ui.tvRowArtFocus
 import net.ssync.player.DiscoverPlaylistDetail
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.LibAlbum
@@ -617,7 +618,7 @@ fun MusicScreen(
                                     ?: api.artwork.albumArtwork(album.id),
                                 tracksPresent = album.tracksPresent,
                                 trackCount = album.trackCount,
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                             )
                         }
                         if (hasMoreAlbums) {
@@ -651,7 +652,7 @@ fun MusicScreen(
                                 artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                     ?: api.artwork.albumArtwork(album.id),
                                 showDivider = idx < albums.lastIndex,
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                             )
                         }
                         if (hasMoreAlbums) {
@@ -973,7 +974,7 @@ fun MusicScreen(
                                         modifier = Modifier.width(148.dp),
                                         onClick = {
                                             when {
-                                                al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!))
+                                                al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!, seed = AlbumSeed(al.name, al.artist.ifBlank { null }, art)))
                                                 al.artistId != null -> onNavigate(PlayerDestination.ArtistDetail(al.artistId!!))
                                             }
                                         },
@@ -1076,9 +1077,9 @@ fun MusicScreen(
                                             subtitle = album.artistName.orEmpty(),
                                             artworkUrl = alArt,
                                             isVideo = false,
-                                            onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                            onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                         ),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
                             }
@@ -1100,7 +1101,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
                             }
@@ -1122,7 +1123,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
                             }
@@ -1144,7 +1145,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
                             }
@@ -1166,7 +1167,7 @@ fun MusicScreen(
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
                                         modifier = Modifier.width(148.dp),
-                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
                             }
@@ -1196,7 +1197,7 @@ fun MusicScreen(
                                         modifier = Modifier.width(148.dp),
                                         onClick = {
                                             when {
-                                                al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!))
+                                                al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!, seed = AlbumSeed(al.name, al.artist.ifBlank { null }, art)))
                                                 al.artistId != null -> onNavigate(PlayerDestination.ArtistDetail(al.artistId!!))
                                             }
                                         },
@@ -2436,13 +2437,25 @@ private fun MusicTrackRow(
     val haptic = LocalHapticFeedback.current
     // on a tv: Right walks to the row's like and ⋯, Menu opens the ⋯ (TvTrackRowFocus)
     val tvRow = rememberTvTrackRow()
+    var rowSelf by remember { mutableStateOf(false) }
+    var rowHasFocus by remember { mutableStateOf(false) }
+    // the row's ring and lift only while the row itself is focused; its like
+    // or ⋯ focused just tints it, so that button's ring is the one white mark
+    val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = playable)
     CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isActive) SoulSyncColors.Accent.copy(alpha = 0.09f) else Color.Transparent)
+            .background(
+                when {
+                    paint == TrackRowPaint.Tint -> Color.White.copy(alpha = 0.10f)
+                    isActive -> SoulSyncColors.Accent.copy(alpha = 0.09f)
+                    else -> Color.Transparent
+                },
+            )
+            .onFocusChanged { rowSelf = it.isFocused; rowHasFocus = it.hasFocus }
             .tvTrackRow(tvRow, onMenu = contextItem?.let { ci -> { openContext(ci) } })
-            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
+            .tvRowArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
                 enabled = playable,
                 onClick = onClick,
                 onLongClick = contextItem?.let { ci ->

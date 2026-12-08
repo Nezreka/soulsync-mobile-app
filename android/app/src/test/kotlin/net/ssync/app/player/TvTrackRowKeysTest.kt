@@ -1,7 +1,9 @@
 package net.ssync.app.player
 
 import androidx.compose.ui.input.key.Key
+import net.ssync.pairing.ui.DpadFocusLook
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -59,6 +61,57 @@ class TvTrackRowKeysTest {
     }
 
     @Test
+    fun aHeldLeftParksOnTheRowInsteadOfRunningIntoTheSidebar() {
+        assertEquals(TrackRowKey.None, TvTrackRowKeys.onRow(Key.DirectionLeft, true, true, true, repeat = 0))
+        assertEquals(TrackRowKey.Stay, TvTrackRowKeys.onRow(Key.DirectionLeft, true, true, true, repeat = 2))
+    }
+
+    @Test
+    fun aHeldMenuOpensTheSheetOnce() {
+        assertEquals(TrackRowKey.Menu, TvTrackRowKeys.onRow(Key.Menu, true, true, true, repeat = 0))
+        assertEquals(TrackRowKey.Stay, TvTrackRowKeys.onRow(Key.Menu, true, true, true, repeat = 1))
+    }
+
+    @Test
+    fun aHeldRightOnTheRowDoesNotRunThroughItsButtons() {
+        assertEquals(TrackRowKey.Stay, TvTrackRowKeys.onRow(Key.DirectionRight, true, true, true, repeat = 1))
+    }
+
+    @Test
+    fun upAndDownFromAButtonMoveAsTheRowWould() {
+        // so Up from the first row's heart reaches Play, like the row
+        for (first in listOf(true, false)) {
+            assertEquals(TrackRowKey.RowMoveUp, TvTrackRowKeys.onAction(Key.DirectionUp, first, !first))
+            assertEquals(TrackRowKey.RowMoveDown, TvTrackRowKeys.onAction(Key.DirectionDown, first, !first))
+        }
+    }
+
+    @Test
+    fun theRowLightsOnlyForItselfAndTintsForItsButtons() {
+        // the row focused: its own white
+        assertEquals(TrackRowPaint.Lit, trackRowPaint(selfFocused = true, hasFocus = true, rowFocusable = true))
+        // its heart or ⋯ focused: a tint, the button's ring is the one white mark
+        assertEquals(TrackRowPaint.Tint, trackRowPaint(selfFocused = false, hasFocus = true, rowFocusable = true))
+        assertEquals(TrackRowPaint.Rest, trackRowPaint(selfFocused = false, hasFocus = false, rowFocusable = true))
+    }
+
+    @Test
+    fun aMissingSongsRowNeverPaintsWhiteOverItsRequestBadge() {
+        // the row can't take focus: what reads as its focus is the badge's
+        assertEquals(TrackRowPaint.Tint, trackRowPaint(selfFocused = true, hasFocus = true, rowFocusable = false))
+    }
+
+    @Test
+    fun aRowArtFocusRingsOnlyForTheRowItself() {
+        // tvRowArtFocus (MusicTrackRow, search songs): no ring and lift while a
+        // button inside has the focus; plain art focus keeps lighting for a child
+        assertTrue(DpadFocusLook.lit(isFocused = true, hasFocus = true, selfOnly = true))
+        assertFalse(DpadFocusLook.lit(isFocused = false, hasFocus = true, selfOnly = true))
+        assertTrue(DpadFocusLook.lit(isFocused = false, hasFocus = true, selfOnly = false))
+        assertFalse(DpadFocusLook.lit(isFocused = false, hasFocus = false, selfOnly = false))
+    }
+
+    @Test
     fun everyMusicTrackRowHandsTheRemoteItsButtons() {
         val dir = listOf(File("src/main/kotlin/net/ssync/app/player"), File("app/src/main/kotlin/net/ssync/app/player"))
             .first { it.isDirectory }
@@ -75,6 +128,8 @@ class TvTrackRowKeysTest {
         rows.forEach { (name, src) ->
             assertTrue("$name: the row hands Right to its buttons", src.contains(".tvTrackRow("))
             assertTrue("$name: its buttons know their row", src.contains("LocalTvTrackRow provides"))
+            assertTrue("$name: paints by trackRowPaint", src.contains("trackRowPaint("))
+            assertFalse("$name: no ring for a child's focus", src.contains(".tvArtFocus("))
         }
         val icons = body("MusicTrackActions.kt", "internal fun TrackRowActionIcons(", "\n}\n")
         assertTrue("the heart is the first action", icons.contains("tvRowAction(first = true"))

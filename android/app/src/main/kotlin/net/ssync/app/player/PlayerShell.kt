@@ -617,7 +617,10 @@ fun PlayerShell(
         }
     }
 
+    // one liked-songs state for every page's hearts, fresh for each profile
+    val sharedLiked = remember(api, currentRecord.profileId, profileEpoch) { LikedTracksState(api) }
     CompositionLocalProvider(
+        LocalSharedLikedTracks provides sharedLiked,
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
         LocalIsGuest provides isGuest,

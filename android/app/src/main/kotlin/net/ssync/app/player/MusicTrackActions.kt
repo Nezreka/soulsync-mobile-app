@@ -82,6 +82,22 @@ internal class LikedTracksState(
         return likedKeys[keyFor(artist, title)] == true
     }
 
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var loaded = false
+
+    /** loads the liked songs once for this state (the shell keeps one per profile) */
+    suspend fun ensureLoaded() {
+        if (loaded) return
+        loadLock.lock()
+        try {
+            if (loaded) return
+            loadInitial()
+            loaded = true
+        } finally {
+            loadLock.unlock()
+        }
+    }
+
     suspend fun loadInitial() {
         val pls = (api.fetchPlaylists() as? MusicApiResult.Success)?.data.orEmpty()
         val likedPl = pls.firstOrNull { it.name.equals("Liked Songs", ignoreCase = true) }
@@ -107,13 +123,20 @@ internal class LikedTracksState(
     }
 }
 
+/** one liked-songs state for the whole app, per profile (PlayerShell provides it) */
+internal val LocalSharedLikedTracks = staticCompositionLocalOf<LikedTracksState?> { null }
+
+/**
+ * the liked songs a page's hearts read. the shell's shared one when it's for
+ * this server (every page used to fetch /playlists and the whole Liked Songs
+ * playlist again, search even for a video). it loads the first time a heart
+ * is drawn (TrackRowActionIcons), so a page with no songs never asks.
+ */
 @Composable
 internal fun rememberLikedTracksState(api: PlayerApiClient): LikedTracksState {
-    val state = remember(api) { LikedTracksState(api) }
-    LaunchedEffect(api) {
-        state.loadInitial()
-    }
-    return state
+    val shared = LocalSharedLikedTracks.current
+    if (shared != null && shared.api === api) return shared
+    return remember(api) { LikedTracksState(api) }
 }
 
 /**
@@ -133,22 +156,48 @@ internal class TvTrackRowFocus {
 
 internal val LocalTvTrackRow = staticCompositionLocalOf<TvTrackRowFocus?> { null }
 
-internal enum class TrackRowKey { None, ToActions, ToRow, Menu, Stay }
+internal enum class TrackRowKey { None, ToActions, ToRow, Menu, Stay, RowMoveUp, RowMoveDown }
 
 /** the remote rules for a track row and its actions, kept pure so they're tested */
 internal object TvTrackRowKeys {
-    fun onRow(key: Key, selfFocused: Boolean, hasActions: Boolean, hasMenu: Boolean): TrackRowKey = when {
+    /** [repeat]: the key's repeat count (0 for a fresh press) */
+    fun onRow(key: Key, selfFocused: Boolean, hasActions: Boolean, hasMenu: Boolean, repeat: Int = 0): TrackRowKey = when {
         !selfFocused -> TrackRowKey.None
-        key == Key.DirectionRight && hasActions -> TrackRowKey.ToActions
-        key == Key.Menu && hasMenu -> TrackRowKey.Menu
+        key == Key.DirectionRight && hasActions && repeat == 0 -> TrackRowKey.ToActions
+        // a held Right from the row stays on the row, not off through its buttons
+        key == Key.DirectionRight && hasActions -> TrackRowKey.Stay
+        // a held Menu opens the sheet once
+        key == Key.Menu && hasMenu -> if (repeat == 0) TrackRowKey.Menu else TrackRowKey.Stay
+        // a held Left that came back from the heart parks on the row instead of
+        // running on into the sidebar (a fresh Left goes on as before)
+        key == Key.DirectionLeft && repeat > 0 -> TrackRowKey.Stay
         else -> TrackRowKey.None
     }
 
     fun onAction(key: Key, isFirst: Boolean, isLast: Boolean): TrackRowKey = when {
         key == Key.DirectionLeft && isFirst -> TrackRowKey.ToRow
         key == Key.DirectionRight && isLast -> TrackRowKey.Stay
+        // Up/Down from a button move as the row would: to the next row, or from
+        // the first row up to the page's Play, never heart to a far-off heart
+        key == Key.DirectionUp -> TrackRowKey.RowMoveUp
+        key == Key.DirectionDown -> TrackRowKey.RowMoveDown
         else -> TrackRowKey.None
     }
+}
+
+/** how a song row paints for the remote */
+internal enum class TrackRowPaint { Lit, Tint, Rest }
+
+/**
+ * Lit (the row's own white) only when the row itself has the focus and can
+ * take it. a button inside it focused, or a row that can't take focus at all
+ * (a missing song, whose Request badge is the only stop): a tint, so the
+ * button's own ring is the one white mark.
+ */
+internal fun trackRowPaint(selfFocused: Boolean, hasFocus: Boolean, rowFocusable: Boolean): TrackRowPaint = when {
+    selfFocused && rowFocusable -> TrackRowPaint.Lit
+    selfFocused || hasFocus -> TrackRowPaint.Tint
+    else -> TrackRowPaint.Rest
 }
 
 /** null on a phone */
@@ -168,12 +217,13 @@ internal fun Modifier.tvTrackRow(f: TvTrackRowFocus?, onMenu: (() -> Unit)?): Mo
             .onFocusChanged { f.rowSelfFocused = it.isFocused }
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (TvTrackRowKeys.onRow(ev.key, f.rowSelfFocused, f.hasActions, onMenu != null)) {
+                when (TvTrackRowKeys.onRow(ev.key, f.rowSelfFocused, f.hasActions, onMenu != null, ev.nativeKeyEvent.repeatCount)) {
                     TrackRowKey.ToActions -> runCatching { f.firstAction.requestFocus() }.isSuccess
                     TrackRowKey.Menu -> {
                         onMenu?.invoke()
                         true
                     }
+                    TrackRowKey.Stay -> true
                     else -> false
                 }
             }
@@ -183,6 +233,7 @@ internal fun Modifier.tvTrackRow(f: TvTrackRowFocus?, onMenu: (() -> Unit)?): Mo
 @Composable
 internal fun tvRowAction(first: Boolean, last: Boolean): Modifier {
     val f = LocalTvTrackRow.current ?: return Modifier
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     if (first) {
         DisposableEffect(f) {
             f.hasActions = true
@@ -195,6 +246,19 @@ internal fun tvRowAction(first: Boolean, last: Boolean): Modifier {
             when (TvTrackRowKeys.onAction(ev.key, first, last)) {
                 TrackRowKey.ToRow -> runCatching { f.row.requestFocus() }.isSuccess
                 TrackRowKey.Stay -> true
+                TrackRowKey.RowMoveUp, TrackRowKey.RowMoveDown -> {
+                    val dir = if (ev.key == Key.DirectionUp) {
+                        androidx.compose.ui.focus.FocusDirection.Up
+                    } else {
+                        androidx.compose.ui.focus.FocusDirection.Down
+                    }
+                    if (runCatching { f.row.requestFocus() }.isSuccess) {
+                        focusManager.moveFocus(dir)
+                        true
+                    } else {
+                        false
+                    }
+                }
                 else -> false
             }
         }
@@ -208,6 +272,7 @@ internal fun TrackRowActionIcons(
     likedState: LikedTracksState,
 ) {
     val scope = rememberCoroutineScope()
+    LaunchedEffect(likedState) { likedState.ensureLoaded() }
     val liked = likedState.isLiked(song.lib2TrackId, song.artist, song.title)
 
     Row(
@@ -224,7 +289,7 @@ internal fun TrackRowActionIcons(
         ) {
             Icon(
                 imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = if (liked) "Unlike" else "Like",
+                contentDescription = if (liked) "Unlike ${song.title}" else "Like ${song.title}",
                 tint = if (liked) Color(0xFFF43F5E) else SoulSyncColors.TextSecondary,
                 modifier = Modifier.size(if (tv) 20.dp else 18.dp),
             )
@@ -232,6 +297,7 @@ internal fun TrackRowActionIcons(
         if (playable != null) {
             MoreActionsButton(
                 item = playable.toContextItem(song),
+                label = "More for ${song.title}",
                 modifier = tvRowAction(first = false, last = true),
                 size = if (tv) 40.dp else 34.dp,
                 iconSize = if (tv) 20.dp else 18.dp,

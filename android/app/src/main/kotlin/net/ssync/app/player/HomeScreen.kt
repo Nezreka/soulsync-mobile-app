@@ -1681,9 +1681,9 @@ fun HomeScreen(
                                         subtitle = album.artistName.orEmpty(),
                                         artworkUrl = alArt,
                                         isVideo = false,
-                                        onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                        onOpenDetails = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     ),
-                                    onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl) ?: api.artwork.albumArtwork(album.id)))) },
+                                    onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                 )
                             }
                         }

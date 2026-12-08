@@ -154,6 +154,8 @@ fun MoreActionsButton(
     iconSize: androidx.compose.ui.unit.Dp = 18.dp,
     tint: Color = SoulSyncColors.TextSecondary,
     outlined: Boolean = false,
+    /** what a screen reader says: a song row names its song */
+    label: String = "More actions",
 ) {
     val openContext = LocalMediaContextMenu.current
     androidx.compose.material3.IconButton(
@@ -168,7 +170,7 @@ fun MoreActionsButton(
     ) {
         Icon(
             imageVector = Icons.Default.MoreHoriz,
-            contentDescription = "More actions",
+            contentDescription = label,
             tint = tint,
             modifier = Modifier.size(iconSize),
         )

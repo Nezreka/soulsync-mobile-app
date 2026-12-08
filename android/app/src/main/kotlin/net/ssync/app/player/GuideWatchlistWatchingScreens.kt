@@ -78,6 +78,7 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadCardFocusable
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
+import net.ssync.pairing.ui.tvRowArtFocus
 import net.ssync.player.SearchRank
 import net.ssync.player.GuideChannel
 import net.ssync.player.MusicApiResult
@@ -537,7 +538,7 @@ fun SearchScreen(
                 artworkUrl = api.artwork.resolve(ar.imageUrl ?: ar.remoteImageUrl),
                 isPoster = false,
                 score = scoreOf(ar.name),
-                onActivate = { onNavigate(PlayerDestination.ArtistDetail(ar.id)) },
+                onActivate = { onNavigate(PlayerDestination.ArtistDetail(ar.id, ar.toSeed(api))) },
             )
         }
         SearchRank.rank(albums, q) { it.title }.firstOrNull()?.let { al ->
@@ -548,7 +549,7 @@ fun SearchScreen(
                 artworkUrl = api.artwork.resolve(al.imageUrl) ?: api.artwork.albumArtwork(al.id),
                 isPoster = false,
                 score = scoreOf(al.title),
-                onActivate = { onNavigate(PlayerDestination.AlbumDetail(al.id)) },
+                onActivate = { onNavigate(PlayerDestination.AlbumDetail(al.id, seed = al.toSeed(api))) },
             )
         }
         SearchRank.rank(songs, q) { it.title }.firstOrNull()?.let { song ->
@@ -922,7 +923,7 @@ fun SearchScreen(
                                     modifier = Modifier
                                         .width(circleSize + 10.dp)
                                         .dpadCardFocusable(RoundedCornerShape(14.dp))
-                                        .clickable { onNavigate(PlayerDestination.ArtistDetail(ar.id)) }
+                                        .clickable { onNavigate(PlayerDestination.ArtistDetail(ar.id, ar.toSeed(api))) }
                                         .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -968,7 +969,7 @@ fun SearchScreen(
                                     artworkUrl = api.artwork.resolve(al.imageUrl) ?: api.artwork.albumArtwork(al.id),
                                     fallbackIcon = Icons.Default.MusicNote,
                                     width = squareWidth,
-                                    onClick = { onNavigate(PlayerDestination.AlbumDetail(al.id)) },
+                                    onClick = { onNavigate(PlayerDestination.AlbumDetail(al.id, seed = al.toSeed(api))) },
                                 )
                             }
                         }
@@ -992,6 +993,7 @@ fun SearchScreen(
                                 subtitle = song.artistName ?: "Unknown Artist",
                                 artworkUrl = api.artwork.albumArtwork(song.albumId),
                                 streamUrl = api.streamUrl("track", song.id.toString()),
+                                durationMs = (song.duration ?: 0L).let { d -> if (d in 1L..9_999L) d * 1000L else d },
                                 parentId = song.albumId?.toString(),
                             ),
                             likedState = searchLiked,
@@ -1099,27 +1101,40 @@ private fun SearchSongRow(
 ) {
     // like and ⋯ on a song found by search (it had neither, on any device), and
     // on a tv the remote reaches them (TvTrackRowFocus)
-    val songRef = net.ssync.player.SongRefPayload(
-        title = song.title,
-        artist = song.artistName ?: "Unknown Artist",
-        album = song.albumTitle,
-        lib2TrackId = song.id,
-    )
+    val songRef = remember(song.id) {
+        net.ssync.player.SongRefPayload(
+            title = song.title,
+            artist = song.artistName ?: "Unknown Artist",
+            album = song.albumTitle,
+            durationMs = playable.durationMs.takeIf { it > 0L },
+            lib2TrackId = song.id,
+        )
+    }
     val openContext = LocalMediaContextMenu.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val menu = { openContext(playable.toContextItem(songRef)) }
+    val longPress = {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        menu()
+    }
     val tvRow = rememberTvTrackRow()
     val rawDur = song.duration ?: 0L
     val durSec = (if (rawDur > 10_000L) rawDur / 1000L else rawDur).coerceAtLeast(0L)
     val durText = if (durSec > 0L) "%d:%02d".format(durSec / 60L, durSec % 60L) else null
+    var rowSelf by remember { mutableStateOf(false) }
+    var rowHasFocus by remember { mutableStateOf(false) }
+    val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = true)
     androidx.compose.runtime.CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
+                .background(if (paint == TrackRowPaint.Tint) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                .onFocusChanged { rowSelf = it.isFocused; rowHasFocus = it.hasFocus }
                 .tvTrackRow(tvRow, onMenu = menu)
-                .tvArtFocus(RoundedCornerShape(10.dp))
-                .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onLongClick = menu, onClick = onClick)
+                .tvRowArtFocus(RoundedCornerShape(10.dp))
+                .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onLongClick = longPress, onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -220,24 +220,37 @@ fun Modifier.dpadFocusable(
     onLightSurface: Boolean = false,
     /** false: lift only. a card with a title under its picture rims the picture itself */
     drawRim: Boolean = true,
+    /** true: light only when this control itself has the focus, not a button inside it */
+    selfOnly: Boolean = false,
 ): Modifier = this then DpadFocusElement(
     shape = shape,
     scaleOnFocus = scaleOnFocus,
     onLightSurface = onLightSurface,
     drawRim = drawRim,
+    selfOnly = selfOnly,
 )
+
+/** whether a focus look lights. a row whose like and ⋯ sit inside it
+ *  (selfOnly) lights only when the row itself is focused: a focused button
+ *  draws its own ring, and two white marks read as two things focused */
+object DpadFocusLook {
+    fun lit(isFocused: Boolean, hasFocus: Boolean, selfOnly: Boolean): Boolean =
+        isFocused || (!selfOnly && hasFocus)
+}
 
 private data class DpadFocusElement(
     val shape: Shape,
     val scaleOnFocus: Boolean,
     val onLightSurface: Boolean,
     val drawRim: Boolean,
+    val selfOnly: Boolean = false,
 ) : ModifierNodeElement<DpadFocusNode>() {
     override fun create(): DpadFocusNode = DpadFocusNode(
         shape = shape,
         scaleOnFocus = scaleOnFocus,
         onLightSurface = onLightSurface,
         drawRim = drawRim,
+        selfOnly = selfOnly,
     )
 
     override fun update(node: DpadFocusNode) {
@@ -245,6 +258,7 @@ private data class DpadFocusElement(
         node.scaleOnFocus = scaleOnFocus
         node.onLightSurface = onLightSurface
         node.drawRim = drawRim
+        node.selfOnly = selfOnly
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -299,6 +313,7 @@ private class DpadFocusNode(
     var scaleOnFocus: Boolean,
     var onLightSurface: Boolean,
     var drawRim: Boolean = true,
+    var selfOnly: Boolean = false,
 ) : Modifier.Node(),
     FocusEventModifierNode,
     LayoutModifierNode,
@@ -319,7 +334,7 @@ private class DpadFocusNode(
             selfFocused = focusState.isFocused
             invalidateDraw()
         }
-        val nowFocused = focusState.isFocused || focusState.hasFocus
+        val nowFocused = DpadFocusLook.lit(focusState.isFocused, focusState.hasFocus, selfOnly)
         if (nowFocused == isFocused) return
         isFocused = nowFocused
         invalidatePlacement()
@@ -476,6 +491,11 @@ object TvFocus {
 
 /** focus for art (a poster, a cover, a still, channel art): a white ring and a lift, never a fill */
 fun Modifier.tvArtFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = dpadCardFocusable(shape)
+
+/** art focus for a row whose own buttons sit inside it (a song with like and
+ *  ⋯): the ring and lift show only while the row itself is focused */
+fun Modifier.tvRowArtFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier =
+    dpadFocusable(shape = shape, scaleOnFocus = true, onLightSurface = false, selfOnly = true)
 
 /**
  * Convenience focus modifier for media cards (posters, episode thumbs, square covers):

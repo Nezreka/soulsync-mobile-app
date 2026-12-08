@@ -79,7 +79,7 @@ internal fun LazyListScope.albumMoreRows(
                         artworkUrl = art,
                         tracksPresent = 0,
                         trackCount = 0,
-                        onClick = { onNavigate(PlayerDestination.AlbumDetail(a.id)) },
+                        onClick = { onNavigate(PlayerDestination.AlbumDetail(a.id, seed = AlbumSeed(a.title, a.artistName, albumCoverUrl(api, a.id, a.imageUrl), a.year))) },
                         modifier = Modifier.width(if (LocalIsTv.current) 162.dp else 144.dp),
                     )
                 }

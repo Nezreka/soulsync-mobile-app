@@ -171,8 +171,9 @@ fun AudioNowPlayingSheet(
     LaunchedEffect(context) { PlayerDevicePrefs.init(context) }
     val prefs by PlayerDevicePrefs.state.collectAsState()
 
-    val likedState = remember(api) { LikedTracksState(api) }
-    LaunchedEffect(likedState) { likedState.loadInitial() }
+    // the app's one liked-songs state, so a heart here and in a list agree
+    val likedState = rememberLikedTracksState(api)
+    LaunchedEffect(likedState) { likedState.ensureLoaded() }
 
     // On TV default right pane to Live Lyrics; on mobile default center pager to Cover Art / Visualizer
     val parsedLyrics = remember(coordinator.lyricsText) { LyricsLrc.parse(coordinator.lyricsText) }
