@@ -1052,6 +1052,58 @@ data class LyricsResponse(
     val synced: String? = null,
     val plain: String? = null,
     val lyrics: String? = null,
+    /** word-by-word lrc: <mm:ss.xx> per word, v1:/v2: duet sides, [bg:...] backing vocals */
+    val enhanced: String? = null,
+    /** "word" | "line" | "plain" | "none" */
+    @SerialName("sync_type")
+    val syncType: String? = null,
+    val source: String? = null,
+) {
+    /** the richest text there is: word timings, else line timings, else plain */
+    val best: String?
+        get() = enhanced?.takeIf { it.isNotBlank() } ?: synced?.takeIf { it.isNotBlank() }
+            ?: plain?.takeIf { it.isNotBlank() } ?: lyrics?.takeIf { it.isNotBlank() }
+}
+
+/** the lyrics sheet's translate switch: only when the server has an ai set up */
+@Serializable
+data class LyricsAiStatus(
+    val enabled: Boolean = false,
+    val configured: Boolean = false,
+    @SerialName("target_language")
+    val targetLanguage: String? = null,
+)
+
+@Serializable
+data class LyricsSourcesResponse(
+    val ai: LyricsAiStatus = LyricsAiStatus(),
+)
+
+/** one line's translation and/or romanisation, by its place in the lines sent */
+@Serializable
+data class LyricTranslationLine(
+    val index: Int,
+    val translation: String? = null,
+    val romanisation: String? = null,
+)
+
+@Serializable
+data class LyricsTranslateResponse(
+    val success: Boolean = false,
+    val lines: List<LyricTranslationLine> = emptyList(),
+    val error: String? = null,
+)
+
+@Serializable
+data class LyricsTranslateRequest(
+    val mode: String,
+    val lines: List<String>,
+)
+
+@Serializable
+data class LyricsOffsetRequest(
+    @SerialName("offset_ms")
+    val offsetMs: Int,
 )
 
 // ── YouTube, Podcasts & Audiobooks ───────────────────────────────────────────

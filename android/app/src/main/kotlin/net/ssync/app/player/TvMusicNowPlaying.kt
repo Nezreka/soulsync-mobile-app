@@ -257,7 +257,15 @@ internal fun TvMusicNowPlaying(
                             label = "tvMusicMiddle",
                         ) { m ->
                             when (m) {
-                                Middle.LYRICS -> SyncedLyricsView(lines = lyrics, positionMs = positionMs, isTv = true, onSeek = { coordinator.seekTo(it) })
+                                Middle.LYRICS -> SyncedLyricsView(
+                                    lines = lyrics,
+                                    positionMs = positionMs,
+                                    isTv = true,
+                                    onSeek = { coordinator.seekTo(it) },
+                                    trackId = item.itemId.takeIf { isTrack },
+                                    api = api,
+                                    playing = coordinator.isPlaying,
+                                )
                                 Middle.QUEUE -> UpNextQueueList(
                                     queue = upcoming,
                                     currentItem = item,

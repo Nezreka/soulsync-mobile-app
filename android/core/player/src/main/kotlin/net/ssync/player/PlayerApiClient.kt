@@ -540,8 +540,35 @@ class PlayerApiClient(
 
     suspend fun fetchTrackLyrics(trackId: String): MusicApiResult<String?> =
         getJson("$base/api/player/lyrics/track/$trackId") { body ->
-            val parsed = json.decodeFromString<LyricsResponse>(body)
-            parsed.synced ?: parsed.plain ?: parsed.lyrics
+            json.decodeFromString<LyricsResponse>(body).best
+        }
+
+    /** whether the server can translate lyrics (an ai is set up); older servers: no */
+    suspend fun fetchLyricsAi(): MusicApiResult<LyricsAiStatus> =
+        getJson("$base/api/player/lyrics/sources") { body ->
+            json.decodeFromString<LyricsSourcesResponse>(body).ai
+        }
+
+    /** mode: "translate" | "romanise" | "both". [lines] are the lines on screen, answered by index */
+    suspend fun translateLyrics(trackId: String, mode: String, lines: List<String>): MusicApiResult<List<LyricTranslationLine>> =
+        withContext(Dispatchers.IO) {
+            val payload = json.encodeToString(LyricsTranslateRequest.serializer(), LyricsTranslateRequest(mode, lines.take(500)))
+            val req = Request.Builder()
+                .url("$base/api/player/lyrics/track/$trackId/translate")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            executeSaying(req) { body -> json.decodeFromString<LyricsTranslateResponse>(body).lines }
+        }
+
+    /** admin: move the song's lyric timing for good (the .lrc and the tags) */
+    suspend fun saveLyricsOffset(trackId: String, offsetMs: Int): MusicApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = json.encodeToString(LyricsOffsetRequest.serializer(), LyricsOffsetRequest(offsetMs))
+            val req = Request.Builder()
+                .url("$base/api/player/lyrics/track/$trackId/offset")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            executeSaying(req) { }
         }
 
     // ── YouTube, Podcasts & Audiobooks ───────────────────────────────────────

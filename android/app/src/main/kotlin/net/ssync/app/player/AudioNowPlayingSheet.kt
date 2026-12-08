@@ -479,6 +479,9 @@ fun AudioNowPlayingSheet(
                                         positionMs = pos,
                                         isTv = false,
                                         onSeek = { coordinator.seekTo(it) },
+                                        trackId = item.itemId.takeIf { item.itemType == "track" },
+                                        api = api,
+                                        playing = coordinator.isPlaying,
                                     )
                                 }
 
@@ -981,6 +984,10 @@ internal fun SyncedLyricsView(
     positionMs: Long,
     isTv: Boolean,
     onSeek: (Long) -> Unit,
+    /** the song (a library track id): translate, romanise and the saved timing need it */
+    trackId: String? = null,
+    api: PlayerApiClient? = null,
+    playing: Boolean = true,
 ) {
     if (lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1000,11 +1007,14 @@ internal fun SyncedLyricsView(
         return
     }
 
+    val extras = remember(trackId, lines) { LyricsTrackExtras() }
     val hasTimestamps = remember(lines) { lines.any { it.timeMs != null } }
-    val activeIdx = remember(lines, positionMs, hasTimestamps) {
+    val activeIdx = remember(lines, positionMs, hasTimestamps, extras.offsetMs) {
         if (!hasTimestamps) -1
-        else lines.indexOfLast { it.timeMs != null && it.timeMs <= positionMs + 250L }
+        else lines.indexOfLast { it.timeMs != null && it.timeMs <= positionMs + extras.offsetMs + 250L }
     }
+    // the song's clock between position reports: only the line being sung reads it
+    val clock = rememberLyricClock(positionMs, playing, active = activeIdx >= 0 && lines[activeIdx].words.isNotEmpty())
     val listState = rememberLazyListState()
     // bilingual files: the translation sits under each line, hidden on this device if asked
     val prefs by PlayerDevicePrefs.state.collectAsState()
@@ -1033,7 +1043,17 @@ internal fun SyncedLyricsView(
                 idx < activeIdx -> 0.42f
                 else -> 0.52f
             }
+            // a duet's second voice answers from the other side
+            val align = if (line.secondVoice) TextAlign.End else TextAlign.Start
+            val size = when {
+                isActive && isTv -> 24
+                isActive -> 22
+                isTv -> 19
+                else -> 18
+            }
+            val height = if (isActive) 32 else 26
             Column(
+                horizontalAlignment = if (line.secondVoice) Alignment.End else Alignment.Start,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -1041,26 +1061,24 @@ internal fun SyncedLyricsView(
                         if (line.timeMs != null) {
                             Modifier
                                 .dpadFocusable(RoundedCornerShape(10.dp))
-                                .clickable { onSeek(line.timeMs) }
+                                .clickable { onSeek((line.timeMs - extras.offsetMs).coerceAtLeast(0L)) }
                         } else {
                             Modifier
                         },
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text(
-                    text = line.text,
-                    color = if (isActive) Color.White else Color.White.copy(alpha = alpha),
-                    fontSize = when {
-                        isActive && isTv -> 24.sp
-                        isActive -> 22.sp
-                        isTv -> 19.sp
-                        else -> 18.sp
-                    },
-                    lineHeight = if (isActive) 32.sp else 26.sp,
-                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    textAlign = TextAlign.Start,
-                )
+                if (isActive && (line.words.isNotEmpty() || line.bgWords.isNotEmpty())) {
+                    SungLyricLine(line, clock, extras.offsetMs, size, height, align)
+                } else {
+                    RestingLyricLine(
+                        line,
+                        color = if (isActive) Color.White else Color.White.copy(alpha = alpha),
+                        fontSizeSp = size,
+                        lineHeightSp = height,
+                        align = align,
+                    )
+                }
                 if (showSubs) {
                     line.sub.forEach { sub ->
                         Text(
@@ -1069,24 +1087,32 @@ internal fun SyncedLyricsView(
                             fontSize = if (isTv) 15.sp else 14.sp,
                             lineHeight = if (isTv) 21.sp else 19.sp,
                             fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Start,
+                            textAlign = align,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
+                LyricAiLines(idx, extras, Color.White.copy(alpha = if (isActive) 0.72f else alpha * 0.8f), isTv, align)
             }
         }
     }
-    if (hasSubs) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            LyricTranslationSwitch(
-                hidden = prefs.hideLyricTranslation,
-                onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
-            )
-        }
-    }
+    LyricsToolsRow(
+        lines = lines,
+        trackId = trackId,
+        api = api,
+        extras = extras,
+        synced = hasTimestamps,
+        fileTranslation = if (hasSubs) {
+            {
+                LyricTranslationSwitch(
+                    hidden = prefs.hideLyricTranslation,
+                    onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
+                )
+            }
+        } else {
+            null
+        },
+    )
     }
 }
 
