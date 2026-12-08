@@ -59,6 +59,10 @@ data class PlayableDecision(
     val durationMs: Long = 0L,
     /** the library file that plays (two copies of one movie are two files), null when the server doesn't say */
     val fileId: String? = null,
+    /** auto quality: what the server picked (null: asked for a fixed quality) */
+    val auto: AutoPick? = null,
+    /** auto quality: converting a 4k file needs the person's word first */
+    val needsChoice: FourKQuestion? = null,
 )
 
 // ── Video Catalog (Movies, TV, Recent Episodes, YouTube) ─────────────────────
@@ -2501,6 +2505,8 @@ internal data class PresenceHeartbeatRequest(
     val live: Boolean = false,
     val channel: PresenceChannelRef? = null,
     val meta: ProgressMeta? = null,
+    /** a real stall since the last beat: heavy background work steps aside */
+    val buffering: Boolean = false,
 )
 
 @Serializable
