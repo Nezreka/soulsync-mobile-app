@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +56,15 @@ class MainActivity : ComponentActivity() {
         // a tapped notification: the shell opens its screen
         if (net.ssync.app.player.NotificationCenter.takeIntent(intent)) return
         // a music link shared to the app (spotify, apple music, the pixel's now playing...)
-        if (net.ssync.app.player.SharedLinkInbox.take(intent)) return
+        val took = net.ssync.app.player.SharedLinkInbox.take(intent)
+        if (took != net.ssync.app.player.SharedLinkInbox.Took.NOT_A_SHARE) {
+            // used up: a later launch or a rotation doesn't show it again
+            intent?.action = Intent.ACTION_MAIN
+            if (took == net.ssync.app.player.SharedLinkInbox.Took.NO_MUSIC_LINK) {
+                android.widget.Toast.makeText(this, "No music link in that", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val raw = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         if (PairingLink.isPairingLink(raw)) incomingLink = raw
     }
@@ -174,6 +183,12 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     LaunchedEffect(vault) {
         pairedRecord = vault.load()
         loaded = true
+    }
+    // a link shared before this device is paired has nowhere to go: drop it,
+    // rather than pop it up once pairing is done
+    val sharedLink by net.ssync.app.player.SharedLinkInbox.pending.collectAsState()
+    LaunchedEffect(loaded, pairedRecord, sharedLink) {
+        if (loaded && pairedRecord == null && sharedLink != null) net.ssync.app.player.SharedLinkInbox.clear()
     }
 
     LaunchedEffect(incomingLink, loaded) {

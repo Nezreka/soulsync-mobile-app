@@ -43,7 +43,8 @@ internal object LyricsLrc {
 
     fun parse(raw: String?): List<SyncedLyricLine> {
         if (raw.isNullOrBlank()) return emptyList()
-        val rows = raw.split(Regex("\r?\n"))
+        // a byte-order mark would hide the first line's tag ([offset:] or a stamp)
+        val rows = raw.removePrefix("\uFEFF").split(Regex("\r?\n"))
         val out = ArrayList<SyncedLyricLine>()
         // [offset:+ms] in the file: positive shows the lyrics sooner (the lrc rule, the server's too)
         val fileOffset = rows.firstNotNullOfOrNull { OFFSET_TAG.find(it)?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
@@ -68,7 +69,15 @@ internal object LyricsLrc {
             }
             val (text, sung) = words(body)
             for (t in stamps) {
-                out.add(SyncedLyricLine(t, text, words = sung, agent = agent, bg = bg?.first, bgWords = bg?.second.orEmpty()))
+                // a repeated line (a chorus): its word times move with it, they were written for the first stamp
+                val by = t - stamps[0]
+                out.add(
+                    SyncedLyricLine(
+                        t, text,
+                        words = moved(sung, by), agent = agent,
+                        bg = bg?.first, bgWords = moved(bg?.second.orEmpty(), by),
+                    ),
+                )
             }
         }
         if (out.isEmpty()) return plain(rows.filterNot { OFFSET_TAG.matches(it) })
@@ -81,6 +90,11 @@ internal object LyricsLrc {
             val last = grouped.lastOrNull()
             if (last != null && kotlin.math.abs(line.timeMs!! - last.timeMs!!) < SAME_STAMP_MS) {
                 if (line.text.isEmpty() && line.bg.isNullOrEmpty()) continue
+                // backing vocals alone on the same stamp: they belong under that line
+                if (line.text.isEmpty()) {
+                    if (last.bg.isNullOrEmpty()) grouped[grouped.lastIndex] = last.copy(bg = line.bg, bgWords = line.bgWords)
+                    continue
+                }
                 grouped[grouped.lastIndex] = when {
                     last.text.isEmpty() -> line.copy(
                         bg = line.bg ?: last.bg,
@@ -124,6 +138,9 @@ internal object LyricsLrc {
         val kept = out.filter { it.text.isNotEmpty() }
         return kept.joinToString("") { it.text }.trim() to kept
     }
+
+    private fun moved(words: List<LyricWord>, byMs: Long): List<LyricWord> =
+        if (byMs == 0L) words else words.map { it.copy(timeMs = (it.timeMs + byMs).coerceAtLeast(0L)) }
 
     private fun shifted(line: SyncedLyricLine, byMs: Long): SyncedLyricLine = line.copy(
         timeMs = line.timeMs?.let { (it + byMs).coerceAtLeast(0L) },

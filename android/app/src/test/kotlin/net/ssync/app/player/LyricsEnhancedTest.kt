@@ -88,10 +88,27 @@ class LyricsEnhancedTest {
     }
 
     @Test
-    fun aChorusWithWordsRepeatsItsWordsAtEachStamp() {
-        val lines = LyricsLrc.parse("[00:01.00][00:09.00]<00:01.00>la <00:01.50>la")
+    fun aChorusWithWordsMovesItsWordsToEachStamp() {
+        val lines = LyricsLrc.parse("[00:01.00][00:09.00]<00:01.00>la <00:01.50>la [bg:<00:02.00>oh]")
         assertEquals(2, lines.size)
-        assertEquals(lines[0].words, lines[1].words)
+        assertEquals(listOf(1_000L, 1_500L), lines[0].words.map { it.timeMs })
+        assertEquals(listOf(9_000L, 9_500L), lines[1].words.map { it.timeMs })
+        assertEquals(listOf(10_000L), lines[1].bgWords.map { it.timeMs })
+    }
+
+    @Test
+    fun backingVocalsOnTheSameStampGoUnderThatLine() {
+        val lines = LyricsLrc.parse("[00:01.00]main line\n[00:01.00][bg:ooh]")
+        assertEquals(1, lines.size)
+        assertEquals("main line", lines[0].text)
+        assertEquals("ooh", lines[0].bg)
+        assertTrue(lines[0].sub.isEmpty())
+    }
+
+    @Test
+    fun aByteOrderMarkDoesntHideTheOffset() {
+        val lines = LyricsLrc.parse("\uFEFF[offset:+500]\n[00:02.00]x")
+        assertEquals(1_500L, lines[0].timeMs)
     }
 
     @Test
@@ -149,5 +166,69 @@ class LyricsOffsetAndRulesTest {
         )
         assertEquals(mapOf(0 to "hello"), LyricsRules.byIndex(rows, 3) { it.translation })
         assertEquals(mapOf(1 to "kimi no na wa"), LyricsRules.byIndex(rows, 3) { it.romanisation })
+    }
+}
+
+class LyricsReviewFixesTest {
+    private fun src(name: String) = java.io.File("src/main/kotlin/net/ssync/app/player/$name").readText().replace("\r\n", "\n")
+
+    @Test
+    fun hangulKanaAndCyrillicRomaniseWithoutAi() {
+        fun l(t: String) = listOf(SyncedLyricLine(0L, t))
+        assertTrue(LyricsRules.romanisesOffline(l("사랑해")))
+        assertTrue(LyricsRules.romanisesOffline(l("さくら カタカナ")))
+        assertTrue(LyricsRules.romanisesOffline(l("Привет")))
+        assertFalse(LyricsRules.romanisesOffline(l("漢字")))
+        assertFalse(LyricsRules.romanisesOffline(l("café")))
+    }
+
+    @Test
+    fun theAiAnswerIsKeptAFewMinutesThenAskedAgain() {
+        LyricsAi.store("http://a", true, now = 1_000L)
+        assertEquals(true, LyricsAi.cached("http://a", 1_000L + LyricsAi.TTL_MS - 1))
+        assertNull(LyricsAi.cached("http://a", 1_000L + LyricsAi.TTL_MS))
+        // a no is kept too: an old server isn't asked on every song
+        LyricsAi.store("http://old", false, now = 0L)
+        assertEquals(false, LyricsAi.cached("http://old", 10L))
+        assertNull(LyricsAi.cached("http://other", 10L))
+    }
+
+    @Test
+    fun anOldServersNoIsAskedOnceNotOnEverySong() {
+        var asks = 0
+        kotlinx.coroutines.runBlocking {
+            repeat(3) { LyricsAi.configured("http://old-server", { 5L }) { asks++; false } }
+        }
+        assertEquals(1, asks)
+    }
+
+    @Test
+    fun noSaveForGoodThisRelease() {
+        val x = src("LyricsExtras.kt")
+        assertFalse(x.contains("Save for good"))
+        assertFalse(x.contains("saveLyricsOffset"))
+    }
+
+    @Test
+    fun lineSyncedLyricsKeepTheBoldCurrentLine() {
+        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("private fun LyricTranslationSwitch(")
+        assertTrue(v.contains("weight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,"))
+        assertTrue(src("LyricsExtras.kt").contains("fontWeight = weight,"))
+    }
+
+    @Test
+    fun aNudgeMovesTheWordHighlightAtOnce() {
+        val x = src("LyricsExtras.kt")
+        assertTrue(x.contains("val lit by remember(line, offsetMs)"))
+        assertTrue(x.contains("val bgLit by remember(line, offsetMs)"))
+    }
+
+    @Test
+    fun tvReachesThePillsFromTheTopLine() {
+        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("private fun LyricTranslationSwitch(")
+        // the pills come before the list, and Up from the top visible line goes to them
+        assertTrue(v.indexOf("LyricsToolsRow(") in 0 until v.indexOf("LazyColumn("))
+        assertTrue(v.contains("up && idx <= listState.firstVisibleItemIndex"))
+        assertTrue(v.contains("firstFocus = toolsFocus,"))
     }
 }

@@ -98,3 +98,43 @@ class AlbumMoreRulesTest {
         assertEquals("Daft Punk", full.similarAlbums[0].artistName)
     }
 }
+
+class LinkReviewFixesTest {
+    private fun src(path: String) = java.io.File(path).readText().replace("\r\n", "\n")
+
+    @Test
+    fun theBadgeDropsWhatComesAfterTheColon() {
+        assertEquals("Spotify", MusicLinks.serviceName("spotify:page"))
+        assertEquals("Apple Music", MusicLinks.serviceName("apple:og"))
+    }
+
+    @Test
+    fun anOwnedAlbumPlaysFromItsSongs() {
+        val album = ResolvedLink(
+            kind = "album",
+            library = LinkLibrary(inLibrary = true, albumId = 7, ownedTracks = 5, totalTracks = 5),
+            actions = net.ssync.player.LinkActions(playNow = true, openAlbum = true),
+        )
+        assertTrue(MusicLinks.playsAlbum(album))
+        assertFalse(MusicLinks.playsAlbum(album.copy(library = album.library.copy(trackId = 3))))
+        assertFalse(MusicLinks.playsAlbum(album.copy(actions = net.ssync.player.LinkActions())))
+    }
+
+    @Test
+    fun aShareFromRecentsIsNotNewAndIsUsedUp() {
+        val inbox = src("src/main/kotlin/net/ssync/app/player/PastedLinks.kt")
+        assertTrue(inbox.contains("if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return Took.NOT_A_SHARE"))
+        val main = src("src/main/kotlin/net/ssync/app/MainActivity.kt")
+        assertTrue(main.contains("intent?.action = Intent.ACTION_MAIN"))
+        assertTrue(main.contains("\"No music link in that\""))
+        assertTrue(main.contains("if (loaded && pairedRecord == null && sharedLink != null) net.ssync.app.player.SharedLinkInbox.clear()"))
+    }
+
+    @Test
+    fun aPastedLinkIsNotSearchedOrKept() {
+        val s = src("src/main/kotlin/net/ssync/app/player/GuideWatchlistWatchingScreens.kt")
+        assertTrue(s.contains("query.isBlank() || MusicLinks.isLinkQuery(query) -> {"))
+        assertTrue(s.contains("if (keep.value && !MusicLinks.isLinkQuery(latestQuery.value))"))
+        assertTrue(s.contains("if (!MusicLinks.isLinkQuery(query)) {\n                    recent = SearchHistory.remember(context, query)"))
+    }
+}

@@ -574,7 +574,7 @@ class PlayerApiClient(
             .url("$base/api/links/resolve")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        when (val res = executeSaying(req) { body -> json.decodeFromString<ResolvedLink>(body) }) {
+        when (val res = executeSaying(req, useErrorField = true) { body -> json.decodeFromString<ResolvedLink>(body) }) {
             // a server from before links: 404, or the device gate refusing a route it doesn't know
             is MusicApiResult.Error -> if (linksMissing(res.message)) MusicApiResult.Success(null) else res
             else -> res
@@ -588,7 +588,7 @@ class PlayerApiClient(
             .url("$base/api/links/action")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        executeSaying(req) { body -> json.decodeFromString<LinkActionResponse>(body) }
+        executeSaying(req, useErrorField = true) { body -> json.decodeFromString<LinkActionResponse>(body) }
     }
 
     /** admin: move the song's lyric timing for good (the .lrc and the tags) */
@@ -2692,7 +2692,7 @@ class PlayerApiClient(
     }
 
     /** like [execute], but a refusal reads as the server's own words */
-    private fun <T> executeSaying(request: Request, parser: (String) -> T): MusicApiResult<T> {
+    private fun <T> executeSaying(request: Request, useErrorField: Boolean = false, parser: (String) -> T): MusicApiResult<T> {
         return try {
             pinnedAuthenticatedClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -2701,7 +2701,11 @@ class PlayerApiClient(
                     response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
                     response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
                     else -> MusicApiResult.Error(
-                        runCatching { json.decodeFromString<ErrorEnvelope>(body).message }.getOrNull()
+                        runCatching {
+                            json.decodeFromString<ErrorEnvelope>(body).let { e ->
+                                e.message?.takeIf { it.isNotBlank() } ?: e.error.takeIf { useErrorField }
+                            }
+                        }.getOrNull()
                             ?.takeIf { it.isNotBlank() } ?: "Server returned HTTP ${response.code}",
                     )
                 }

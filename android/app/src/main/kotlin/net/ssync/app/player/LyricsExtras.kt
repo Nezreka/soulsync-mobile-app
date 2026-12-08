@@ -3,6 +3,7 @@ package net.ssync.app.player
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -43,8 +46,9 @@ import net.ssync.pairing.ui.dpadFocusable
 /**
  * the extras on a song's lyrics (the server's lyrics wave): word-by-word
  * light-up, a duet's second voice on the other side, backing vocals under the
- * line, translate and romanise when the server has an ai set up, and a timing
- * nudge (saved for good by an admin).
+ * line, translate (an ai on the server) and romanise, and a timing nudge for
+ * this screen. saving the nudge to the song waits for the server to take it
+ * from a paired device (its offset route has no device access yet).
  *
  * kept apart from SyncedLyricsView so that list stays cheap: only the line
  * being sung reads the frame clock, and it only recomposes when a new word lights.
@@ -94,6 +98,17 @@ internal object LyricsRules {
         found
     }
 
+    /**
+     * hangul, kana or cyrillic: the server romanises these itself, no ai
+     * needed (core/lyrics_translate.py romanise_line)
+     */
+    fun romanisesOffline(lines: List<SyncedLyricLine>): Boolean = lines.any { line ->
+        line.text.any { c ->
+            c in '\uAC00'..'\uD7A3' || c in '\u3040'..'\u30FF' ||
+                Character.UnicodeScript.of(c.code) == Character.UnicodeScript.CYRILLIC
+        }
+    }
+
     /** the server's answer laid on the lines by index; an index off the end is dropped */
     fun byIndex(rows: List<LyricTranslationLine>, count: Int, pick: (LyricTranslationLine) -> String?): Map<Int, String> =
         rows.mapNotNull { r ->
@@ -104,14 +119,30 @@ internal object LyricsRules {
 
 /** whether this server can translate: asked once per server per app run */
 internal object LyricsAi {
-    private val known = HashMap<String, Boolean>()
+    /** an answer holds this long: an ai set up (or taken away) shows within a few minutes */
+    const val TTL_MS = 5 * 60_000L
+    private val known = HashMap<String, Pair<Boolean, Long>>()
 
-    suspend fun configured(api: PlayerApiClient): Boolean {
-        known[api.baseUrl]?.let { return it }
-        val res = api.fetchLyricsAi()
-        // an older server (404) or an error: no translate switch, ask again next run
-        val ok = (res as? MusicApiResult.Success)?.data?.configured == true
-        if (res is MusicApiResult.Success) known[api.baseUrl] = ok
+    /** the cached answer while fresh, else null (ask the server) */
+    @Synchronized
+    fun cached(baseUrl: String, now: Long): Boolean? =
+        known[baseUrl]?.takeIf { now - it.second < TTL_MS }?.first
+
+    @Synchronized
+    fun store(baseUrl: String, configured: Boolean, now: Long) {
+        known[baseUrl] = configured to now
+    }
+
+    suspend fun configured(api: PlayerApiClient): Boolean =
+        configured(api.baseUrl, { android.os.SystemClock.elapsedRealtime() }) {
+            (api.fetchLyricsAi() as? MusicApiResult.Success)?.data?.configured == true
+        }
+
+    /** [ask] is the server's answer; an older server (404) or an error is a no, and a no is kept too */
+    suspend fun configured(baseUrl: String, now: () -> Long, ask: suspend () -> Boolean): Boolean {
+        cached(baseUrl, now())?.let { return it }
+        val ok = ask()
+        store(baseUrl, ok, now())
         return ok
     }
 }
@@ -159,8 +190,8 @@ internal fun SungLyricLine(
     lineHeightSp: Int,
     align: TextAlign,
 ) {
-    val lit by remember(line) { derivedStateOf { LyricsLrc.activeWord(line, clock.value + offsetMs) } }
-    val bgLit by remember(line) {
+    val lit by remember(line, offsetMs) { derivedStateOf { LyricsLrc.activeWord(line, clock.value + offsetMs) } }
+    val bgLit by remember(line, offsetMs) {
         derivedStateOf { line.bgWords.indexOfLast { it.timeMs <= clock.value + offsetMs } }
     }
     if (line.text.isNotEmpty()) {
@@ -206,6 +237,8 @@ internal fun RestingLyricLine(
     fontSizeSp: Int,
     lineHeightSp: Int,
     align: TextAlign,
+    /** the current line of line-synced lyrics stays ExtraBold, as it always was */
+    weight: FontWeight = FontWeight.SemiBold,
 ) {
     if (line.text.isNotEmpty()) {
         Text(
@@ -213,7 +246,7 @@ internal fun RestingLyricLine(
             color = color,
             fontSize = fontSizeSp.sp,
             lineHeight = lineHeightSp.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = weight,
             textAlign = align,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -244,13 +277,18 @@ internal fun LyricsToolsRow(
     extras: LyricsTrackExtras,
     synced: Boolean,
     fileTranslation: (@Composable () -> Unit)?,
+    /** the first pill: Up from the top lyric line on screen lands here (tv) */
+    firstFocus: FocusRequester? = null,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var aiReady by remember(api?.baseUrl) { mutableStateOf(false) }
-    LaunchedEffect(api?.baseUrl) {
+    var aiReady by remember(api?.baseUrl, trackId) { mutableStateOf(false) }
+    LaunchedEffect(api?.baseUrl, trackId) {
         if (api != null && trackId != null) aiReady = LyricsAi.configured(api)
     }
-    val romanisable = remember(lines) { LyricsRules.needsRomanising(lines) }
+    // romanising hangul, kana and cyrillic needs no ai; other scripts (kanji, ...) do
+    val romanisable = remember(lines, aiReady) {
+        LyricsRules.romanisesOffline(lines) || (aiReady && LyricsRules.needsRomanising(lines))
+    }
 
     fun ask(mode: String) {
         if (api == null || trackId == null || extras.busy != null) return
@@ -276,66 +314,61 @@ internal fun LyricsToolsRow(
         }
     }
 
-    fun saveTiming() {
-        if (api == null || trackId == null || extras.busy != null) return
-        extras.busy = "timing"
-        scope.launch {
-            val res = api.saveLyricsOffset(trackId, extras.offsetMs)
-            extras.busy = null
-            extras.note = when (res) {
-                is MusicApiResult.Success -> "Saved to the song's lyrics"
-                // not an admin, or the lyrics are locked: the nudge still holds on this screen
-                else -> (res as? MusicApiResult.Error)?.message?.takeIf { "403" in it || "Admin" in it }
-                    ?.let { "Only an admin can save the timing. It still holds here." }
-                    ?: "Couldn't save the timing. It still holds here."
-            }
-        }
-    }
-
     Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        // the pills, in order: the first one is the tv's way in
+        val pills = buildList<Triple<String, Boolean, () -> Unit>> {
             if (aiReady && trackId != null) {
-                item("translate") {
-                    LyricsPill(
-                        label = when {
+                add(
+                    Triple(
+                        when {
                             extras.busy == "translate" -> "Translating..."
                             extras.translations.isEmpty() -> "Translate"
                             extras.showTranslation -> "Hide translation"
                             else -> "Show translation"
                         },
-                        on = extras.showTranslation,
-                    ) {
-                        if (extras.translations.isEmpty()) ask("translate") else extras.showTranslation = !extras.showTranslation
-                    }
-                }
-                if (romanisable) {
-                    item("romanise") {
-                        LyricsPill(
-                            label = when {
-                                extras.busy == "romanise" -> "Romanising..."
-                                extras.romanisations.isEmpty() -> "Romanise"
-                                extras.showRomanisation -> "Hide romanisation"
-                                else -> "Show romanisation"
-                            },
-                            on = extras.showRomanisation,
-                        ) {
-                            if (extras.romanisations.isEmpty()) ask("romanise") else extras.showRomanisation = !extras.showRomanisation
-                        }
-                    }
-                }
+                        extras.showTranslation,
+                    ) { if (extras.translations.isEmpty()) ask("translate") else extras.showTranslation = !extras.showTranslation },
+                )
+            }
+            if (romanisable && trackId != null) {
+                add(
+                    Triple(
+                        when {
+                            extras.busy == "romanise" -> "Romanising..."
+                            extras.romanisations.isEmpty() -> "Romanise"
+                            extras.showRomanisation -> "Hide romanisation"
+                            else -> "Show romanisation"
+                        },
+                        extras.showRomanisation,
+                    ) { if (extras.romanisations.isEmpty()) ask("romanise") else extras.showRomanisation = !extras.showRomanisation },
+                )
             }
             if (synced) {
-                item("timing") {
-                    LyricsPill(
-                        label = if (extras.offsetMs == 0) "Timing" else LyricsRules.offsetLabel(extras.offsetMs),
-                        on = extras.showTiming,
-                    ) { extras.showTiming = !extras.showTiming }
+                add(
+                    Triple(
+                        if (extras.offsetMs == 0) "Timing" else LyricsRules.offsetLabel(extras.offsetMs),
+                        extras.showTiming,
+                    ) { extras.showTiming = !extras.showTiming },
+                )
+            }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(pills.size) { i ->
+                val (label, on, run) = pills[i]
+                Box(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
+                    LyricsPill(label = label, on = on, onClick = run)
                 }
             }
-            if (fileTranslation != null) item("file") { fileTranslation() }
+            if (fileTranslation != null) {
+                item("file") {
+                    Box(if (pills.isEmpty() && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
+                        fileTranslation()
+                    }
+                }
+            }
         }
         if (extras.showTiming && synced) {
             LazyRow(
@@ -349,11 +382,6 @@ internal fun LyricsToolsRow(
                     }
                 }
                 item("reset") { LyricsPill(label = "Reset", on = false) { extras.offsetMs = 0 } }
-                if (trackId != null && api != null && extras.offsetMs != 0) {
-                    item("save") {
-                        LyricsPill(label = if (extras.busy == "timing") "Saving..." else "Save for good", on = true) { saveTiming() }
-                    }
-                }
             }
         }
         extras.note?.let {

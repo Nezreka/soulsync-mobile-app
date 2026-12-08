@@ -86,7 +86,7 @@ internal object MusicLinks {
     }
 
     /** "Spotify" for the badge */
-    fun serviceName(source: String?): String? = when (source?.lowercase()) {
+    fun serviceName(raw: String?): String? = when (val source = raw?.substringBefore(':')?.trim()?.lowercase()) {
         null, "" -> null
         "spotify" -> "Spotify"
         "apple", "applemusic", "apple_music", "itunes" -> "Apple Music"
@@ -101,6 +101,10 @@ internal object MusicLinks {
         "songlink" -> "song.link"
         else -> source.replaceFirstChar { it.uppercase() }
     }
+
+    /** an album that's here plays from its page's owned songs; a song plays by itself */
+    fun playsAlbum(link: ResolvedLink): Boolean =
+        link.actions.playNow && link.library.trackId == null && link.library.albumId != null
 
     /** "In your library" / "3 of 12 songs here" / "Not in your library" */
     fun ownership(link: ResolvedLink): String {
@@ -127,16 +131,22 @@ internal object SharedLinkInbox {
     private val _pending = MutableStateFlow<String?>(null)
     val pending: StateFlow<String?> = _pending
 
-    /** an ACTION_SEND with text: true when it carried a music link */
-    fun take(intent: Intent?): Boolean {
-        if (intent?.action != Intent.ACTION_SEND) return false
+    enum class Took { NOT_A_SHARE, NO_MUSIC_LINK, TAKEN }
+
+    /**
+     * an ACTION_SEND with text. reopening the app from recents hands the old
+     * share back (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY): that's not a new share
+     */
+    fun take(intent: Intent?): Took {
+        if (intent?.action != Intent.ACTION_SEND) return Took.NOT_A_SHARE
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return Took.NOT_A_SHARE
         val text = listOfNotNull(
             intent.getStringExtra(Intent.EXTRA_TEXT),
             intent.getStringExtra(Intent.EXTRA_SUBJECT),
         ).joinToString(" ")
-        val link = MusicLinks.find(text) ?: return false
+        val link = MusicLinks.find(text) ?: return Took.NO_MUSIC_LINK
         _pending.value = link
-        return true
+        return Took.TAKEN
     }
 
     fun clear() {
@@ -220,6 +230,31 @@ internal fun PastedLinkCard(
                 }
                 val albumId = lib.albumId
                 val artistId = lib.artistId
+                if (MusicLinks.playsAlbum(ready) && albumId != null) {
+                    add("Play" to {
+                        scope.launch {
+                            val det = (api.fetchAlbumDetail(albumId, resolve = false) as? MusicApiResult.Success)?.data
+                            val cover = det?.let { api.artwork.resolve(it.imageUrl) } ?: api.artwork.albumArtwork(albumId)
+                            val songs = det?.tracks.orEmpty().filter { it.isOwned }.map { t ->
+                                ActivePlayable(
+                                    itemType = "track",
+                                    itemId = t.id.toString(),
+                                    title = t.title,
+                                    subtitle = det?.primaryArtist?.name ?: ready.artist,
+                                    artworkUrl = cover,
+                                    streamUrl = api.streamUrl("track", t.id.toString()),
+                                    parentId = albumId.toString(),
+                                )
+                            }
+                            if (songs.isEmpty()) {
+                                note = "Couldn't load the album's songs"
+                            } else {
+                                coordinator.playAudio(songs.first(), songs.drop(1))
+                                onDone()
+                            }
+                        }
+                    })
+                }
                 if (ready.actions.openAlbum && albumId != null) {
                     add("Open album" to { onNavigate(PlayerDestination.AlbumDetail(albumId)); onDone() })
                 }

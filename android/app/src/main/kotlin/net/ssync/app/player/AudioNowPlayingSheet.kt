@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1028,7 +1029,28 @@ internal fun SyncedLyricsView(
         }
     }
 
+    // the pills sit above the lyrics: on a tv every synced line is a stop, so
+    // under them they were 60 presses away. Up from the top line on screen reaches them
+    val toolsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(modifier = Modifier.fillMaxSize()) {
+    LyricsToolsRow(
+        lines = lines,
+        trackId = trackId,
+        api = api,
+        extras = extras,
+        synced = hasTimestamps,
+        firstFocus = toolsFocus,
+        fileTranslation = if (hasSubs) {
+            {
+                LyricTranslationSwitch(
+                    hidden = prefs.hideLyricTranslation,
+                    onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
+                )
+            }
+        } else {
+            null
+        },
+    )
     LazyColumn(
         state = listState,
         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -1060,6 +1082,18 @@ internal fun SyncedLyricsView(
                     .then(
                         if (line.timeMs != null) {
                             Modifier
+                                .then(
+                                    if (isTv) {
+                                        Modifier.onPreviewKeyEvent { ev ->
+                                            val up = ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                                ev.key == androidx.compose.ui.input.key.Key.DirectionUp
+                                            up && idx <= listState.firstVisibleItemIndex &&
+                                                runCatching { toolsFocus.requestFocus() }.isSuccess
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .dpadFocusable(RoundedCornerShape(10.dp))
                                 .clickable { onSeek((line.timeMs - extras.offsetMs).coerceAtLeast(0L)) }
                         } else {
@@ -1077,6 +1111,7 @@ internal fun SyncedLyricsView(
                         fontSizeSp = size,
                         lineHeightSp = height,
                         align = align,
+                        weight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
                     )
                 }
                 if (showSubs) {
@@ -1096,23 +1131,6 @@ internal fun SyncedLyricsView(
             }
         }
     }
-    LyricsToolsRow(
-        lines = lines,
-        trackId = trackId,
-        api = api,
-        extras = extras,
-        synced = hasTimestamps,
-        fileTranslation = if (hasSubs) {
-            {
-                LyricTranslationSwitch(
-                    hidden = prefs.hideLyricTranslation,
-                    onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
-                )
-            }
-        } else {
-            null
-        },
-    )
     }
 }
 

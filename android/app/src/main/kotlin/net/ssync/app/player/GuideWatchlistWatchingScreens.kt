@@ -319,7 +319,8 @@ fun SearchScreen(
     }
     val keep = androidx.compose.runtime.rememberUpdatedState(ledSomewhere || querySettled)
     androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { if (keep.value) SearchHistory.remember(context, latestQuery.value) }
+        // a pasted link isn't a search to keep (and carries tracking like ?si=)
+        onDispose { if (keep.value && !MusicLinks.isLinkQuery(latestQuery.value)) SearchHistory.remember(context, latestQuery.value) }
     }
 
     LaunchedEffect(api) {
@@ -417,7 +418,8 @@ fun SearchScreen(
     var firstQuery by remember { mutableStateOf(true) }
     LaunchedEffect(query) {
         when {
-            query.isBlank() -> {
+            // a pasted link shows its card; searching the words of a url finds nothing useful
+            query.isBlank() || MusicLinks.isLinkQuery(query) -> {
                 runner.clear()
                 results = SearchResults()
             }
@@ -428,7 +430,7 @@ fun SearchScreen(
     }
     // the library arrived (or changed): search again for what's on screen
     LaunchedEffect(sources) {
-        if (results.query.isNotEmpty() && query.isNotBlank()) runner.submit(query)
+        if (results.query.isNotEmpty() && query.isNotBlank() && !MusicLinks.isLinkQuery(query)) runner.submit(query)
     }
 
     val q = results.query
@@ -587,8 +589,10 @@ fun SearchScreen(
                 filter = "all"
             },
             onSubmit = {
-                recent = SearchHistory.remember(context, query)
-                if (query.isNotBlank()) runner.submit(query)
+                if (!MusicLinks.isLinkQuery(query)) {
+                    recent = SearchHistory.remember(context, query)
+                    if (query.isNotBlank()) runner.submit(query)
+                }
             },
             autoFocus = !isTv,
             modifier = Modifier.fillMaxWidth(),
