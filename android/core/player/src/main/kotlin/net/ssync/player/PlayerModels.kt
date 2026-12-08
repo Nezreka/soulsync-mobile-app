@@ -1100,6 +1100,41 @@ data class LyricsTranslateRequest(
     val lines: List<String>,
 )
 
+/** under an album: playlists with its songs, and library albums that sound like it */
+@Serializable
+data class AlbumMore(
+    @SerialName("featured_on")
+    val featuredOn: List<AlbumMorePlaylist> = emptyList(),
+    @SerialName("similar_albums")
+    val similarAlbums: List<AlbumMoreAlbum> = emptyList(),
+)
+
+@Serializable
+data class AlbumMorePlaylist(
+    val id: Int,
+    val name: String = "",
+    @SerialName("image_url")
+    val imageUrl: String? = null,
+    @SerialName("track_count")
+    val trackCount: Int = 0,
+    @SerialName("matched_tracks")
+    val matchedTracks: Int = 0,
+)
+
+@Serializable
+data class AlbumMoreAlbum(
+    val id: Int,
+    val title: String = "",
+    @SerialName("artist_name")
+    val artistName: String? = null,
+    val year: Int? = null,
+    @SerialName("image_url")
+    val imageUrl: String? = null,
+    @SerialName("remote_image_url")
+    val remoteImageUrl: String? = null,
+    val reason: String? = null,
+)
+
 /** a pasted or shared music link, resolved by the server (core/search/link_resolver.py) */
 @Serializable
 data class ResolvedLink(

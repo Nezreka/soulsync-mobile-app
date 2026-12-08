@@ -560,6 +560,12 @@ class PlayerApiClient(
             executeSaying(req) { body -> json.decodeFromString<LyricsTranslateResponse>(body).lines }
         }
 
+    /** under an album: playlists with its songs, similar library albums (an older server: nothing) */
+    suspend fun fetchAlbumMore(albumId: Int, limit: Int = 12): MusicApiResult<AlbumMore> =
+        getJson("$base/api/player/music/album/$albumId/more?limit=$limit") { body ->
+            json.decodeFromString<AlbumMore>(body)
+        }
+
     /** any music link (spotify, apple, tidal, youtube, song.link, ...): what it is and whether it's here.
      *  null from a server that predates links (404) */
     suspend fun resolveLink(url: String): MusicApiResult<ResolvedLink?> = withContext(Dispatchers.IO) {

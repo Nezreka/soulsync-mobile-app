@@ -1196,6 +1196,11 @@ fun CinemaAlbumDetailScreen(
     var loadError by remember(albumId) { mutableStateOf<String?>(null) }
     var reloadNonce by remember { mutableStateOf(0) }
     var moreByArtist by remember(albumId) { mutableStateOf<List<LibAlbum>>(emptyList()) }
+    // playlists with its songs, and albums that sound like it (AlbumMoreRows)
+    var albumMore by remember(albumId, api.baseUrl) { mutableStateOf<net.ssync.player.AlbumMore?>(null) }
+    LaunchedEffect(albumId, api.baseUrl) {
+        albumMore = (api.fetchAlbumMore(albumId) as? MusicApiResult.Success)?.data
+    }
     val likedState = rememberLikedTracksState(api)
 
     LaunchedEffect(albumId, api, reloadNonce) {
@@ -1941,6 +1946,7 @@ fun CinemaAlbumDetailScreen(
                         )
                     }
                 }
+                albumMoreRows(albumMore, api, sideStart, sideEnd, onNavigate)
             }
         }
 

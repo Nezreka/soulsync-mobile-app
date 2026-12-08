@@ -67,3 +67,34 @@ class MusicLinksTest {
         assertNull(MusicLinks.serviceName(null))
     }
 }
+
+class AlbumMoreRulesTest {
+    @Test
+    fun playlistLines() {
+        assertEquals("4 songs from it", AlbumMoreRules.playlistLine(4, 30))
+        assertEquals("1 song from it", AlbumMoreRules.playlistLine(1, 30))
+        assertEquals("30 songs", AlbumMoreRules.playlistLine(0, 30))
+        assertEquals("1 song", AlbumMoreRules.playlistLine(0, 1))
+    }
+
+    @Test
+    fun albumLines() {
+        assertEquals("Daft Punk · 2013", AlbumMoreRules.albumLine("Daft Punk", 2013, "same mood"))
+        assertEquals("Daft Punk", AlbumMoreRules.albumLine("Daft Punk", 0, null))
+        assertEquals("same mood", AlbumMoreRules.albumLine(" ", null, "same mood"))
+        assertEquals("", AlbumMoreRules.albumLine(null, null, null))
+    }
+
+    @Test
+    fun anOlderServersAnswerReadsAsNothing() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val m = json.decodeFromString<net.ssync.player.AlbumMore>("""{"success":true}""")
+        assertTrue(m.featuredOn.isEmpty() && m.similarAlbums.isEmpty())
+        val full = json.decodeFromString<net.ssync.player.AlbumMore>(
+            """{"featured_on":[{"id":3,"name":"Gym","track_count":40,"matched_tracks":2}],
+               "similar_albums":[{"id":9,"title":"RAM","artist_name":"Daft Punk","year":2013,"score":0.9,"reason":"close sound"}]}""",
+        )
+        assertEquals(2, full.featuredOn[0].matchedTracks)
+        assertEquals("Daft Punk", full.similarAlbums[0].artistName)
+    }
+}
