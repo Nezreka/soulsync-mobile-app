@@ -387,6 +387,9 @@ fun PlayerShell(
             return
         }
         backStack = if (clearToRoot) listOf(dest) else backStack + dest
+        // Home from the sidebar is always the top of Home, even from Home
+        // scrolled down: it doesn't change the page, so Home is told
+        if (clearToRoot && dest == PlayerDestination.Home) HomeTop.request()
     }
 
     fun popBack() {

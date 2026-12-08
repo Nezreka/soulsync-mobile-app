@@ -26,7 +26,9 @@ class RateAtEndWiringTest {
         assertTrue(Regex("""\n\s+RateAtEndLayer\(\n""").containsMatchIn(overlay))
         // the picture's keys ask the strip first; the timeline's Up reaches it
         assertTrue(Regex("""\n\s+rateFocus\.keys\(code, showHud\)\?\.let \{ return@onPreviewKeyEvent it \}\n""").containsMatchIn(overlay))
-        assertTrue(Regex("""\n\s+android\.view\.KeyEvent\.KEYCODE_DPAD_UP -> rateFocus\.up\(\)\n""").containsMatchIn(overlay))
+        // the timeline (TvWavyTimeline.kt) hands its Up to the stars
+        assertTrue(Regex("""\n\s+onUp = rateFocus::up,\n""").containsMatchIn(overlay))
+        assertTrue(Regex("""KEYCODE_DPAD_UP -> \{\s+commit\(\)\s+onActivity\(\)\s+onUp\(\)""").containsMatchIn(src("TvWavyTimeline.kt")))
     }
 
     @Test

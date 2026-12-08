@@ -249,6 +249,8 @@ fun VideoPlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var positionMs by remember(item.streamUrl) { mutableLongStateOf(item.resumePositionMs.coerceAtLeast(0L)) }
     var durationMs by remember(item.streamUrl) { mutableLongStateOf(item.durationMs.coerceAtLeast(0L)) }
+    // how far ahead the player has, on the item's own clock (the tv timeline draws it)
+    var bufferedMs by remember(item.streamUrl) { mutableLongStateOf(0L) }
 
     // the social layer: reactions at moments, others' floating up as they
     // pass, the heat on the seek bar, and sending this moment to someone.
@@ -966,6 +968,7 @@ fun VideoPlayerOverlay(
         while (true) {
             if (!scrubbing) {
                 positionMs = effectivePositionMs()
+                bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L) + (if (usingTranscode) transcodeOffsetMs else 0L)
                 val exoDur = exoPlayer.duration
                 if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
                     durationMs = exoDur
@@ -1340,6 +1343,15 @@ fun VideoPlayerOverlay(
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val scrubberFocus = remember { FocusRequester() }
+    // the tv timeline's way down is always play/pause, and its keys keep the
+    // controls up. made once, here: the deck's lambda is at the shield's
+    // verifier limit
+    val tvTimelineDown: () -> Unit = remember { { runCatching { playPauseFocus.requestFocus() }; Unit } }
+    val tvHudPoke: () -> Unit = remember { { hudPoke++; Unit } }
+    // the pop-ups over the picture Up reaches while the controls are hidden
+    val skipTarget = remember { PopupFocusTarget() }
+    val undoSkipTarget = remember { PopupFocusTarget() }
+    val upNextTarget = remember { PopupFocusTarget() }
     // "how was it?" at the credits or the end (RateAtEnd.kt): Up reaches its stars
     val rateFocus = remember { RateAtEndFocus() }
     // the reaction tray held the focus on a tv: give it back before the
@@ -1479,6 +1491,14 @@ fun VideoPlayerOverlay(
                     )
                 ) {
                     hudPoke++
+                }
+                // the controls are hidden and something is offered over the
+                // picture: Up goes straight to it (skip intro, watch the intro,
+                // up next; then the resume chip and the stars below)
+                if (isTv && !showHud && code == android.view.KeyEvent.KEYCODE_DPAD_UP &&
+                    (skipTarget.take() || undoSkipTarget.take() || upNextTarget.take())
+                ) {
+                    return@onPreviewKeyEvent true
                 }
                 rateFocus.keys(code, showHud)?.let { return@onPreviewKeyEvent it }
                 resumeChip.onRootKey(code, showHud)?.let { return@onPreviewKeyEvent it }
@@ -1964,124 +1984,30 @@ fun VideoPlayerOverlay(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Row 2: D-pad Scrubbable Cinema Timeline
-                        val tvFraction = if (scrubbing) scrubValue
-                        else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                        else 0f
-                        var tvScrubberFocused by remember { mutableStateOf(false) }
+                        // Row 2: the timeline (TvWavyTimeline.kt). Down from it is
+                        // always play/pause; Up is the stars when they're showing
                         SocialHeat(socialPlayback, durationMs, 18.dp, null)
-
-                        val tvPreviewMs = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
                         val tpManifest = trickplayManifest
                         val tpIdInt = item.itemId.toIntOrNull()
-                        if (tpManifest != null && tpIdInt != null && (scrubbing || (tvScrubberFocused && skipFeedbackText != null))) {
-                            TrickplayPreviewBubble(
-                                manifest = tpManifest,
-                                positionMs = tvPreviewMs,
-                                itemType = item.itemType,
-                                itemId = tpIdInt,
-                                api = api,
-                                httpClient = pinnedHttpClient,
-                                cache = trickplayBitmaps,
-                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .then(
-                                    if (tvScrubberFocused) {
-                                        Modifier
-                                            .background(Color.White.copy(alpha = 0.12f))
-                                            .border(2.5.dp, Color.White, RoundedCornerShape(10.dp))
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .focusRequester(scrubberFocus)
-                                .onFocusChanged { tvScrubberFocused = it.isFocused || it.hasFocus }
-                                .focusable()
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                    val step = if (ev.nativeKeyEvent.repeatCount > 3) 30_000L else 10_000L
-                                    when (ev.nativeKeyEvent.keyCode) {
-                                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                            skipBy(-step)
-                                            skipFeedbackText = "« -${step / 1000L}s"
-                                            skipFeedbackNonce++
-                                            hudPoke++
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                            skipBy(step)
-                                            skipFeedbackText = "+${step / 1000L}s »"
-                                            skipFeedbackNonce++
-                                            hudPoke++
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                                        android.view.KeyEvent.KEYCODE_ENTER -> {
-                                            togglePlayPauseAction()
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_UP -> rateFocus.up()
-                                        else -> false
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Slider(
-                                value = tvFraction,
-                                onValueChange = { v ->
-                                    scrubbing = true
-                                    scrubValue = v
-                                    hudPoke++
-                                },
-                                onValueChangeFinished = {
-                                    if (durationMs > 0L) {
-                                        seekOrTranscode((scrubValue * durationMs).toLong())
-                                    }
-                                    scrubbing = false
-                                    hudPoke++
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = if (tvScrubberFocused) Color.White else SoulSyncColors.AccentLight,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.24f),
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        val tvShownPos = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
-                        val tvRemaining = (durationMs - tvShownPos).coerceAtLeast(0L)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatVideoTime(tvShownPos),
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (tvScrubberFocused) {
-                                Text(
-                                    text = "◀ ▶ Seek ±10s  ·  Hold for ±30s",
-                                    color = SoulSyncColors.TextSoft,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                            Text(
-                                text = if (durationMs > 0L) "-${formatVideoTime(tvRemaining)}" else "--:--",
-                                color = SoulSyncColors.TextSoft,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                        TvWavyTimeline(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            bufferedMs = bufferedMs,
+                            isPlaying = isPlaying,
+                            chapters = chapters,
+                            markers = skipMarkers,
+                            focusRequester = scrubberFocus,
+                            onSeek = ::seekOrTranscode,
+                            onTogglePlay = ::togglePlayPauseAction,
+                            onDown = tvTimelineDown,
+                            onUp = rateFocus::up,
+                            onActivity = tvHudPoke,
+                            thumbnail = if (tpManifest != null && tpIdInt != null) {
+                                { ms -> TrickplayPreviewBubble(tpManifest, ms, item.itemType, tpIdInt, api, pinnedHttpClient, trickplayBitmaps) }
+                            } else {
+                                null
+                            },
+                        )
 
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -2093,6 +2019,11 @@ fun VideoPlayerOverlay(
                                 // row sits centred below, which focus search didn't reach from
                                 // the pause button at the far left)
                                 .onPreviewKeyEvent { ev ->
+                                    // Up from any button is the timeline, never a button that
+                                    // happens to sit above it
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                        return@onPreviewKeyEvent runCatching { scrubberFocus.requestFocus() }.isSuccess
+                                    }
                                     if ((item.itemType == "movie" || item.itemType == "episode") &&
                                         ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
                                         System.currentTimeMillis() - morePanelClosedAt > 700L
@@ -2783,6 +2714,7 @@ fun VideoPlayerOverlay(
                 hudVisible = showHud,
                 onPlayNow = playUpNext,
                 onReleaseFocus = releaseUpNextFocus,
+                target = upNextTarget,
             )
         }
 
@@ -2803,6 +2735,8 @@ fun VideoPlayerOverlay(
                     modifier = Modifier
                         .navigationBarsPadding()
                         .padding(end = if (isTv) 56.dp else 20.dp, bottom = skipBottom(isTv, showHud, tvDeckPx)),
+                    skipTarget = skipTarget,
+                    undoTarget = undoSkipTarget,
                 )
             }
         }

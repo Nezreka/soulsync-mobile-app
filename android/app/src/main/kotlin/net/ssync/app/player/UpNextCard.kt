@@ -67,6 +67,7 @@ internal fun UpNextLayer(
     hudVisible: Boolean,
     onPlayNow: () -> Unit,
     onReleaseFocus: () -> Unit,
+    target: PopupFocusTarget? = null,
 ) {
     val isTv = LocalIsTv.current
     val skipUp = skipMarkers.isNotEmpty() &&
@@ -81,6 +82,7 @@ internal fun UpNextLayer(
             mayTakeFocus = rootFocused,
             onPlayNow = onPlayNow,
             onReleaseFocus = onReleaseFocus,
+            target = target,
             modifier = Modifier
                 .navigationBarsPadding()
                 .padding(
@@ -138,10 +140,12 @@ internal fun UpNextCard(
     onPlayNow: () -> Unit,
     onReleaseFocus: () -> Unit,
     modifier: Modifier = Modifier,
+    target: PopupFocusTarget? = null,
 ) {
     val isTv = LocalIsTv.current
     val shown = next != null && card != null
-    val focus = remember { FocusRequester() }
+    val focus = target?.focus ?: remember { FocusRequester() }
+    androidx.compose.runtime.SideEffect { target?.shown = shown }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     LaunchedEffect(shown, hudVisible, mayTakeFocus) {

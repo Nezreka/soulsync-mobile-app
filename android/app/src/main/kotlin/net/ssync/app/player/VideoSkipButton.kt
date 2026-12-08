@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,9 @@ internal fun VideoSkipButton(
     onWatchIt: (VideoSkip) -> Unit,
     onReleaseFocus: () -> Unit,
     modifier: Modifier = Modifier,
+    /** the player's Up with the controls hidden reaches these (PopupFocusTarget) */
+    skipTarget: PopupFocusTarget? = null,
+    undoTarget: PopupFocusTarget? = null,
 ) {
     val isTv = LocalIsTv.current
     // a span someone chose to watch isn't offered again
@@ -92,9 +96,21 @@ internal fun VideoSkipButton(
             undo = null
         }
     }
-    val focus = remember { FocusRequester() }
+    val focus = skipTarget?.focus ?: remember { FocusRequester() }
+    val undoFocus = undoTarget?.focus ?: remember { FocusRequester() }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val undoInteraction = remember { MutableInteractionSource() }
+    val undoFocused by undoInteraction.collectIsFocusedAsState()
+    val undoShown = undo != null && shown == null
+    SideEffect {
+        skipTarget?.shown = shown != null
+        undoTarget?.shown = undoShown
+    }
+    // "watch the intro" is going while it holds the focus: give it back first
+    LaunchedEffect(undoShown) {
+        if (!undoShown && undoFocused) onReleaseFocus()
+    }
     LaunchedEffect(key, hudVisible) {
         if (isTv && shown != null && !hudVisible) {
             delay(60L)
@@ -139,14 +155,16 @@ internal fun VideoSkipButton(
                 Icon(Icons.Default.SkipNext, contentDescription = null, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(20.dp))
             }
         }
-        AnimatedVisibility(visible = undo != null && shown == null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = undoShown, enter = fadeIn(), exit = fadeOut()) {
             val u = undo ?: return@AnimatedVisibility
             Row(
                 modifier = Modifier
+                    .focusRequester(undoFocus)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .clickable {
+                    .background(if (undoFocused) Color.White else Color.Black.copy(alpha = 0.62f))
+                    .border(1.dp, Color.White.copy(alpha = if (undoFocused) 1f else 0.35f), RoundedCornerShape(10.dp))
+                    .clickable(interactionSource = undoInteraction, indication = null) {
+                        if (undoFocused) onReleaseFocus()
                         declined = declined + "${u.kind}:${u.fromSeconds}"
                         undo = null
                         onWatchIt(u)
@@ -154,7 +172,7 @@ internal fun VideoSkipButton(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, tint = SoulSyncColors.AccentLight, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, tint = if (undoFocused) Color.Black else SoulSyncColors.AccentLight, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     when (u.kind) {
@@ -162,9 +180,22 @@ internal fun VideoSkipButton(
                         "recap" -> "Watch the recap"
                         else -> "Watch it"
                     },
-                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (undoFocused) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
         }
     }
+}
+
+/**
+ * a pop-up over the picture the player's Up reaches while the controls are
+ * hidden (skip intro, "watch the intro", up next): its focus and whether it
+ * is showing. the player asks them in order, then the resume chip and the stars
+ */
+@androidx.compose.runtime.Stable
+internal class PopupFocusTarget {
+    val focus = FocusRequester()
+    var shown by mutableStateOf(false)
+
+    fun take(): Boolean = shown && runCatching { focus.requestFocus() }.isSuccess
 }

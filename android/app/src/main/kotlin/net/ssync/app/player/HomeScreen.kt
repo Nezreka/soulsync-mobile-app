@@ -552,6 +552,30 @@ fun HomeScreen(
     }
 
     val listState = rememberLazyListState()
+    // the sidebar's Home: back to the top, and on a tv onto Continue Watching
+    // (after the shell hands the focus to the page, or that lands where the
+    // focus last was, far down the list)
+    val continueFocus = remember { FocusRequester() }
+    val heroPlayFocusRef = remember { mutableStateOf<FocusRequester?>(null) }
+    val topOnTv = LocalIsTv.current
+    val topAsks by HomeTop.asks
+    LaunchedEffect(topAsks) {
+        if (topAsks == 0) return@LaunchedEffect
+        listState.scrollToItem(0)
+        if (topOnTv) {
+            // after the shell has put the focus back in the page (90 and 290ms),
+            // or that focus, far down, pulls the list back to itself
+            delay(340L)
+            listState.scrollToItem(0)
+            // the row has to be laid out before it can take the focus: a frame
+            // or two after the jump, so try a few times
+            repeat(8) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (runCatching { continueFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+            runCatching { heroPlayFocusRef.value?.requestFocus() }
+        }
+    }
     val scrolled by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
@@ -953,6 +977,7 @@ fun HomeScreen(
     }
 
     val heroPlayFocus = remember { FocusRequester() }
+    androidx.compose.runtime.SideEffect { heroPlayFocusRef.value = heroPlayFocus }
     LaunchedEffect(isTv, showBillboard) {
         if (isTv && showBillboard) {
             delay(120L)
@@ -1220,8 +1245,12 @@ fun HomeScreen(
                 row.id == "continue" && continueItems.isNotEmpty() -> {
                     item(key = "row-continue") {
                         MediaRail(title = "Continue Watching") {
-                            items(continueItems, key = { "${it.itemType}:${it.itemId}" }) { item ->
-                                continueCard(item)
+                            itemsIndexed(continueItems, key = { _, it -> "${it.itemType}:${it.itemId}" }) { idx, item ->
+                                if (idx == 0) {
+                                    Box(Modifier.focusRequester(continueFocus)) { continueCard(item) }
+                                } else {
+                                    continueCard(item)
+                                }
                             }
                         }
                     }
@@ -2066,4 +2095,12 @@ private fun HeroVideoBackdrop(
             .fillMaxSize()
             .alpha(videoAlpha),
     )
+}
+
+/** the sidebar's Home asks Home to go back to the top (PlayerShell.navigateTo) */
+internal object HomeTop {
+    val asks = androidx.compose.runtime.mutableIntStateOf(0)
+    fun request() {
+        asks.intValue++
+    }
 }
