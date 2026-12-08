@@ -633,7 +633,13 @@ internal fun CreditPosterCard(
     val containerMod = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
         .dpadFocusable(RoundedCornerShape(12.dp), scaleOnFocus = true, drawRim = false)
         .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
-        .clickable(onClick = onClick)
+        // tv: the ring and lift show focus; the default highlight greyed a box
+        // behind the title
+        .clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = if (LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current,
+            onClick = onClick,
+        )
     val borderColor = when {
         tvRim -> Color.White.copy(alpha = 0.92f)
         isOwned -> SoulSyncColors.Accent.copy(alpha = 0.65f)
