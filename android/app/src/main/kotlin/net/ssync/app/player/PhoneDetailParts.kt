@@ -137,7 +137,7 @@ internal fun LazyListScope.phoneReviewsRail(reviews: List<TitleReview>, onOpen: 
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.White.copy(alpha = 0.06f))
                         .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                        .dpadFocusable(RoundedCornerShape(12.dp))
+                        .tvArtFocus(RoundedCornerShape(12.dp))
                         .clickable { onOpen(r) }
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

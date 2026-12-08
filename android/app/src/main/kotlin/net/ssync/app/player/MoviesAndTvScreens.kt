@@ -625,11 +625,20 @@ internal fun CreditPosterCard(
     progress: Float? = null,
     onClick: () -> Unit,
 ) {
+    // a poster: on a tv the card lifts and the picture gets the white ring. the
+    // control look (white fill, everything redrawn dark) turned the poster into
+    // a black and white negative and the title into a white pill
+    var cardFocused by remember { mutableStateOf(false) }
+    val tvRim = LocalIsTv.current && cardFocused
     val containerMod = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
-        .clip(RoundedCornerShape(12.dp))
-        .dpadFocusable(RoundedCornerShape(12.dp))
+        .dpadFocusable(RoundedCornerShape(12.dp), scaleOnFocus = true, drawRim = false)
+        .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
         .clickable(onClick = onClick)
-    val borderColor = if (isOwned) SoulSyncColors.Accent.copy(alpha = 0.65f) else SoulSyncColors.Line
+    val borderColor = when {
+        tvRim -> Color.White.copy(alpha = 0.92f)
+        isOwned -> SoulSyncColors.Accent.copy(alpha = 0.65f)
+        else -> SoulSyncColors.Line
+    }
 
     Column(modifier = containerMod) {
         Box(
@@ -638,7 +647,7 @@ internal fun CreditPosterCard(
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SoulSyncColors.Card)
-                .border(if (isOwned) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp)),
+                .border(if (tvRim) 2.5.dp else if (isOwned) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp)),
         ) {
             SoulSyncArtwork(
                 url = artworkUrl,

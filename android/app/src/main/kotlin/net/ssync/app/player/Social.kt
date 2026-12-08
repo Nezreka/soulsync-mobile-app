@@ -110,6 +110,7 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MomentReaction
 import net.ssync.player.Moments
 import net.ssync.player.MusicApiResult
@@ -895,7 +896,7 @@ private fun PersonChoice(api: PlayerApiClient, p: SocialPerson, selected: Boolea
         modifier = Modifier
             .width(72.dp)
             .clip(RoundedCornerShape(16.dp))
-            .dpadFocusable(RoundedCornerShape(16.dp))
+            .tvArtFocus(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
     ) {

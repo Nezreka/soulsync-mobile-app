@@ -1,6 +1,7 @@
 package net.ssync.app.player
 
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -1071,7 +1072,7 @@ private fun CalendarVisualCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .then(if (onClick != null) Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).clickable(onClick = onClick) else Modifier),
     ) {
         Column {
             Box(
