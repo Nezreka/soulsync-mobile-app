@@ -23,6 +23,10 @@ data class ProgressMeta(
     val parentId: String? = null,
     @SerialName("parent_title")
     val parentTitle: String? = null,
+    /** a watch party's finish-together start point, in seconds (core/player/parties.py); the server
+     *  drops it once the party starts. progress saves never set it */
+    @SerialName("start_at")
+    val startAt: Double? = null,
 )
 
 @Serializable

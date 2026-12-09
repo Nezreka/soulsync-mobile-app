@@ -27,6 +27,9 @@ class WatchPartyTextTest {
         assertEquals(P.JOIN, T.primary("paused", canStart = true, meReady = true, onMyBreak = false))
         // my own break: I'm back comes first
         assertEquals(P.BACK_FROM_BREAK, T.primary("paused", canStart = true, meReady = true, onMyBreak = true))
+        // a scheduled party opens on its countdown, never on Start
+        assertEquals(P.WAIT_SCHEDULED, T.primary("scheduled", canStart = true, meReady = true, onMyBreak = false))
+        assertEquals("Starts in 20 min", T.primaryLabel(P.WAIT_SCHEDULED, null, 0.0, 1_200.0, 0.0))
         assertEquals(P.CLOSE, T.primary("ended", canStart = true, meReady = true, onMyBreak = false))
     }
 
@@ -85,9 +88,14 @@ class WatchPartyTextTest {
         assertEquals("Break again in 8 min", T.breakLabel(450, false))
         assertFalse(T.breakEnabled(450, false))
         assertFalse(T.breakEnabled(0, true))
-        // someone else's break: only they or the host resume
-        assertFalse(T.pauseEnabled(breakActive = true, onMyBreak = false, isHost = false))
-        assertTrue(T.pauseEnabled(breakActive = true, onMyBreak = false, isHost = true))
+        // anyone pauses; resuming is the host's, an "anyone" room's, or the breaker's (parties.update_state)
+        assertEquals("Pause for everyone" to true, T.pauseButton("playing", null, onMyBreak = false, isHost = false, canControl = false))
+        assertEquals("I'm back, resume" to true, T.pauseButton("paused", "Mia", onMyBreak = true, isHost = false, canControl = false))
+        assertEquals("Resume for everyone" to true, T.pauseButton("paused", "Mia", onMyBreak = false, isHost = true, canControl = true))
+        assertEquals("Resume for everyone" to true, T.pauseButton("paused", null, onMyBreak = false, isHost = false, canControl = true))
+        // a guest in a host-controls room: no dead Resume, it says who it's waiting on
+        assertEquals("Waiting for Mia" to false, T.pauseButton("paused", "Mia", onMyBreak = false, isHost = false, canControl = false))
+        assertEquals("The host resumes" to false, T.pauseButton("paused", null, onMyBreak = false, isHost = false, canControl = false))
     }
 
     @Test
@@ -138,5 +146,30 @@ class WatchPartyTextTest {
         assertNull(PartyStartPoints.of("p1"))
         PartyStartPoints.remember("p2", null)
         assertNull(PartyStartPoints.of("p2"))
+    }
+
+    @Test
+    fun theRoomNeverMovesTheFocusOntoStartFromUnderSomeone() {
+        // opening lands on the main button
+        assertTrue(T.refocusMain(firstLanding = true, mainHadFocus = false, msSinceOwnPress = 99_999L))
+        // a guest on Haha when a ready majority turns the main button into Start: stays put
+        assertFalse(T.refocusMain(firstLanding = false, mainHadFocus = false, msSinceOwnPress = 60_000L))
+        // the focus was on it already, or this device just pressed something
+        assertTrue(T.refocusMain(false, mainHadFocus = true, msSinceOwnPress = 60_000L))
+        assertTrue(T.refocusMain(false, mainHadFocus = false, msSinceOwnPress = 800L))
+        assertFalse(T.refocusMain(false, mainHadFocus = false, msSinceOwnPress = -5L))
+    }
+
+    @Test
+    fun startingForEveryoneAsksUnlessYoureTheHostOfAnOpenRoom() {
+        assertFalse(T.startAsksFirst(isHost = true, status = "lobby"))
+        assertTrue(T.startAsksFirst(isHost = false, status = "lobby"))
+        assertTrue(T.startAsksFirst(isHost = true, status = "scheduled"))
+    }
+
+    @Test
+    fun controlWordsMatchThePhone() {
+        assertEquals("Host controls", T.controlLabel("host"))
+        assertEquals("Anyone controls", T.controlLabel("everyone"))
     }
 }

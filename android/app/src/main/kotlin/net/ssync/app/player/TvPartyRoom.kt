@@ -73,6 +73,10 @@ private class RoomActions(
     val react: (String) -> Unit,
     val leave: () -> Unit,
     val end: () -> Unit,
+    /** a scheduled party's Start now (it asks first) */
+    val startNow: () -> Unit,
+    /** when this device last pressed something that changes the room (WatchPartyText.refocusMain) */
+    val ownPressAt: () -> Long,
 )
 
 /**
@@ -97,6 +101,8 @@ internal fun TvPartyRoom(
     var note by remember(partyId) { mutableStateOf<String?>(null) }
     var saying by remember(partyId) { mutableStateOf(false) }
     var confirmEnd by remember(partyId) { mutableStateOf(false) }
+    var confirmStart by remember(partyId) { mutableStateOf(false) }
+    var ownPressAt by remember(partyId) { mutableLongStateOf(0L) }
     var lobbyMuted by remember(partyId) { mutableStateOf(false) }
     var lobbyPlayed by remember(partyId) { mutableStateOf<String?>(null) }
     var prevStatus by remember(partyId) { mutableStateOf<String?>(null) }
@@ -119,9 +125,12 @@ internal fun TvPartyRoom(
         for (m in p.messages) {
             if (!seen.add(m.id) || !seenReady) continue
             val body = m.body.trim()
-            if (m.kind == "reaction" || body.startsWith("🚽")) bubbles.add("srv-${m.id}", body, m.profile?.name.orEmpty(), m.id, scope)
+            // a system note ("🚽 Called a 5-minute pee break!...") is words, not a bubble
+            if (m.kind == "reaction" || (m.kind != "system" && body.startsWith("🚽"))) bubbles.add("srv-${m.id}", body, m.profile?.name.orEmpty(), m.id, scope)
         }
         seenReady = true
+        // someone started it (here or anywhere): this device's start point is spent
+        if (!WatchPartyText.isLobby(p.status)) PartyStartPoints.forget(p.id)
     }
 
     suspend fun refresh() {
@@ -168,6 +177,7 @@ internal fun TvPartyRoom(
     fun act(block: suspend () -> Unit) {
         if (busy) return
         busy = true
+        ownPressAt = System.currentTimeMillis()
         scope.launch {
             try {
                 block()
@@ -177,24 +187,29 @@ internal fun TvPartyRoom(
         }
     }
 
+    fun start(p: WatchParty) = act {
+        when (val r = api.updateWatchPartyState(p.id, action = "start", position = PartyStartPoints.of(p.id))) {
+            is MusicApiResult.Success -> {
+                PartyStartPoints.forget(p.id)
+                launchVideo(r.data)
+            }
+            is MusicApiResult.Error -> say(r.message)
+            MusicApiResult.DeviceRevoked -> Unit
+        }
+    }
+
     val actions = RoomActions(
         primary = {
             val p = party
+            ownPressAt = System.currentTimeMillis()
             if (p != null) {
                 val me = p.members.firstOrNull { it.you }
                 val canStart = WatchPartyText.canStart(p.isHost, p.canControl, p.memberCount, p.readyCount, p.majorityReady)
                 val onMyBreak = p.peeBreak != null && me?.profileId == p.peeBreak?.profileId
                 when (WatchPartyText.primary(p.status, canStart, me?.ready == true, onMyBreak)) {
-                    WatchPartyText.Primary.START -> act {
-                        when (val r = api.updateWatchPartyState(p.id, action = "start", position = PartyStartPoints.of(p.id))) {
-                            is MusicApiResult.Success -> {
-                                PartyStartPoints.forget(p.id)
-                                launchVideo(r.data)
-                            }
-                            is MusicApiResult.Error -> say(r.message)
-                            MusicApiResult.DeviceRevoked -> Unit
-                        }
-                    }
+                    // a guest starts it for everyone: that asks first
+                    WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status)) confirmStart = true else start(p)
+                    WatchPartyText.Primary.WAIT_SCHEDULED -> say("The room opens 15 minutes before. Start now is beside this one.")
                     WatchPartyText.Primary.READY, WatchPartyText.Primary.UNREADY -> act {
                         api.joinWatchParty(p.id, ready = me?.ready != true)
                         refresh()
@@ -275,6 +290,8 @@ internal fun TvPartyRoom(
             }
         },
         end = { confirmEnd = true },
+        startNow = { confirmStart = true },
+        ownPressAt = { ownPressAt },
     )
 
     PartyTvLayer(onBack = onDismiss) {
@@ -301,6 +318,23 @@ internal fun TvPartyRoom(
                 }
             },
             onCancel = { saying = false },
+        )
+    }
+    if (confirmStart) {
+        val p = party
+        ConfirmSheet(
+            title = "Start it for everyone now?",
+            body = if (p?.status == "scheduled") {
+                "It's set for later (${WatchingNowText.countdown(p.scheduledFor, System.currentTimeMillis() / 1000.0).lowercase()}). Everyone in the room goes in now."
+            } else {
+                "Everyone in the room goes into the video together."
+            },
+            confirm = "Start",
+            onCancel = { confirmStart = false },
+            onConfirm = {
+                confirmStart = false
+                if (p != null) start(p)
+            },
         )
     }
     if (confirmEnd) {
@@ -469,22 +503,33 @@ private fun RoomButtons(
 ) {
     val first = remember { FocusRequester() }
     var landed by remember { mutableStateOf(false) }
-    // focus lands on the one thing to do next, and again when that changes
+    var mainFocused by remember { mutableStateOf(false) }
+    var landedOnce by remember { mutableStateOf(false) }
+    // focus lands on the one thing to do next when the room opens. when that
+    // changes, only if the focus was on it or this device just pressed something
+    // (WatchPartyText.refocusMain): never pulled onto Start from under a guest
     LaunchedEffect(primary) {
+        val firstLanding = !landedOnce
+        if (!WatchPartyText.refocusMain(firstLanding, mainFocused, System.currentTimeMillis() - a.ownPressAt())) return@LaunchedEffect
+        landedOnce = true
         landed = false
         landFocus(first) { landed }
     }
-    val startAt = PartyStartPoints.of(p.id)
+    val startAt = PartyStartPoints.of(p.id) ?: p.meta?.startAt
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PartyTvButton(
-                WatchPartyText.primaryLabel(primary, startAt, p.livePosition),
+                WatchPartyText.primaryLabel(primary, startAt, p.livePosition, p.scheduledFor, System.currentTimeMillis() / 1000.0),
                 onClick = a.primary,
                 primary = true,
                 icon = if (primary == WatchPartyText.Primary.START || primary == WatchPartyText.Primary.JOIN) Icons.Default.PlayArrow else null,
                 focusRequester = first,
-                modifier = Modifier.onFocusChanged { if (it.isFocused) landed = true },
+                modifier = Modifier.onFocusChanged {
+                    mainFocused = it.isFocused
+                    if (it.isFocused) landed = true
+                },
             )
+            if (primary == WatchPartyText.Primary.WAIT_SCHEDULED) PartyTvButton("Start now", onClick = a.startNow, icon = Icons.Default.PlayArrow)
             // the host can still say they're ready; a guest's ready is the main button
             if (WatchPartyText.isLobby(p.status) && canStart && !p.isHost) {
                 PartyTvButton(if (meReady) "Not ready yet" else "I'm ready", onClick = a.toggleReady, icon = if (meReady) Icons.Default.Check else null)
@@ -506,11 +551,13 @@ private fun RoomSecondRow(p: WatchParty, onMyBreak: Boolean, lobbyMuted: Boolean
     val breakActive = p.peeBreak != null
     if (WatchPartyText.isLive(p.status)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // on my own break the main button is I'm back; the rest see what the server allows them
             if (!onMyBreak) {
+                val (label, works) = WatchPartyText.pauseButton(p.status, p.peeBreak?.profile?.name, false, p.isHost, p.canControl)
                 PartyTvButton(
-                    WatchPartyText.pauseLabel(p.status),
+                    label,
                     onClick = a.pauseResume,
-                    enabled = WatchPartyText.pauseEnabled(breakActive, onMyBreak, p.isHost),
+                    enabled = works,
                     icon = if (p.status == "playing") Icons.Default.Pause else Icons.Default.PlayArrow,
                 )
             }

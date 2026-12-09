@@ -37,7 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -103,7 +104,6 @@ internal fun PartyTvButton(
     Row(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .focusProperties { canFocus = enabled }
             .alpha(if (enabled) 1f else 0.42f)
             .clip(shape)
             .then(
@@ -122,11 +122,14 @@ internal fun PartyTvButton(
             .tvFocusFill(shape, rest, rest, if (primary) Color.White else null)
             .border(1.dp, if (danger) Color(0x77F43F5E) else Color.White.copy(alpha = 0.16f), shape)
             .dpadFocusable(shape, drawRim = false)
+            // a disabled button keeps the focus (dimmed, OK does nothing): one that
+            // greys out under the focus (a break starting, the reactions cooling
+            // down) used to drop it, and the remote pointed at nothing
+            .semantics { if (!enabled) disabled() }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = enabled,
-                onClick = onClick,
+                onClick = { if (enabled) onClick() },
             )
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -28,8 +28,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import net.ssync.player.MediaKeys
 import net.ssync.player.WatchParty
+
+/**
+ * the tv player's Party pill and the panel it opens, kept out of the player's
+ * own functions (they sit near the shield's method size limit). closing puts
+ * the focus back on the pill first: the controls stay up while it's open.
+ */
+internal class TvPartyPill {
+    var open by mutableStateOf(false)
+        private set
+    val focus = FocusRequester()
+
+    fun show() {
+        open = true
+    }
+
+    fun close() {
+        runCatching { focus.requestFocus() }
+        open = false
+    }
+}
 
 /** what the in-video party panel does, made by the player's party layer */
 internal class TvPartyPanelActions(
@@ -55,13 +78,41 @@ internal fun TvPartyPanel(
     muted: Boolean,
     cooling: Boolean,
     a: TvPartyPanelActions,
+    /** the panel is its own window: play/pause on the remote goes on to the player */
+    onMediaKey: (android.view.KeyEvent) -> Boolean = { false },
 ) {
+    var confirmLeave by remember { mutableStateOf(false) }
     AdaptiveTvSheet(onDismissRequest = a.close, containerColor = SoulSyncColors.Panel2, panelWidth = 470.dp) {
         val first = remember { FocusRequester() }
         var landed by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { landFocus(first) { landed } }
+        // the first focus, and again after a break (the break button greys out under the focus;
+        // "I'm back, resume" takes over at the top)
+        var landNonce by remember { mutableStateOf(0) }
+        LaunchedEffect(landNonce) {
+            if (landNonce > 0) delay(700L)
+            landed = false
+            landFocus(first) { landed }
+        }
+        val panelActions = remember(a) {
+            TvPartyPanelActions(
+                pauseResume = a.pauseResume,
+                takeBreak = {
+                    a.takeBreak()
+                    landNonce++
+                },
+                react = a.react,
+                say = a.say,
+                toggleReactions = a.toggleReactions,
+                leave = { confirmLeave = true },
+                close = a.close,
+            )
+        }
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp),
+            Modifier
+                .fillMaxWidth()
+                .onPreviewKeyEvent { ev -> MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode) && onMediaKey(ev.nativeKeyEvent) }
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Watch party", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -72,9 +123,21 @@ internal fun TvPartyPanel(
                 return@Column
             }
             Text(panelStatus(p, resumeIn), color = SoulSyncColors.TextSoft, fontSize = 14.sp)
-            PanelButtons(p, muted, cooling, a, first) { landed = true }
+            PanelButtons(p, muted, cooling, panelActions, first) { landed = true }
             PanelPeople(p)
         }
+    }
+    if (confirmLeave) {
+        ConfirmSheet(
+            title = "Leave the watch party?",
+            body = "The video keeps playing here, on its own. You can join again from Watching Now.",
+            confirm = "Leave",
+            onCancel = { confirmLeave = false },
+            onConfirm = {
+                confirmLeave = false
+                a.leave()
+            },
+        )
     }
 }
 
@@ -98,11 +161,12 @@ private fun PanelButtons(
     val breakActive = p.peeBreak != null
     val onMyBreak = breakActive && me?.profileId == p.peeBreak?.profileId
     val wide = Modifier.fillMaxWidth()
+    val (pauseWords, pauseWorks) = WatchPartyText.pauseButton(p.status, p.peeBreak?.profile?.name, onMyBreak, p.isHost, p.canControl)
     PartyTvButton(
-        if (onMyBreak) "I'm back, resume" else WatchPartyText.pauseLabel(p.status),
+        pauseWords,
         onClick = a.pauseResume,
         primary = true,
-        enabled = WatchPartyText.pauseEnabled(breakActive, onMyBreak, p.isHost),
+        enabled = pauseWorks,
         icon = if (p.status == "playing" && !onMyBreak) Icons.Default.Pause else Icons.Default.PlayArrow,
         focusRequester = first,
         modifier = wide.onFocusChanged { if (it.isFocused) onLanded() },
@@ -145,8 +209,14 @@ private fun PanelPeople(p: WatchParty) {
 
 /** a chat line from the video: the typing prompt, then the post */
 @Composable
-internal fun PartyChatPrompt(partyId: String, api: net.ssync.player.PlayerApiClient, onDone: () -> Unit, onSent: (Int) -> Unit) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+internal fun PartyChatPrompt(
+    partyId: String,
+    api: net.ssync.player.PlayerApiClient,
+    /** the party layer's scope: this prompt's own goes with it the moment Send closes it */
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDone: () -> Unit,
+    onSent: (Int) -> Unit,
+) {
     TvPartyTextPrompt(
         title = "Say something to the room",
         initial = "",
@@ -163,9 +233,9 @@ internal fun PartyChatPrompt(partyId: String, api: net.ssync.player.PlayerApiCli
     )
 }
 
-/** the credits card's Leave on a tv: it takes the focus as it shows, or no arrow reached it */
+/** the credits card's Leave on a tv: it takes the focus as it shows, or no arrow reached it. Keep watching puts the card away */
 @Composable
-internal fun CreditsLeaveTv(onLeave: () -> Unit) {
+internal fun CreditsLeaveTv(onLeave: () -> Unit, onStay: () -> Unit) {
     val leave = remember { FocusRequester() }
     var landed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { landFocus(leave) { landed } }
@@ -176,4 +246,5 @@ internal fun CreditsLeaveTv(onLeave: () -> Unit) {
         focusRequester = leave,
         modifier = Modifier.padding(top = 6.dp).onFocusChanged { if (it.isFocused) landed = true },
     )
+    PartyTvButton("Keep watching", onClick = onStay)
 }

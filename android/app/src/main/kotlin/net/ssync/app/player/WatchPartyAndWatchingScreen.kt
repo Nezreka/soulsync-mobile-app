@@ -810,10 +810,8 @@ fun WatchingNowScreen(
             api = api,
             initialSeed = createSeed,
             onDismiss = { showCreate = false },
-            onCreated = { party ->
-                // finish together starts where you got to, if that's still the title
-                val seed = createSeed
-                if (seed != null && seed.itemId == party.itemId) PartyStartPoints.remember(party.id, seed.startAtSec)
+            onCreated = { party, startAt ->
+                PartyStartPoints.remember(party.id, startAt)
                 showCreate = false
                 activePartyId = party.id
                 scope.launch { refreshAll() }
@@ -1184,7 +1182,8 @@ private fun CreateWatchPartyDialog(
     api: PlayerApiClient,
     initialSeed: MobilePartySeed?,
     onDismiss: () -> Unit,
-    onCreated: (WatchParty) -> Unit,
+    /** the party, and where its finish-together start begins (null: the beginning) */
+    onCreated: (WatchParty, Double?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf(VideoCatalog()) }
@@ -1194,6 +1193,8 @@ private fun CreateWatchPartyDialog(
     var scheduleOffsetMin by remember { mutableStateOf<Int?>(null) } // null = open lobby now
     var controlMode by remember { mutableStateOf("host") }
     var lobbyMusic by remember { mutableStateOf(true) }
+    // finish together: from where you got to (as the tv), or the beginning
+    var fromHere by remember { mutableStateOf(true) }
     var creating by remember { mutableStateOf(false) }
 
     LaunchedEffect(api) {
@@ -1280,6 +1281,24 @@ private fun CreateWatchPartyDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                val startAt = picked?.startAtSec
+                if (startAt != null) {
+                    Text("START FROM", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(true to "From ${WatchPartyText.clock(startAt)}", false to "From the beginning").forEach { (here, label) ->
+                            val on = fromHere == here
+                            Surface(
+                                shape = CircleShape,
+                                color = if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else SoulSyncColors.Card,
+                                border = BorderStroke(1.dp, if (on) SoulSyncColors.AccentLight else SoulSyncColors.Line),
+                                modifier = Modifier.clickable { fromHere = here },
+                            ) {
+                                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+                }
+
                 // Schedule presets
                 Text("WHEN", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1361,9 +1380,10 @@ private fun CreateWatchPartyDialog(
                                 scheduledForSec = schedSec,
                                 controlMode = controlMode,
                                 lobbyMusic = lobbyMusic,
+                                startAtSec = sel.startAtSec?.takeIf { fromHere },
                             )
                             creating = false
-                            if (r is MusicApiResult.Success) onCreated(r.data)
+                            if (r is MusicApiResult.Success) onCreated(r.data, sel.startAtSec?.takeIf { fromHere })
                         }
                     },
                     enabled = picked != null && !creating,

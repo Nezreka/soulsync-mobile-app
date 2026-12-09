@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1106,12 +1107,13 @@ fun VideoPlayerOverlay(
     // plex's "more" under the picture (tv): Down past the buttons
     var showMorePanel by remember(item.itemId) { mutableStateOf(false) }
     var morePanelClosedAt by remember(item.itemId) { mutableStateOf(0L) }
-    // the party's remote at the side of the video (tv): the Party pill opens it
-    var tvPartyOpen by remember(item.itemId) { mutableStateOf(false) }
+    // the party's remote at the side of the video (tv): the Party pill opens it (TvPartyPanel.kt)
+    val tvParty = remember(item.itemId) { TvPartyPill() }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel) {
-        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel) {
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open) {
+        // the controls stay up under the party panel, so its pill is there to take the focus back
+        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel && !tvParty.open) {
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
@@ -1637,14 +1639,7 @@ fun VideoPlayerOverlay(
                 hudPoke++
             },
             exit = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-            openParty = if (!item.partyId.isNullOrBlank()) {
-                {
-                    tvPartyOpen = true
-                    hudPoke++
-                }
-            } else {
-                null
-            },
+            party = if (!item.partyId.isNullOrBlank()) tvParty else null,
             openChapters = if (chapters.isNotEmpty()) {
                 {
                     showChapters = true
@@ -2643,13 +2638,8 @@ fun VideoPlayerOverlay(
                 onSeekMs = { seekOrTranscode(it) },
                 hudVisible = showHud,
                 onInteract = { hudPoke++ },
-                tvPanelOpen = tvPartyOpen,
-                onTvPanelClose = {
-                    // the focus goes back to the player before the panel goes (TvPlayerMorePanel's lesson)
-                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
-                    tvPartyOpen = false
-                    hudPoke++
-                },
+                tvParty = if (isTv) tvParty else null,
+                playerKeys = ::onMediaKey,
                 onLeaveParty = {
                     val pid = item.partyId
                     scope.launch {
@@ -2712,7 +2702,7 @@ private class TvPillActions(
     /** null: this video has no chapters */
     val openChapters: (() -> Unit)? = null,
     /** null: not in a watch party */
-    val openParty: (() -> Unit)? = null,
+    val party: TvPartyPill? = null,
 )
 
 /** the tv's pills right of play/pause. syncMs null hides Sync */
@@ -2733,7 +2723,7 @@ private fun TvRightPills(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        actions.openParty?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it) }
+        actions.party?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it::show, focusRequester = it.focus) }
         if (showSocial) SocialPills(onReact, onSend)
         CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
         actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
@@ -2780,10 +2770,12 @@ private fun CinemaPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
 ) {
     val isTv = LocalIsTv.current
     Row(
         modifier = Modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(CircleShape)
             // a tv: white with dark words while focused (the pill paints it, no wash)
             .tvFocusFill(CircleShape, HudPillRest, HudPillRest)
@@ -2839,8 +2831,9 @@ private fun WatchPartyFullscreenReactions(
     onLeaveParty: () -> Unit,
     modifier: Modifier = Modifier,
     /** tv: the side panel the player's Party pill opens (the touch dock isn't reachable by remote) */
-    tvPanelOpen: Boolean = false,
-    onTvPanelClose: () -> Unit = {},
+    tvParty: TvPartyPill? = null,
+    /** play/pause keys pressed in the panel still drive the player */
+    playerKeys: (android.view.KeyEvent) -> Boolean = { false },
 ) {
     val isTv = LocalIsTv.current
     var tvSaying by remember(partyId) { mutableStateOf(false) }
@@ -2858,6 +2851,9 @@ private fun WatchPartyFullscreenReactions(
     var chatInput by remember(partyId) { mutableStateOf("") }
     var unreadChat by remember(partyId) { mutableStateOf(0) }
     var videoEnded by remember(partyId) { mutableStateOf(false) }
+    // the credits card stays up once shown (a tv): a sync seek moved the player off its end and the card, with the focus on it, vanished
+    var creditsUp by remember(partyId) { mutableStateOf(false) }
+    LaunchedEffect(videoEnded) { if (videoEnded) creditsUp = true }
 
     // Full-viewport velvet theater curtain unfurl directly over the video player
     var curtainMounted by remember(partyId) { mutableStateOf(true) }
@@ -2972,7 +2968,8 @@ private fun WatchPartyFullscreenReactions(
                     for (m in msgs) {
                         if (seenIds.add(m.id)) {
                             val body = m.body.trim()
-                            val isReaction = m.kind == "reaction" || body in PARTY_REACTION_EMOJIS || body.startsWith("🚽")
+                            // a system note ("🚽 Called a 5-minute pee break!...") is words, not a bubble
+                            val isReaction = m.kind == "reaction" || (m.kind != "system" && (body in PARTY_REACTION_EMOJIS || body.startsWith("🚽")))
                             if (isReaction && !muted) {
                                 spawn("srv-${m.id}", body, m.profile?.name.orEmpty(), m.id)
                             } else if (m.kind == "chat" && body.isNotEmpty()) {
@@ -3025,8 +3022,12 @@ private fun WatchPartyFullscreenReactions(
                 val r = api.updateWatchPartyState(p.id, action = "pause", position = posSec)
                 if (r is MusicApiResult.Success) applyPartySync(r.data)
             } else {
-                val r = api.updateWatchPartyState(p.id, action = "resume", position = posSec)
-                if (r is MusicApiResult.Success) applyPartySync(r.data)
+                // only the host, an "anyone" room or whoever called the break resumes: say so when refused
+                when (val r = api.updateWatchPartyState(p.id, action = "resume", position = posSec)) {
+                    is MusicApiResult.Success -> applyPartySync(r.data)
+                    is MusicApiResult.Error -> showToast(r.message)
+                    MusicApiResult.DeviceRevoked -> Unit
+                }
             }
         }
     }
@@ -3090,515 +3091,46 @@ private fun WatchPartyFullscreenReactions(
             }
         }
 
-        // 2. 🚽 5-Minute Pee Break Intermission Banner at Top-Center
-        if (peeBreak != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 64.dp, start = 16.dp, end = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEE1F1408))
-                    .border(1.5.dp, Color(0xFFFBBF24).copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text(text = "🚽", fontSize = 26.sp)
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = "${peeBreak.profile?.name ?: "Someone"} needs a 5-min pee break!",
-                        color = Color(0xFFFEF3C7),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = if (peeEndsRemainingSec > 0) {
-                            "Stream paused · ${formatVideoTime(peeEndsRemainingSec * 1000L)} remaining"
-                        } else {
-                            "5 minutes up. Ready when you are."
-                        },
-                        color = Color(0xFFFCD34D),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                if (canResumePeeBreak && isTv) {
-                    Text("Press ▶ to resume", color = Color(0xFFFEF3C7), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                } else if (canResumePeeBreak) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF10B981))
-                            .clickable {
-                                onInteract()
-                                triggerTogglePauseResume()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            text = if (isMyPeeBreak) "✓ I'm Back (5s)" else "Resume (5s)",
-                            color = Color(0xFF041B11),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Synchronized 5-Second Resume Countdown Overlay in Center
-        if (resumeRemainingSec != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x77060910)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xEB0B0F19))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 32.dp, vertical = 22.dp),
-                ) {
-                    Text(
-                        text = "EVERYONE READY · SYNCHRONIZED RESUME",
-                        color = Color(0xFFA5B4FC),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.4.sp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x384F46E5))
-                            .border(3.dp, Color(0xFF818CF8), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "$resumeRemainingSec",
-                            color = Color.White,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-                    Text(
-                        text = "Resuming together…",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-
-        // Toast alert for cooldowns
-        if (toastMsg != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 156.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xEA0F121C))
-                    .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.5f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = toastMsg.orEmpty(),
-                    color = Color(0xFFFDE68A),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-
-        // 4. Sleek Frosted Watch Party Social & Control Dock inside the Cinema HUD
-        AnimatedVisibility(
-            // a tv has the Party pill and its panel instead: this dock sat over
-            // the deck where no arrow reached its chat, mute or leave
-            visible = hudVisible && !isTv,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 14.dp, bottom = 104.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0xD80A0D16))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-            ) {
-                // Party Pause / 5s Countdown Resume button
-                val isPaused = party?.status == "paused"
-                val pauseDisabled = peeBreak != null && !canResumePeeBreak
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (isPaused) Color(0x3834D399) else Color.White.copy(alpha = 0.10f),
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .dpadFocusable(CircleShape).clickable(enabled = !pauseDisabled) {
-                            onInteract()
-                            triggerTogglePauseResume()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (isPaused) "▶ Resume (5s)" else "⏸ Pause",
-                        color = if (isPaused) Color(0xFF6EE7B7) else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
-
-                // 🚽 5-Minute Pee Break Button (10m per-user cooldown, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),)
-                val cooldownMin = ((peeCooldownSec + 59) / 60).coerceAtLeast(1)
-                val peeDisabled = peeCooldownSec > 0 || peeBreak != null
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (peeCooldownSec > 0) Color.White.copy(alpha = 0.05f) else Color(0x33F59E0B),
-                        )
-                        .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.38f), CircleShape)
-                        .dpadFocusable(CircleShape).clickable(enabled = !peeDisabled) {
-                            onInteract()
-                            triggerPeeBreak()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (peeCooldownSec > 0) "🚽 ${cooldownMin}m" else "🚽 Pee",
-                        color = if (peeCooldownSec > 0) Color.White.copy(alpha = 0.45f) else Color(0xFFFDE68A),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
-
-                PARTY_REACTION_EMOJIS.forEach { emoji ->
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .dpadFocusable(CircleShape).clickable(enabled = !isRateLimited) {
-                                onInteract()
-                                sendEmojiReaction(emoji)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = emoji,
-                            fontSize = 17.sp,
-                            color = Color.White.copy(alpha = if (isRateLimited) 0.35f else 1f),
-                        )
-                    }
-                }
-                Text(
-                    text = if (unreadChat > 0 && !chatOpen) "💬 $unreadChat" else "💬",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .padding(start = 2.dp)
-                        .clip(CircleShape)
-                        .background(if (chatOpen) Color(0x666366F1) else Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color(0x55A5B4FC), CircleShape)
-                        .clickable {
-                            onInteract()
-                            chatOpen = !chatOpen
-                            if (chatOpen) unreadChat = 0
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                Text(
-                    text = if (muted) "Off" else "Live",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .padding(start = 2.dp)
-                        .clip(CircleShape)
-                        .background(if (muted) Color(0x44F43F5E) else Color.White.copy(alpha = 0.12f))
-                        .clickable {
-                            onInteract()
-                            muted = !muted
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                Text(
-                    text = "Leave",
-                    color = Color(0xFFFDA4AF),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier
-                        .padding(start = 2.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x38F43F5E))
-                        .border(1.dp, Color(0x77F43F5E), CircleShape)
-                        .clickable {
-                            onInteract()
-                            onLeaveParty()
-                        }
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        // 4b. Top-Right "Who's Here" Presence Strip (when HUD is visible)
+        PartyBreakBanner(peeBreak, peeEndsRemainingSec, canResumePeeBreak, isMyPeeBreak, isTv, onInteract, ::triggerTogglePauseResume)
+        PartyResumeCountdown(resumeRemainingSec)
+        PartyToast(toastMsg)
+        PartyDock(
+            hudVisible, isTv, party, peeBreak, canResumePeeBreak, peeCooldownSec, isRateLimited, unreadChat, chatOpen, muted,
+            onInteract, ::triggerTogglePauseResume, ::triggerPeeBreak, ::sendEmojiReaction,
+            onToggleChat = {
+                chatOpen = !chatOpen
+                if (chatOpen) unreadChat = 0
+            },
+            onToggleMuted = { muted = !muted },
+            onLeaveParty = onLeaveParty,
+        )
         val liveParty = party
-        if (hudVisible && liveParty != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 56.dp, end = 16.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xC80A0D16))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (liveParty.status == "playing") Color(0xFF22C55E) else Color(0xFFF59E0B)),
-                )
-                Text(
-                    text = "${liveParty.memberCount} watching",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                liveParty.members.take(4).forEach { m ->
-                    val onBreak = peeBreak?.profileId == m.profileId
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(if (onBreak) Color(0xFFF59E0B) else Color(0xCC6366F1))
-                            .border(1.dp, Color(0xFF0B0F19), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (onBreak) "🚽" else (m.profile?.name ?: "?").take(1).uppercase(),
-                            color = if (onBreak) Color.Black else Color.White,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
+        PartyPresenceStrip(hudVisible, liveParty, peeBreak)
+        PartyChatToasts(muted, chatOpen, hudVisible, chatToasts)
+        PartyChatPanel(
+            chatOpen, isTv, liveParty, chatInput,
+            onChatInput = { chatInput = it },
+            onCloseChat = { chatOpen = false },
+            onSendChat = { txt ->
+                if (txt.isNotEmpty() && liveParty != null) {
+                    chatInput = ""
+                    scope.launch {
+                        val r = api.postWatchPartyChat(liveParty.id, "chat", txt)
+                        if (r is MusicApiResult.Success) seenIds += r.data.id
+                        (api.fetchWatchParty(liveParty.id) as? MusicApiResult.Success)?.let { party = it.data }
                     }
                 }
-            }
-        }
-
-        // 4c. Auto-Fading Live Chat Toasts (bottom-left, non-intrusive)
-        if (!muted && !chatOpen && chatToasts.isNotEmpty()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = if (hudVisible) 150.dp else 28.dp, end = 80.dp),
-            ) {
-                chatToasts.forEach { (_, sender, body) ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xC80A0D16))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(sender, color = Color(0xFFA5B4FC), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(body, color = Color.White, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-
-        // 4d. Slide-Over In-Player Chat Panel
-        if (chatOpen && liveParty != null && !isTv) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 14.dp, top = 64.dp, bottom = 148.dp)
-                    .width(290.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xE80A0D16))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "PARTY CHAT · ${liveParty.memberCount} LIVE",
-                        color = Color(0xFFC7D2FE),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp,
-                    )
-                    Text(
-                        text = "✕",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f))
-                            .clickable { chatOpen = false }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-                val chatMsgs = liveParty.messages.filter { it.kind != "reaction" }.takeLast(30)
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(chatMsgs, key = { "inplayer-msg-${it.id}" }) { m ->
-                        if (m.kind == "system") {
-                            Text(
-                                text = "${m.profile?.name ?: "Someone"} ${m.body.lowercase()}",
-                                color = Color.White.copy(alpha = 0.55f),
-                                fontSize = 11.sp,
-                            )
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(
-                                    text = m.profile?.name ?: "Someone",
-                                    color = Color(0xFFA5B4FC),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = m.body,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = chatInput,
-                        onValueChange = { chatInput = it },
-                        placeholder = { Text("Message…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f)) },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp),
-                        modifier = Modifier.weight(1f).height(46.dp),
-                    )
-                    Text(
-                        text = "Send",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF6366F1))
-                            .clickable {
-                                val txt = chatInput.trim()
-                                if (txt.isNotEmpty()) {
-                                    chatInput = ""
-                                    scope.launch {
-                                        val r = api.postWatchPartyChat(liveParty.id, "chat", txt)
-                                        if (r is MusicApiResult.Success) seenIds += r.data.id
-                                        (api.fetchWatchParty(liveParty.id) as? MusicApiResult.Success)?.let { party = it.data }
-                                    }
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-
-        // 4e. Post-Credits Lounge Overlay when Movie Ends
-        if (videoEnded && liveParty != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xB8060910)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF00D111D))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 28.dp, vertical = 22.dp),
-                ) {
-                    Text(
-                        text = "★ CREDITS ROLLED ★",
-                        color = Color(0xFFA5B4FC),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                    )
-                    Text(
-                        text = liveParty.title,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                    Text(
-                        text = "Hope everyone enjoyed the show!",
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 13.sp,
-                    )
-                    if (isTv) {
-                        CreditsLeaveTv(onLeaveParty)
-                    } else {
-                        Text(
-                            text = "Leave Party",
-                            color = Color.Black,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clip(CircleShape)
-                                .hudPlayFill()
-                                .clickable { onLeaveParty() }
-                                .padding(horizontal = 20.dp, vertical = 9.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isTv && tvPanelOpen) {
+            },
+        )
+        // a tv keeps the card up through a sync seek: its Leave holds the focus
+        PartyCreditsCard(if (isTv) creditsUp else videoEnded, liveParty, isTv, onLeaveParty) { creditsUp = false }
+        if (tvParty?.open == true) {
             TvPartyPanel(
                 party = party,
                 resumeIn = resumeRemainingSec,
                 muted = muted,
                 cooling = isRateLimited,
+                onMediaKey = playerKeys,
                 a = TvPartyPanelActions(
                     pauseResume = ::triggerTogglePauseResume,
                     takeBreak = ::triggerPeeBreak,
@@ -3606,112 +3138,16 @@ private fun WatchPartyFullscreenReactions(
                     say = { tvSaying = true },
                     toggleReactions = { muted = !muted },
                     leave = {
-                        onTvPanelClose()
+                        tvParty.close()
                         onLeaveParty()
                     },
-                    close = onTvPanelClose,
+                    close = tvParty::close,
                 ),
             )
         }
-        if (tvSaying) PartyChatPrompt(partyId, api, onDone = { tvSaying = false }) { id -> seenIds += id }
+        if (tvSaying) PartyChatPrompt(partyId, api, scope, onDone = { tvSaying = false }) { id -> seenIds += id }
 
-        // 5. Full-Viewport Velvet Theater Curtain Unfurl directly over the Video Player
-        if (curtainMounted) {
-            val openFrac by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (curtainOpen) 1f else 0f,
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 1900,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                ),
-                label = "fullscreen_velvet_curtains",
-            )
-            val velvetPleats = remember {
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFF6B0714),
-                        Color(0xFFA81226),
-                        Color(0xFF4A030D),
-                        Color(0xFF960E20),
-                        Color(0xFF590511),
-                        Color(0xFFA81226),
-                        Color(0xFF6B0714),
-                    ),
-                )
-            }
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val halfW = maxWidth * 0.53f
-                val slideOffset = halfW * 0.96f * openFrac
-
-                // Left Pleated Velvet Curtain
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(halfW)
-                        .fillMaxHeight()
-                        .offset(x = -slideOffset)
-                        .background(velvetPleats)
-                        .border(BorderStroke(2.dp, Color(0xAAF6C978))),
-                )
-
-                // Right Pleated Velvet Curtain
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(halfW)
-                        .fillMaxHeight()
-                        .offset(x = slideOffset)
-                        .background(velvetPleats)
-                        .border(BorderStroke(2.dp, Color(0xAAF6C978))),
-                )
-
-                // Top Crimson & Gold Valance
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(28.dp)
-                        .offset(y = (-32f * openFrac).dp)
-                        .background(velvetPleats)
-                        .border(BorderStroke(2.dp, Color(0xCCF6C978))),
-                )
-
-                // Feature Presentation Center Plaque (fades out as curtains sweep open)
-                if (openFrac < 0.75f) {
-                    val plaqueAlpha = (1f - (openFrac / 0.65f)).coerceIn(0f, 1f)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .graphicsLayer {
-                                alpha = plaqueAlpha
-                                scaleX = 1f + openFrac * 0.08f
-                                scaleY = 1f + openFrac * 0.08f
-                            }
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xD80A060C))
-                            .border(1.5.dp, Color(0x99F6C978), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 28.dp, vertical = 18.dp),
-                    ) {
-                        Text(
-                            text = "★ FEATURE PRESENTATION ★",
-                            color = Color(0xFFF6C978),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 2.sp,
-                        )
-                        Text(
-                            text = party?.title ?: movieTitle,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-                }
-            }
-        }
+        PartyCurtain(curtainMounted, curtainOpen, party?.title ?: movieTitle)
     }
 }
 
@@ -3873,3 +3309,619 @@ private fun skipBottom(isTv: Boolean, hud: Boolean, deckPx: Int): androidx.compo
 
 /** the rungs auto quality converts to (AutoPlayback.RUNGS) */
 private val AUTO_RUNGS = setOf("1080p", "720p", "480p")
+
+@Composable
+private fun BoxScope.PartyBreakBanner(peeBreak: net.ssync.player.WatchPartyPeeBreak?, peeEndsRemainingSec: Int, canResumePeeBreak: Boolean, isMyPeeBreak: Boolean, isTv: Boolean, onInteract: () -> Unit, onResume: () -> Unit) {
+    // 2. 🚽 5-Minute Pee Break Intermission Banner at Top-Center
+    if (peeBreak != null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xEE1F1408))
+                .border(1.5.dp, Color(0xFFFBBF24).copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Text(text = "🚽", fontSize = 26.sp)
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = "${peeBreak.profile?.name ?: "Someone"} needs a 5-min pee break!",
+                    color = Color(0xFFFEF3C7),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = if (peeEndsRemainingSec > 0) {
+                        "Stream paused · ${formatVideoTime(peeEndsRemainingSec * 1000L)} remaining"
+                    } else {
+                        "5 minutes up. Ready when you are."
+                    },
+                    color = Color(0xFFFCD34D),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (canResumePeeBreak && isTv) {
+                Text("Press ▶ to resume", color = Color(0xFFFEF3C7), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            } else if (canResumePeeBreak) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFF10B981))
+                        .clickable {
+                            onInteract()
+                            onResume()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = if (isMyPeeBreak) "✓ I'm Back (5s)" else "Resume (5s)",
+                        color = Color(0xFF041B11),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyResumeCountdown(resumeRemainingSec: Int?) {
+    // 3. Synchronized 5-Second Resume Countdown Overlay in Center
+    if (resumeRemainingSec != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x77060910)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xEB0B0F19))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 32.dp, vertical = 22.dp),
+            ) {
+                Text(
+                    text = "EVERYONE READY · SYNCHRONIZED RESUME",
+                    color = Color(0xFFA5B4FC),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.4.sp,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x384F46E5))
+                        .border(3.dp, Color(0xFF818CF8), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$resumeRemainingSec",
+                        color = Color.White,
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Text(
+                    text = "Resuming together…",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyToast(toastMsg: String?) {
+    // Toast alert for cooldowns
+    if (toastMsg != null) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 156.dp)
+                .clip(CircleShape)
+                .background(Color(0xEA0F121C))
+                .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.5f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = toastMsg.orEmpty(),
+                color = Color(0xFFFDE68A),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ssync.player.WatchParty?, peeBreak: net.ssync.player.WatchPartyPeeBreak?, canResumePeeBreak: Boolean, peeCooldownSec: Int, isRateLimited: Boolean, unreadChat: Int, chatOpen: Boolean, muted: Boolean, onInteract: () -> Unit, onTogglePause: () -> Unit, onPee: () -> Unit, onReact: (String) -> Unit, onToggleChat: () -> Unit, onToggleMuted: () -> Unit, onLeaveParty: () -> Unit) {
+    // 4. Sleek Frosted Watch Party Social & Control Dock inside the Cinema HUD
+    AnimatedVisibility(
+        // a tv has the Party pill and its panel instead: this dock sat over
+        // the deck where no arrow reached its chat, mute or leave
+        visible = hudVisible && !isTv,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 14.dp, bottom = 104.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0xD80A0D16))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+        ) {
+            // Party Pause / 5s Countdown Resume button
+            val isPaused = party?.status == "paused"
+            val pauseDisabled = peeBreak != null && !canResumePeeBreak
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (isPaused) Color(0x3834D399) else Color.White.copy(alpha = 0.10f),
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .dpadFocusable(CircleShape).clickable(enabled = !pauseDisabled) {
+                        onInteract()
+                        onTogglePause()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = if (isPaused) "▶ Resume (5s)" else "⏸ Pause",
+                    color = if (isPaused) Color(0xFF6EE7B7) else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+
+            // 🚽 5-Minute Pee Break Button (10m per-user cooldown, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),)
+            val cooldownMin = ((peeCooldownSec + 59) / 60).coerceAtLeast(1)
+            val peeDisabled = peeCooldownSec > 0 || peeBreak != null
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (peeCooldownSec > 0) Color.White.copy(alpha = 0.05f) else Color(0x33F59E0B),
+                    )
+                    .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.38f), CircleShape)
+                    .dpadFocusable(CircleShape).clickable(enabled = !peeDisabled) {
+                        onInteract()
+                        onPee()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = if (peeCooldownSec > 0) "🚽 ${cooldownMin}m" else "🚽 Pee",
+                    color = if (peeCooldownSec > 0) Color.White.copy(alpha = 0.45f) else Color(0xFFFDE68A),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+
+            PARTY_REACTION_EMOJIS.forEach { emoji ->
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .dpadFocusable(CircleShape).clickable(enabled = !isRateLimited) {
+                            onInteract()
+                            onReact(emoji)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = emoji,
+                        fontSize = 17.sp,
+                        color = Color.White.copy(alpha = if (isRateLimited) 0.35f else 1f),
+                    )
+                }
+            }
+            Text(
+                text = if (unreadChat > 0 && !chatOpen) "💬 $unreadChat" else "💬",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .clip(CircleShape)
+                    .background(if (chatOpen) Color(0x666366F1) else Color.White.copy(alpha = 0.12f))
+                    .border(1.dp, Color(0x55A5B4FC), CircleShape)
+                    .clickable {
+                        onInteract()
+                        onToggleChat()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(
+                text = if (muted) "Off" else "Live",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .clip(CircleShape)
+                    .background(if (muted) Color(0x44F43F5E) else Color.White.copy(alpha = 0.12f))
+                    .clickable {
+                        onInteract()
+                        onToggleMuted()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(
+                text = "Leave",
+                color = Color(0xFFFDA4AF),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x38F43F5E))
+                    .border(1.dp, Color(0x77F43F5E), CircleShape)
+                    .clickable {
+                        onInteract()
+                        onLeaveParty()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyPresenceStrip(hudVisible: Boolean, liveParty: net.ssync.player.WatchParty?, peeBreak: net.ssync.player.WatchPartyPeeBreak?) {
+    // 4b. Top-Right "Who's Here" Presence Strip (when HUD is visible)
+    if (hudVisible && liveParty != null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 16.dp)
+                .clip(CircleShape)
+                .background(Color(0xC80A0D16))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (liveParty.status == "playing") Color(0xFF22C55E) else Color(0xFFF59E0B)),
+            )
+            Text(
+                text = "${liveParty.memberCount} watching",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            liveParty.members.take(4).forEach { m ->
+                val onBreak = peeBreak?.profileId == m.profileId
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (onBreak) Color(0xFFF59E0B) else Color(0xCC6366F1))
+                        .border(1.dp, Color(0xFF0B0F19), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (onBreak) "🚽" else (m.profile?.name ?: "?").take(1).uppercase(),
+                        color = if (onBreak) Color.Black else Color.White,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyChatToasts(muted: Boolean, chatOpen: Boolean, hudVisible: Boolean, chatToasts: List<Triple<String, String, String>>) {
+    // 4c. Auto-Fading Live Chat Toasts (bottom-left, non-intrusive)
+    if (!muted && !chatOpen && chatToasts.isNotEmpty()) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = if (hudVisible) 150.dp else 28.dp, end = 80.dp),
+        ) {
+            chatToasts.forEach { (_, sender, body) ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xC80A0D16))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(sender, color = Color(0xFFA5B4FC), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(body, color = Color.White, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyChatPanel(chatOpen: Boolean, isTv: Boolean, liveParty: net.ssync.player.WatchParty?, chatInput: String, onChatInput: (String) -> Unit, onCloseChat: () -> Unit, onSendChat: (String) -> Unit) {
+    // 4d. Slide-Over In-Player Chat Panel
+    if (chatOpen && liveParty != null && !isTv) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 14.dp, top = 64.dp, bottom = 148.dp)
+                .width(290.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xE80A0D16))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "PARTY CHAT · ${liveParty.memberCount} LIVE",
+                    color = Color(0xFFC7D2FE),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = "✕",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.1f))
+                        .clickable { onCloseChat() }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            val chatMsgs = liveParty.messages.filter { it.kind != "reaction" }.takeLast(30)
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(chatMsgs, key = { "inplayer-msg-${it.id}" }) { m ->
+                    if (m.kind == "system") {
+                        Text(
+                            text = "${m.profile?.name ?: "Someone"} ${m.body.lowercase()}",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 11.sp,
+                        )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = m.profile?.name ?: "Someone",
+                                color = Color(0xFFA5B4FC),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = m.body,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = chatInput,
+                    onValueChange = onChatInput,
+                    placeholder = { Text("Message…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f)) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp),
+                    modifier = Modifier.weight(1f).height(46.dp),
+                )
+                Text(
+                    text = "Send",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFF6366F1))
+                        .clickable { onSendChat(chatInput.trim()) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyCreditsCard(show: Boolean, liveParty: net.ssync.player.WatchParty?, isTv: Boolean, onLeaveParty: () -> Unit, onStay: () -> Unit) {
+    // 4e. Post-Credits Lounge Overlay when Movie Ends
+    if (show && liveParty != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xB8060910)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xF00D111D))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 28.dp, vertical = 22.dp),
+            ) {
+                Text(
+                    text = "★ CREDITS ROLLED ★",
+                    color = Color(0xFFA5B4FC),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 2.sp,
+                )
+                Text(
+                    text = liveParty.title,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Text(
+                    text = "Hope everyone enjoyed the show!",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 13.sp,
+                )
+                if (isTv) {
+                    CreditsLeaveTv(onLeaveParty, onStay)
+                } else {
+                    Text(
+                        text = "Leave Party",
+                        color = Color.Black,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .clip(CircleShape)
+                            .hudPlayFill()
+                            .clickable { onLeaveParty() }
+                            .padding(horizontal = 20.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PartyCurtain(curtainMounted: Boolean, curtainOpen: Boolean, title: String) {
+    // 5. Full-Viewport Velvet Theater Curtain Unfurl directly over the Video Player
+    if (curtainMounted) {
+        val openFrac by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (curtainOpen) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(
+                durationMillis = 1900,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            ),
+            label = "fullscreen_velvet_curtains",
+        )
+        val velvetPleats = remember {
+            Brush.horizontalGradient(
+                listOf(
+                    Color(0xFF6B0714),
+                    Color(0xFFA81226),
+                    Color(0xFF4A030D),
+                    Color(0xFF960E20),
+                    Color(0xFF590511),
+                    Color(0xFFA81226),
+                    Color(0xFF6B0714),
+                ),
+            )
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val halfW = maxWidth * 0.53f
+            val slideOffset = halfW * 0.96f * openFrac
+
+            // Left Pleated Velvet Curtain
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(halfW)
+                    .fillMaxHeight()
+                    .offset(x = -slideOffset)
+                    .background(velvetPleats)
+                    .border(BorderStroke(2.dp, Color(0xAAF6C978))),
+            )
+
+            // Right Pleated Velvet Curtain
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(halfW)
+                    .fillMaxHeight()
+                    .offset(x = slideOffset)
+                    .background(velvetPleats)
+                    .border(BorderStroke(2.dp, Color(0xAAF6C978))),
+            )
+
+            // Top Crimson & Gold Valance
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .offset(y = (-32f * openFrac).dp)
+                    .background(velvetPleats)
+                    .border(BorderStroke(2.dp, Color(0xCCF6C978))),
+            )
+
+            // Feature Presentation Center Plaque (fades out as curtains sweep open)
+            if (openFrac < 0.75f) {
+                val plaqueAlpha = (1f - (openFrac / 0.65f)).coerceIn(0f, 1f)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer {
+                            alpha = plaqueAlpha
+                            scaleX = 1f + openFrac * 0.08f
+                            scaleY = 1f + openFrac * 0.08f
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xD80A060C))
+                        .border(1.5.dp, Color(0x99F6C978), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 28.dp, vertical = 18.dp),
+                ) {
+                    Text(
+                        text = "★ FEATURE PRESENTATION ★",
+                        color = Color(0xFFF6C978),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp,
+                    )
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+        }
+    }
+}

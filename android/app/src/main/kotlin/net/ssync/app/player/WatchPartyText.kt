@@ -32,7 +32,8 @@ internal object WatchPartyText {
         else -> "In ${min / 60} h ${min % 60} min"
     }
 
-    fun controlLabel(mode: String): String = if (mode == "everyone") "Anyone" else "Just me"
+    /** control_mode: who plays, resumes and seeks (anyone can always pause), the phone's words */
+    fun controlLabel(mode: String): String = if (mode == "everyone") "Anyone controls" else "Host controls"
 
     fun createLabel(scheduleMin: Int?, creating: Boolean): String = when {
         creating -> "Opening…"
@@ -93,20 +94,23 @@ internal object WatchPartyText {
         else -> null
     }
 
-    enum class Primary { START, READY, UNREADY, JOIN, BACK_FROM_BREAK, CLOSE }
+    enum class Primary { START, WAIT_SCHEDULED, READY, UNREADY, JOIN, BACK_FROM_BREAK, CLOSE }
 
-    /** the one thing OK does when the room opens (focus lands on it) */
+    /** the one thing OK does when the room opens (focus lands on it). a scheduled
+     *  party's is its countdown, never Start: Start now is beside it and asks first */
     fun primary(status: String, canStart: Boolean, meReady: Boolean, onMyBreak: Boolean): Primary = when {
         onMyBreak -> Primary.BACK_FROM_BREAK
         isLive(status) -> Primary.JOIN
+        status == "scheduled" && canStart -> Primary.WAIT_SCHEDULED
         isLobby(status) && canStart -> Primary.START
         isLobby(status) && !meReady -> Primary.READY
         isLobby(status) -> Primary.UNREADY
         else -> Primary.CLOSE
     }
 
-    fun primaryLabel(p: Primary, startAtSec: Double?, livePosition: Double): String = when (p) {
+    fun primaryLabel(p: Primary, startAtSec: Double?, livePosition: Double, scheduledFor: Double? = null, nowSec: Double = 0.0): String = when (p) {
         Primary.START -> if (startAtSec != null) "Start for everyone at ${clock(startAtSec)}" else "Start for everyone"
+        Primary.WAIT_SCHEDULED -> WatchingNowText.countdown(scheduledFor, nowSec)
         Primary.READY -> "I'm ready"
         Primary.UNREADY -> "Not ready yet"
         Primary.JOIN -> "Join at ${clock(livePosition)}"
@@ -138,10 +142,33 @@ internal object WatchPartyText {
 
     fun breakEnabled(cooldownSec: Int, breakActive: Boolean) = cooldownSec <= 0 && !breakActive
 
-    /** pausing is anyone's; resuming during someone's break is theirs or the host's */
-    fun pauseLabel(status: String) = if (status == "playing") "Pause for everyone" else "Resume for everyone"
+    /**
+     * the pause button's words and whether it works, as the server decides
+     * (parties.update_state): anyone pauses; resuming is the host's, an
+     * "anyone" room's (can_control), or whoever called the break. a guest who
+     * can't resume sees who it's waiting on instead of a dead Resume.
+     */
+    fun pauseButton(status: String, breakName: String?, onMyBreak: Boolean, isHost: Boolean, canControl: Boolean): Pair<String, Boolean> = when {
+        status == "playing" -> "Pause for everyone" to true
+        onMyBreak -> "I'm back, resume" to true
+        isHost || canControl -> "Resume for everyone" to true
+        breakName != null -> "Waiting for $breakName" to false
+        else -> "The host resumes" to false
+    }
 
-    fun pauseEnabled(breakActive: Boolean, onMyBreak: Boolean, isHost: Boolean) = !breakActive || onMyBreak || isHost
+    /** start asks first unless you're the host of a party that's open now: a guest
+     *  starts it for everyone, and a scheduled one starts early */
+    fun startAsksFirst(isHost: Boolean, status: String): Boolean = !isHost || status == "scheduled"
+
+    /**
+     * the room puts the focus on its main button when it opens, when the focus
+     * was on it already, or just after this device's own press. never because
+     * the room changed under someone: a guest on Haha when a ready majority
+     * turns the main button into Start mustn't land there (OK would start it
+     * for everyone).
+     */
+    fun refocusMain(firstLanding: Boolean, mainHadFocus: Boolean, msSinceOwnPress: Long): Boolean =
+        firstLanding || mainHadFocus || msSinceOwnPress in 0L..3_000L
 
     /** a show isn't a party title: its next episode (the one to resume, else
      *  the one after the last watched, else the first owned) stands in */

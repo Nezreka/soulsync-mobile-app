@@ -865,6 +865,8 @@ class PlayerApiClient(
         scheduledForSec: Long? = null,
         controlMode: String = "host",
         lobbyMusic: Boolean = true,
+        /** finish together: where "start" begins, kept by the server for whoever starts it */
+        startAtSec: Double? = null,
     ): MusicApiResult<WatchParty> = withContext(Dispatchers.IO) {
         val bodyObj = kotlinx.serialization.json.buildJsonObject {
             put("title", kotlinx.serialization.json.JsonPrimitive(title))
@@ -875,6 +877,7 @@ class PlayerApiClient(
             if (scheduledForSec != null) put("scheduled_for", kotlinx.serialization.json.JsonPrimitive(scheduledForSec))
             put("control_mode", kotlinx.serialization.json.JsonPrimitive(controlMode))
             put("lobby_music", kotlinx.serialization.json.JsonPrimitive(lobbyMusic))
+            if (startAtSec != null && startAtSec > 0.0) put("start_at", kotlinx.serialization.json.JsonPrimitive(startAtSec))
         }
         val req = Request.Builder()
             .url("$base/api/player/parties")

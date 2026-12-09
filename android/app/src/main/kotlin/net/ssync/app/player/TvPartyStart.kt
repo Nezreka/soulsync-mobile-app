@@ -138,15 +138,18 @@ internal fun TvPartyStartScreen(
     var resolving by remember(seed) { mutableStateOf(seed != null && seed.itemType !in WatchPartyText.PARTY_TYPES) }
     var naming by remember { mutableStateOf(false) }
 
+    var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun choose(s: MobilePartySeed) {
         picking = false
+        c.error = null
         if (s.itemType in WatchPartyText.PARTY_TYPES) {
             c.picked = s
             c.name = s.title
             return
         }
         resolving = true
-        scope.launch {
+        resolveJob = scope.launch {
             val r = resolvePartySeed(api, s)
             resolving = false
             if (r == null) {
@@ -178,6 +181,8 @@ internal fun TvPartyStartScreen(
                 scheduledForSec = c.schedule?.let { (System.currentTimeMillis() / 1000L) + it * 60L },
                 controlMode = c.mode,
                 lobbyMusic = c.lobbyMusic,
+                // kept by the server: whoever starts it, on any device, starts here
+                startAtSec = sel.startAtSec?.takeIf { c.fromHere },
             )
             c.creating = false
             when (r) {
@@ -188,7 +193,20 @@ internal fun TvPartyStartScreen(
         }
     }
 
-    PartyTvLayer(onBack = { if (picking && c.picked != null) picking = false else onDismiss() }) {
+    // Back: out of the picker to the choices; a show being looked up from the picker goes back to it
+    PartyTvLayer(
+        onBack = {
+            when {
+                picking && c.picked != null -> picking = false
+                resolving && seed?.itemType != "show" -> {
+                    resolveJob?.cancel()
+                    resolving = false
+                    picking = true
+                }
+                else -> onDismiss()
+            }
+        },
+    ) {
         val sel = c.picked
         when {
             picking -> TvPartyTitlePicker(api, error = c.error, onPick = ::choose)
@@ -296,7 +314,7 @@ private fun PartyStartChoices(sel: MobilePartySeed, c: PartyChoices, onChange: (
     PartySettingRow("When") {
         WatchPartyText.SCHEDULES.forEach { m -> PartyTvChoice(WatchPartyText.whenLabel(m), c.schedule == m, { c.schedule = m }) }
     }
-    PartySettingRow("Who can pause") {
+    PartySettingRow("Playback") {
         listOf("host", "everyone").forEach { m -> PartyTvChoice(WatchPartyText.controlLabel(m), c.mode == m, { c.mode = m }) }
     }
     PartySettingRow("Lobby music") {
@@ -312,10 +330,13 @@ private fun PartyStartChoices(sel: MobilePartySeed, c: PartyChoices, onChange: (
 @Composable
 private fun TvPartyTitlePicker(api: PlayerApiClient, error: String?, onPick: (MobilePartySeed) -> Unit) {
     var catalog by remember { mutableStateOf<VideoCatalog?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(api) {
-        catalog = (api.fetchVideoCatalog() as? MusicApiResult.Success)?.data ?: VideoCatalog()
+        val r = api.fetchVideoCatalog()
+        loadFailed = r !is MusicApiResult.Success
+        catalog = (r as? MusicApiResult.Success)?.data ?: VideoCatalog()
     }
     val items = remember(catalog, query) { catalog?.let { partyCandidates(it, query, 120, 240, showsAsShows = true) } ?: emptyList() }
     val first = remember { FocusRequester() }
@@ -350,7 +371,9 @@ private fun TvPartyTitlePicker(api: PlayerApiClient, error: String?, onPick: (Mo
         }
         when {
             catalog == null -> Text("Loading your library…", color = SoulSyncColors.TextSoft, fontSize = 15.sp)
-            items.isEmpty() -> Text("Nothing matches. Try another search.", color = SoulSyncColors.TextSoft, fontSize = 15.sp)
+            loadFailed -> Text("Couldn't load your library. Check the server and try again.", color = Color(0xFFFCA5A5), fontSize = 15.sp)
+            items.isEmpty() && query.isNotBlank() -> Text("Nothing matches. Try another search.", color = SoulSyncColors.TextSoft, fontSize = 15.sp)
+            items.isEmpty() -> Text("No movies or shows to watch yet.", color = SoulSyncColors.TextSoft, fontSize = 15.sp)
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(132.dp),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
