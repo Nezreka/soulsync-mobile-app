@@ -21,5 +21,10 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name="net.ssync.app.player.PartySandboxActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>

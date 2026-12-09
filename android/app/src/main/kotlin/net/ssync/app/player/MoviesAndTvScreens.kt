@@ -1237,6 +1237,20 @@ fun ShowDetailScreen(
                         title = show.title,
                         artwork = api.artwork.showPoster(show.id),
                         backdrop = api.artwork.showBackdrop(show.id),
+                        showId = show.id,
+                    ),
+                )
+            },
+            onStartEpisodeParty = { ep, sNum ->
+                onNavigate(
+                    PlayerDestination.StartWatchParty(
+                        itemType = "episode",
+                        itemId = ep.id.toString(),
+                        title = "${show.title} · S$sNum E${ep.episodeNumber}",
+                        subtitle = "S$sNum E${ep.episodeNumber}" + (ep.title?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                        artwork = api.artwork.showPoster(show.id),
+                        backdrop = api.artwork.showBackdrop(show.id),
+                        showId = show.id,
                     ),
                 )
             },

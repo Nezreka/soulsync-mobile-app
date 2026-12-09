@@ -2747,6 +2747,8 @@ private fun PlayerContent(
                 title = current.title,
                 artwork = current.artwork,
                 backdrop = current.backdrop,
+                subtitle = current.subtitle,
+                showId = current.showId,
             ),
         )
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)

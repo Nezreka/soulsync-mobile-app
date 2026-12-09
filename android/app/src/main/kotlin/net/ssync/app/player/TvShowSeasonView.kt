@@ -670,7 +670,8 @@ internal fun TvSeasonButtons(
     onPlayAt: ((DetailEpisode, net.ssync.player.StartIntent, Long) -> Unit)? = null,
     onToggleWatched: (DetailEpisode) -> Unit,
     onToggleSeasonWatched: () -> Unit,
-    onStartWatchParty: () -> Unit,
+    /** this episode's party (the server plays episodes, not shows) */
+    onStartWatchParty: (DetailEpisode) -> Unit,
 ) {
     // the season's own stars, from its ⋯ (an episode's are in the same menu)
     var rateSeason by remember { mutableStateOf(false) }
@@ -754,7 +755,7 @@ internal fun TvSeasonButtons(
                                 if (seasonWatched) "Mark ${seasonLabel(season).lowercase()} unwatched" else "Mark ${seasonLabel(season).lowercase()} watched",
                                 onClick = onToggleSeasonWatched,
                             ),
-                            ContextExtraAction(Icons.Default.Tv, "Start a watch party", onClick = onStartWatchParty),
+                            ContextExtraAction(Icons.Default.Tv, "Start a watch party for this episode", onClick = { onStartWatchParty(ep) }),
                             ContextExtraAction(Icons.Default.Flag, "Report an issue with ${seasonLabel(season).lowercase()}", onClick = reportSeason),
                         ) + if (season.id > 0) listOf(
                             ContextExtraAction(Icons.Default.StarBorder, "Rate ${seasonLabel(season).lowercase()}", onClick = { rateSeason = true }),

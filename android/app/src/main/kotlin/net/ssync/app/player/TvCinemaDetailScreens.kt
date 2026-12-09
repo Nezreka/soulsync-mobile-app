@@ -679,6 +679,8 @@ internal fun TvCinemaShowDetail(
     onStartWatchParty: () -> Unit,
     onNavigate: (PlayerDestination) -> Unit,
     onRequestUnowned: (ExtraTitle) -> Unit,
+    /** an episode's menu: a party for that episode */
+    onStartEpisodeParty: (DetailEpisode, Int) -> Unit = { _, _ -> onStartWatchParty() },
 ) {
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
@@ -1212,7 +1214,7 @@ internal fun TvCinemaShowDetail(
                                 tabSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
                                 showScope.launch { api.markWatched("season", tabSeason.id.toString(), watched = next) }
                             },
-                            onStartWatchParty = onStartWatchParty,
+                            onStartWatchParty = { ep -> onStartEpisodeParty(ep, tabSeason.seasonNumber) },
                         )
                             }
                     }

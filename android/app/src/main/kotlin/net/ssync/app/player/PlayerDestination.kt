@@ -76,6 +76,9 @@ sealed interface PlayerDestination {
         val title: String,
         val artwork: String? = null,
         val backdrop: String? = null,
+        /** an episode's "S1 E2 · title" */
+        val subtitle: String? = null,
+        val showId: Int? = null,
     ) : PlayerDestination
     data object Search : PlayerDestination
     data class SearchQuery(val query: String) : PlayerDestination

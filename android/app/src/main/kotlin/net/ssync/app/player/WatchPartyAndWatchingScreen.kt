@@ -75,8 +75,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.MusicApiResult
@@ -97,6 +95,8 @@ data class MobilePartySeed(
     val artwork: String? = null,
     val backdrop: String? = null,
     val showId: Int? = null,
+    /** finish together: where the party starts (where this profile got to) */
+    val startAtSec: Double? = null,
 )
 
 private fun formatClockSec(sec: Double): String {
@@ -264,6 +264,7 @@ fun WatchingNowScreen(
             subtitle = mine?.meta?.subtitle,
             artwork = mine?.meta?.artwork ?: t.artwork,
             backdrop = mine?.meta?.backdrop,
+            startAtSec = WatchPartyText.startPoint(mine?.position, mine?.finished == true),
         )
         showCreate = true
     }
@@ -763,6 +764,7 @@ fun WatchingNowScreen(
                                                             subtitle = mine?.meta?.subtitle,
                                                             artwork = mine?.meta?.artwork ?: t.artwork,
                                                             backdrop = mine?.meta?.backdrop,
+                                                            startAtSec = WatchPartyText.startPoint(mine?.position, mine?.finished == true),
                                                         )
                                                         showCreate = true
                                                     },
@@ -785,12 +787,33 @@ fun WatchingNowScreen(
         }
     }
 
-    if (showCreate) {
+    // a page's "Start a watch party" on a tv: closing the start screen goes
+    // back to that page, not to a Watching Now nobody asked for
+    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    if (showCreate && isTv) {
+        TvPartyStartScreen(
+            api = api,
+            seed = createSeed,
+            onDismiss = {
+                showCreate = false
+                if (initialSeed != null && createSeed == initialSeed) backDispatcher?.onBackPressed()
+            },
+            onCreated = { party, startAt ->
+                PartyStartPoints.remember(party.id, startAt)
+                showCreate = false
+                activePartyId = party.id
+                scope.launch { refreshAll() }
+            },
+        )
+    } else if (showCreate) {
         CreateWatchPartyDialog(
             api = api,
             initialSeed = createSeed,
             onDismiss = { showCreate = false },
             onCreated = { party ->
+                // finish together starts where you got to, if that's still the title
+                val seed = createSeed
+                if (seed != null && seed.itemId == party.itemId) PartyStartPoints.remember(party.id, seed.startAtSec)
                 showCreate = false
                 activePartyId = party.id
                 scope.launch { refreshAll() }
@@ -799,7 +822,17 @@ fun WatchingNowScreen(
     }
 
     val openId = activePartyId
-    if (openId != null) {
+    if (openId != null && isTv) {
+        TvPartyRoom(
+            partyId = openId,
+            api = api,
+            coordinator = coordinator,
+            onDismiss = {
+                activePartyId = null
+                scope.launch { refreshAll() }
+            },
+        )
+    } else if (openId != null) {
         WatchPartyRoomDialog(
             partyId = openId,
             api = api,
@@ -1167,41 +1200,7 @@ private fun CreateWatchPartyDialog(
         (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { catalog = it.data }
     }
 
-    val candidates = remember(catalog, search) {
-        val q = search.trim().lowercase()
-        val out = mutableListOf<MobilePartySeed>()
-        for (m in catalog.movies) {
-            if (q.isNotEmpty() && !m.title.lowercase().contains(q)) continue
-            out += MobilePartySeed(
-                itemType = "movie",
-                itemId = m.id.toString(),
-                title = m.title,
-                subtitle = m.year?.toString(),
-                artwork = if (m.hasPoster) "/api/video/poster/movie/${m.id}?w=342" else null,
-                backdrop = if (m.hasBackdrop) "/api/video/backdrop/movie/${m.id}?w=1280" else null,
-            )
-            if (out.size >= 18) break
-        }
-        for (sh in catalog.shows) {
-            if (q.isNotEmpty() && !sh.title.lowercase().contains(q)) continue
-            val latest = sh.episodes.lastOrNull() ?: continue
-            val epId = latest.getOrNull(0)?.jsonPrimitive?.intOrNull ?: continue
-            val season = latest.getOrNull(1)?.jsonPrimitive?.intOrNull ?: 1
-            val epNum = latest.getOrNull(2)?.jsonPrimitive?.intOrNull ?: 1
-            val epTitle = latest.getOrNull(4)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
-            out += MobilePartySeed(
-                itemType = "episode",
-                itemId = epId.toString(),
-                title = "${sh.title} · S$season E$epNum",
-                subtitle = "S$season E$epNum" + (epTitle?.let { " · $it" } ?: ""),
-                artwork = if (sh.hasPoster) "/api/video/poster/show/${sh.id}?w=342" else null,
-                backdrop = if (sh.hasBackdrop) "/api/video/backdrop/show/${sh.id}?w=1280" else null,
-                showId = sh.id,
-            )
-            if (out.size >= 34) break
-        }
-        out
-    }
+    val candidates = remember(catalog, search) { partyCandidates(catalog, search, 18, 34, showsAsShows = false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1337,10 +1336,16 @@ private fun CreateWatchPartyDialog(
 
                 TvAwareButton(
                     onClick = {
-                        val sel = picked ?: return@TvAwareButton
+                        val sel0 = picked ?: return@TvAwareButton
                         if (creating) return@TvAwareButton
                         creating = true
                         scope.launch {
+                            // a show's page seeds the show: the server plays episodes, so its next one goes
+                            val sel = resolvePartySeed(api, sel0)
+                            if (sel == null) {
+                                creating = false
+                                return@launch
+                            }
                             val schedSec = scheduleOffsetMin?.let { (System.currentTimeMillis() / 1000L) + it * 60L }
                             val r = api.createWatchParty(
                                 title = roomTitle.trim().ifBlank { sel.title },
@@ -1919,8 +1924,9 @@ private fun WatchPartyRoomDialog(
                                                 if (starting) return@TvAwareButton
                                                 starting = true
                                                 scope.launch {
-                                                    val r = api.updateWatchPartyState(p.id, action = "start")
+                                                    val r = api.updateWatchPartyState(p.id, action = "start", position = PartyStartPoints.of(p.id))
                                                     if (r is MusicApiResult.Success) {
+                                                        PartyStartPoints.forget(p.id)
                                                         launchSyncedVideo(r.data)
                                                     } else {
                                                         starting = false

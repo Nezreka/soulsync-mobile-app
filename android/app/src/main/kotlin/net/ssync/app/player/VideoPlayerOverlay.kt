@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -1105,6 +1106,8 @@ fun VideoPlayerOverlay(
     // plex's "more" under the picture (tv): Down past the buttons
     var showMorePanel by remember(item.itemId) { mutableStateOf(false) }
     var morePanelClosedAt by remember(item.itemId) { mutableStateOf(0L) }
+    // the party's remote at the side of the video (tv): the Party pill opens it
+    var tvPartyOpen by remember(item.itemId) { mutableStateOf(false) }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel) {
@@ -1634,6 +1637,14 @@ fun VideoPlayerOverlay(
                 hudPoke++
             },
             exit = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+            openParty = if (!item.partyId.isNullOrBlank()) {
+                {
+                    tvPartyOpen = true
+                    hudPoke++
+                }
+            } else {
+                null
+            },
             openChapters = if (chapters.isNotEmpty()) {
                 {
                     showChapters = true
@@ -2632,6 +2643,13 @@ fun VideoPlayerOverlay(
                 onSeekMs = { seekOrTranscode(it) },
                 hudVisible = showHud,
                 onInteract = { hudPoke++ },
+                tvPanelOpen = tvPartyOpen,
+                onTvPanelClose = {
+                    // the focus goes back to the player before the panel goes (TvPlayerMorePanel's lesson)
+                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+                    tvPartyOpen = false
+                    hudPoke++
+                },
                 onLeaveParty = {
                     val pid = item.partyId
                     scope.launch {
@@ -2693,6 +2711,8 @@ private class TvPillActions(
     val exit: () -> Unit,
     /** null: this video has no chapters */
     val openChapters: (() -> Unit)? = null,
+    /** null: not in a watch party */
+    val openParty: (() -> Unit)? = null,
 )
 
 /** the tv's pills right of play/pause. syncMs null hides Sync */
@@ -2713,6 +2733,7 @@ private fun TvRightPills(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        actions.openParty?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it) }
         if (showSocial) SocialPills(onReact, onSend)
         CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
         actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
@@ -2817,7 +2838,12 @@ private fun WatchPartyFullscreenReactions(
     onInteract: () -> Unit,
     onLeaveParty: () -> Unit,
     modifier: Modifier = Modifier,
+    /** tv: the side panel the player's Party pill opens (the touch dock isn't reachable by remote) */
+    tvPanelOpen: Boolean = false,
+    onTvPanelClose: () -> Unit = {},
 ) {
+    val isTv = LocalIsTv.current
+    var tvSaying by remember(partyId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var party by remember(partyId) { mutableStateOf<net.ssync.player.WatchParty?>(null) }
     var bubbles by remember(partyId) { mutableStateOf<List<FloatingPartyEmoji>>(emptyList()) }
@@ -3097,7 +3123,9 @@ private fun WatchPartyFullscreenReactions(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                if (canResumePeeBreak) {
+                if (canResumePeeBreak && isTv) {
+                    Text("Press ▶ to resume", color = Color(0xFFFEF3C7), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                } else if (canResumePeeBreak) {
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -3191,7 +3219,9 @@ private fun WatchPartyFullscreenReactions(
 
         // 4. Sleek Frosted Watch Party Social & Control Dock inside the Cinema HUD
         AnimatedVisibility(
-            visible = hudVisible,
+            // a tv has the Party pill and its panel instead: this dock sat over
+            // the deck where no arrow reached its chat, mute or leave
+            visible = hudVisible && !isTv,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -3398,7 +3428,7 @@ private fun WatchPartyFullscreenReactions(
         }
 
         // 4d. Slide-Over In-Player Chat Panel
-        if (chatOpen && liveParty != null) {
+        if (chatOpen && liveParty != null && !isTv) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -3543,21 +3573,47 @@ private fun WatchPartyFullscreenReactions(
                         color = Color.White.copy(alpha = 0.72f),
                         fontSize = 13.sp,
                     )
-                    Text(
-                        text = "Leave Party",
-                        color = Color.Black,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .clip(CircleShape)
-                            .hudPlayFill()
-                            .clickable { onLeaveParty() }
-                            .padding(horizontal = 20.dp, vertical = 9.dp),
-                    )
+                    if (isTv) {
+                        CreditsLeaveTv(onLeaveParty)
+                    } else {
+                        Text(
+                            text = "Leave Party",
+                            color = Color.Black,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clip(CircleShape)
+                                .hudPlayFill()
+                                .clickable { onLeaveParty() }
+                                .padding(horizontal = 20.dp, vertical = 9.dp),
+                        )
+                    }
                 }
             }
         }
+
+        if (isTv && tvPanelOpen) {
+            TvPartyPanel(
+                party = party,
+                resumeIn = resumeRemainingSec,
+                muted = muted,
+                cooling = isRateLimited,
+                a = TvPartyPanelActions(
+                    pauseResume = ::triggerTogglePauseResume,
+                    takeBreak = ::triggerPeeBreak,
+                    react = ::sendEmojiReaction,
+                    say = { tvSaying = true },
+                    toggleReactions = { muted = !muted },
+                    leave = {
+                        onTvPanelClose()
+                        onLeaveParty()
+                    },
+                    close = onTvPanelClose,
+                ),
+            )
+        }
+        if (tvSaying) PartyChatPrompt(partyId, api, onDone = { tvSaying = false }) { id -> seenIds += id }
 
         // 5. Full-Viewport Velvet Theater Curtain Unfurl directly over the Video Player
         if (curtainMounted) {
