@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,7 +82,7 @@ import kotlin.math.roundToInt
 
 private val ASK_AFTER_OPTIONS = listOf(0, 2, 3, 4, 5, 8)
 
-private enum class SettingsCategory(
+internal enum class SettingsCategory(
     val label: String,
     val subtitle: String,
     val icon: ImageVector,
@@ -286,10 +288,15 @@ fun SettingsScreen(
             .padding(start = if (isTv) 78.dp else 0.dp),
     ) {
         if (isTv) {
-            // Left Category Rail on TV (Apple TV+ / PS5 style)
+            // Left Category Rail on TV (Apple TV+ / PS5 style). it scrolls: six
+            // pills and the header are taller than a tv's 540 dp, and a column that
+            // can't scroll squeezed the last one (Server & Device) into a slim
+            // pill with no words. now each keeps its height and focus scrolls to it
             Column(
                 modifier = Modifier
                     .width(248.dp)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
                     .padding(top = 24.dp, bottom = 24.dp, end = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
