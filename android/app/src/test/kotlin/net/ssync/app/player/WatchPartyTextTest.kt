@@ -165,6 +165,8 @@ class WatchPartyTextTest {
         assertFalse(T.startAsksFirst(isHost = true, status = "lobby"))
         assertTrue(T.startAsksFirst(isHost = false, status = "lobby"))
         assertTrue(T.startAsksFirst(isHost = true, status = "scheduled"))
+        // the 15-minute auto-open turns the countdown into Start under the focus: still asks
+        assertTrue(T.startAsksFirst(isHost = true, status = "lobby", wasScheduled = true))
     }
 
     @Test

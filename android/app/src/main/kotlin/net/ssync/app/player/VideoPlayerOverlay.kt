@@ -2640,6 +2640,7 @@ fun VideoPlayerOverlay(
                 onInteract = { hudPoke++ },
                 tvParty = if (isTv) tvParty else null,
                 playerKeys = ::onMediaKey,
+                returnFocus = releaseChipFocus,
                 onLeaveParty = {
                     val pid = item.partyId
                     scope.launch {
@@ -2834,6 +2835,8 @@ private fun WatchPartyFullscreenReactions(
     tvParty: TvPartyPill? = null,
     /** play/pause keys pressed in the panel still drive the player */
     playerKeys: (android.view.KeyEvent) -> Boolean = { false },
+    /** the focus back on the player (its root, or play/pause): before a focused card leaves */
+    returnFocus: () -> Unit = {},
 ) {
     val isTv = LocalIsTv.current
     var tvSaying by remember(partyId) { mutableStateOf(false) }
@@ -2852,8 +2855,9 @@ private fun WatchPartyFullscreenReactions(
     var unreadChat by remember(partyId) { mutableStateOf(0) }
     var videoEnded by remember(partyId) { mutableStateOf(false) }
     // the credits card stays up once shown (a tv): a sync seek moved the player off its end and the card, with the focus on it, vanished
-    var creditsUp by remember(partyId) { mutableStateOf(false) }
-    LaunchedEffect(videoEnded) { if (videoEnded) creditsUp = true }
+    // (per title: the next episode starts without it)
+    var creditsUp by remember(partyId, playingItemId) { mutableStateOf(false) }
+    LaunchedEffect(videoEnded, playingItemId) { if (videoEnded) creditsUp = true }
 
     // Full-viewport velvet theater curtain unfurl directly over the video player
     var curtainMounted by remember(partyId) { mutableStateOf(true) }
@@ -3123,7 +3127,17 @@ private fun WatchPartyFullscreenReactions(
             },
         )
         // a tv keeps the card up through a sync seek: its Leave holds the focus
-        PartyCreditsCard(if (isTv) creditsUp else videoEnded, liveParty, isTv, onLeaveParty) { creditsUp = false }
+        // its buttons give the focus back to the player before the card goes (TvPartyPill.close's way)
+        PartyCreditsCard(
+            if (isTv) creditsUp else videoEnded, liveParty, isTv,
+            onLeaveParty = {
+                returnFocus()
+                onLeaveParty()
+            },
+        ) {
+            returnFocus()
+            creditsUp = false
+        }
         if (tvParty?.open == true) {
             TvPartyPanel(
                 party = party,

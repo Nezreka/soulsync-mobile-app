@@ -49,7 +49,8 @@ class WatchPartyTvGuardTest {
         val start = src("TvPartyStart.kt")
         assertTrue(start.contains("                picking && c.picked != null -> picking = false"))
         // a show being looked up from the picker goes back to the picker, not out
-        assertTrue(start.contains("                resolving && seed?.itemType != \"show\" -> {"))
+        assertTrue(start.contains("                resolving && resolvingFromPicker -> {"))
+        assertTrue(start.contains("choose(seed, fromPicker = false)"))
         assertTrue(start.contains("                else -> onDismiss()"))
         assertTrue(src("TvPartyRoom.kt").contains("PartyTvLayer(onBack = onDismiss)"))
         assertTrue(src("TvPartyPanel.kt").contains("AdaptiveTvSheet(onDismissRequest = a.close"))
@@ -124,7 +125,13 @@ class WatchPartyTvGuardTest {
         assertTrue(room.contains("if (!WatchPartyText.refocusMain(firstLanding, mainFocused, System.currentTimeMillis() - a.ownPressAt())) return@LaunchedEffect"))
         assertTrue(room.contains("        ownPressAt = System.currentTimeMillis()"))
         // a guest's start and a scheduled party's Start now ask first
-        assertTrue(room.contains("WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status)) confirmStart = true else start(p)"))
+        assertTrue(room.contains("WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status, p.scheduledFor != null)) confirmStart = true else start(p)"))
+        // a focused button that leaves hands the focus on: the main button, or Say something when that's Start
+        assertTrue(room.contains("if (columnHad && !st.hasFocus) lostNonce++"))
+        assertTrue(room.contains("landFocus(if (currentPrimary == WatchPartyText.Primary.START) safe else first) { columnHad }"))
+        assertTrue(room.contains("PartyTvButton(\"Say something\", onClick = a.say, icon = Icons.Default.Chat, focusRequester = safe)"))
+        // Shuffle doesn't come and go with a ready majority
+        assertTrue(room.contains("if (p.isHost || p.controlMode == \"everyone\") PartyTvButton(\"Shuffle lobby music\""))
     }
 
     @Test
@@ -138,7 +145,15 @@ class WatchPartyTvGuardTest {
         assertTrue(v.contains("playerKeys = ::onMediaKey,"))
         assertTrue(src("TvPartyPanel.kt").contains("MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode) && onMediaKey(ev.nativeKeyEvent)"))
         // a tv's credits card survives a sync seek
-        assertTrue(v.contains("PartyCreditsCard(if (isTv) creditsUp else videoEnded, liveParty, isTv, onLeaveParty)"))
+        assertTrue(v.contains("            if (isTv) creditsUp else videoEnded, liveParty, isTv,"))
+        // one title's card never sits over the next episode, and its buttons hand the focus back first
+        assertTrue(v.contains("var creditsUp by remember(partyId, playingItemId) { mutableStateOf(false) }"))
+        assertTrue(v.contains("            returnFocus()\n            creditsUp = false"))
+        assertTrue(v.contains("returnFocus = releaseChipFocus,"))
+        // a break only moves the panel's focus once it has really started
+        val panel = src("TvPartyPanel.kt")
+        assertTrue(panel.contains("LaunchedEffect(onMyBreak) { if (onMyBreak) landNonce++ }"))
+        assertTrue(panel.contains("takeBreak = a.takeBreak,"))
     }
 
     @Test
@@ -157,6 +172,7 @@ class WatchPartyTvGuardTest {
     @Test
     fun theStartPointGoesToTheServer() {
         assertTrue(src("TvPartyStart.kt").contains("startAtSec = sel.startAtSec?.takeIf { c.fromHere },"))
-        assertTrue(src("WatchPartyAndWatchingScreen.kt").contains("startAtSec = sel.startAtSec?.takeIf { fromHere },"))
+        // the phone sends it only for the pick its choice row was shown for
+        assertTrue(src("WatchPartyAndWatchingScreen.kt").contains("startAtSec = sel0.startAtSec?.takeIf { fromHere },"))
     }
 }

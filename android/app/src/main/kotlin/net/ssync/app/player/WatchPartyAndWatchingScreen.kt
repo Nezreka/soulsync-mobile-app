@@ -1380,10 +1380,11 @@ private fun CreateWatchPartyDialog(
                                 scheduledForSec = schedSec,
                                 controlMode = controlMode,
                                 lobbyMusic = lobbyMusic,
-                                startAtSec = sel.startAtSec?.takeIf { fromHere },
+                                // the choice row shows for the pick itself (a show resolves after): only then
+                                startAtSec = sel0.startAtSec?.takeIf { fromHere },
                             )
                             creating = false
-                            if (r is MusicApiResult.Success) onCreated(r.data, sel.startAtSec?.takeIf { fromHere })
+                            if (r is MusicApiResult.Success) onCreated(r.data, sel0.startAtSec?.takeIf { fromHere })
                         }
                     },
                     enabled = picked != null && !creating,

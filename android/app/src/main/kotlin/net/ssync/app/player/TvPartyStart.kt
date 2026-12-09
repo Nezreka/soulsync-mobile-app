@@ -140,7 +140,11 @@ internal fun TvPartyStartScreen(
 
     var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    fun choose(s: MobilePartySeed) {
+    // the show being looked up came from the picker (Back returns there), not the page's seed
+    var resolvingFromPicker by remember { mutableStateOf(false) }
+
+    fun choose(s: MobilePartySeed, fromPicker: Boolean = true) {
+        resolvingFromPicker = fromPicker
         picking = false
         c.error = null
         if (s.itemType in WatchPartyText.PARTY_TYPES) {
@@ -163,7 +167,7 @@ internal fun TvPartyStartScreen(
         }
     }
     LaunchedEffect(seed) {
-        if (seed != null && seed.itemType !in WatchPartyText.PARTY_TYPES) choose(seed)
+        if (seed != null && seed.itemType !in WatchPartyText.PARTY_TYPES) choose(seed, fromPicker = false)
     }
 
     fun create() {
@@ -198,7 +202,7 @@ internal fun TvPartyStartScreen(
         onBack = {
             when {
                 picking && c.picked != null -> picking = false
-                resolving && seed?.itemType != "show" -> {
+                resolving && resolvingFromPicker -> {
                     resolveJob?.cancel()
                     resolving = false
                     picking = true

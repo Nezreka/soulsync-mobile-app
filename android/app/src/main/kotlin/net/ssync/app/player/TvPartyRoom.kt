@@ -208,7 +208,7 @@ internal fun TvPartyRoom(
                 val onMyBreak = p.peeBreak != null && me?.profileId == p.peeBreak?.profileId
                 when (WatchPartyText.primary(p.status, canStart, me?.ready == true, onMyBreak)) {
                     // a guest starts it for everyone: that asks first
-                    WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status)) confirmStart = true else start(p)
+                    WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status, p.scheduledFor != null)) confirmStart = true else start(p)
                     WatchPartyText.Primary.WAIT_SCHEDULED -> say("The room opens 15 minutes before. Start now is beside this one.")
                     WatchPartyText.Primary.READY, WatchPartyText.Primary.UNREADY -> act {
                         api.joinWatchParty(p.id, ready = me?.ready != true)
@@ -516,7 +516,26 @@ private fun RoomButtons(
         landFocus(first) { landed }
     }
     val startAt = PartyStartPoints.of(p.id) ?: p.meta?.startAt
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // a focused button that leaves (a guest's ready toggle when the majority goes,
+    // the host's Start now at the 15-minute auto-open) took the focus with it: it goes
+    // to the main button, or to Say something when the main button is Start
+    val safe = remember { FocusRequester() }
+    var columnHad by remember { mutableStateOf(false) }
+    var lostNonce by remember { mutableStateOf(0) }
+    val currentPrimary by androidx.compose.runtime.rememberUpdatedState(primary)
+    LaunchedEffect(lostNonce) {
+        if (lostNonce == 0) return@LaunchedEffect
+        delay(80L)
+        landed = false
+        landFocus(if (currentPrimary == WatchPartyText.Primary.START) safe else first) { columnHad }
+    }
+    Column(
+        Modifier.onFocusChanged { st ->
+            if (columnHad && !st.hasFocus) lostNonce++
+            columnHad = st.hasFocus
+        },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PartyTvButton(
                 WatchPartyText.primaryLabel(primary, startAt, p.livePosition, p.scheduledFor, System.currentTimeMillis() / 1000.0),
@@ -534,7 +553,7 @@ private fun RoomButtons(
             if (WatchPartyText.isLobby(p.status) && canStart && !p.isHost) {
                 PartyTvButton(if (meReady) "Not ready yet" else "I'm ready", onClick = a.toggleReady, icon = if (meReady) Icons.Default.Check else null)
             }
-            PartyTvButton("Say something", onClick = a.say, icon = Icons.Default.Chat)
+            PartyTvButton("Say something", onClick = a.say, icon = Icons.Default.Chat, focusRequester = safe)
         }
         RoomSecondRow(p, onMyBreak, lobbyMuted, a)
         PartyReactionRow(enabled = !cooling, onReact = a.react)
@@ -571,7 +590,8 @@ private fun RoomSecondRow(p: WatchParty, onMyBreak: Boolean, lobbyMuted: Boolean
     } else if (p.lobbyTrack != null && WatchPartyText.isLobby(p.status)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PartyTvButton(if (lobbyMuted) "Play lobby music" else "Mute lobby music", onClick = a.muteLobby)
-            if (p.canControl) PartyTvButton("Shuffle lobby music", onClick = a.shuffleLobby, icon = Icons.Default.Shuffle)
+            // the host's or an "anyone" room's: a ready majority's can_control comes and goes, and the button with it
+            if (p.isHost || p.controlMode == "everyone") PartyTvButton("Shuffle lobby music", onClick = a.shuffleLobby, icon = Icons.Default.Shuffle)
         }
     }
 }

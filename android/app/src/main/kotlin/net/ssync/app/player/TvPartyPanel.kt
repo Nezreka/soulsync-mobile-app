@@ -85,21 +85,21 @@ internal fun TvPartyPanel(
     AdaptiveTvSheet(onDismissRequest = a.close, containerColor = SoulSyncColors.Panel2, panelWidth = 470.dp) {
         val first = remember { FocusRequester() }
         var landed by remember { mutableStateOf(false) }
-        // the first focus, and again after a break (the break button greys out under the focus;
-        // "I'm back, resume" takes over at the top)
+        // the first focus, and again when my break has really started (the break button
+        // greys out under the focus; "I'm back, resume" takes over at the top). a refused
+        // break (the cooldown) leaves the focus where it is
+        val me = party?.members?.firstOrNull { it.you }
+        val onMyBreak = party?.peeBreak != null && me?.profileId == party?.peeBreak?.profileId
         var landNonce by remember { mutableStateOf(0) }
+        LaunchedEffect(onMyBreak) { if (onMyBreak) landNonce++ }
         LaunchedEffect(landNonce) {
-            if (landNonce > 0) delay(700L)
             landed = false
             landFocus(first) { landed }
         }
         val panelActions = remember(a) {
             TvPartyPanelActions(
                 pauseResume = a.pauseResume,
-                takeBreak = {
-                    a.takeBreak()
-                    landNonce++
-                },
+                takeBreak = a.takeBreak,
                 react = a.react,
                 say = a.say,
                 toggleReactions = a.toggleReactions,

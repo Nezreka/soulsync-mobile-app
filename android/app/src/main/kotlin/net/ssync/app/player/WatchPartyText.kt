@@ -156,9 +156,11 @@ internal object WatchPartyText {
         else -> "The host resumes" to false
     }
 
-    /** start asks first unless you're the host of a party that's open now: a guest
-     *  starts it for everyone, and a scheduled one starts early */
-    fun startAsksFirst(isHost: Boolean, status: String): Boolean = !isHost || status == "scheduled"
+    /** start asks first unless you're the host of a party opened now: a guest starts
+     *  it for everyone, and a scheduled one's countdown turns into Start under the
+     *  focus when the room auto-opens 15 minutes before (one stray OK away) */
+    fun startAsksFirst(isHost: Boolean, status: String, wasScheduled: Boolean = false): Boolean =
+        !isHost || status == "scheduled" || wasScheduled
 
     /**
      * the room puts the focus on its main button when it opens, when the focus
