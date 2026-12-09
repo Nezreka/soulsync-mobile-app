@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -112,7 +117,8 @@ fun PairingScreen(
         is PairingStep.ProfilePick, is PairingStep.Paired -> 2
     }
 
-    Box(
+    val isTv = net.ssync.pairing.ui.LocalIsTv.current
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -125,27 +131,28 @@ fun PairingScreen(
                     radius = 1350f,
                 ),
             )
-            .padding(24.dp),
+            // the keyboard pushes the card up instead of covering the code and the button
+            .imePadding(),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = if (isProfilePick) 920.dp else 560.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        // fits the room it has (PairingLayout): a short landscape handheld gets the
+        // card beside the logo, a short screen a smaller header, and anything that
+        // still doesn't fit scrolls instead of clipping
+        val sizes = PairingLayout.of(maxWidth.value, maxHeight.value, isProfilePick, isTv)
+        val roomHeight = maxHeight
+        val header: @Composable () -> Unit = {
             Image(
                 painter = painterResource(id = R.drawable.soulsync_logo),
                 contentDescription = "SoulSync Logo",
-                modifier = Modifier.size(if (isProfilePick) 82.dp else 94.dp),
+                modifier = Modifier.size(sizes.logoDp.dp),
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (sizes.compact) 10.dp else 14.dp))
 
-            OnboardingStepIndicator(activeIndex = activeStepIndex)
+            OnboardingStepIndicator(activeIndex = activeStepIndex, stacked = sizes.sideBySide)
 
             if (!noticeBanner.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(if (sizes.compact) 10.dp else 14.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -162,14 +169,14 @@ fun PairingScreen(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
+        }
+        val stage: @Composable () -> Unit = {
             when (val current = step) {
                 is PairingStep.CodeEntry -> CodeEntryCard(
                     state = current,
                     onCodeChanged = viewModel::onCodeChanged,
                     onSubmit = viewModel::submitCode,
+                    compact = sizes.compact,
                 )
                 is PairingStep.ConfirmFingerprint -> FingerprintVerifyCard(
                     state = current,
@@ -187,16 +194,60 @@ fun PairingScreen(
                 }
             }
         }
+        if (sizes.sideBySide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(sizes.padDp.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(0.34f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) { header() }
+                Column(
+                    modifier = Modifier
+                        .weight(0.66f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.widthIn(max = if (isProfilePick) 920.dp else 560.dp).fillMaxWidth()) { stage() }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = roomHeight)
+                    .padding(sizes.padDp.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = if (isProfilePick) 920.dp else 560.dp)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    header()
+                    Spacer(modifier = Modifier.height(sizes.gapDp.dp))
+                    stage()
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun OnboardingStepIndicator(activeIndex: Int) {
+private fun OnboardingStepIndicator(activeIndex: Int, stacked: Boolean = false) {
     val steps = listOf("Pair", "Verify", "Profile")
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    // stacked in the narrow side column on short wide screens, a row of three
+    // pills doesn't fit there and the last label wraps a letter per line
+    val pills: @Composable () -> Unit = {
         steps.forEachIndexed { idx, label ->
             val isCurrent = idx == activeIndex
             val isDone = idx < activeIndex
@@ -257,9 +308,22 @@ private fun OnboardingStepIndicator(activeIndex: Int) {
                     color = if (isCurrent) Color(0xFF0A0C14) else Color.White.copy(alpha = if (isDone) 0.85f else 0.55f),
                     fontSize = 11.5.sp,
                     fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
+    }
+    if (stacked) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { pills() }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) { pills() }
     }
 }
 
@@ -268,6 +332,7 @@ private fun CodeEntryCard(
     state: PairingStep.CodeEntry,
     onCodeChanged: (String) -> Unit,
     onSubmit: () -> Unit,
+    compact: Boolean = false,
 ) {
     val cleanChars = state.codeInput.uppercase().filter { it.isLetterOrDigit() }.take(16)
     val groups = (0 until 4).map { g ->
@@ -286,7 +351,7 @@ private fun CodeEntryCard(
                 ),
             )
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
-            .padding(horizontal = 28.dp, vertical = 26.dp),
+            .padding(horizontal = if (compact) 20.dp else 28.dp, vertical = if (compact) 16.dp else 26.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -295,7 +360,7 @@ private fun CodeEntryCard(
             Text(
                 text = "Connect to SoulSync",
                 color = Color.White,
-                fontSize = 26.sp,
+                fontSize = if (compact) 22.sp else 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.4).sp,
                 textAlign = TextAlign.Center,
@@ -326,7 +391,7 @@ private fun CodeEntryCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 22.dp))
 
             // Live 4-segment cinema pairing code preview tiles
             Row(
@@ -340,7 +405,7 @@ private fun CodeEntryCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .height(if (compact) 44.dp else 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
                                 when {
@@ -372,7 +437,7 @@ private fun CodeEntryCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
 
             OutlinedTextField(
                 value = state.codeInput,
@@ -430,7 +495,7 @@ private fun CodeEntryCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 20.dp))
 
             Button(
                 onClick = onSubmit,
@@ -444,7 +509,7 @@ private fun CodeEntryCard(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(if (compact) 48.dp else 52.dp)
                     .dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
             ) {
                 if (state.isBusy) {
