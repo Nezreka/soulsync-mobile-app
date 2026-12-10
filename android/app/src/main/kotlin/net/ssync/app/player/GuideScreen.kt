@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package net.ssync.app.player
 
 import androidx.compose.foundation.BorderStroke
@@ -70,10 +72,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -1663,6 +1669,16 @@ internal fun buildAllLiveGuideChannels(
     }
 }
 
+/** which row the guide grid's focus enters on: the first channel row on screen */
+internal object GuideGridEntry {
+    /** [visible]: the grid's visible items, (key, offset), in order. headers are "hdr-..." */
+    fun pick(visible: List<Pair<Any, Int>>): String? {
+        val rows = visible.filter { (k, _) -> k is String && !k.startsWith("hdr-") }
+        // a row scrolled half off the top isn't where the eye is
+        return (rows.firstOrNull { it.second >= 0 } ?: rows.firstOrNull())?.first as String?
+    }
+}
+
 // ── Guide Warm Cache (0ms repeat opens + instant seeding from HomeWarmCache) ──
 
 /** the device switched profile: the guide was built for the last one */
@@ -1670,6 +1686,204 @@ internal fun forgetGuideForProfileSwitch() {
     GuideWarmCache.baseUrl = null
     GuideWarmCache.hasLoadedOnce = false
     GuideWarmCache.settled = false
+    GuideWarmCache.sourcesAtSec = 0L
+    GuideWarmCache.liveTvChannels = emptyList()
+}
+
+/** the guide's first half hour: the one before now, the same rule the screen draws from */
+internal fun guideWindowStartSec(nowSec: Long): Long = ((nowSec - 1800L) / 1800L) * 1800L
+
+/** what the guide is built from: everything the server says, before scheduling */
+internal data class GuideSources(
+    val catalog: VideoCatalog,
+    val savedChannels: List<SavedGuideChannel>,
+    val lineup: List<GuideLineupEntry>,
+    val favoritesList: List<String>,
+    val studioCollections: List<StudioCollection>,
+    val commercialsConfig: CommercialsConfig?,
+    /** null: not asked yet, or the server didn't answer (keep what's there) */
+    val musicChannels: List<MusicChannel>? = null,
+    val musicPoolSongs: List<LibSong>? = null,
+    val playlistDetails: List<PlaylistDetail> = emptyList(),
+)
+
+internal class GuideFetch(
+    val sources: GuideSources,
+    /** live tv (hdhomerun, iptv) with its epg for [windowStartSec] */
+    val liveTv: List<EpgChannel>,
+    val windowStartSec: Long,
+)
+
+/**
+ * one fetch of everything the guide needs, shared by the screen and the
+ * preload: a screen opened while the preload is fetching waits for it
+ * instead of asking the server twice. [warm] runs after home has loaded,
+ * so the first open of the guide paints at once.
+ */
+internal object GuidePreload {
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    /** after this long the last fetch is asked again (in the background, over what's shown) */
+    const val FRESH_SEC = 600L
+
+    /** build the guide off screen, so opening it is instant. a fresh one is left alone */
+    suspend fun warm(api: PlayerApiClient) {
+        if (GuideWarmCache.settled && GuideWarmCache.isFresh(api.baseUrl)) return
+        val nowSec = System.currentTimeMillis() / 1000L
+        val ws = guideWindowStartSec(nowSec)
+        val we = ws + 240L * 60L
+        val f = fetch(api, ws, we) { } ?: return
+        val src = f.sources
+        val built = withContext(Dispatchers.Default) {
+            buildDesktopParityChannels(
+                catalog = src.catalog,
+                musicPoolSongs = src.musicPoolSongs.orEmpty(),
+                playlists = src.playlistDetails,
+                musicChannels = src.musicChannels.orEmpty(),
+                savedChannels = src.savedChannels,
+                lineup = src.lineup,
+                studioCollections = src.studioCollections,
+                api = api,
+                windowStartSec = ws,
+                windowEndSec = we,
+                commercialsConfig = src.commercialsConfig,
+            )
+        }
+        if (built.isEmpty()) return
+        // a screen that finished first has the newer guide
+        if (GuideWarmCache.baseUrl == api.baseUrl && GuideWarmCache.settled && GuideWarmCache.builtAtSec > nowSec) return
+        GuideWarmCache.baseUrl = api.baseUrl
+        GuideWarmCache.allChannels = f.liveTv + built
+        GuideWarmCache.windowStartSec = ws
+        GuideWarmCache.builtAtSec = nowSec
+        GuideWarmCache.hasLoadedOnce = true
+        GuideWarmCache.settled = true
+        GuideWarmCache.storeSources(api.baseUrl, src, f.liveTv)
+    }
+
+    /**
+     * everything the guide is built from. [onQuick] gets the quick reads
+     * (catalog, channels, lineup...) before the slow ones (music channels:
+     * 13 s the first time after a server restart). null: the device was revoked
+     */
+    suspend fun fetch(
+        api: PlayerApiClient,
+        windowStartSec: Long,
+        windowEndSec: Long,
+        onQuick: suspend (GuideSources) -> Unit,
+    ): GuideFetch? = lock.withLock {
+        // the preload just did it
+        if (GuideWarmCache.settled && GuideWarmCache.isFresh(api.baseUrl)) {
+            val cached = GuideWarmCache.sourcesFor(api.baseUrl)
+            if (cached != null) {
+                val liveTv = if (GuideWarmCache.windowStartSec == windowStartSec) GuideWarmCache.liveTvChannels
+                else liveTvFor(api, windowStartSec, windowEndSec)
+                return@withLock GuideFetch(cached, liveTv, windowStartSec)
+            }
+        }
+        coroutineScope {
+            // the slowest reads start now, beside the quick ones, not after them
+            val musicEarly = async {
+                (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
+                    ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
+            }
+            val songsEarly = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
+            val plsEarly = async {
+                val candidatePlaylists = (api.fetchPlaylists() as? MusicApiResult.Success)?.data
+                    ?.filter { it.kind == "yours" && it.trackCount > 2 }
+                    ?.take(8)
+                    .orEmpty()
+                candidatePlaylists.mapNotNull { p ->
+                    p.idString.toIntOrNull()?.let { pid ->
+                        async { (api.fetchPlaylistDetail(pid) as? MusicApiResult.Success)?.data }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            val liveTvEarly = async { liveTvFor(api, windowStartSec, windowEndSec) }
+
+            // the day's frozen pool, the same one the web guide schedules from
+            val vDef = async { api.fetchGuideCatalog() }
+            val sDef = async { api.fetchSavedGuideChannels() }
+            val lDef = async { api.fetchGuideLineup() }
+            val fDef = async { api.fetchGuideFavoritesList() }
+            val cDef = async { api.fetchCollections() }
+            val commDef = async { api.fetchCommercialsConfig(forGuide = true) }
+            val premDef = async { api.fetchGuidePremieres() }
+            val v = vDef.await()
+            val sv = sDef.await()
+            if (v is MusicApiResult.DeviceRevoked || sv is MusicApiResult.DeviceRevoked) {
+                coroutineContext[kotlinx.coroutines.Job]?.cancelChildren()
+                return@coroutineScope null
+            }
+            val cached = GuideWarmCache.sourcesFor(api.baseUrl)
+            // read by every channel build from here on (buildDesktopParityChannels)
+            (premDef.await() as? MusicApiResult.Success)?.let {
+                GuideWarmCache.baseUrl = api.baseUrl
+                GuideWarmCache.premieres = it.data
+            }
+            val quick = GuideSources(
+                catalog = (v as? MusicApiResult.Success)?.data ?: cached?.catalog ?: VideoCatalog(),
+                savedChannels = (sv as? MusicApiResult.Success)?.data ?: cached?.savedChannels.orEmpty(),
+                lineup = (lDef.await() as? MusicApiResult.Success)?.data ?: cached?.lineup.orEmpty(),
+                favoritesList = (fDef.await() as? MusicApiResult.Success)?.data ?: cached?.favoritesList.orEmpty(),
+                studioCollections = (cDef.await() as? MusicApiResult.Success)?.data ?: cached?.studioCollections.orEmpty(),
+                commercialsConfig = (commDef.await() as? MusicApiResult.Success)?.data ?: cached?.commercialsConfig,
+            )
+            onQuick(quick)
+            val full = quick.copy(
+                musicChannels = musicEarly.await() ?: cached?.musicChannels,
+                musicPoolSongs = songsEarly.await() ?: cached?.musicPoolSongs,
+                playlistDetails = plsEarly.await().ifEmpty { cached?.playlistDetails.orEmpty() },
+            )
+            GuideFetch(full, liveTvEarly.await(), windowStartSec)
+        }
+    }
+
+    /** real live tv (hdhomerun / iptv / m3u) and its epg for one window, from /api/live */
+    suspend fun liveTvFor(api: PlayerApiClient, windowStartSec: Long, windowEndSec: Long): List<EpgChannel> {
+        val liveChs = (api.fetchLiveTvChannels() as? MusicApiResult.Success)?.data.orEmpty()
+        if (liveChs.isEmpty()) return emptyList()
+        val liveProgsById = (api.fetchLiveTvPrograms(windowStartSec, windowEndSec) as? MusicApiResult.Success)?.data.orEmpty()
+        return liveChs.mapIndexed { idx, lt ->
+            val num = lt.guideNumber?.substringBefore('.')?.toIntOrNull() ?: (idx + 1)
+            val progs = liveProgsById[lt.id].orEmpty().map { p ->
+                EpgProgram(
+                    itemType = "live_tv",
+                    itemId = lt.id,
+                    detailId = null,
+                    title = p.title.ifBlank { lt.name },
+                    subtitle = p.subtitle.orEmpty().ifBlank { lt.groupTitle.orEmpty() },
+                    artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                    startEpochSec = p.startTs.toLong(),
+                    endEpochSec = p.endTs.toLong(),
+                )
+            }.ifEmpty {
+                listOf(
+                    EpgProgram(
+                        itemType = "live_tv",
+                        itemId = lt.id,
+                        detailId = null,
+                        title = lt.name,
+                        subtitle = lt.sourceName ?: lt.groupTitle ?: "Live TV",
+                        artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                        startEpochSec = windowStartSec,
+                        endEpochSec = windowEndSec,
+                    ),
+                )
+            }
+            EpgChannel(
+                id = "livetv:${lt.id}",
+                number = num,
+                name = lt.name,
+                kind = ChannelKind.LIVE_TV,
+                blurb = listOfNotNull(lt.groupTitle, lt.sourceName).joinToString(" · ").ifBlank { "Live TV" },
+                isMusic = false,
+                mosaicArt = listOfNotNull(lt.logoUrl?.let { api.artwork.resolve(it) }),
+                programs = progs,
+                liveTvChannelId = lt.id,
+            )
+        }
+    }
 }
 
 private object GuideWarmCache {
@@ -1690,6 +1904,45 @@ private object GuideWarmCache {
     var windowStartSec: Long = 0L
     var builtAtSec: Long = 0L
     var hasLoadedOnce: Boolean = false
+    /** when the sources above last came whole from the server (0: never) */
+    var sourcesAtSec: Long = 0L
+    /** live tv's channels, for [windowStartSec] */
+    var liveTvChannels: List<EpgChannel> = emptyList()
+
+    fun isFresh(base: String): Boolean =
+        baseUrl == base && sourcesAtSec > 0L &&
+            System.currentTimeMillis() / 1000L - sourcesAtSec < GuidePreload.FRESH_SEC
+
+    /** the last whole fetch, to rebuild another window from without the network */
+    fun sourcesFor(base: String): GuideSources? {
+        if (baseUrl != base || sourcesAtSec <= 0L) return null
+        return GuideSources(
+            catalog = catalog,
+            savedChannels = savedChannels,
+            lineup = lineup,
+            favoritesList = favoritesList,
+            studioCollections = studioCollections,
+            commercialsConfig = commercialsConfig,
+            musicChannels = musicChannels,
+            musicPoolSongs = musicPoolSongs,
+            playlistDetails = playlistDetails,
+        )
+    }
+
+    fun storeSources(base: String, src: GuideSources, liveTv: List<EpgChannel>) {
+        baseUrl = base
+        catalog = src.catalog
+        savedChannels = src.savedChannels
+        lineup = src.lineup
+        favoritesList = src.favoritesList
+        studioCollections = src.studioCollections
+        commercialsConfig = src.commercialsConfig
+        src.musicChannels?.let { musicChannels = it }
+        src.musicPoolSongs?.let { musicPoolSongs = it }
+        if (src.playlistDetails.isNotEmpty()) playlistDetails = src.playlistDetails
+        liveTvChannels = liveTv
+        sourcesAtSec = System.currentTimeMillis() / 1000L
+    }
 }
 
 internal fun seedGuideWarmMeta(
@@ -1809,8 +2062,43 @@ fun GuideScreen(
         GuideWarmCache.settled = settled
     }
 
-    // Rebuild channel program slices whenever the user browses Earlier/Later or a new 30-min boundary ticks
-    LaunchedEffect(windowStartSec) {
+    // the window the channels on screen were built for. a rebuild runs only
+    // when the window really moved (Earlier/Later, the half-hour tick): every
+    // open used to build the whole guide two or three times over
+    var builtWindow by remember(api.baseUrl) { mutableLongStateOf(if (warmHit) windowStartSec else -1L) }
+    val latestWindow = androidx.compose.runtime.rememberUpdatedState(windowStartSec to windowEndSec)
+
+    suspend fun buildFor(start: Long, end: Long): List<EpgChannel> = withContext(Dispatchers.Default) {
+        buildDesktopParityChannels(
+            catalog = catalog,
+            musicPoolSongs = musicPoolSongs,
+            playlists = playlistDetails,
+            musicChannels = musicChannels,
+            savedChannels = savedChannels,
+            lineup = lineup,
+            studioCollections = studioCollections,
+            api = api,
+            windowStartSec = start,
+            windowEndSec = end,
+            commercialsConfig = commercialsConfig,
+        )
+    }
+
+    fun applySources(src: GuideSources) {
+        catalog = src.catalog
+        savedChannels = src.savedChannels
+        lineup = src.lineup
+        favoritesList = src.favoritesList
+        studioCollections = src.studioCollections
+        commercialsConfig = src.commercialsConfig
+        src.musicChannels?.let { musicChannels = it }
+        src.musicPoolSongs?.let { musicPoolSongs = it }
+        if (src.playlistDetails.isNotEmpty()) playlistDetails = src.playlistDetails
+    }
+
+    LaunchedEffect(windowStartSec, builtWindow) {
+        // the first build is the loader's; after that, only a window that moved
+        if (builtWindow == -1L || builtWindow == windowStartSec) return@LaunchedEffect
         if (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) {
             // each half hour: what landed since airs tonight. the server gives a
             // premiere its slot at least half an hour ahead, so this is in time
@@ -1818,24 +2106,11 @@ fun GuideScreen(
                 GuideWarmCache.baseUrl = api.baseUrl
                 GuideWarmCache.premieres = it.data
             }
-            val rebuilt = withContext(Dispatchers.Default) {
-                buildDesktopParityChannels(
-                    catalog = catalog,
-                    musicPoolSongs = musicPoolSongs,
-                    playlists = playlistDetails,
-                    musicChannels = musicChannels,
-                    savedChannels = savedChannels,
-                    lineup = lineup,
-                    studioCollections = studioCollections,
-                    api = api,
-                    windowStartSec = windowStartSec,
-                    windowEndSec = windowEndSec,
-                    commercialsConfig = commercialsConfig,
-                )
-            }
+            val rebuilt = buildFor(windowStartSec, windowEndSec)
             if (rebuilt.isNotEmpty()) {
                 val merged = liveTvEpgChannels + rebuilt
                 allChannels = merged
+                builtWindow = windowStartSec
                 saveGuideWarmCache(merged)
                 isLoading = false
             }
@@ -1843,193 +2118,83 @@ fun GuideScreen(
     }
 
     LaunchedEffect(api) {
-        // Instant paint (<15ms) when HomeWarmCache already has the catalog: build base channels
-        // immediately on Dispatchers.Default so the Guide opens with ZERO network wait!
-        if (!warmHit && homeSeedHit) {
-            val seedChannels = withContext(Dispatchers.Default) {
-                buildDesktopParityChannels(
-                    catalog = catalog,
-                    musicPoolSongs = musicPoolSongs,
-                    playlists = playlistDetails,
-                    musicChannels = musicChannels,
-                    savedChannels = savedChannels,
-                    lineup = lineup,
-                    studioCollections = studioCollections,
-                    api = api,
-                    windowStartSec = windowStartSec,
-                    windowEndSec = windowEndSec,
-                    commercialsConfig = commercialsConfig,
-                )
+        val (ws0, we0) = latestWindow.value
+        // the window the cached live tv epg was asked for
+        val cachedLiveWindow = GuideWarmCache.windowStartSec
+        // 1. paint from what's on the device: this window's channels as they
+        //    are (warmHit), the last fetch rebuilt for this window (no network),
+        //    or home's catalog
+        if (!warmHit) {
+            val cachedSources = GuideWarmCache.sourcesFor(api.baseUrl)
+            if (cachedSources != null) {
+                applySources(cachedSources)
+                liveTvEpgChannels = GuideWarmCache.liveTvChannels
+                val rebuilt = buildFor(ws0, we0)
+                if (rebuilt.isNotEmpty()) {
+                    val merged = liveTvEpgChannels + rebuilt
+                    allChannels = merged
+                    builtWindow = ws0
+                    // a whole fetch's sources: the count is the real one
+                    settled = true
+                    saveGuideWarmCache(merged)
+                    isLoading = false
+                }
+            } else if (homeSeedHit) {
+                val seedChannels = buildFor(ws0, we0)
+                if (seedChannels.isNotEmpty()) {
+                    allChannels = seedChannels
+                    builtWindow = ws0
+                    saveGuideWarmCache(seedChannels)
+                    isLoading = false
+                }
+            } else {
+                isLoading = true
             }
-            if (seedChannels.isNotEmpty()) {
-                allChannels = seedChannels
-                saveGuideWarmCache(seedChannels)
-                isLoading = false
+        }
+        // fresh sources, built for this window: nothing to fetch. live tv's
+        // epg is per window, so another window asks for just that
+        if (builtWindow == ws0 && GuideWarmCache.settled && GuideWarmCache.isFresh(api.baseUrl)) {
+            if (cachedLiveWindow != ws0 && liveTvEpgChannels.isNotEmpty()) {
+                val liveTv = GuidePreload.liveTvFor(api, ws0, we0)
+                liveTvEpgChannels = liveTv
+                val merged = liveTv + allChannels.filter { it.kind != ChannelKind.LIVE_TV }
+                allChannels = merged
+                saveGuideWarmCache(merged)
+                GuideWarmCache.liveTvChannels = liveTv
             }
-        } else if (!warmHit) {
-            isLoading = true
+            return@LaunchedEffect
         }
 
-        // the slowest reads (music channels: 13 s the first time after a
-        // server restart) start now, beside phase 1, not after it
-        val musicEarly = async {
-            (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
-                ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
+        // 2. everything fetched once (a preload running now is joined, not
+        //    repeated) and built once. a first visit with nothing to show
+        //    paints after the quick reads and fills in after the slow ones
+        val painted = !isLoading
+        val fetched = GuidePreload.fetch(api, latestWindow.value.first, latestWindow.value.second) { quick ->
+            if (painted) return@fetch
+            applySources(quick)
+            val (ws, we) = latestWindow.value
+            val firstChannels = buildFor(ws, we)
+            allChannels = firstChannels
+            builtWindow = ws
+            saveGuideWarmCache(firstChannels)
+            isLoading = false
         }
-        val songsEarly = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
-
-        // Phase 1: fetch catalog (cached 5m in PlayerApiClient), saved channels, lineup, favorites, collections, shared commercials config
-        val revoked = coroutineScope {
-            // the day's frozen pool, the same one the web guide schedules from
-            val vDef = async { api.fetchGuideCatalog() }
-            val sDef = async { api.fetchSavedGuideChannels() }
-            val lDef = async { api.fetchGuideLineup() }
-            val fDef = async { api.fetchGuideFavoritesList() }
-            val cDef = async { api.fetchCollections() }
-            val commDef = async { api.fetchCommercialsConfig(forGuide = true) }
-            val premDef = async { api.fetchGuidePremieres() }
-
-            val v = vDef.await()
-            val s = sDef.await()
-            val l = lDef.await()
-            val f = fDef.await()
-            val c = cDef.await()
-            val comm = commDef.await()
-
-            if (v is MusicApiResult.DeviceRevoked || s is MusicApiResult.DeviceRevoked) {
-                return@coroutineScope true
-            }
-            (v as? MusicApiResult.Success)?.let { catalog = it.data }
-            (s as? MusicApiResult.Success)?.let { savedChannels = it.data }
-            (l as? MusicApiResult.Success)?.let { lineup = it.data }
-            (f as? MusicApiResult.Success)?.let { favoritesList = it.data }
-            (c as? MusicApiResult.Success)?.let { studioCollections = it.data }
-            (comm as? MusicApiResult.Success)?.let { commercialsConfig = it.data }
-            // read by every channel build from here on (buildDesktopParityChannels)
-            (premDef.await() as? MusicApiResult.Success)?.let {
-                GuideWarmCache.baseUrl = api.baseUrl
-                GuideWarmCache.premieres = it.data
-            }
-            false
-        }
-        if (revoked) {
+        if (fetched == null) {
             onDeviceRevoked()
             return@LaunchedEffect
         }
-        val phase1Channels = withContext(Dispatchers.Default) {
-            buildDesktopParityChannels(
-                catalog = catalog,
-                musicPoolSongs = musicPoolSongs,
-                playlists = playlistDetails,
-                musicChannels = musicChannels,
-                savedChannels = savedChannels,
-                lineup = lineup,
-                studioCollections = studioCollections,
-                api = api,
-                windowStartSec = windowStartSec,
-                windowEndSec = windowEndSec,
-                commercialsConfig = commercialsConfig,
-            )
-        }
-        allChannels = phase1Channels
-        saveGuideWarmCache(phase1Channels)
-        isLoading = false
-
-        // Phase 2 (progressive, non-blocking): stream in music channels, songs & playlists
-        // in parallel, then refresh once when ready so we don't rebuild 4 times.
-        val phase2 = coroutineScope {
-            // a slow first answer here was a visit with ~90 fewer channels: one retry
-            val mcDef = musicEarly
-            val songsDef = songsEarly
-            val plsDef = async {
-                val pls = api.fetchPlaylists()
-                val candidatePlaylists = (pls as? MusicApiResult.Success)?.data
-                    ?.filter { it.kind == "yours" && it.trackCount > 2 }
-                    ?.take(8)
-                    .orEmpty()
-                if (candidatePlaylists.isNotEmpty()) {
-                    coroutineScope {
-                        candidatePlaylists.mapNotNull { p ->
-                            p.idString.toIntOrNull()?.let { pid ->
-                                async { (api.fetchPlaylistDetail(pid) as? MusicApiResult.Success)?.data }
-                            }
-                        }.awaitAll().filterNotNull()
-                    }
-                } else {
-                    emptyList()
-                }
-            }
-            Triple(mcDef.await(), songsDef.await(), plsDef.await())
-        }
-        phase2.first?.let { musicChannels = it }
-        phase2.second?.let { musicPoolSongs = it }
-        if (phase2.third.isNotEmpty()) playlistDetails = phase2.third
-        val phase2Channels = withContext(Dispatchers.Default) {
-            buildDesktopParityChannels(
-                catalog = catalog,
-                musicPoolSongs = musicPoolSongs,
-                playlists = playlistDetails,
-                musicChannels = musicChannels,
-                savedChannels = savedChannels,
-                lineup = lineup,
-                studioCollections = studioCollections,
-                api = api,
-                windowStartSec = windowStartSec,
-                windowEndSec = windowEndSec,
-                commercialsConfig = commercialsConfig,
-            )
-        }
-        // Real Live TV (HDHomeRun / IPTV / M3U) channels & EPG from /api/live/*
-        val liveChs = (api.fetchLiveTvChannels() as? MusicApiResult.Success)?.data.orEmpty()
-        val liveProgsById = if (liveChs.isNotEmpty()) {
-            (api.fetchLiveTvPrograms(windowStartSec, windowEndSec) as? MusicApiResult.Success)?.data.orEmpty()
-        } else {
-            emptyMap()
-        }
-        val builtLiveTv = liveChs.mapIndexed { idx, lt ->
-            val num = lt.guideNumber?.substringBefore('.')?.toIntOrNull() ?: (idx + 1)
-            val progs = liveProgsById[lt.id].orEmpty().map { p ->
-                EpgProgram(
-                    itemType = "live_tv",
-                    itemId = lt.id,
-                    detailId = null,
-                    title = p.title.ifBlank { lt.name },
-                    subtitle = p.subtitle.orEmpty().ifBlank { lt.groupTitle.orEmpty() },
-                    artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
-                    startEpochSec = p.startTs.toLong(),
-                    endEpochSec = p.endTs.toLong(),
-                )
-            }.ifEmpty {
-                listOf(
-                    EpgProgram(
-                        itemType = "live_tv",
-                        itemId = lt.id,
-                        detailId = null,
-                        title = lt.name,
-                        subtitle = lt.sourceName ?: lt.groupTitle ?: "Live TV",
-                        artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
-                        startEpochSec = windowStartSec,
-                        endEpochSec = windowEndSec,
-                    ),
-                )
-            }
-            EpgChannel(
-                id = "livetv:${lt.id}",
-                number = num,
-                name = lt.name,
-                kind = ChannelKind.LIVE_TV,
-                blurb = listOfNotNull(lt.groupTitle, lt.sourceName).joinToString(" · ").ifBlank { "Live TV" },
-                isMusic = false,
-                mosaicArt = listOfNotNull(lt.logoUrl?.let { api.artwork.resolve(it) }),
-                programs = progs,
-                liveTvChannelId = lt.id,
-            )
-        }
-        liveTvEpgChannels = builtLiveTv
-        val combined = builtLiveTv + phase2Channels
+        applySources(fetched.sources)
+        val (ws, we) = latestWindow.value
+        val built = buildFor(ws, we)
+        // the live tv epg is for the window it was asked for; another one asks again
+        val liveTv = if (fetched.windowStartSec == ws) fetched.liveTv else GuidePreload.liveTvFor(api, ws, we)
+        liveTvEpgChannels = liveTv
+        val combined = liveTv + built
         allChannels = combined
+        builtWindow = ws
         settled = true
         saveGuideWarmCache(combined)
+        GuideWarmCache.storeSources(api.baseUrl, fetched.sources, liveTv)
     }
 
     if (isLoading) {
@@ -2653,9 +2818,24 @@ fun GuideScreen(
                 }
             }
 
+            // coming into the grid from anywhere (the filters, Make channel,
+            // the bell, the sidebar) lands on a channel, the top one on screen,
+            // never on a program: Down used to pick the nearest programme and
+            // it took a run of Lefts to reach the channels (Dec 10)
+            val gridEntryFocus = remember { FocusRequester() }
+            val gridEntryKey by remember(gridListState) {
+                androidx.compose.runtime.derivedStateOf {
+                    GuideGridEntry.pick(gridListState.layoutInfo.visibleItemsInfo.map { it.key to it.offset })
+                }
+            }
             LazyColumn(
                 state = gridListState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties {
+                        enter = { if (gridEntryKey != null) gridEntryFocus else FocusRequester.Default }
+                    }
+                    .focusGroup(),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
                 groupedSections.forEach { section ->
@@ -2688,6 +2868,7 @@ fun GuideScreen(
                                     .fillMaxHeight()
                                     .background(SoulSyncColors.PanelSolid)
                                     .then(if (ch.id == firstChannelId) Modifier.focusRequester(firstChannelFocus) else Modifier)
+                                    .then(if ("${section.key}:${ch.id}" == gridEntryKey) Modifier.focusRequester(gridEntryFocus) else Modifier)
                                     .tvArtFocus(RoundedCornerShape(8.dp))
                                     .clickable { tuneInChannel(ch) }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2970,21 +3151,12 @@ fun GuideScreen(
                     val updatedSaved = savedChannels + created
                     savedChannels = updatedSaved
                     scope.launch {
-                        allChannels = withContext(Dispatchers.Default) {
-                            buildDesktopParityChannels(
-                                catalog = catalog,
-                                musicPoolSongs = musicPoolSongs,
-                                playlists = playlistDetails,
-                                musicChannels = musicChannels,
-                                savedChannels = updatedSaved,
-                                lineup = lineup,
-                                studioCollections = studioCollections,
-                                api = api,
-                                windowStartSec = windowStartSec,
-                                windowEndSec = windowEndSec,
-                                commercialsConfig = commercialsConfig,
-                            )
-                        }
+                        // the live tv channels stay on top, and the cache keeps the new one
+                        val merged = liveTvEpgChannels + buildFor(windowStartSec, windowEndSec)
+                        allChannels = merged
+                        builtWindow = windowStartSec
+                        saveGuideWarmCache(merged)
+                        GuideWarmCache.savedChannels = updatedSaved
                     }
                 },
             )

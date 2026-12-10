@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -1023,8 +1024,33 @@ internal fun SyncedLyricsView(
     val hasSubs = remember(lines) { LyricsLrc.hasSubLines(lines) }
     val showSubs = hasSubs && !prefs.hideLyricTranslation
 
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
+    // on a tv the lyrics are one stop: up and down pass over them to the
+    // controls (every line was a stop, and reaching the scrubber meant
+    // pressing through the whole song). OK steps in to pick a line; Back, or
+    // past the first or last line, steps out. LyricsTvFocus says why the steps
+    val tvFocus = remember(lines) { LyricsTvFocus() }
+    val boxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val lineFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var pickIdx by remember(lines) { androidx.compose.runtime.mutableIntStateOf(-1) }
+    LaunchedEffect(tvFocus.mode) {
+        when (tvFocus.mode) {
+            LyricsTvFocus.Mode.ENTERING -> {
+                // the line is focusable now: focus it, then the box stops being a stop
+                androidx.compose.runtime.withFrameNanos { }
+                if (runCatching { lineFocus.requestFocus() }.isSuccess) tvFocus.entered() else tvFocus.closed()
+            }
+            LyricsTvFocus.Mode.LEAVING -> {
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { boxFocus.requestFocus() }
+                tvFocus.closed()
+            }
+            else -> Unit
+        }
+    }
+
+    LaunchedEffect(activeIdx, tvFocus.mode) {
+        // picking a line: the list stays where the remote put it
+        if (activeIdx >= 0 && !(isTv && tvFocus.mode == LyricsTvFocus.Mode.PICKING)) {
             val target = (activeIdx - 2).coerceAtLeast(0)
             listState.animateScrollToItem(target)
         }
@@ -1052,9 +1078,53 @@ internal fun SyncedLyricsView(
             null
         },
     )
+    var boxFocused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .then(
+                if (isTv) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            2.dp,
+                            if (boxFocused) SoulSyncColors.AccentLight else Color.Transparent,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .onFocusChanged { f ->
+                            boxFocused = f.isFocused
+                            // stepped out past the first or last line: one stop again
+                            if (!f.hasFocus && tvFocus.mode == LyricsTvFocus.Mode.PICKING) tvFocus.closed()
+                        }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when {
+                                boxFocused && (ev.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
+                                    ev.key == androidx.compose.ui.input.key.Key.Enter ||
+                                    ev.key == androidx.compose.ui.input.key.Key.NumPadEnter) -> {
+                                    pickIdx = if (activeIdx >= 0) activeIdx else listState.firstVisibleItemIndex
+                                    tvFocus.enter()
+                                    true
+                                }
+                                ev.key == androidx.compose.ui.input.key.Key.Back && tvFocus.mode == LyricsTvFocus.Mode.PICKING -> {
+                                    tvFocus.leave()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusRequester(boxFocus)
+                        .focusProperties { canFocus = tvFocus.boxFocusable }
+                        .focusable()
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
     ) {
@@ -1091,6 +1161,15 @@ internal fun SyncedLyricsView(
                                             up && idx <= listState.firstVisibleItemIndex &&
                                                 runCatching { toolsFocus.requestFocus() }.isSuccess
                                         }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .then(
+                                    if (isTv) {
+                                        Modifier
+                                            .then(if (idx == pickIdx) Modifier.focusRequester(lineFocus) else Modifier)
+                                            .focusProperties { canFocus = tvFocus.linesFocusable }
                                     } else {
                                         Modifier
                                     },
@@ -1132,7 +1211,46 @@ internal fun SyncedLyricsView(
             }
         }
     }
+    if (isTv && boxFocused) {
+        Text(
+            text = "OK to pick a line",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
+    }
+    }
+}
+
+/**
+ * the tv lyrics' focus steps. a focused node that stops being focusable drops
+ * focus somewhere else on the page (tv-focus notes), so going in and out
+ * passes through a step where both the box and the lines can hold it.
+ */
+@androidx.compose.runtime.Stable
+internal class LyricsTvFocus {
+    enum class Mode { CLOSED, ENTERING, PICKING, LEAVING }
+
+    var mode by mutableStateOf(Mode.CLOSED)
+        private set
+
+    /** the box is a stop: closed, and on the way in or out */
+    val boxFocusable: Boolean get() = mode != Mode.PICKING
+
+    /** the lines are stops only while picking (and on the way in or out) */
+    val linesFocusable: Boolean get() = mode != Mode.CLOSED
+
+    fun enter() { if (mode == Mode.CLOSED) mode = Mode.ENTERING }
+    fun entered() { if (mode == Mode.ENTERING) mode = Mode.PICKING }
+    fun leave() { if (mode == Mode.PICKING) mode = Mode.LEAVING }
+    fun closed() { mode = Mode.CLOSED }
 }
 
 /** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */

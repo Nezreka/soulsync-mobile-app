@@ -559,6 +559,19 @@ fun PlayerShell(
     }
     LaunchedEffect(playerSettings.asksToResume, coordinator) { coordinator.askResume = playerSettings.asksToResume }
 
+    // the guide builds itself in the background once home is up, so the
+    // first open paints at once instead of "Tuning channels..." (Dec 10)
+    LaunchedEffect(api) {
+        var waited = 0
+        while (!(HomeWarmCache.hasLoadedOnce && HomeWarmCache.baseUrl == api.baseUrl) && waited < 90) {
+            delay(1_000L)
+            waited++
+        }
+        // home's own work first: the preload never competes with its first paint
+        delay(4_000L)
+        if ("/player/guide" !in PlayerNavPrefs.hidden.value) runCatching { GuidePreload.warm(api) }
+    }
+
     LaunchedEffect(api) {
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
             watchingOthersCount = p.data.sessions.count { !it.you }
