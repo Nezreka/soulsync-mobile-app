@@ -1295,6 +1295,7 @@ fun VideoPlayerOverlay(
     val latestOnSkipNext by androidx.compose.runtime.rememberUpdatedState(onSkipNext)
     val showPrevButton = hasPrevious && onPrevious != null && item.partyId.isNullOrBlank() && !item.isLiveGuide
     val showNextButton = nextVideo != null && onSkipNext != null && item.partyId.isNullOrBlank() && !item.isLiveGuide
+    val showTrackButtons = showPrevButton || showNextButton
     val onPrevClick: () -> Unit = {
         if (canStartOver && net.ssync.player.VideoPrevious.restartsInstead(effectivePositionMs())) {
             onStartOverClick()
@@ -1944,7 +1945,8 @@ fun VideoPlayerOverlay(
                                     Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                                 if (showNextButton) TvHudTrackButton(next = true, onClick = onNextClick)
-                                if (canStartOver) StartOverHudButton(onStartOverClick)
+                                // previous starts it over past a few seconds: one button, not two
+                                if (canStartOver && !showPrevButton) StartOverHudButton(onStartOverClick)
                                 if (item.isLiveGuide && onSurfChannel != null) {
                                     CinemaPill(
                                         icon = Icons.Default.KeyboardArrowDown,
@@ -1975,6 +1977,7 @@ fun VideoPlayerOverlay(
                                 speedLabel = "${VIDEO_SPEEDS[speedIndex]}x",
                                 showInfo = net.ssync.player.ItemInfoTypes.supports(item.itemType),
                                 actions = tvPillActions,
+                                trackButtons = showTrackButtons,
                             )
                         }
                         // Down past the buttons: the panel under the picture
@@ -2751,7 +2754,12 @@ private fun TvRightPills(
     speedLabel: String,
     showInfo: Boolean,
     actions: TvPillActions,
+    /** previous and next are on the left: a long row shows React and Send as icons */
+    trackButtons: Boolean = false,
 ) {
+    val count = (if (actions.party != null) 1 else 0) + (if (showSocial) 2 else 0) + 4 +
+        (if (actions.openChapters != null) 1 else 0) + (if (syncMs != null) 1 else 0) + (if (showInfo) 1 else 0)
+    val compactSocial = showSocial && trackButtons && count >= 7
     // more pills than fit (Chapters, Sync, React and Send all showing) squeezed
     // the last one to a sliver: the row scrolls instead, and focus brings each into view
     Row(
@@ -2760,7 +2768,7 @@ private fun TvRightPills(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         actions.party?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it::show, focusRequester = it.focus) }
-        if (showSocial) SocialPills(onReact, onSend)
+        if (showSocial) SocialPills(onReact, onSend, iconOnly = compactSocial)
         CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
         actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
         if (syncMs != null) SyncPill(syncMs, actions.openSync)
@@ -2779,9 +2787,9 @@ private fun SyncPill(ms: Int, onClick: () -> Unit) {
 
 /** React and Send, under the picture: their own function, not more of the HUD's lambda */
 @Composable
-private fun SocialPills(onReact: () -> Unit, onSend: () -> Unit) {
-    CinemaPill(icon = Icons.Outlined.AddReaction, label = "React", onClick = onReact)
-    CinemaPill(icon = Icons.AutoMirrored.Filled.Send, label = "Send", onClick = onSend)
+private fun SocialPills(onReact: () -> Unit, onSend: () -> Unit, iconOnly: Boolean = false) {
+    CinemaPill(icon = Icons.Outlined.AddReaction, label = "React", onClick = onReact, iconOnly = iconOnly)
+    CinemaPill(icon = Icons.AutoMirrored.Filled.Send, label = "Send", onClick = onSend, iconOnly = iconOnly)
 }
 
 /** the reactions' heat over the seek bar, when this viewer sees reactions */
@@ -2807,6 +2815,8 @@ private fun CinemaPill(
     label: String,
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
+    /** just the icon (the label is still what a screen reader says) */
+    iconOnly: Boolean = false,
 ) {
     val isTv = LocalIsTv.current
     Row(
@@ -2822,12 +2832,12 @@ private fun CinemaPill(
                 indication = if (isTv) null else androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = if (iconOnly) 8.dp else 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
-        Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        if (!iconOnly) Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

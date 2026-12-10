@@ -51,7 +51,9 @@ class ResumeWiringTest {
         val overlay = src("VideoPlayerOverlay.kt")
         assertTrue(Regex("""\n\s+resumeChip\.onRootKey\(code, showHud\)\?\.let \{ return@onPreviewKeyEvent it \}""").containsMatchIn(overlay))
         assertTrue(Regex("""\n\s+if \(!minimized && item\.resumedFromMs > 0L\) ResumedChip\(""").containsMatchIn(overlay))
-        assertTrue(Regex("""\n\s+if \(canStartOver\) StartOverHudButton\(onStartOverClick\)""").containsMatchIn(overlay))
+        // the tv's start over steps aside when previous is there (previous starts it over past a few seconds)
+        assertTrue(Regex("""\n\s+if \(canStartOver && !showPrevButton\) StartOverHudButton\(onStartOverClick\)""").containsMatchIn(overlay))
+        assertTrue(overlay.contains("if (canStartOver && net.ssync.player.VideoPrevious.restartsInstead(effectivePositionMs())) {\n            onStartOverClick()"))
         assertTrue(Regex("""\n\s+if \(canStartOver\) item \{ StartOverPill\(onStartOverClick\) \}""").containsMatchIn(overlay))
         // a seek on this player, never a reload, and the coordinator hears of it
         assertTrue(overlay.contains("        seekOrTranscode(0L)\n        latestOnStartedOver?.invoke(from)\n"))

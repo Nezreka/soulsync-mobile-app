@@ -1170,11 +1170,14 @@ internal fun SyncedLyricsView(
                                         Modifier
                                             .then(if (idx == pickIdx) Modifier.focusRequester(lineFocus) else Modifier)
                                             .focusProperties { canFocus = tvFocus.linesFocusable }
+                                            // the picked line: white with its words drawn dark (white words on the
+                                            // white focus were a blank bar)
+                                            .tvFocusFill(RoundedCornerShape(10.dp))
                                     } else {
                                         Modifier
                                     },
                                 )
-                                .dpadFocusable(RoundedCornerShape(10.dp))
+                                .dpadFocusable(RoundedCornerShape(10.dp), drawRim = !isTv)
                                 .clickable { onSeek((line.timeMs - extras.offsetMs).coerceAtLeast(0L)) }
                         } else {
                             Modifier
