@@ -1,17 +1,12 @@
 package net.ssync.player
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,17 +19,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * Podcasts, Audiobooks, Guide, Watchlist, Presence (Who's Watching), Progress,
  * and Player Settings over the cert-pinned, Bearer-authenticated OkHttpClient.
  */
-
-/** the home layout id for this app on a phone (8-64 of [A-Za-z0-9_-], core/player/home_layout.py) */
-/**
- * the id every Android device used to send for its "own" layout. kept only to
- * find a layout saved under it; a device's real id is made once per install
- * (PlayerDevicePrefs.layoutDeviceId).
- */
-const val PHONE_LAYOUT_DEVICE = "android-phone"
-
-private val APP_PRESENCE_SESSION: String = "android-" + java.util.UUID.randomUUID().toString().take(12)
-
 class PlayerApiClient(
     val baseUrl: String,
     val pinnedAuthenticatedClient: OkHttpClient,
@@ -42,135 +26,16 @@ class PlayerApiClient(
         ignoreUnknownKeys = true
         encodeDefaults = true
         coerceInputValues = true
-        isLenient = true
     },
 ) {
     private val base = baseUrl.trimEnd('/')
     val artwork = PlayerArtwork(base)
 
-    /** ratings and reviews, over the same pinned client */
-    val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
-
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
-    /** the last catalog answer's fingerprint: the same answer hands back the same object */
-    @Volatile private var cachedVideoCatalogPrint: Long = 0L
     @Volatile private var cachedMusicChannels: Pair<Long, List<MusicChannel>>? = null
 
     fun streamUrl(itemType: String, itemId: String): String =
         "$base/api/player/stream/$itemType/$itemId"
-
-    /**
-     * a podcast episode's audio through this server's relay: the player's
-     * connection trusts only this server, so the podcast's own host (acast,
-     * megaphone) was refused and nothing played. the server checks the
-     * address before it fetches anything
-     */
-    fun podcastAudioUrl(enclosureUrl: String): String =
-        "$base/api/podcasts/audio-proxy?url=" + java.net.URLEncoder.encode(enclosureUrl, "UTF-8")
-
-    suspend fun fetchPlayable(
-        itemType: String,
-        itemId: String,
-        quality: String = "original",
-        part: String? = null,
-        delayMs: Int = 0,
-    ): MusicApiResult<PlayableDecision> = getJson(
-        "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: "") +
-            AudioDelay.param(delayMs),
-    ) { body ->
-        val root = json.parseToJsonElement(body).jsonObject
-        val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-        val transcodeObj = root["transcode"] as? JsonObject
-        val needsTranscode = transcodeObj != null
-        val durationSec = (root["duration"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
-        PlayableDecision(
-            url = if (url.startsWith("/")) "$base$url" else url,
-            needsTranscode = needsTranscode,
-            durationMs = durationSec?.let { (it * 1000.0).toLong() } ?: 0L,
-            fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
-        )
-    }
-
-    /**
-     * auto quality: the device's abilities, its measured speed and any stall
-     * cap go with the ask; the answer is what the server picked, or the 4k
-     * question (needsChoice) to put to the person before converting
-     */
-    suspend fun fetchPlayableAuto(
-        itemType: String,
-        itemId: String,
-        caps: DeviceCaps,
-        part: String? = null,
-        cap: String? = null,
-        confirm4k: String? = null,
-    ): MusicApiResult<PlayableDecision> {
-        val kbps = SpeedProbe.remembered() ?: measureSpeed()
-        val q = buildString {
-            append("q=auto&").append(caps.query())
-            if (kbps != null) append("&kbps=").append(kbps)
-            if (!part.isNullOrBlank()) append("&part=").append(part)
-            if (!cap.isNullOrBlank()) append("&cap=").append(cap)
-            if (!confirm4k.isNullOrBlank()) append("&confirm4k=").append(confirm4k)
-        }
-        return getJson("$base/api/player/playable/$itemType/$itemId?$q") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            fun str(o: JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-            val ask = root["needs_choice"] as? JsonObject
-            val question = ask?.let { a ->
-                val copy = a["copy"] as? JsonObject
-                FourKQuestion(
-                    message = str(a, "message").orEmpty(),
-                    quality = str(a, "quality") ?: "1080p",
-                    itemId = str(a, "item_id")?.toIntOrNull(),
-                    options = (a["options"] as? JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }.orEmpty(),
-                    copyLibraryId = str(copy, "library_id")?.toIntOrNull(),
-                    copyLibrary = str(copy, "library"),
-                    never = str(a, "never") == "true",
-                )
-            }
-            val url = str(root, "url").orEmpty()
-            val auto = (root["auto"] as? JsonObject)?.let { a ->
-                AutoPick(
-                    quality = str(a, "quality") ?: "original",
-                    converts = str(a, "converts") == "true",
-                    fileId = str(a, "file_id"),
-                    itemId = str(a, "item_id"),
-                )
-            }
-            PlayableDecision(
-                url = if (url.startsWith("/")) "$base$url" else url,
-                needsTranscode = root["transcode"] is JsonObject,
-                durationMs = str(root, "duration")?.toDoubleOrNull()?.let { (it * 1000.0).toLong() } ?: 0L,
-                auto = auto,
-                needsChoice = question,
-            )
-        }
-    }
-
-    /** times 2 mb of random bytes from the server: its upload and this download */
-    private suspend fun measureSpeed(): Int? = withContext(Dispatchers.IO) {
-        runCatching {
-            val started = Clock.now()
-            val req = Request.Builder().url("$base/api/player/speedtest?bytes=2097152").get().build()
-            val bytes = pinnedAuthenticatedClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@runCatching null
-                res.body?.bytes()?.size ?: 0
-            }
-            val secs = ((Clock.now() - started) / 1000.0).coerceAtLeast(0.05)
-            val kbps = (bytes * 8 / secs / 1000).toInt()
-            if (kbps > 0) SpeedProbe.remember(kbps)
-            kbps.takeIf { it > 0 }
-        }.getOrNull()
-    }
-
-    /** a smaller copy of a movie in another library (#2029), from the 4k question */
-    suspend fun requestCopy(movieRowId: Int, libraryId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val body = """{"media_id": $movieRowId, "media_source": "library", "library_id": $libraryId}"""
-        execute(
-            Request.Builder().url("$base/api/video/downloads/quality/copies")
-                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build(),
-        ) { }
-    }
 
     fun transcodeUrl(
         itemType: String,
@@ -178,80 +43,32 @@ class PlayerApiClient(
         startSec: Double = 0.0,
         screenId: String? = null,
         quality: String = "original",
-        part: String? = null,
-        delayMs: Int = 0,
-        audioIndex: Int = 0,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
-        if (!part.isNullOrBlank()) append("&part=$part")
-        append(AudioDelay.audioParam(audioIndex))
-        append(AudioDelay.param(delayMs))
         if (startSec > 0.5) {
-            // three places: the server's seek point sits a fraction past a keyframe
-            append("&t=${String.format(java.util.Locale.US, "%.3f", startSec)}")
+            append("&t=${String.format(java.util.Locale.US, "%.1f", startSec)}")
         }
         if (!screenId.isNullOrBlank()) {
             append("&ps=$screenId")
         }
     }
 
-    /**
-     * where a converted stream asked to start at [atSec] really starts. a
-     * copied picture can only begin on a keyframe, often seconds before the
-     * asked time: [TranscodeStart.start] is the stream's clock (subtitles and
-     * the progress bar), [TranscodeStart.seek] the t to ask for so ffmpeg
-     * lands on it. null when the server can't say: ask for [atSec] as before.
-     */
-    suspend fun transcodeStart(
-        itemType: String,
-        itemId: String,
-        atSec: Double,
-        quality: String = "original",
-        part: String? = null,
-        delayMs: Int = 0,
-        audioIndex: Int = 0,
-    ): TranscodeStart? {
-        val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs)
-        val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
-            val seek = (root["seek"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
-            if (start != null && seek != null && start >= 0.0 && seek >= start) TranscodeStart(start, seek) else null
-        }
-        return (res as? MusicApiResult.Success)?.data
-    }
-
     // ── Home & Continue Watching ─────────────────────────────────────────────
 
-    suspend fun fetchContinue(limit: Int = 50): MusicApiResult<List<ProgressRow>> =
+    suspend fun fetchContinue(limit: Int = 30): MusicApiResult<List<ProgressRow>> =
         getJson("$base/api/player/continue?limit=$limit") { body ->
             json.decodeFromString<ContinueResponse>(body).items
         }
 
-    /**
-     * [forceRefresh]: the server reads its library again (pull to refresh).
-     * [revalidate]: past this device's cache, but the server's own is fine (home's
-     * once a minute check). an answer the same as the last one is the same
-     * object: nothing downstream rebuilds (home re-derived every row and redrew
-     * itself each minute, on every device, for a catalogue that hadn't changed)
-     */
-    suspend fun fetchVideoCatalog(forceRefresh: Boolean = false, revalidate: Boolean = false): MusicApiResult<VideoCatalog> {
+    suspend fun fetchVideoCatalog(forceRefresh: Boolean = false): MusicApiResult<VideoCatalog> {
         val now = System.currentTimeMillis()
         val hit = cachedVideoCatalog
-        if (!forceRefresh && !revalidate && hit != null && now - hit.first < 5 * 60_000L) {
+        if (!forceRefresh && hit != null && now - hit.first < 5 * 60_000L) {
             return MusicApiResult.Success(hit.second)
         }
-        val url = if (forceRefresh) "$base/api/player/video-catalog?refresh=1" else "$base/api/player/video-catalog"
-        val res = getJson(url) { body ->
-            val print = CatalogPrint.of(body)
-            val same = hit?.second
-            if (same != null && print == cachedVideoCatalogPrint) {
-                same
-            } else {
-                val root = json.parseToJsonElement(body).jsonObject
-                VideoCatalogDecoder.decode(root).also { cachedVideoCatalogPrint = print }
-            }
+        val res = getJson("$base/api/player/video-catalog") { body ->
+            val root = json.parseToJsonElement(body).jsonObject
+            VideoCatalogDecoder.decode(root)
         }
         if (res is MusicApiResult.Success) {
             cachedVideoCatalog = now to res.data
@@ -259,63 +76,29 @@ class PlayerApiClient(
         return res
     }
 
-    /**
-     * the Live Guide's pool: the catalog as it was the first time anyone asked
-     * today (core/player/guide_day.py). every device schedules from it, so a
-     * download mid-day doesn't re-seed the shared timeline. browse screens keep
-     * [fetchVideoCatalog]
-     */
-    suspend fun fetchGuideCatalog(): MusicApiResult<VideoCatalog> =
-        getJson("$base/api/player/video-catalog?guide=1") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            // the clock the guide's days are counted on: the server's, so this
-            // device lays out the same guide as every other, wherever it is
-            (root["clock"] as? JsonObject)?.let { clock ->
-                GuideClock.set(
-                    tz = clock["tz"]?.jsonPrimitive?.contentOrNull,
-                    offsetMinutes = clock["offset_minutes"]?.jsonPrimitive?.intOrNull,
-                )
-            }
-            VideoCatalogDecoder.decode(root)
-        }
-
-    /** what's new and when it airs: the same slots and channels on every device */
-    suspend fun fetchGuidePremieres(): MusicApiResult<List<GuidePremiere>> =
-        getJson("$base/api/player/guide/premieres") { body ->
-            json.decodeFromString<GuidePremieresEnvelope>(body).premieres
-        }
-
     // ── Movies & TV Detail ───────────────────────────────────────────────────
 
     suspend fun fetchMovieDetail(movieId: Int): MusicApiResult<MovieDetail> =
         getJson("$base/api/video/detail/movie/$movieId") { body ->
-            json.decodeFromString<MovieDetail>(body).let { d ->
-                // the player only shows a title, so it shows the one Settings picks (#2367)
-                if (!d.displayTitle.isNullOrBlank()) d.copy(title = d.displayTitle) else d
-            }
+            json.decodeFromString<MovieDetail>(body)
         }
 
     suspend fun fetchShowDetail(showId: Int): MusicApiResult<ShowDetail> =
         getJson("$base/api/video/detail/show/$showId") { body ->
-            json.decodeFromString<ShowDetail>(body).let { d ->
-                if (!d.displayTitle.isNullOrBlank()) d.copy(title = d.displayTitle) else d
-            }
+            json.decodeFromString<ShowDetail>(body)
         }
 
     // ── Music (Library v2 + Playlists + Lyrics) ──────────────────────────────
 
-    suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<List<LibArtist>> =
-        fetchArtistsPage(search, limit, page, sort).items()
-
-    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<LibPage<LibArtist>> {
+    suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1): MusicApiResult<List<LibArtist>> {
         val url = "$base/api/library/v2/artists".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("sort", sort)
+            .addQueryParameter("sort", "name")
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit)) }
+            json.decodeFromString<ArtistsEnvelope>(body).artists
         }
     }
 
@@ -326,196 +109,34 @@ class PlayerApiClient(
             }
         }
 
-    suspend fun fetchAlbums(
-        search: String = "",
-        limit: Int = 80,
-        page: Int = 1,
-        genre: String = "",
-        sort: String = "added",
-    ): MusicApiResult<List<LibAlbum>> = fetchAlbumsPage(search, limit, page, genre, sort).items()
-
-    suspend fun fetchAlbumsPage(
-        search: String = "",
-        limit: Int = 80,
-        page: Int = 1,
-        genre: String = "",
-        sort: String = "added",
-    ): MusicApiResult<LibPage<LibAlbum>> {
+    suspend fun fetchAlbums(search: String = "", limit: Int = 80, page: Int = 1): MusicApiResult<List<LibAlbum>> {
         val url = "$base/api/library/v2/albums".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("sort", sort)
-            .apply {
-                if (search.isNotBlank()) addQueryParameter("search", search.trim())
-                if (genre.isNotBlank()) addQueryParameter("genre", genre.trim())
-            }
-            .build()
-        return getJson(url.toString()) { body ->
-            json.decodeFromString<AlbumsEnvelope>(body).let { env ->
-                // a release the library has no title for still needs words on its tile
-                val albums = env.albums.map { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
-                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit))
-            }
-        }
-    }
-
-    /** resolve = true asks the server to fetch the release's real tracklist in the background (tracklist_sync) */
-    suspend fun fetchAlbumDetail(albumId: Int, resolve: Boolean = false): MusicApiResult<LibAlbumDetail> =
-        getJson("$base/api/library/v2/albums/$albumId" + if (resolve) "?resolve=1" else "") { body ->
-            requireNotNull(json.decodeFromString<AlbumDetailEnvelope>(body).album) {
-                "Album not found"
-            }.let { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
-        }
-
-    /**
-     * while the server is still fetching an album's real tracklist, refetch it every
-     * intervalMs and hand each copy to onUpdate. stops once it isn't pending, after
-     * maxWaitMs, or when the caller's coroutine is cancelled (the screen left).
-     */
-    suspend fun pollAlbumTracklist(
-        albumId: Int,
-        intervalMs: Long = 2_000L,
-        maxWaitMs: Long = 60_000L,
-        onDeviceRevoked: () -> Unit = {},
-        onUpdate: (LibAlbumDetail) -> Unit,
-    ) {
-        var waited = 0L
-        while (waited < maxWaitMs) {
-            delay(intervalMs)
-            waited += intervalMs
-            when (val r = fetchAlbumDetail(albumId, resolve = true)) {
-                is MusicApiResult.Success -> {
-                    onUpdate(r.data)
-                    if (!r.data.isTracklistPending) return
-                }
-                MusicApiResult.DeviceRevoked -> {
-                    onDeviceRevoked()
-                    return
-                }
-                is MusicApiResult.Error -> Unit
-            }
-        }
-    }
-
-    /**
-     * songs from the whole library in a random order, for "shuffle my
-     * library". a random sort would scan the whole song table (an 11 GB
-     * library), so it reads a few title-ordered pages from random places
-     * across it (each on the index) and shuffles them together
-     */
-    suspend fun fetchLibraryShuffle(pages: Int = 4, perPage: Int = 50): MusicApiResult<List<LibSong>> =
-        withContext(Dispatchers.IO) {
-            // the server's own shuffle (random ids, primary-key reads): a
-            // moment, where reading pages took ~25 s on a big library. an
-            // older server answers 404 and the pages below run instead
-            val quick = getJson("$base/api/library/v2/songs/shuffle?count=150") { body ->
-                json.decodeFromString<SongsEnvelope>(body).songs
-            }
-            if (quick is MusicApiResult.Success && quick.data.isNotEmpty()) return@withContext quick
-            if (quick is MusicApiResult.DeviceRevoked) return@withContext quick
-            val first = "$base/api/library/v2/songs?page=1&limit=$perPage&sort=title"
-            val head = getJson(first) { body -> json.decodeFromString<SongsEnvelope>(body) }
-            if (head !is MusicApiResult.Success) {
-                @Suppress("UNCHECKED_CAST")
-                return@withContext head as MusicApiResult<List<LibSong>>
-            }
-            val total = head.data.pagination?.totalPages ?: 1
-            val picks = if (total <= pages) (1..total).toList() else (1..total).shuffled().take(pages)
-            val songs = kotlinx.coroutines.coroutineScope {
-                picks.map { p ->
-                    async {
-                        if (p == 1) head.data.songs
-                        else (fetchSongs(limit = perPage, page = p) as? MusicApiResult.Success)?.data.orEmpty()
-                    }
-                }.awaitAll().flatten()
-            }
-            MusicApiResult.Success(songs.distinctBy { it.id }.shuffled())
-        }
-
-    // ── play on: drive another SoulSync screen through the server ──
-
-    /** this profile's other screens that can be driven, and what each is playing */
-    suspend fun fetchRemoteTargets(): MusicApiResult<List<RemoteTarget>> =
-        getJson("$base/api/player/remote/targets") { body ->
-            json.decodeFromString<RemoteTargetsEnvelope>(body).targets
-        }
-
-    /** this screen waits for commands (up to [waitSeconds]); none is an empty list */
-    suspend fun pollRemoteInbox(waitSeconds: Int = 25): MusicApiResult<List<RemoteCommand>> =
-        getJson("$base/api/player/remote/inbox?wait=$waitSeconds") { body ->
-            json.decodeFromString<RemoteInboxEnvelope>(body).commands
-        }
-
-    /** send [action] to [deviceId]: play_item, play, pause, toggle, seek, seek_by, next, prev, stop */
-    suspend fun sendRemoteCommand(deviceId: String, action: String, args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap())): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val body = kotlinx.serialization.json.buildJsonObject {
-                put("action", kotlinx.serialization.json.JsonPrimitive(action))
-                put("args", args)
-            }.toString()
-            val req = Request.Builder()
-                .url("$base/api/player/remote/${encodeSeg(deviceId)}/command")
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { }
-        }
-
-    suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1, sort: String = "title"): MusicApiResult<List<LibSong>> =
-        fetchSongsPage(search, limit, page, sort).items()
-
-    suspend fun fetchSongsPage(search: String = "", limit: Int = 100, page: Int = 1, sort: String = "title"): MusicApiResult<LibPage<LibSong>> {
-        val url = "$base/api/library/v2/songs".toHttpUrl().newBuilder()
-            .addQueryParameter("page", page.toString())
-            .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("sort", sort)
+            .addQueryParameter("sort", "added")
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit)) }
+            json.decodeFromString<AlbumsEnvelope>(body).albums
         }
     }
 
-    /**
-     * the search box's music answer in one quick read: top artists, albums
-     * and songs. the three library page readers it replaces took 8-22s on a
-     * big library under load; this is about a second. an older server
-     * without it answers 404, and the caller asks those three instead.
-     */
-    /**
-     * home's Recently Added Music: the newest albums you own, read off the
-     * added index (17s cold through the album list on a big library, under
-     * a second this way). an older server answers 404, and the album list is
-     * asked instead.
-     */
-    suspend fun fetchRecentAlbums(limit: Int = 50): MusicApiResult<List<LibAlbum>> {
-        val quick = getJson("$base/api/library/v2/recent-albums?limit=$limit") { body ->
-            json.decodeFromString<RecentAlbumsEnvelope>(body).albums
+    suspend fun fetchAlbumDetail(albumId: Int): MusicApiResult<LibAlbumDetail> =
+        getJson("$base/api/library/v2/albums/$albumId") { body ->
+            requireNotNull(json.decodeFromString<AlbumDetailEnvelope>(body).album) {
+                "Album not found"
+            }
         }
-        return if (quick is MusicApiResult.Error) fetchAlbums(limit = limit) else quick
-    }
 
-    suspend fun quickSearchMusic(query: String, artists: Int = 12, albums: Int = 12, songs: Int = 20): MusicApiResult<MusicQuickSearch> {
-        val url = "$base/api/library/v2/quick-search".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query.trim())
-            .addQueryParameter("artists", artists.toString())
-            .addQueryParameter("albums", albums.toString())
-            .addQueryParameter("songs", songs.toString())
+    suspend fun fetchSongs(search: String = "", limit: Int = 100, page: Int = 1): MusicApiResult<List<LibSong>> {
+        val url = "$base/api/library/v2/songs".toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("sort", "title")
+            .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
-        // search as you type: a newer search cancels this one, and the socket goes with it
-        return getJsonCancellable(url.toString()) { body -> json.decodeFromString<MusicQuickSearch>(body) }
-    }
-
-    /**
-     * movies and shows that aren't in the library, from tmdb (/api/video/search;
-     * the kids cap and "not interested" already applied there). owned titles
-     * and people are left out: search finds those in the library itself
-     */
-    suspend fun searchUnownedTitles(query: String): MusicApiResult<List<ExtraTitle>> {
-        val url = "$base/api/video/search".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query.trim())
-            .build()
-        return getJsonCancellable(url.toString()) { body ->
-            UnownedSearch.missing(json.decodeFromString<VideoSearchResponse>(body).results)
+        return getJson(url.toString()) { body ->
+            json.decodeFromString<SongsEnvelope>(body).songs
         }
     }
 
@@ -569,66 +190,8 @@ class PlayerApiClient(
 
     suspend fun fetchTrackLyrics(trackId: String): MusicApiResult<String?> =
         getJson("$base/api/player/lyrics/track/$trackId") { body ->
-            json.decodeFromString<LyricsResponse>(body).best
-        }
-
-    /** whether the server can translate lyrics (an ai is set up); older servers: no */
-    suspend fun fetchLyricsAi(): MusicApiResult<LyricsAiStatus> =
-        getJson("$base/api/player/lyrics/sources") { body ->
-            json.decodeFromString<LyricsSourcesResponse>(body).ai
-        }
-
-    /** mode: "translate" | "romanise" | "both". [lines] are the lines on screen, answered by index */
-    suspend fun translateLyrics(trackId: String, mode: String, lines: List<String>): MusicApiResult<List<LyricTranslationLine>> =
-        withContext(Dispatchers.IO) {
-            val payload = json.encodeToString(LyricsTranslateRequest.serializer(), LyricsTranslateRequest(mode, lines.take(500)))
-            val req = Request.Builder()
-                .url("$base/api/player/lyrics/track/$trackId/translate")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            executeSaying(req) { body -> json.decodeFromString<LyricsTranslateResponse>(body).lines }
-        }
-
-    /** under an album: playlists with its songs, similar library albums (an older server: nothing) */
-    suspend fun fetchAlbumMore(albumId: Int, limit: Int = 12): MusicApiResult<AlbumMore> =
-        getJson("$base/api/player/music/album/$albumId/more?limit=$limit") { body ->
-            json.decodeFromString<AlbumMore>(body)
-        }
-
-    /** any music link (spotify, apple, tidal, youtube, song.link, ...): what it is and whether it's here.
-     *  null from a server that predates links (404) */
-    suspend fun resolveLink(url: String): MusicApiResult<ResolvedLink?> = withContext(Dispatchers.IO) {
-        val payload = json.encodeToString(LinkResolveRequest.serializer(), LinkResolveRequest(url))
-        val req = Request.Builder()
-            .url("$base/api/links/resolve")
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        when (val res = executeSaying(req, useErrorField = true) { body -> json.decodeFromString<ResolvedLink>(body) }) {
-            // a server from before links: 404, or the device gate refusing a route it doesn't know
-            is MusicApiResult.Error -> if (linksMissing(res.message)) MusicApiResult.Success(null) else res
-            else -> res
-        }
-    }
-
-    /** "wishlist" | "download": the server resolves the link again (it's cached) and queues it */
-    suspend fun linkAction(url: String, action: String): MusicApiResult<LinkActionResponse> = withContext(Dispatchers.IO) {
-        val payload = json.encodeToString(LinkActionRequest.serializer(), LinkActionRequest(action, url))
-        val req = Request.Builder()
-            .url("$base/api/links/action")
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        executeSaying(req, useErrorField = true) { body -> json.decodeFromString<LinkActionResponse>(body) }
-    }
-
-    /** admin: move the song's lyric timing for good (the .lrc and the tags) */
-    suspend fun saveLyricsOffset(trackId: String, offsetMs: Int): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = json.encodeToString(LyricsOffsetRequest.serializer(), LyricsOffsetRequest(offsetMs))
-            val req = Request.Builder()
-                .url("$base/api/player/lyrics/track/$trackId/offset")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            executeSaying(req) { }
+            val parsed = json.decodeFromString<LyricsResponse>(body)
+            parsed.synced ?: parsed.plain ?: parsed.lyrics
         }
 
     // ── YouTube, Podcasts & Audiobooks ───────────────────────────────────────
@@ -653,34 +216,13 @@ class PlayerApiClient(
             .addQueryParameter("url", feedUrl)
             .build()
         return getJson(url.toString()) { body ->
-            val env = json.decodeFromString<PodcastShowEnvelope>(body)
-            env.show ?: throw IllegalStateException(env.error ?: "That podcast couldn't be loaded")
+            json.decodeFromString<PodcastShow>(body)
         }
     }
 
     suspend fun fetchAudiobooks(): MusicApiResult<List<OwnedBook>> =
         getJson("$base/api/audiobooks/library") { body ->
             json.decodeFromString<AudiobooksLibraryEnvelope>(body).books
-        }
-
-    /**
-     * one book's page: its blurb and rating (when matched), the rest of its
-     * series in reading order and more by its author. an older server has no
-     * such route: an Error, and the page draws from the book alone
-     */
-    suspend fun fetchBookAbout(asin: String): MusicApiResult<BookAbout> =
-        getJson("$base/api/audiobooks/library/${encodeSeg(asin)}/about") { body ->
-            json.decodeFromString<BookAbout>(body)
-        }
-
-    /** a book's chapters, read from its files by the server (the playable route) */
-    suspend fun fetchBookChapters(asin: String): MusicApiResult<List<VideoChapter>> =
-        getJson("$base/api/player/playable/audiobook/${encodeSeg(asin)}") { body -> parseChapters(body) }
-
-    /** where you are in every book and episode you've started */
-    suspend fun fetchListening(limit: Int = 50): MusicApiResult<List<ProgressRow>> =
-        getJson("$base/api/player/continue?item_type=audiobook,podcast_episode&limit=$limit") { body ->
-            json.decodeFromString<ContinueResponse>(body).items
         }
 
     // ── Guide, Watchlist, Presence & Settings ────────────────────────────────
@@ -691,18 +233,18 @@ class PlayerApiClient(
             val arr = (root["channels"] as? JsonArray) ?: JsonArray(emptyList())
             arr.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: id
+                val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.content ?: id
                 GuideChannel(
                     id = id,
                     name = name,
                     number = obj["number"]?.jsonPrimitive?.intOrNull,
-                    kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: "video",
-                    description = obj["description"]?.jsonPrimitive?.contentOrNull,
-                    currentTitle = obj["current_title"]?.jsonPrimitive?.contentOrNull,
-                    currentItemType = obj["current_item_type"]?.jsonPrimitive?.contentOrNull,
-                    currentItemId = obj["current_item_id"]?.jsonPrimitive?.contentOrNull,
-                    nextTitle = obj["next_title"]?.jsonPrimitive?.contentOrNull,
+                    kind = obj["kind"]?.jsonPrimitive?.content ?: "video",
+                    description = obj["description"]?.jsonPrimitive?.content,
+                    currentTitle = obj["current_title"]?.jsonPrimitive?.content,
+                    currentItemType = obj["current_item_type"]?.jsonPrimitive?.content,
+                    currentItemId = obj["current_item_id"]?.jsonPrimitive?.content,
+                    nextTitle = obj["next_title"]?.jsonPrimitive?.content,
                 )
             }
         }
@@ -715,8 +257,8 @@ class PlayerApiClient(
                 val arr = root[arrKey] as? JsonArray ?: return
                 for (el in arr) {
                     val obj = el as? JsonObject ?: continue
-                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
-                    val scope = obj["scope"]?.jsonPrimitive?.contentOrNull ?: defaultScope
+                    val id = obj["id"]?.jsonPrimitive?.content ?: continue
+                    val scope = obj["scope"]?.jsonPrimitive?.content ?: defaultScope
                     val specEl = obj["spec"] as? JsonObject ?: continue
                     val spec = runCatching {
                         json.decodeFromJsonElement(GuideChannelSpec.serializer(), specEl)
@@ -728,37 +270,6 @@ class PlayerApiClient(
             parseScope("mine", "mine")
             out
         }
-
-    suspend fun createSavedGuideChannel(
-        scope: String = "mine",
-        spec: GuideChannelSpec,
-    ): MusicApiResult<SavedGuideChannel> = withContext(Dispatchers.IO) {
-        val bodyObj = kotlinx.serialization.json.buildJsonObject {
-            put("scope", kotlinx.serialization.json.JsonPrimitive(scope))
-            put("spec", json.encodeToJsonElement(GuideChannelSpec.serializer(), spec))
-        }
-        val req = Request.Builder()
-            .url("$base/api/player/guide/channels")
-            .post(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            val chObj = root["channel"] as? JsonObject
-                ?: throw IllegalStateException("Invalid channel response")
-            val id = chObj["id"]?.jsonPrimitive?.contentOrNull ?: ""
-            val sc = chObj["scope"]?.jsonPrimitive?.contentOrNull ?: scope
-            val sp = chObj["spec"]?.let { json.decodeFromJsonElement(GuideChannelSpec.serializer(), it) } ?: spec
-            SavedGuideChannel(id = id, scope = sc, spec = sp)
-        }
-    }
-
-    suspend fun deleteSavedGuideChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/player/guide/channels/${encodeSeg(channelId)}")
-            .delete()
-            .build()
-        execute(req) { }
-    }
 
     suspend fun fetchGuideLineup(): MusicApiResult<List<GuideLineupEntry>> =
         getJson("$base/api/player/guide/lineup") { body ->
@@ -780,9 +291,9 @@ class PlayerApiClient(
             val arr = root["channels"] as? JsonArray ?: return@getJson emptyList()
             arr.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: id
-                val kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: "genre"
+                val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.content ?: id
+                val kind = obj["kind"]?.jsonPrimitive?.content ?: "genre"
                 val count = obj["count"]?.jsonPrimitive?.intOrNull
                     ?: obj["track_count"]?.jsonPrimitive?.intOrNull
                     ?: 0
@@ -793,8 +304,8 @@ class PlayerApiClient(
                     when (t) {
                         is JsonArray -> {
                             val tid = t.getOrNull(0)?.jsonPrimitive?.intOrNull ?: continue
-                            val title = t.getOrNull(1)?.jsonPrimitive?.contentOrNull ?: "Track"
-                            val artist = t.getOrNull(2)?.jsonPrimitive?.contentOrNull ?: ""
+                            val title = t.getOrNull(1)?.jsonPrimitive?.content ?: "Track"
+                            val artist = t.getOrNull(2)?.jsonPrimitive?.content ?: ""
                             val secs = t.getOrNull(3)?.jsonPrimitive?.intOrNull ?: 210
                             val albumId = t.getOrNull(4)?.jsonPrimitive?.intOrNull
                             parsedIds += tid
@@ -810,7 +321,7 @@ class PlayerApiClient(
                     name = name,
                     kind = kind,
                     count = if (count > 0) count else parsedIds.size,
-                    description = obj["description"]?.jsonPrimitive?.contentOrNull,
+                    description = obj["description"]?.jsonPrimitive?.content,
                     trackCount = if (count > 0) count else parsedIds.size,
                     tracks = parsedIds,
                     trackItems = parsedItems,
@@ -894,8 +405,6 @@ class PlayerApiClient(
         scheduledForSec: Long? = null,
         controlMode: String = "host",
         lobbyMusic: Boolean = true,
-        /** finish together: where "start" begins, kept by the server for whoever starts it */
-        startAtSec: Double? = null,
     ): MusicApiResult<WatchParty> = withContext(Dispatchers.IO) {
         val bodyObj = kotlinx.serialization.json.buildJsonObject {
             put("title", kotlinx.serialization.json.JsonPrimitive(title))
@@ -906,7 +415,6 @@ class PlayerApiClient(
             if (scheduledForSec != null) put("scheduled_for", kotlinx.serialization.json.JsonPrimitive(scheduledForSec))
             put("control_mode", kotlinx.serialization.json.JsonPrimitive(controlMode))
             put("lobby_music", kotlinx.serialization.json.JsonPrimitive(lobbyMusic))
-            if (startAtSec != null && startAtSec > 0.0) put("start_at", kotlinx.serialization.json.JsonPrimitive(startAtSec))
         }
         val req = Request.Builder()
             .url("$base/api/player/parties")
@@ -929,14 +437,6 @@ class PlayerApiClient(
             .post(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         execute(req) { json.decodeFromString<WatchPartyEnvelope>(it).party }
-    }
-
-    suspend fun leaveWatchParty(partyId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/player/parties/${encodeSeg(partyId)}/leave")
-            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { }
     }
 
     suspend fun updateWatchPartyState(
@@ -981,9 +481,7 @@ class PlayerApiClient(
         execute(req) { }
     }
 
-    // one id for the app's run, not per client: a new client (a wi-fi/mobile
-    // switch, a profile change) left the old id's "watching" entry behind
-    private val presenceSessionId: String get() = APP_PRESENCE_SESSION
+    private val presenceSessionId: String = "android-" + java.util.UUID.randomUUID().toString().take(12)
 
     suspend fun sendPresence(
         itemType: String,
@@ -994,8 +492,6 @@ class PlayerApiClient(
         positionSeconds: Double = 0.0,
         durationSeconds: Double? = null,
         paused: Boolean = false,
-        live: Boolean = false,
-        channel: PresenceChannelRef? = null,
     ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val payload = PresenceHeartbeatRequest(
             session = presenceSessionId,
@@ -1004,75 +500,25 @@ class PlayerApiClient(
             position = positionSeconds.coerceAtLeast(0.0),
             duration = durationSeconds?.takeIf { it > 0.0 },
             playing = !paused,
-            live = live,
-            channel = channel,
+            live = false,
             meta = ProgressMeta(
                 title = title.takeIf { it.isNotBlank() },
                 subtitle = subtitle?.takeIf { it.isNotBlank() },
                 artwork = artwork?.takeIf { it.isNotBlank() },
                 backdrop = artwork?.takeIf { it.isNotBlank() },
             ),
-            buffering = StallSignal.consume(),
         )
         val req = Request.Builder()
             .url("$base/api/player/presence")
             .post(json.encodeToString(PresenceHeartbeatRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        // the answer can carry an admin's order for this screen (stop, or a
-        // message): handed to the app through ServerOrders
-        execute(req) { body ->
-            ServerOrders.parse(body)?.let(ServerOrders::post)
-            Unit
-        }
+        execute(req) { }
     }
 
     suspend fun clearPresence(): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api/player/presence?session=${encodeSeg(presenceSessionId)}").delete().build()
         execute(req) { }
     }
-
-    suspend fun markWatched(
-        itemType: String,
-        itemId: String,
-        watched: Boolean = true,
-        itemIds: List<String>? = null,
-    ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val payload = kotlinx.serialization.json.buildJsonObject {
-            put("item_type", kotlinx.serialization.json.JsonPrimitive(itemType))
-            put("item_id", kotlinx.serialization.json.JsonPrimitive(itemId))
-            put("watched", kotlinx.serialization.json.JsonPrimitive(watched))
-            if (!itemIds.isNullOrEmpty()) {
-                put(
-                    "item_ids",
-                    kotlinx.serialization.json.JsonArray(
-                        itemIds.map { kotlinx.serialization.json.JsonPrimitive(it) },
-                    ),
-                )
-            }
-        }
-        val req = Request.Builder()
-            .url("$base/api/player/watched")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { }
-    }
-
-    /** the saved position for one item: (seconds, finished), or null when there is none */
-    suspend fun fetchProgress(itemType: String, itemId: String): MusicApiResult<Pair<Double, Boolean>?> =
-        getJson("$base/api/player/progress?item_type=${encodeSeg(itemType)}&item_id=${encodeSeg(itemId)}") { body ->
-            val row = json.parseToJsonElement(body).jsonObject["progress"] as? kotlinx.serialization.json.JsonObject
-                ?: return@getJson null
-            val pos = (row["position_seconds"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
-            val done = (row["finished"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-            pos to done
-        }
-
-    suspend fun fetchWatchedIds(itemType: String): MusicApiResult<Set<String>> =
-        getJson("$base/api/player/watched?item_type=${encodeSeg(itemType)}") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            val arr = root["ids"] as? kotlinx.serialization.json.JsonArray ?: return@getJson emptySet()
-            arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()
-        }
 
     suspend fun saveProgress(
         itemType: String,
@@ -1099,7 +545,7 @@ class PlayerApiClient(
 
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
-            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server) }
+            json.decodeFromString<PlayerSettingsEnvelope>(body).settings
         }
 
     suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> =
@@ -1113,286 +559,36 @@ class PlayerApiClient(
             }
         }
 
-    // ── Retro Commercial Breaks ──────────────────────────────────────────────
-
-    /** [forGuide]: the clips the day's breaks are scheduled from, frozen for the day */
-    suspend fun fetchCommercialsConfig(forGuide: Boolean = false): MusicApiResult<CommercialsConfig> =
-        getJson("$base/api/player/commercials/config" + if (forGuide) "?guide=1" else "") { body ->
-            json.decodeFromString<CommercialsConfig>(body)
-        }
-
-    suspend fun saveCommercialsConfig(
-        enabled: Boolean? = null,
-        era: String? = null,
-        mode: String? = null,
-    ): MusicApiResult<CommercialsConfig> = withContext(Dispatchers.IO) {
-        // only the fields being changed: a null era read as "none" (refused)
-        // and a null enabled as off on servers before the fix
-        val payload = kotlinx.serialization.json.buildJsonObject {
-            enabled?.let { put("enabled", kotlinx.serialization.json.JsonPrimitive(it)) }
-            era?.let { put("era", kotlinx.serialization.json.JsonPrimitive(it)) }
-            mode?.let { put("mode", kotlinx.serialization.json.JsonPrimitive(it)) }
-        }
-        val req = Request.Builder()
-            .url("$base/api/player/commercials/config")
-            .put(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            json.decodeFromString<CommercialsConfig>(body)
-        }
-    }
-
-    suspend fun fetchCommercialsStatus(): MusicApiResult<CommercialsStatus> =
-        getJson("$base/api/player/commercials/status") { body ->
-            json.decodeFromString<CommercialsStatus>(body)
-        }
-
-    suspend fun warmCommercials(era: String = "mix"): MusicApiResult<CommercialsStatus> =
-        withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$base/api/player/commercials/warm")
-                .post("""{"era":"$era"}""".toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { body ->
-                json.decodeFromString<CommercialsStatus>(body)
-            }
-        }
-
-    suspend fun clearCommercialsCache(): MusicApiResult<CommercialsStatus> =
-        withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$base/api/player/commercials/cache")
-                .delete()
-                .build()
-            execute(req) { body ->
-                json.decodeFromString<CommercialsStatus>(body)
-            }
-        }
-
-    // ── Media Issue Reporting (all media types) ──────────────────────────────
-
-    suspend fun fetchIssues(status: String? = null): MusicApiResult<PlayerIssuesResponse> {
-        val url = if (!status.isNullOrBlank()) "$base/api/player/issues?status=$status" else "$base/api/player/issues"
-        return getJson(url) { body ->
-            json.decodeFromString<PlayerIssuesResponse>(body)
-        }
-    }
-
-    suspend fun reportIssue(
-        itemType: String,
-        itemId: String,
-        title: String,
-        subtitle: String = "",
-        category: String = "playback",
-        note: String = "",
-        positionSec: Int = 0,
-        // which copy (a file id); null lets the server take the main one
-        part: String? = null,
-    ): MusicApiResult<PlayerIssue?> = withContext(Dispatchers.IO) {
-        val payload = PlayerIssueCreateRequest(
-            itemType = itemType,
-            itemId = itemId,
-            title = title,
-            subtitle = subtitle,
-            category = category,
-            note = note,
-            positionSec = positionSec,
-            part = part,
-        )
-        val req = Request.Builder()
-            .url("$base/api/player/issues")
-            .post(json.encodeToString(PlayerIssueCreateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            json.decodeFromString<PlayerIssueEnvelope>(body).issue
-        }
-    }
-
-    suspend fun updateIssueStatus(
-        issueId: Int,
-        status: String,
-        adminNote: String? = null,
-    ): MusicApiResult<PlayerIssue?> = withContext(Dispatchers.IO) {
-        val payload = PlayerIssueUpdateRequest(status = status, adminNote = adminNote)
-        val req = Request.Builder()
-            .url("$base/api/player/issues/$issueId")
-            .put(json.encodeToString(PlayerIssueUpdateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            json.decodeFromString<PlayerIssueEnvelope>(body).issue
-        }
-    }
-
-    suspend fun fetchCommercialSchedule(
-        items: List<CommercialScheduleItem>,
-        era: String? = null,
-        mode: String? = null,
-        channelId: String? = null,
-        channelName: String? = null,
-        minGapSeconds: Int = 300,
-    ): MusicApiResult<Map<String, List<CommercialClip>>> = withContext(Dispatchers.IO) {
-        val payload = CommercialScheduleRequest(
-            items = items,
-            era = era,
-            mode = mode,
-            channelId = channelId,
-            channelName = channelName,
-            minGapSeconds = minGapSeconds,
-        )
-        val req = Request.Builder()
-            .url("$base/api/player/commercials/schedule")
-            .post(json.encodeToString(CommercialScheduleRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            json.decodeFromString<CommercialScheduleEnvelope>(body).breaks
-        }
-    }
-
-    suspend fun fetchCommercialBreak(
-        era: String? = null,
-        mode: String? = null,
-        channelId: String? = null,
-        channelName: String? = null,
-        year: Int? = null,
-    ): MusicApiResult<List<CommercialClip>> {
-        val url = "$base/api/player/commercials/break".toHttpUrl().newBuilder()
-            .apply {
-                if (!era.isNullOrBlank()) addQueryParameter("era", era)
-                if (!mode.isNullOrBlank()) addQueryParameter("mode", mode)
-                if (!channelId.isNullOrBlank()) addQueryParameter("channel_id", channelId)
-                if (!channelName.isNullOrBlank()) addQueryParameter("channel_name", channelName)
-                if (year != null && year in 1950..2029) addQueryParameter("year", year.toString())
-            }
-            .build()
-        return getJson(url.toString()) { body ->
-            json.decodeFromString<CommercialBreakEnvelope>(body).clips
-        }
-    }
-
     // ── Home Layout (Shared / Per-Device Customizable Dashboard) ─────────────
 
-    suspend fun fetchHomeLayout(device: String = PHONE_LAYOUT_DEVICE): MusicApiResult<HomeLayoutResponse> =
+    suspend fun fetchHomeLayout(device: String): MusicApiResult<HomeLayoutResponse> =
         getJson("$base/api/player/home-layout?device=$device") { body ->
             json.decodeFromString<HomeLayoutResponse>(body)
         }
 
-    /**
-     * save Home's rows: [shared] for every screen of this profile (and this
-     * screen's own rows go), else for this screen only ([device])
-     */
     suspend fun saveHomeLayout(
         layout: HomeLayout,
-        device: String = PHONE_LAYOUT_DEVICE,
+        device: String,
         shared: Boolean = true,
     ): MusicApiResult<HomeLayoutResponse> = withContext(Dispatchers.IO) {
-        val payload = if (shared) {
-            HomeLayoutPutRequest(layout = layout, device = "*", fromDevice = device)
-        } else {
-            HomeLayoutPutRequest(layout = layout, device = device)
-        }
+        val payload = HomeLayoutPutRequest(layout = layout, device = if (shared) null else device, shared = shared)
         val req = Request.Builder()
             .url("$base/api/player/home-layout")
             .put(json.encodeToString(HomeLayoutPutRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
         execute(req) { body ->
             runCatching { json.decodeFromString<HomeLayoutResponse>(body) }
-                .getOrDefault(HomeLayoutResponse(layout = layout, scope = if (shared) "all" else "device"))
+                .getOrDefault(HomeLayoutResponse(layout = layout, shared = shared))
         }
     }
 
-    /**
-     * [device]: that screen follows the profile's shared rows again.
-     * null: every screen of the profile goes back to the default.
-     */
-    suspend fun resetHomeLayout(device: String? = PHONE_LAYOUT_DEVICE): MusicApiResult<Unit> =
+    suspend fun resetHomeLayout(device: String): MusicApiResult<Unit> =
         withContext(Dispatchers.IO) {
-            val url = if (device == null) "$base/api/player/home-layout" else "$base/api/player/home-layout?device=$device"
-            val req = Request.Builder().url(url).delete().build()
+            val req = Request.Builder().url("$base/api/player/home-layout?device=$device").delete().build()
             execute(req) { }
         }
 
-    // ── Page layouts: the rows of Movies, TV, Music and YouTube ──────────────
-    // the same contract as Home's, one per page (SoulSync core/player/page_layout.py).
-    // [page] is "movies", "tv", "music", "youtube", or one library's "<page>:lib:<id>".
-
-    suspend fun fetchPageLayout(page: String, device: String): MusicApiResult<HomeLayoutResponse> =
-        getJson("$base/api/player/page-layout/${encodeSeg(page)}?device=$device") { body ->
-            json.decodeFromString<HomeLayoutResponse>(body)
-        }
-
-    /** [shared]: for every screen of the profile (this screen's own rows go), else this screen only */
-    suspend fun savePageLayout(
-        page: String,
-        layout: HomeLayout,
-        device: String,
-        shared: Boolean,
-    ): MusicApiResult<HomeLayoutResponse> = withContext(Dispatchers.IO) {
-        val payload = if (shared) {
-            HomeLayoutPutRequest(layout = layout, device = "*", fromDevice = device)
-        } else {
-            HomeLayoutPutRequest(layout = layout, device = device)
-        }
-        val req = Request.Builder()
-            .url("$base/api/player/page-layout/${encodeSeg(page)}")
-            .put(json.encodeToString(HomeLayoutPutRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body -> json.decodeFromString<HomeLayoutResponse>(body) }
-    }
-
-    /** [device]: that screen follows the shared rows again. null: the page's default, on every screen. */
-    suspend fun resetPageLayout(page: String, device: String?): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val url = "$base/api/player/page-layout/${encodeSeg(page)}" + (device?.let { "?device=$it" } ?: "")
-            execute(Request.Builder().url(url).delete().build()) { }
-        }
-
-    // ── Discover: tmdb's picks, the rows the web player's Movies and TV pages draw ──
-
-    /** picked from what this profile watches: titles it has and titles it doesn't */
-    suspend fun fetchDiscoverForYou(): MusicApiResult<List<ExtraTitle>> =
-        getJson("$base/api/video/discover/foryou") { body ->
-            json.decodeFromString<ExtraItemsResponse>(body).items
-        }
-
-    /** "more like <a title you own>" rails */
-    suspend fun fetchDiscoverMoreLike(): MusicApiResult<List<ExtraRail>> =
-        getJson("$base/api/video/discover/morelike") { body ->
-            json.decodeFromString<ExtraRailsResponse>(body).rails
-        }
-
-    /** a curated tmdb list by key: popular_movies, now_playing, upcoming_movies, top_movies, popular_shows, airing_today, on_the_air, top_shows */
-    suspend fun fetchDiscoverList(key: String, pages: Int = 2): MusicApiResult<List<ExtraTitle>> =
-        getJson("$base/api/video/discover/list?key=${encodeSeg(key)}&pages=$pages") { body ->
-            json.decodeFromString<ExtraItemsResponse>(body).items
-        }
-
     // ── Extras, Person, Notes, Guide Favorites & Discover Playlists ──────────
-
-    /** a title not in the library, and its extras (trailer, similar) from the same answer */
-    suspend fun fetchTmdbTitle(kind: String, tmdbId: Int): MusicApiResult<Pair<TmdbTitle, TitleExtras>> =
-        getJson("$base/api/video/tmdb/$kind/$tmdbId") { body ->
-            json.decodeFromString<TmdbTitle>(body) to json.decodeFromString<TitleExtras>(body)
-        }
-
-    /** every copy of a movie or episode, best first ("Play version") */
-    suspend fun fetchVersions(kind: String, id: String): MusicApiResult<List<TitleVersion>> =
-        getJson("$base/api/player/versions/$kind/$id") { body ->
-            json.decodeFromString<TitleVersionsEnvelope>(body).versions
-        }
-
-    /** the stream of one file of a title */
-    fun streamUrl(itemType: String, itemId: String, part: String?): String =
-        streamUrl(itemType, itemId) + (part?.let { "?part=$it" } ?: "")
-
-    suspend fun fetchEpisodeContext(episodeId: Int): MusicApiResult<EpisodeContext> =
-        getJson("$base/api/player/episode/$episodeId/context") { body ->
-            json.decodeFromString<EpisodeContext>(body)
-        }
-
-    suspend fun fetchTmdbSeason(tvId: Int, season: Int): MusicApiResult<TmdbSeasonDetail> =
-        getJson("$base/api/video/tmdb/show/$tvId/season/$season") { body ->
-            json.decodeFromString<TmdbSeasonDetail>(body)
-        }
 
     suspend fun fetchTitleExtras(kind: String, id: Int): MusicApiResult<TitleExtras> =
         getJson("$base/api/video/detail/$kind/$id/extras") { body ->
@@ -1402,31 +598,6 @@ class PlayerApiClient(
     suspend fun fetchPerson(tmdbId: Int): MusicApiResult<PersonDetail> =
         getJson("$base/api/video/person/$tmdbId") { body ->
             json.decodeFromString<PersonDetail>(body)
-        }
-
-    /** the person page's local half: their titles here, up next, collaborators, follow state */
-    suspend fun fetchPersonLibrary(tmdbId: Int): MusicApiResult<PersonLibrary> =
-        getJson("$base/api/video/person/$tmdbId/library") { body ->
-            json.decodeFromString<PersonLibrary>(body)
-        }
-
-    /** follow or unfollow someone (the video watchlist's person follow); the answer is the new state */
-    suspend fun followPerson(tmdbId: Int, follow: Boolean, name: String, photo: String?): MusicApiResult<Boolean> =
-        withContext(Dispatchers.IO) {
-            val url = "$base/api/video/person/$tmdbId/follow"
-            val req = if (follow) {
-                val body = kotlinx.serialization.json.buildJsonObject {
-                    put("name", kotlinx.serialization.json.JsonPrimitive(name))
-                    put("photo", kotlinx.serialization.json.JsonPrimitive(photo))
-                }
-                Request.Builder().url(url).post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
-            } else {
-                Request.Builder().url(url).delete().build()
-            }
-            executeSaying(req) { text ->
-                val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
-                (root?.get("following") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: follow
-            }
         }
 
     suspend fun fetchCollections(): MusicApiResult<List<StudioCollection>> =
@@ -1593,151 +764,9 @@ class PlayerApiClient(
             execute(req) { }
         }
 
-    /** a mark: a moment in a video, a note optional, yours alone unless shared */
-    suspend fun addMark(itemType: String, itemId: String, atSeconds: Double, text: String = "", shared: Boolean = false): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = NoteCreateRequest(body = text, at = atSeconds, shared = shared)
-            val req = Request.Builder()
-                .url("$base/api/player/notes/$itemType/$itemId")
-                .post(json.encodeToString(NoteCreateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { }
-        }
-
     suspend fun deleteNote(noteId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api/player/note/$noteId").delete().build()
         execute(req) { }
-    }
-
-    /** a reply to a comment (one level) */
-    suspend fun replyToNote(itemType: String, itemId: String, parentId: Int, text: String): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = NoteCreateRequest(body = text, parentId = parentId)
-            val req = Request.Builder()
-                .url("$base/api/player/notes/$itemType/$itemId")
-                .post(json.encodeToString(NoteCreateRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            executeSaying(req) { }
-        }
-
-    /** the skip markers of a video (intro, recap, credits), best source first */
-    suspend fun fetchMarkers(itemType: String, itemId: String): MusicApiResult<List<VideoMarker>> =
-        getJson("$base/api/player/markers/$itemType/${encodeSeg(itemId)}") { body ->
-            json.decodeFromString<MarkersEnvelope>(body).markers
-        }
-
-    // ── the social layer: reactions, moments, send to ───────────────────────
-
-    suspend fun fetchSocial(): MusicApiResult<SocialHome> =
-        getJson("$base/api/player/social") { body -> json.decodeFromString<SocialHome>(body) }
-
-    suspend fun saveSocialPrefs(see: String? = null, tellSender: Boolean? = null, ratePrompt: Boolean? = null): MusicApiResult<SocialPrefs> =
-        withContext(Dispatchers.IO) {
-            val body = kotlinx.serialization.json.buildJsonObject {
-                see?.let { put("see", kotlinx.serialization.json.JsonPrimitive(it)) }
-                tellSender?.let { put("tell_sender", kotlinx.serialization.json.JsonPrimitive(it)) }
-                ratePrompt?.let { put("rate_prompt", kotlinx.serialization.json.JsonPrimitive(it)) }
-            }.toString()
-            val req = Request.Builder().url("$base/api/player/social/prefs")
-                .put(body.toRequestBody(JSON_MEDIA_TYPE)).build()
-            executeSaying(req) { b ->
-                json.decodeFromString<SocialPrefsEnvelope>(b).prefs
-            }
-        }
-
-    suspend fun fetchMoments(itemType: String, itemId: String, durationSeconds: Double? = null, buckets: Int = 120): MusicApiResult<Moments> {
-        val url = "$base/api/player/social/moments/$itemType/${encodeSeg(itemId)}".toHttpUrl().newBuilder()
-            .apply { if (durationSeconds != null && durationSeconds > 0) addQueryParameter("duration", durationSeconds.toString()) }
-            .addQueryParameter("buckets", buckets.toString())
-            .build()
-        return getJson(url.toString()) { body ->
-            val e = json.decodeFromString<MomentsEnvelope>(body)
-            Moments(e.see, e.reactions, e.heat, e.peaks, e.activity, e.line)
-        }
-    }
-
-    suspend fun reactAt(itemType: String, itemId: String, atSeconds: Double, emoji: String): MusicApiResult<MomentReaction> =
-        withContext(Dispatchers.IO) {
-            val body = kotlinx.serialization.json.buildJsonObject {
-                put("at", kotlinx.serialization.json.JsonPrimitive(atSeconds))
-                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
-            }.toString()
-            val req = Request.Builder().url("$base/api/player/social/react/$itemType/${encodeSeg(itemId)}")
-                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
-            executeSaying(req) { b -> json.decodeFromString<ReactionEnvelope>(b).reaction }
-        }
-
-    /** add or take back a reaction on a comment; the new counts and the viewer's own */
-    suspend fun toggleNoteReaction(noteId: Int, emoji: String): MusicApiResult<Pair<Map<String, Int>, List<String>>> =
-        withContext(Dispatchers.IO) {
-            val body = kotlinx.serialization.json.buildJsonObject {
-                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
-            }.toString()
-            val req = Request.Builder().url("$base/api/player/note/$noteId/react")
-                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
-            executeSaying(req) { b ->
-                val e = json.decodeFromString<NoteReactEnvelope>(b)
-                e.reactions to e.myReactions
-            }
-        }
-
-    suspend fun fetchSharePeople(): MusicApiResult<List<SocialPerson>> =
-        getJson("$base/api/player/social/people") { body -> json.decodeFromString<PeopleEnvelope>(body).people }
-
-    suspend fun sendShare(
-        to: List<Int>,
-        item: ShareItem,
-        atSeconds: Double? = null,
-        message: String = "",
-        emoji: String? = null,
-    ): MusicApiResult<SendResult> = withContext(Dispatchers.IO) {
-        val body = kotlinx.serialization.json.buildJsonObject {
-            put("to", kotlinx.serialization.json.JsonArray(to.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-            put("item", kotlinx.serialization.json.buildJsonObject {
-                put("item_type", kotlinx.serialization.json.JsonPrimitive(item.itemType))
-                put("item_id", kotlinx.serialization.json.JsonPrimitive(item.itemId))
-                put("title", kotlinx.serialization.json.JsonPrimitive(item.title))
-                item.subtitle?.let { put("subtitle", kotlinx.serialization.json.JsonPrimitive(it)) }
-                item.artwork?.let { put("artwork", kotlinx.serialization.json.JsonPrimitive(it)) }
-                item.parentId?.let { put("parent_id", kotlinx.serialization.json.JsonPrimitive(it)) }
-            })
-            atSeconds?.let { put("at", kotlinx.serialization.json.JsonPrimitive(it)) }
-            if (message.isNotBlank()) put("message", kotlinx.serialization.json.JsonPrimitive(message.trim()))
-            emoji?.let { put("emoji", kotlinx.serialization.json.JsonPrimitive(it)) }
-        }.toString()
-        val req = Request.Builder().url("$base/api/player/social/send")
-            .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
-        executeSaying(req) { b ->
-            val e = json.decodeFromString<SendEnvelope>(b)
-            SendResult(e.sent, e.to.filterNotNull(), e.skipped)
-        }
-    }
-
-    /** what people sent this profile and it hasn't played through yet */
-    suspend fun fetchShareInbox(all: Boolean = false): MusicApiResult<List<Share>> =
-        getJson("$base/api/player/social/inbox" + if (all) "?all=1" else "") { body ->
-            json.decodeFromString<SharesEnvelope>(body).shares
-        }
-
-    suspend fun fetchShare(shareId: Int): MusicApiResult<Pair<Share, Boolean>> =
-        getJson("$base/api/player/social/share/$shareId") { body ->
-            val e = json.decodeFromString<ShareEnvelope>(body)
-            e.share to e.mine
-        }
-
-    suspend fun replyToShare(shareId: Int, emoji: String): MusicApiResult<Share> =
-        withContext(Dispatchers.IO) {
-            val body = kotlinx.serialization.json.buildJsonObject {
-                put("emoji", kotlinx.serialization.json.JsonPrimitive(emoji))
-            }.toString()
-            val req = Request.Builder().url("$base/api/player/social/share/$shareId/reply")
-                .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
-            executeSaying(req) { b -> json.decodeFromString<ShareEnvelope>(b).share }
-        }
-
-    suspend fun hideShare(shareId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url("$base/api/player/social/share/$shareId").delete().build()
-        executeSaying(req) { }
     }
 
     suspend fun saveGuideFavorites(channels: List<String>): MusicApiResult<Unit> =
@@ -1754,15 +783,15 @@ class PlayerApiClient(
         getJson("$base/api/player/discover-playlists") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val out = mutableListOf<DiscoverPlaylistSummary>()
-            fun parseItem(obj: JsonObject, secLabel: String = ""): DiscoverPlaylistSummary? {
-                val key = obj["key"]?.jsonPrimitive?.contentOrNull ?: return null
-                val title = obj["name"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["title"]?.jsonPrimitive?.contentOrNull
+            fun parseItem(obj: JsonObject): DiscoverPlaylistSummary? {
+                val key = obj["key"]?.jsonPrimitive?.content ?: return null
+                val title = obj["name"]?.jsonPrimitive?.content
+                    ?: obj["title"]?.jsonPrimitive?.content
                     ?: return null
-                val subtitle = obj["blurb"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["subtitle"]?.jsonPrimitive?.contentOrNull
+                val subtitle = obj["blurb"]?.jsonPrimitive?.content
+                    ?: obj["subtitle"]?.jsonPrimitive?.content
                 val trackCount = obj["track_count"]?.jsonPrimitive?.intOrNull ?: 0
-                val coverUrl = obj["cover_url"]?.jsonPrimitive?.contentOrNull
+                val coverUrl = obj["cover_url"]?.jsonPrimitive?.content
                 val tiles = (obj["cover_tiles"] as? JsonArray)
                     ?.mapNotNull { it.jsonPrimitive.content.takeIf { s -> s.isNotBlank() && s != "null" } }
                     .orEmpty()
@@ -1773,17 +802,14 @@ class PlayerApiClient(
                     trackCount = trackCount,
                     coverUrl = coverUrl ?: tiles.firstOrNull(),
                     coverTiles = tiles,
-                    sectionLabel = secLabel,
                 )
             }
             val sections = root["sections"] as? JsonArray
             if (sections != null) {
                 for (sec in sections) {
-                    val secObj = sec as? JsonObject ?: continue
-                    val secLabel = secObj["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val pls = secObj["playlists"] as? JsonArray ?: continue
+                    val pls = (sec as? JsonObject)?.get("playlists") as? JsonArray ?: continue
                     for (p in pls) {
-                        (p as? JsonObject)?.let { parseItem(it, secLabel) }?.let { out += it }
+                        (p as? JsonObject)?.let(::parseItem)?.let { out += it }
                     }
                 }
             } else {
@@ -1833,8 +859,7 @@ class PlayerApiClient(
                 ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
             val avatarUrl = (prof["avatar_url"] as? kotlinx.serialization.json.JsonPrimitive)
                 ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
-            val guest = (prof["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
-            DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, guest = guest)
+            DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl)
         }
 
     suspend fun fetchDeviceAddresses(): MusicApiResult<List<String>> =
@@ -1848,10 +873,6 @@ class PlayerApiClient(
                     ?.takeIf { it.startsWith("https://") }
             }
         }
-
-    /** the addresses, plus the server's public one (a tunnel) when it has one */
-    suspend fun fetchDeviceReach(): MusicApiResult<DeviceReach> =
-        getJson("$base/api/devices/me") { body -> parseDeviceReach(body) }
 
     suspend fun fetchDeviceProfiles(): MusicApiResult<List<DeviceProfileInfo>> =
         getJson("$base/api/devices/me/profiles") { body ->
@@ -1869,8 +890,7 @@ class PlayerApiClient(
                     ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
                 val isAdmin = (obj["is_admin"] as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content?.toBooleanStrictOrNull() ?: false
-                DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, isAdmin = isAdmin,
-                    guest = (obj["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false)
+                DeviceProfileInfo(id = id, name = name, avatarColor = avatarColor, avatarUrl = avatarUrl, isAdmin = isAdmin)
             }
         }
 
@@ -1909,7 +929,6 @@ class PlayerApiClient(
                     avatarUrl = avatarUrl,
                     needs = needs,
                     active = active,
-                    guest = (obj["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
                 )
             }
         }
@@ -1931,7 +950,7 @@ class PlayerApiClient(
         try {
             pinnedAuthenticatedClient.newCall(req).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (response.code == 401 && net.ssync.network.isRevocation(body)) return@withContext MusicApiResult.DeviceRevoked
+                if (response.code == 401) return@withContext MusicApiResult.DeviceRevoked
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 if (response.isSuccessful && (root?.get("success") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true") {
                     val prof = root["profile"] as? JsonObject
@@ -1941,8 +960,7 @@ class PlayerApiClient(
                         ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
                     val avatar = (prof?.get("avatar_url") as? kotlinx.serialization.json.JsonPrimitive)
                         ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
-                    val guest = (prof?.get("guest") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
-                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, active = true, guest = guest))
+                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, active = true))
                 } else {
                     val msg = (root?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
                         ?: (root?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content
@@ -1976,12 +994,10 @@ class PlayerApiClient(
                 streamPath = (root["stream_path"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty(),
                 streamUrl = (root["stream_url"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" },
                 artworkBaseUrl = (root["artwork_base_url"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" },
-                connectTls = (root["connect_tls"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" },
                 contentType = (root["content_type"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                     ?: "video/mp4",
                 durationMs = (root["duration_ms"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
                 transcoded = (root["transcoded"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
-                hls = (root["hls"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
                 expiresIn = (root["expires_in"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
                     ?: 21600,
             )
@@ -2016,24 +1032,13 @@ class PlayerApiClient(
         execute(req) { }
     }
 
-    /** the profile's sidebar weather (null inside: weather off or not set up) */
-    suspend fun fetchSidebarWeather(): MusicApiResult<SidebarWeather?> =
-        getJson("$base/api/weather") { body -> SidebarWeather.parse(body) }
-
-    /** the weather at a point (a phone away from home); the server rounds it and keeps nothing (3.7.3) */
-    suspend fun fetchSidebarWeatherHere(lat: Double, lon: Double): MusicApiResult<SidebarWeather?> =
-        getJson("$base/api/weather/here?lat=${"%.3f".format(java.util.Locale.US, lat)}&lon=${"%.3f".format(java.util.Locale.US, lon)}") { body ->
-            SidebarWeather.parse(body)
-        }
-
     suspend fun fetchVideoRequestOptions(): MusicApiResult<VideoRequestModes> =
         getJson("$base/api/video/requests/options") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val modes = root["modes"] as? JsonObject
             val movie = (modes?.get("movie") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val show = (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            VideoRequestModes(movie = movie, show = show, youtube = youtube)
+            VideoRequestModes(movie = movie, show = show)
         }
 
     suspend fun requestVideoTitle(
@@ -2056,49 +1061,14 @@ class PlayerApiClient(
             episode = episode,
             get = get,
         )
-        postVideoRequest(json.encodeToString(VideoRequestPayload.serializer(), payload))
-    }
-
-    /**
-     * get or ask for one youtube video a channel page lists but the library
-     * doesn't have, the way an episode is asked for. [get] on a profile that
-     * downloads right away puts it on the youtube wishlist now.
-     */
-    suspend fun requestYoutubeVideo(
-        videoId: String,
-        title: String,
-        channelId: String?,
-        channelTitle: String?,
-        get: Boolean,
-    ): MusicApiResult<VideoRequestResult> = withContext(Dispatchers.IO) {
-        val body = kotlinx.serialization.json.buildJsonObject {
-            put("kind", kotlinx.serialization.json.JsonPrimitive("youtube"))
-            put("youtube_id", kotlinx.serialization.json.JsonPrimitive(videoId))
-            put("title", kotlinx.serialization.json.JsonPrimitive(title))
-            put("get", kotlinx.serialization.json.JsonPrimitive(get))
-            if (!channelId.isNullOrBlank()) {
-                put(
-                    "channel",
-                    kotlinx.serialization.json.buildJsonObject {
-                        put("youtube_id", kotlinx.serialization.json.JsonPrimitive(channelId))
-                        put("title", kotlinx.serialization.json.JsonPrimitive(channelTitle ?: ""))
-                    },
-                )
-            }
-        }
-        postVideoRequest(body.toString())
-    }
-
-    /** POST /api/video/requests and read what came of it */
-    private fun postVideoRequest(bodyJson: String): MusicApiResult<VideoRequestResult> {
         val req = Request.Builder()
             .url("$base/api/video/requests")
-            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .post(json.encodeToString(VideoRequestPayload.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return try {
+        try {
             pinnedAuthenticatedClient.newCall(req).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (response.code == 401 && net.ssync.network.isRevocation(body)) return MusicApiResult.DeviceRevoked
+                if (response.code == 401) return@withContext MusicApiResult.DeviceRevoked
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 val success = (root?.get("success") as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content?.toBooleanStrictOrNull() ?: false
@@ -2157,7 +1127,7 @@ class PlayerApiClient(
         try {
             pinnedAuthenticatedClient.newCall(req).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (response.code == 401 && net.ssync.network.isRevocation(body)) return@withContext MusicApiResult.DeviceRevoked
+                if (response.code == 401) return@withContext MusicApiResult.DeviceRevoked
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 val success = (root?.get("success") as? kotlinx.serialization.json.JsonPrimitive)
                     ?.content?.toBooleanStrictOrNull() ?: false
@@ -2178,534 +1148,10 @@ class PlayerApiClient(
         }
     }
 
-    /**
-     * Fetches real per-profile listening history & top plays from /api/stats/cached
-     * (instant precomputed cache), falling back to live /api/stats/recent when needed.
-     */
-    suspend fun fetchListeningStats(range: String = "30d"): MusicApiResult<ListeningStatsSnapshot> {
-        val res = getJson("$base/api/stats/cached?range=${encodeSeg(range)}") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            fun parseArtists(el: JsonElement?): List<StatsTopArtist> =
-                (el as? JsonArray)?.mapNotNull { item ->
-                    val o = item as? JsonObject ?: return@mapNotNull null
-                    val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    StatsTopArtist(
-                        id = o["id"]?.jsonPrimitive?.intOrNull,
-                        name = name,
-                        playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                        imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                    )
-                }.orEmpty()
-
-            fun parseAlbums(el: JsonElement?): List<StatsTopAlbum> =
-                (el as? JsonArray)?.mapNotNull { item ->
-                    val o = item as? JsonObject ?: return@mapNotNull null
-                    val name = (o["name"] ?: o["album"] ?: o["title"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    StatsTopAlbum(
-                        id = o["id"]?.jsonPrimitive?.intOrNull,
-                        name = name,
-                        artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
-                        playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                        imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                    )
-                }.orEmpty()
-
-            fun parseTracks(el: JsonElement?): List<StatsTopTrack> =
-                (el as? JsonArray)?.mapNotNull { item ->
-                    val o = item as? JsonObject ?: return@mapNotNull null
-                    val name = (o["name"] ?: o["title"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    StatsTopTrack(
-                        id = o["id"]?.jsonPrimitive?.intOrNull,
-                        name = name,
-                        artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        album = o["album"]?.jsonPrimitive?.contentOrNull,
-                        artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
-                        playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                        imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                    )
-                }.orEmpty()
-
-            fun parseRecent(el: JsonElement?): List<StatsRecentTrack> =
-                (el as? JsonArray)?.mapNotNull { item ->
-                    val o = item as? JsonObject ?: return@mapNotNull null
-                    val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    StatsRecentTrack(
-                        title = title,
-                        artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        album = o["album"]?.jsonPrimitive?.contentOrNull,
-                        playedAt = o["played_at"]?.jsonPrimitive?.contentOrNull,
-                        imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                        artistDbId = o["artist_db_id"]?.jsonPrimitive?.intOrNull,
-                    )
-                }.orEmpty()
-
-            fun parseGenres(el: JsonElement?): List<StatsGenreCount> =
-                (el as? JsonArray)?.mapNotNull { item ->
-                    val o = item as? JsonObject ?: return@mapNotNull null
-                    val g = (o["genre"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    StatsGenreCount(
-                        genre = g,
-                        count = o["count"]?.jsonPrimitive?.intOrNull ?: o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                    )
-                }.orEmpty()
-
-            ListeningStatsSnapshot(
-                topArtists = parseArtists(root["top_artists"]),
-                topAlbums = parseAlbums(root["top_albums"]),
-                topTracks = parseTracks(root["top_tracks"]),
-                recent = parseRecent(root["recent"]),
-                genres = parseGenres(root["genres"]),
-            )
-        }
-        val cached = (res as? MusicApiResult.Success)?.data
-        if (cached != null && (cached.topAlbums.isNotEmpty() || cached.topTracks.isNotEmpty() || cached.topArtists.isNotEmpty())) {
-            return MusicApiResult.Success(cached)
-        }
-        // Cache miss or empty range -> fall back to live /api/stats/* endpoints!
-        val liveArtists = (getJson("$base/api/stats/top-artists?range=${encodeSeg(range)}&limit=14") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["artists"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
-                val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                StatsTopArtist(
-                    id = o["id"]?.jsonPrimitive?.intOrNull,
-                    name = name,
-                    playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                    imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                )
-            }.orEmpty()
-        } as? MusicApiResult.Success)?.data.orEmpty()
-
-        val liveAlbums = (getJson("$base/api/stats/top-albums?range=${encodeSeg(range)}&limit=20") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["albums"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
-                val name = (o["name"] ?: o["album"] ?: o["title"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                StatsTopAlbum(
-                    id = o["id"]?.jsonPrimitive?.intOrNull,
-                    name = name,
-                    artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
-                    playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                    imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                )
-            }.orEmpty()
-        } as? MusicApiResult.Success)?.data.orEmpty()
-
-        val liveTracks = (getJson("$base/api/stats/top-tracks?range=${encodeSeg(range)}&limit=20") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["tracks"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
-                val name = (o["name"] ?: o["title"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                StatsTopTrack(
-                    id = o["id"]?.jsonPrimitive?.intOrNull,
-                    name = name,
-                    artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    album = o["album"]?.jsonPrimitive?.contentOrNull,
-                    artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
-                    playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                    imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                )
-            }.orEmpty()
-        } as? MusicApiResult.Success)?.data.orEmpty()
-
-        val liveGenres = (getJson("$base/api/stats/genres?range=${encodeSeg(range)}") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["genres"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
-                val g = (o["genre"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                StatsGenreCount(
-                    genre = g,
-                    count = o["count"]?.jsonPrimitive?.intOrNull ?: o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                )
-            }.orEmpty()
-        } as? MusicApiResult.Success)?.data.orEmpty()
-
-        return MusicApiResult.Success(
-            ListeningStatsSnapshot(
-                topArtists = liveArtists.ifEmpty { cached?.topArtists.orEmpty() },
-                topAlbums = liveAlbums.ifEmpty { cached?.topAlbums.orEmpty() },
-                topTracks = liveTracks.ifEmpty { cached?.topTracks.orEmpty() },
-                recent = cached?.recent.orEmpty(),
-                genres = liveGenres.ifEmpty { cached?.genres.orEmpty() },
-            ),
-        )
-    }
-
-    suspend fun fetchRecentStatsTracks(limit: Int = 24): MusicApiResult<List<StatsRecentTrack>> =
-        getJson("$base/api/stats/recent?limit=$limit") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["tracks"] as? JsonArray)?.mapNotNull { item ->
-                val o = item as? JsonObject ?: return@mapNotNull null
-                val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                StatsRecentTrack(
-                    title = title,
-                    artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    album = o["album"]?.jsonPrimitive?.contentOrNull,
-                    playedAt = o["played_at"]?.jsonPrimitive?.contentOrNull,
-                    imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
-                    artistDbId = o["artist_db_id"]?.jsonPrimitive?.intOrNull,
-                )
-            }.orEmpty()
-        }
-
-    suspend fun resolveStatsTrack(title: String, artist: String): MusicApiResult<ResolvedTrackInfo?> =
-        withContext(Dispatchers.IO) {
-            val payload = kotlinx.serialization.json.buildJsonObject {
-                put("title", kotlinx.serialization.json.JsonPrimitive(title))
-                put("artist", kotlinx.serialization.json.JsonPrimitive(artist))
-            }
-            val req = Request.Builder()
-                .url("$base/api/stats/resolve-track")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { body ->
-                val root = json.parseToJsonElement(body).jsonObject
-                val tObj = (root["track"] as? JsonObject) ?: root
-                val id = (tObj["lib2_track_id"] ?: tObj["id"])?.jsonPrimitive?.intOrNull ?: return@execute null
-                ResolvedTrackInfo(
-                    id = id,
-                    title = tObj["title"]?.jsonPrimitive?.contentOrNull ?: title,
-                    artistName = tObj["artist_name"]?.jsonPrimitive?.contentOrNull ?: artist,
-                    albumTitle = tObj["album_title"]?.jsonPrimitive?.contentOrNull,
-                    imageUrl = tObj["image_url"]?.jsonPrimitive?.contentOrNull,
-                    artistId = (tObj["lib2_artist_id"] ?: tObj["artist_id"])?.jsonPrimitive?.intOrNull,
-                    albumId = tObj["album_id"]?.jsonPrimitive?.intOrNull,
-                )
-            }
-        }
-
-    suspend fun fetchArtistTopTracks(artistId: Int, limit: Int = 10): MusicApiResult<List<ArtistTopTrack>> =
-        getJson("$base/api/player/music/artist/$artistId/top?limit=$limit") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            (root["tracks"] as? JsonArray)?.mapNotNull { el -> topTrackFrom(el as? JsonObject) }.orEmpty()
-        }
-
-    /** a row of an artist's top songs, or of a radio: the same shape */
-    private fun topTrackFrom(o: JsonObject?): ArtistTopTrack? {
-        if (o == null) return null
-        val id = (o["track_id"] ?: o["id"])?.jsonPrimitive?.intOrNull ?: return null
-        val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
-        return ArtistTopTrack(
-            id = id,
-            title = title,
-            artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            album = o["album"]?.jsonPrimitive?.contentOrNull,
-            albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
-            durationMs = (o["duration_ms"] ?: o["duration"])?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
-            playCount = (o["play_count"] ?: o["plays"])?.jsonPrimitive?.intOrNull ?: 0,
-            imageUrl = (o["image_url"] ?: o["artwork"] ?: o["thumb_url"])?.jsonPrimitive?.contentOrNull,
-        )
-    }
-
-    /**
-     * a radio from one song: the songs that sound like it (the server's sonic
-     * index), or the artist's songs while the analysis hasn't reached it.
-     * an older server without the route answers 404: a failure, and the
-     * caller falls back to what it did before
-     */
-    suspend fun fetchTrackRadio(trackId: Int, count: Int = 50): MusicApiResult<TrackRadio> =
-        getJson("$base/api/player/music/radio/$trackId?count=$count") { body -> parseTrackRadio(body) }
-
-    /**
-     * a video's chapters, plex's chapter picker. the server never reads the
-     * file for this (only what the player and its worker already know), so
-     * it's cheap to ask when a video opens. none is an empty list
-     */
-    suspend fun fetchChapters(itemType: String, itemId: String, part: String? = null): MusicApiResult<List<VideoChapter>> =
-        getJson(
-            "$base/api/player/chapters/${encodeSeg(itemType)}/${encodeSeg(itemId)}" +
-                (part?.takeIf { it.isNotBlank() }?.let { "?part=${encodeSeg(it)}" } ?: ""),
-        ) { body -> parseChapters(body) }
-
-    internal fun parseChapters(body: String): List<VideoChapter> {
-        val root = json.parseToJsonElement(body).jsonObject
-        return (root["chapters"] as? JsonArray)?.mapIndexedNotNull { i, el ->
-            val o = el as? JsonObject ?: return@mapIndexedNotNull null
-            val start = o["start"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return@mapIndexedNotNull null
-            VideoChapter(
-                startMs = (start * 1000).toLong().coerceAtLeast(0L),
-                endMs = o["end"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.let { (it * 1000).toLong() },
-                title = o["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}",
-                thumbUrl = artwork.resolve(o["thumb"]?.jsonPrimitive?.contentOrNull),
-            )
-        }?.sortedBy { it.startMs }.orEmpty()
-    }
-
-    /**
-     * plexamp's sonic adventure: a path of songs from [fromId] to [toId], each
-     * the song nearest that point between them, only ones this profile may
-     * play. an older server without the route answers 404: a failure
-     */
-    suspend fun fetchSonicAdventure(fromId: Int, toId: Int, steps: Int = 12): MusicApiResult<SonicAdventure> =
-        getJson("$base/api/player/music/adventure?from=$fromId&to=$toId&steps=$steps") { body -> parseSonicAdventure(body) }
-
-    internal fun parseSonicAdventure(body: String): SonicAdventure {
-        val root = json.parseToJsonElement(body).jsonObject
-        return SonicAdventure(
-            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
-            reason = root["reason"]?.jsonPrimitive?.contentOrNull,
-            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
-        )
-    }
-
-    internal fun parseTrackRadio(body: String): TrackRadio {
-        val root = json.parseToJsonElement(body).jsonObject
-        return TrackRadio(
-            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
-            seed = topTrackFrom(root["seed"] as? JsonObject),
-            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
-        )
-    }
-
-    suspend fun fetchArtistYourPlays(artistId: Int): MusicApiResult<ArtistListeningStats?> =
-        getJson("$base/api/library/v2/artists/$artistId/your-plays") { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            val lObj = root["listening"] as? JsonObject ?: return@getJson null
-            val months = (lObj["months"] as? JsonArray)?.mapNotNull { mEl ->
-                val mo = mEl as? JsonObject ?: return@mapNotNull null
-                ArtistListeningMonth(
-                    month = mo["month"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    plays = mo["plays"]?.jsonPrimitive?.intOrNull ?: 0,
-                )
-            }.orEmpty()
-            val topTracks = (lObj["top_tracks"] as? JsonArray)?.mapNotNull { tEl ->
-                val to = tEl as? JsonObject ?: return@mapNotNull null
-                ArtistListeningTopTrack(
-                    title = to["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    album = to["album"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    playCount = to["play_count"]?.jsonPrimitive?.intOrNull ?: 0,
-                    trackId = to["track_id"]?.jsonPrimitive?.intOrNull,
-                    albumId = to["album_id"]?.jsonPrimitive?.intOrNull,
-                    thumbUrl = to["thumb_url"]?.jsonPrimitive?.contentOrNull,
-                )
-            }.orEmpty()
-            ArtistListeningStats(
-                playCount = lObj["play_count"]?.jsonPrimitive?.intOrNull ?: 0,
-                plays30d = lObj["plays_30d"]?.jsonPrimitive?.intOrNull ?: 0,
-                rank = lObj["rank"]?.jsonPrimitive?.intOrNull,
-                artistsPlayed = lObj["artists_played"]?.jsonPrimitive?.intOrNull,
-                firstPlayed = lObj["first_played"]?.jsonPrimitive?.contentOrNull,
-                lastPlayed = lObj["last_played"]?.jsonPrimitive?.contentOrNull,
-                months = months,
-                topTracks = topTracks,
-            )
-        }
-
-    // ── Up Next & Video Playlists ────────────────────────────────────────────
-
-    suspend fun fetchUpNext(itemType: String, itemId: String, limit: Int = 20): MusicApiResult<UpNextResponse> =
-        getJson("$base/api/player/up-next/$itemType/$itemId?limit=$limit") { body ->
-            json.decodeFromString<UpNextResponse>(body)
-        }
-
-    suspend fun fetchVideoPlaylists(): MusicApiResult<List<VideoPlaylistSummary>> =
-        getJson("$base/api/player/video-playlists") { body ->
-            json.decodeFromString<VideoPlaylistsEnvelope>(body).playlists
-        }
-
-    suspend fun fetchVideoPlaylist(playlistId: Int): MusicApiResult<VideoPlaylistDetail?> =
-        getJson("$base/api/player/video-playlists/$playlistId") { body ->
-            json.decodeFromString<VideoPlaylistEnvelope>(body).playlist
-        }
-
-    suspend fun createVideoPlaylist(
-        name: String,
-        description: String = "",
-        items: List<VideoPlaylistEntry> = emptyList(),
-    ): MusicApiResult<VideoPlaylistDetail?> = withContext(Dispatchers.IO) {
-        val bodyStr = json.encodeToString(
-            CreateVideoPlaylistRequest.serializer(),
-            CreateVideoPlaylistRequest(name = name, description = description, items = items),
-        )
-        val req = Request.Builder()
-            .url("$base/api/player/video-playlists")
-            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            json.decodeFromString<VideoPlaylistEnvelope>(body).playlist
-        }
-    }
-
-    suspend fun addVideoPlaylistItem(
-        playlistId: Int,
-        item: VideoPlaylistEntry,
-    ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val bodyStr = json.encodeToString(VideoPlaylistEntry.serializer(), item)
-        val req = Request.Builder()
-            .url("$base/api/player/video-playlists/$playlistId/items")
-            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { Unit }
-    }
-
-    suspend fun removeVideoPlaylistItem(
-        playlistId: Int,
-        entryId: Int,
-    ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/player/video-playlists/$playlistId/items/$entryId")
-            .delete()
-            .build()
-        execute(req) { Unit }
-    }
-
-    suspend fun deleteVideoPlaylist(playlistId: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/player/video-playlists/$playlistId")
-            .delete()
-            .build()
-        execute(req) { Unit }
-    }
-
-    // ── HLS VOD Transcoding & Quality Switching ──────────────────────────────
-
-    suspend fun fetchHlsCapabilities(): MusicApiResult<HlsCapabilities> =
-        getJson("$base/api/player/hls/capabilities") { body ->
-            json.decodeFromString<HlsCapabilities>(body)
-        }
-
-    suspend fun startHlsVod(
-        kind: String,
-        itemId: Int,
-        quality: String = "original",
-        startS: Double = 0.0,
-        audioIndex: Int = 0,
-        replaceSessionId: String? = null,
-        hdrSupported: Boolean = false,
-    ): MusicApiResult<HlsVodSession> = withContext(Dispatchers.IO) {
-        val bodyStr = json.encodeToString(
-            HlsStartRequest.serializer(),
-            HlsStartRequest(
-                kind = kind,
-                id = itemId,
-                quality = quality,
-                startS = startS,
-                audio = audioIndex,
-                replaceSessionId = replaceSessionId,
-                hdrSupported = hdrSupported,
-            ),
-        )
-        val req = Request.Builder()
-            .url("$base/api/player/hls/start")
-            .post(bodyStr.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            val env = json.decodeFromString<HlsStartEnvelope>(body)
-            env.session ?: throw IllegalStateException(env.error ?: "Failed to start HLS session")
-        }
-    }
-
-    suspend fun stopHlsVod(sessionId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/player/hls/${encodeSeg(sessionId)}")
-            .delete()
-            .build()
-        execute(req) { Unit }
-    }
-
-    fun resolveServerPath(path: String): String =
-        if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
-            path
-        } else {
-            "$base${if (path.startsWith("/")) path else "/$path"}"
-        }
-
-    // ── Video Trickplay Seek Thumbnails ──────────────────────────────────────
-
-    suspend fun fetchTrickplay(kind: String, itemId: Int): MusicApiResult<TrickplayManifest?> =
-        getJson("$base/api/analysis/video/${encodeSeg(kind)}/$itemId/trickplay") { body ->
-            val env = json.decodeFromString<TrickplayEnvelope>(body)
-            if (env.available) env.manifest else null
-        }
-
-    fun trickplaySpriteUrl(kind: String, itemId: Int, spriteIndex: Int): String =
-        "$base/api/analysis/video/${encodeSeg(kind)}/$itemId/trickplay/$spriteIndex.jpg"
-
-    // ── Real Live TV (HDHomeRun / IPTV / M3U) ────────────────────────────────
-
-    suspend fun fetchLiveTvChannels(): MusicApiResult<List<LiveTvChannel>> =
-        getJson("$base/api/live/channels") { body ->
-            json.decodeFromString<LiveTvChannelsEnvelope>(body).channels
-        }
-
-    suspend fun fetchLiveTvPrograms(startTs: Long, endTs: Long): MusicApiResult<Map<String, List<LiveTvProgram>>> =
-        getJson("$base/api/live/programs?start=$startTs&end=$endTs") { body ->
-            json.decodeFromString<LiveTvProgramsEnvelope>(body).programs
-        }
-
-    suspend fun tuneLiveTvChannel(channelId: String): MusicApiResult<LiveTvTuneSession> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/live/tune/${encodeSeg(channelId)}")
-            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { body ->
-            val env = json.decodeFromString<LiveTvTuneEnvelope>(body)
-            env.session ?: throw IllegalStateException(env.message ?: env.error ?: "Could not tune live channel")
-        }
-    }
-
-    suspend fun leaveLiveTvChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/live/leave/${encodeSeg(channelId)}")
-            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { Unit }
-    }
-
-    suspend fun heartbeatLiveTvChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$base/api/live/heartbeat/${encodeSeg(channelId)}")
-            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        execute(req) { Unit }
-    }
-
     private suspend fun <T> getJson(url: String, parser: (String) -> T): MusicApiResult<T> =
         withContext(Dispatchers.IO) {
             execute(Request.Builder().url(url).get().build(), parser)
         }
-
-    /** [getJson] whose http call is cancelled with the coroutine (a blocking execute ran on to the end) */
-    private suspend fun <T> getJsonCancellable(url: String, parser: (String) -> T): MusicApiResult<T> =
-        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-            val call = pinnedAuthenticatedClient.newCall(Request.Builder().url(url).get().build())
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-                    if (cont.isActive) cont.resumeWith(Result.success(MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")))
-                }
-
-                // parsed here, on okhttp's thread: nothing heavy reaches the main thread
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                    val result = try {
-                        response.use { readResponse(it, parser) }
-                    } catch (e: Exception) {
-                        MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")
-                    }
-                    if (cont.isActive) cont.resumeWith(Result.success(result))
-                }
-            })
-        }
-
-    private fun <T> readResponse(response: okhttp3.Response, parser: (String) -> T): MusicApiResult<T> {
-        val body = response.body?.string().orEmpty()
-        return when {
-            response.isSuccessful -> MusicApiResult.Success(parser(body))
-            response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
-            response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
-            else -> MusicApiResult.Error("Server returned HTTP ${response.code}")
-        }
-    }
 
     private fun <T> execute(request: Request, parser: (String) -> T): MusicApiResult<T> {
         return try {
@@ -2713,33 +1159,8 @@ class PlayerApiClient(
                 val body = response.body?.string().orEmpty()
                 when {
                     response.isSuccessful -> MusicApiResult.Success(parser(body))
-                    response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
-                    response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
+                    response.code == 401 -> MusicApiResult.DeviceRevoked
                     else -> MusicApiResult.Error("Server returned HTTP ${response.code}")
-                }
-            }
-        } catch (e: Exception) {
-            MusicApiResult.Error(e.message ?: "Unable to reach SoulSync server")
-        }
-    }
-
-    /** like [execute], but a refusal reads as the server's own words */
-    private fun <T> executeSaying(request: Request, useErrorField: Boolean = false, parser: (String) -> T): MusicApiResult<T> {
-        return try {
-            pinnedAuthenticatedClient.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                when {
-                    response.isSuccessful -> MusicApiResult.Success(parser(body))
-                    response.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
-                    response.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
-                    else -> MusicApiResult.Error(
-                        runCatching {
-                            json.decodeFromString<ErrorEnvelope>(body).let { e ->
-                                e.message?.takeIf { it.isNotBlank() } ?: e.error.takeIf { useErrorField }
-                            }
-                        }.getOrNull()
-                            ?.takeIf { it.isNotBlank() } ?: "Server returned HTTP ${response.code}",
-                    )
                 }
             }
         } catch (e: Exception) {
@@ -2751,16 +1172,3 @@ class PlayerApiClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }
-
-private fun <T> MusicApiResult<LibPage<T>>.items(): MusicApiResult<List<T>> = when (this) {
-    is MusicApiResult.Success -> MusicApiResult.Success(data.items)
-    is MusicApiResult.Error -> this
-    MusicApiResult.DeviceRevoked -> MusicApiResult.DeviceRevoked
-}
-
-/** what an album with no title in the library is called on screen */
-const val UNTITLED_ALBUM = "Untitled album"
-
-/** the answers an older server gives for /api/links (no route there yet) */
-internal fun linksMissing(message: String): Boolean =
-    "HTTP 404" in message || "HTTP 405" in message || message.contains("Paired devices can't use this", ignoreCase = true)

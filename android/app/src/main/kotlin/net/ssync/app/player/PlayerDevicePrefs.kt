@@ -2,6 +2,7 @@ package net.ssync.app.player
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.security.SecureRandom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,12 +23,6 @@ data class DeviceDisplayPrefs(
     val crossfadeSeconds: Int = 4,
     val smartAlbumGapless: Boolean = true,
     val prefetchCount: Int = 10,
-    // lyrics: hide the translation or romanisation under each line
-    val hideLyricTranslation: Boolean = false,
-    // the equalizer (the playback service reads these keys: core/player AudioEqualizer.kt)
-    val eqEnabled: Boolean = false,
-    val eqPreset: String = "flat",
-    val eqCustom: String = "0,0,0,0,0",
 )
 
 object PlayerDevicePrefs {
@@ -42,10 +37,7 @@ object PlayerDevicePrefs {
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
-    private const val KEY_HIDE_LYRIC_SUB = "hide_lyric_translation"
-    private const val KEY_EQ_ENABLED = net.ssync.player.EqCurves.KEY_ENABLED
-    private const val KEY_EQ_PRESET = net.ssync.player.EqCurves.KEY_PRESET
-    private const val KEY_EQ_CUSTOM = net.ssync.player.EqCurves.KEY_CUSTOM
+    private const val KEY_SCREEN_ID = "screen_id"
 
     val CROSSFADE_OPTIONS: List<Int> = listOf(0, 2, 4, 6, 8, 10, 12)
     val PREFETCH_OPTIONS: List<Int> = listOf(0, 3, 5, 10)
@@ -81,49 +73,8 @@ object PlayerDevicePrefs {
         "off" to "Off",
     )
 
-    /**
-     * the profile this install signs in as without asking (Settings, "Sign in
-     * automatically"), per paired server. unset, the app opens on "Who's
-     * watching?" like plex: every profile, a PIN where one is set.
-     */
-    fun autoSignInProfile(context: Context, serverKey: String): String? =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("auto_sign_in_$serverKey", null)
-
-    fun setAutoSignInProfile(context: Context, serverKey: String, profileId: String?) {
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        if (profileId == null) sp.remove("auto_sign_in_$serverKey") else sp.putString("auto_sign_in_$serverKey", profileId)
-        sp.apply()
-    }
-
-    private const val KEY_LAYOUT_DEVICE = "layout_device_id"
-    private const val KEY_LAYOUT_LEGACY_CHECKED = "layout_legacy_checked"
-
-    /**
-     * this install's id for per-screen layouts (Home and every browse page):
-     * made once and kept, so a phone and a TV of one profile can each have
-     * their own. every Android device used to send the one constant
-     * "android-phone", so "this screen only" was really "every Android
-     * device of the profile".
-     */
-    fun layoutDeviceId(context: Context, isTv: Boolean): String {
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.getString(KEY_LAYOUT_DEVICE, null)?.takeIf { it.length in 8..64 }?.let { return it }
-        val made = (if (isTv) "android-tv-" else "android-phone-") +
-            java.util.UUID.randomUUID().toString().replace("-", "").take(12)
-        sp.edit().putString(KEY_LAYOUT_DEVICE, made).apply()
-        return made
-    }
-
-    /** true once per install: time to look for a layout saved under the old shared id */
-    fun takeLegacyLayoutCheck(context: Context): Boolean {
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (sp.getBoolean(KEY_LAYOUT_LEGACY_CHECKED, false)) return false
-        sp.edit().putBoolean(KEY_LAYOUT_LEGACY_CHECKED, true).apply()
-        return true
-    }
-
     private var prefs: SharedPreferences? = null
+    private var resolvedScreenId: String? = null
     private val _state = MutableStateFlow(DeviceDisplayPrefs())
     val state: StateFlow<DeviceDisplayPrefs> = _state.asStateFlow()
 
@@ -142,11 +93,29 @@ object PlayerDevicePrefs {
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
-            hideLyricTranslation = sp.getBoolean(KEY_HIDE_LYRIC_SUB, false),
-            eqEnabled = sp.getBoolean(KEY_EQ_ENABLED, false),
-            eqPreset = sp.getString(KEY_EQ_PRESET, "flat") ?: "flat",
-            eqCustom = sp.getString(KEY_EQ_CUSTOM, "0,0,0,0,0") ?: "0,0,0,0,0",
         )
+        resolvedScreenId = sp.getString(KEY_SCREEN_ID, null)?.takeIf { SCREEN_ID_REGEX.matches(it) }
+            ?: generateScreenId().also { generated ->
+                sp.edit().putString(KEY_SCREEN_ID, generated).apply()
+            }
+    }
+
+    /**
+     * This screen's home-layout id, sent as the `device` for per-device home
+     * layouts. Made once in init() and kept in this prefs store, so it
+     * survives unpairing: it names this screen, not a server pairing. The
+     * server only accepts ids matching ^[A-Za-z0-9_-]{8,64}$ and refuses
+     * anything else, so the generated id follows that rule.
+     */
+    fun screenId(): String =
+        resolvedScreenId ?: error("PlayerDevicePrefs.init() must be called before screenId()")
+
+    private val SCREEN_ID_REGEX = Regex("^[A-Za-z0-9_-]{8,64}$")
+
+    private fun generateScreenId(): String {
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        return "android-" + bytes.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
 
     fun update(transform: (DeviceDisplayPrefs) -> DeviceDisplayPrefs) {
@@ -163,10 +132,6 @@ object PlayerDevicePrefs {
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)
-            putBoolean(KEY_HIDE_LYRIC_SUB, next.hideLyricTranslation)
-            putBoolean(KEY_EQ_ENABLED, next.eqEnabled)
-            putString(KEY_EQ_PRESET, next.eqPreset)
-            putString(KEY_EQ_CUSTOM, next.eqCustom)
             apply()
         }
     }
