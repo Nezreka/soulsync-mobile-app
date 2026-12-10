@@ -2258,7 +2258,6 @@ private fun PlayerSidebar(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .verticalScroll(sidebarScrollState)
                     .padding(horizontal = if (isTv) 8.dp else 10.dp, vertical = if (isTv) 8.dp else 16.dp),
                 horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
             ) {
@@ -2349,6 +2348,18 @@ private fun PlayerSidebar(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            // the server's name, the weather and the profile stay put; everything
+            // under them scrolls (they slid off the top with the list, Dec 10)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(sidebarScrollState),
+                horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
+            ) {
+            if (isTv && !collapsed && profileName != null && onProfileClick != null) {
                 SidebarItem(
                     icon = Icons.Default.Search,
                     label = "Search",
@@ -2471,6 +2482,7 @@ private fun PlayerSidebar(
                     collapsed = collapsed,
                     onClick = onToggleCollapse,
                 )
+            }
             }
             }
             // bottom-edge holiday props (pumpkins, turkey, snowcap + tree, spill light)

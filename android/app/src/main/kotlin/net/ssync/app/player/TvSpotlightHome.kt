@@ -567,11 +567,11 @@ internal fun TvSpotlightHome(
                 row.id == "new-episodes" && catalog.recentEpisodes.isNotEmpty() -> {
                     // one card a show, its newest episode, and how many landed
                     // (four of one show were four identical posters, Dec 6)
-                    val cards = catalog.recentEpisodes.groupBy { it.showId }.values.take(50).map { eps ->
-                        val ep = eps.first()
-                        val more = eps.size
+                    val cards = net.ssync.player.RecentEpisodeGroups.of(catalog.recentEpisodes).map { g ->
+                        val ep = g.newest
+                        val more = g.count
                         // opens on the earliest of them, to watch in order
-                        val start = eps.minWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                        val start = g.earliest
                         val show = showsById[ep.showId]
                         val epTag = if (more > 1) "$more new" else "S${ep.seasonNumber}·E${ep.episodeNumber}"
                         val sub = if (more > 1) {

@@ -1485,9 +1485,11 @@ fun HomeScreen(
                         MediaRail("Recently Added Episodes", actionLabel = "TV", onAction = { onNavigate(PlayerDestination.Tv) }) {
                             // one poster a show, its newest episode and how many landed
                             // (four of one show were four identical posters, Dec 6)
-                            val newByShow = catalog.recentEpisodes.groupBy { it.showId }.values.take(18)
-                            items(newByShow, key = { it.first().id }) { eps ->
-                                val ep = eps.first()
+                            val newByShow = net.ssync.player.RecentEpisodeGroups.of(catalog.recentEpisodes)
+                            items(newByShow, key = { it.newest.id }) { g ->
+                                val ep = g.newest
+                                // opens on the earliest of them, to watch in order (the tv's way)
+                                val start = g.earliest
                                 // the season's poster, else the show's, like plex and the tv
                                 // and web home rows: not the episode still
                                 val art = if (ep.hasSeasonPoster && ep.seasonId != null) {
@@ -1497,8 +1499,8 @@ fun HomeScreen(
                                 }
                                 PosterCard(
                                     title = ep.showTitle,
-                                    subtitle = if (eps.size > 1) {
-                                        "${eps.size} new · latest S${ep.seasonNumber} E${ep.episodeNumber}"
+                                    subtitle = if (g.count > 1) {
+                                        "${g.count} new · latest S${ep.seasonNumber} E${ep.episodeNumber}"
                                     } else {
                                         "S${ep.seasonNumber} E${ep.episodeNumber}" + (ep.title?.let { " · $it" } ?: "")
                                     },
@@ -1522,8 +1524,8 @@ fun HomeScreen(
                                         onNavigate(
                                             PlayerDestination.ShowDetail(
                                                 showId = ep.showId,
-                                                initialSeason = ep.seasonNumber,
-                                                highlightEpisode = ep.episodeNumber,
+                                                initialSeason = start.seasonNumber,
+                                                highlightEpisode = start.episodeNumber,
                                             ),
                                         )
                                     },

@@ -179,6 +179,9 @@ data class CatalogShowEpisode(
 @Serializable
 data class CatalogRecentEpisode(
     val id: Int,
+    /** on a show's newest row: how many of its episodes landed (the list carries ten at most) */
+    @SerialName("new_in_show")
+    val newInShow: Int? = null,
     @SerialName("show_id")
     val showId: Int,
     @SerialName("show_title")

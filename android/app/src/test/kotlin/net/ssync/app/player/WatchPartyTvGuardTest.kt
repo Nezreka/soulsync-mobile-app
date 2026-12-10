@@ -128,6 +128,10 @@ class WatchPartyTvGuardTest {
         assertTrue(room.contains("WatchPartyText.Primary.START -> if (WatchPartyText.startAsksFirst(p.isHost, p.status, p.scheduledFor != null)) confirmStart = true else start(p)"))
         // a focused button that leaves hands the focus on: the main button, or Say something when that's Start
         assertTrue(room.contains("if (columnHad && !st.hasFocus) lostNonce++"))
+        // the column is a focus group (a move between buttons never reads as lost),
+        // and the rescue checks the focus is really gone before it pulls it back
+        assertTrue(room.contains("columnHad = st.hasFocus\n            }\n            .focusGroup(),"))
+        assertTrue(room.contains("if (columnHad) return@LaunchedEffect"))
         assertTrue(room.contains("landFocus(if (currentPrimary == WatchPartyText.Primary.START) safe else first) { columnHad }"))
         assertTrue(room.contains("PartyTvButton(\"Say something\", onClick = a.say, icon = Icons.Default.Chat, focusRequester = safe)"))
         // Shuffle doesn't come and go with a ready majority

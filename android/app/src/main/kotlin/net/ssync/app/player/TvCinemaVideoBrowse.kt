@@ -495,12 +495,11 @@ internal fun TvCinemaTvHub(
         if (recentEpisodes.isNotEmpty()) {
             // one card a show, its newest episode, and how many landed: four new
             // episodes of one show were four identical posters in a row (Dec 6)
-            val byShow = recentEpisodes.groupBy { it.showId }
-            val epCards = byShow.values.take(20).map { eps ->
-                val ep = eps.first()
-                val more = eps.size
+            val epCards = net.ssync.player.RecentEpisodeGroups.of(recentEpisodes).map { g ->
+                val ep = g.newest
+                val more = g.count
                 // opens on the earliest of them, to watch in order
-                val start = eps.minWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                val start = g.earliest
                 val show = showsById[ep.showId]
                 val tag = if (more > 1) "$more new" else "S${ep.seasonNumber}·E${ep.episodeNumber}"
                 val sub = if (more > 1) {

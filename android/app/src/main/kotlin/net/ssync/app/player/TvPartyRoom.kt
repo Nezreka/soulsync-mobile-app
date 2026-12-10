@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -526,14 +527,22 @@ private fun RoomButtons(
     LaunchedEffect(lostNonce) {
         if (lostNonce == 0) return@LaunchedEffect
         delay(80L)
+        // the focus came back on its own (a move between two buttons): nothing was lost
+        if (columnHad) return@LaunchedEffect
         landed = false
         landFocus(if (currentPrimary == WatchPartyText.Primary.START) safe else first) { columnHad }
     }
+    // a focus group: its focus is "a button in here has it" for as long as one
+    // does. without it the column read no focus for a moment on every move
+    // between two buttons, the lost-focus rescue fired, and every arrow ended
+    // back on Say something (stuck there, Dec 10)
     Column(
-        Modifier.onFocusChanged { st ->
-            if (columnHad && !st.hasFocus) lostNonce++
-            columnHad = st.hasFocus
-        },
+        Modifier
+            .onFocusChanged { st ->
+                if (columnHad && !st.hasFocus) lostNonce++
+                columnHad = st.hasFocus
+            }
+            .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
