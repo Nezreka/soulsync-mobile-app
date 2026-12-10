@@ -17,6 +17,7 @@ import net.ssync.player.ResumeRules
 import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
+import net.ssync.player.VideoPrevious
 import net.ssync.player.VideoUpNext
 
 data class ActivePlayable(
@@ -79,6 +80,10 @@ class PlaybackCoordinator(
     var queue by mutableStateOf<List<ActivePlayable>>(emptyList())
         private set
     var videoQueue by mutableStateOf<List<ActivePlayable>>(emptyList())
+        private set
+
+    /** what played before the video now, oldest first: the player's previous button steps back through it */
+    var videoHistory by mutableStateOf<List<ActivePlayable>>(emptyList())
         private set
     var isPlaying by mutableStateOf(false)
     var positionMs by mutableLongStateOf(0L)
@@ -416,6 +421,8 @@ class PlaybackCoordinator(
      * always started at 0:00.
      */
     fun playVideo(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
+        // a fresh pick starts a fresh run: previous won't step back into the last one
+        videoHistory = emptyList()
         holds.clear(holdKey(item))
         // a watch party and the live guide keep their own start rules
         if (!item.partyId.isNullOrBlank() || item.isLiveGuide ||
@@ -522,6 +529,7 @@ class PlaybackCoordinator(
         val remaining = videoQueue.drop(idx)
         if (remaining.isEmpty()) return
         val next = remaining.first().copy(resumePositionMs = 0L)
+        rememberPlayed(activeItem)
         videoQueue = remaining
         activeItem = next
         positionMs = 0L
@@ -663,6 +671,7 @@ class PlaybackCoordinator(
 
     /** the queue moves on to [next] (the head of [remaining]) on this screen or the tv */
     private fun advanceTo(next: ActivePlayable, remaining: List<ActivePlayable>) {
+        rememberPlayed(activeItem)
         videoQueue = remaining
         activeItem = next
         positionMs = next.resumePositionMs.coerceAtLeast(0L)
@@ -681,6 +690,72 @@ class PlaybackCoordinator(
         } else {
             reportPresence(next, paused = false, overridePositionMs = at, overrideDurationMs = durationMs)
         }
+    }
+
+    /** a video moved on from joins the history (not the guide or a party: those have no previous) */
+    private fun rememberPlayed(played: ActivePlayable?) {
+        if (played == null || !played.isVideo || played.isLiveGuide || !played.partyId.isNullOrBlank()) return
+        videoHistory = VideoPrevious.pushed(
+            videoHistory.filterNot { it.itemType == played.itemType && it.itemId == played.itemId },
+            played,
+        )
+    }
+
+    /** previous has somewhere to go: something played before, or an episode's show to look in */
+    fun hasPreviousVideo(item: ActivePlayable?): Boolean {
+        if (item == null || item.isLiveGuide || !item.partyId.isNullOrBlank()) return false
+        return videoHistory.isNotEmpty() || item.itemType == "episode"
+    }
+
+    /**
+     * the one before: back through what played this run, or for an episode
+     * played on its own, the owned episode before it in the show. the one
+     * playing now goes back to the front of up next. false when there's none.
+     */
+    fun playPreviousVideo(): Boolean {
+        val cur = activeItem ?: return false
+        if (!hasPreviousVideo(cur)) return false
+        stillWatching = false
+        autoRun = 0
+        val prev = videoHistory.lastOrNull()
+        if (prev != null) {
+            videoHistory = videoHistory.dropLast(1)
+            goBackTo(prev, cur)
+            return true
+        }
+        val episodeId = cur.itemId.toIntOrNull() ?: return false
+        scope.launch {
+            val ctx = (api.fetchEpisodeContext(episodeId) as? MusicApiResult.Success)?.data ?: return@launch
+            val show = (api.fetchShowDetail(ctx.showId) as? MusicApiResult.Success)?.data ?: return@launch
+            val before = VideoPrevious.episodeBefore(
+                VideoPrevious.ownedEpisodes(show),
+                ctx.seasonNumber ?: return@launch,
+                ctx.episodeNumber ?: return@launch,
+            ) ?: return@launch
+            // moved on or closed while it looked
+            if (activeItem !== cur) return@launch
+            val ep = show.seasons.firstOrNull { it.seasonNumber == before.season }
+                ?.episodes?.firstOrNull { it.id == before.id }
+            val entry = VideoPlaylistEntry(
+                itemType = "episode",
+                itemId = before.id.toString(),
+                title = show.title,
+                subtitle = "S${before.season} E${before.episode}" + (ep?.title?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                artwork = "/api/video/poster/show/${show.id}",
+                durationS = ((ep?.runtimeMinutes ?: 0) * 60).toDouble(),
+                parentId = show.id.toString(),
+            )
+            goBackTo(upNextPlayable(entry), cur)
+        }
+        return true
+    }
+
+    /** start [prev] with [cur] and the rest of up next after it, keeping the history */
+    private fun goBackTo(prev: ActivePlayable, cur: ActivePlayable) {
+        val upcoming = listOf(cur.copy(resumePositionMs = 0L, resumedFromMs = 0L)) + videoQueue.drop(1)
+        val start = prev.copy(resumePositionMs = 0L, startIntent = StartIntent.SAVED, resumedFromMs = 0L)
+        holds.clear(holdKey(start))
+        startResumable(start, upcoming, audio = false)
     }
 
     private fun toRelativeArtwork(url: String?): String? {
@@ -760,6 +835,7 @@ class PlaybackCoordinator(
             isPlaying = false
             activeItem = null
             videoQueue = emptyList()
+            videoHistory = emptyList()
         }
         run {
             scope.launch {
@@ -884,6 +960,7 @@ class PlaybackCoordinator(
         activeItem = null
         queue = emptyList()
         videoQueue = emptyList()
+        videoHistory = emptyList()
         positionMs = 0L
         durationMs = 0L
         lyricsText = null

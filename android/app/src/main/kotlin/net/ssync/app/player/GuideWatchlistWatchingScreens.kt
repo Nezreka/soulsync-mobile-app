@@ -383,12 +383,25 @@ fun SearchScreen(
     val runner = remember(api) {
         SearchRunner<SearchResults>(
             scope = searchScope,
-            search = { typed, emit ->
+            search = { typed, emit -> coroutineScope {
                 val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     LocalSearch.run(typed, latestSources.value)
                 }
                 val wantsMusic = local.query.length >= 2
-                emit(local.copy(musicPending = wantsMusic))
+                val wantsMissing = local.query.length >= net.ssync.player.UnownedSearch.MIN_QUERY
+                emit(local.copy(musicPending = wantsMusic, missingPending = wantsMissing))
+                // what the library doesn't have asks tmdb alongside the music read;
+                // it lands last, under everything owned
+                // a child of this search: a newer one cancels it with the rest
+                val missingDef = if (wantsMissing) async {
+                    val found = (api.searchUnownedTitles(local.query) as? MusicApiResult.Success)?.data.orEmpty()
+                    net.ssync.player.UnownedSearch.notAlreadyFound(
+                        found,
+                        ownedMovieTmdb = local.movieHits.mapNotNull { it.tmdbId }.toSet(),
+                        ownedShowTmdb = local.showHits.mapNotNull { it.tmdbId }.toSet(),
+                    )
+                } else null
+                var sofar = local.copy(missingPending = wantsMissing)
                 if (wantsMusic) {
                     // one quick read (artists, albums, songs). the three library page
                     // readers took 8-22s; they're only asked when the server predates it
@@ -409,9 +422,13 @@ fun SearchScreen(
                             )
                         }
                     }
-                    emit(music)
+                    sofar = music.copy(missingPending = wantsMissing)
+                    emit(sofar)
                 }
-            },
+                if (missingDef != null) {
+                    emit(sofar.copy(missing = missingDef.await(), missingPending = false))
+                }
+            } },
             onResult = { results = it },
             onBusy = { searching = it },
         )
@@ -450,9 +467,10 @@ fun SearchScreen(
     val songs = results.songs
     val searchLiked = rememberLikedTracksState(api)
     val searchingMusic = results.musicPending
+    val missing = results.missing
 
     val musicCount = artists.size + albums.size + songs.size
-    val totalCount = channelHits.size + playlistCount + movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size
+    val totalCount = channelHits.size + playlistCount + movieHits.size + showHits.size + musicCount + ytHits.size + podcastHits.size + bookHits.size + missing.size
 
     val tabs = buildList {
         add("all" to "All $totalCount")
@@ -464,6 +482,8 @@ fun SearchScreen(
         if (ytHits.isNotEmpty()) add("youtube" to "YouTube ${ytHits.size}")
         if (podcastHits.isNotEmpty()) add("podcasts" to "Podcasts ${podcastHits.size}")
         if (bookHits.isNotEmpty()) add("audiobooks" to "Audiobooks ${bookHits.size}")
+        // what the library doesn't have: always the last tab, like its row is the last row
+        if (missing.isNotEmpty()) add("request" to "Request ${missing.size}")
     }
 
     val bestTop = remember(q, channelHits, videoPlaylistHits, musicPlaylistHits, movieHits, showHits, artists, albums, songs, ytHits, podcastHits, bookHits) {
@@ -605,7 +625,7 @@ fun SearchScreen(
         // searching: a thin line under the field, in space that's always there (no jump)
         Box(modifier = Modifier.fillMaxWidth().height(3.dp).padding(horizontal = 24.dp)) {
             // still, not animated: an animated bar redrew the whole screen every frame while a search ran
-            if (searching || results.musicPending) {
+            if (searching || results.musicPending || results.missingPending) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -669,7 +689,7 @@ fun SearchScreen(
                     onBrowse = onNavigate,
                 )
             }
-        } else if (totalCount == 0 && !searchingMusic) {
+        } else if (totalCount == 0 && !searchingMusic && !results.missingPending) {
             EmptyBox("No matches for \"$query\".")
         } else {
             val posterWidth = if (isTv) 136.dp else 116.dp
@@ -1084,9 +1104,45 @@ fun SearchScreen(
                         }
                     }
                 }
+
+                // 10. Not in your library: tmdb's movies and shows, always the last row.
+                // each opens its own page, with Request where Play would be
+                if ((filter == "all" || filter == "request") && missing.isNotEmpty()) {
+                    item(key = "search-missing") {
+                        MediaRail(
+                            title = "Not in your library",
+                            actionLabel = if (filter == "all" && missing.size > 6) "${missing.size} to request" else null,
+                            onAction = if (filter == "all" && missing.size > 6) ({ filter = "request" }) else null,
+                        ) {
+                            items(missing, key = { "x-${it.kind}-${it.tmdbId}" }) { t ->
+                                SearchMissingCard(t, api, posterWidth, onNavigate)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** a title the library doesn't have: its poster with the request mark, opening its own page */
+@Composable
+private fun SearchMissingCard(
+    t: net.ssync.player.ExtraTitle,
+    api: PlayerApiClient,
+    width: androidx.compose.ui.unit.Dp,
+    onNavigate: (PlayerDestination) -> Unit,
+) {
+    val kindLabel = if (t.kind == "show") "TV" else "Movie"
+    val poster = api.artwork.resolve(t.poster)
+    PosterCard(
+        title = t.title,
+        subtitle = listOfNotNull(kindLabel, t.yearText).joinToString(" · "),
+        artworkUrl = poster,
+        inLibrary = false,
+        width = width,
+        onClick = { onNavigate(PlayerDestination.UnownedTitle(t.kind, t.tmdbId, t.title, poster)) },
+    )
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

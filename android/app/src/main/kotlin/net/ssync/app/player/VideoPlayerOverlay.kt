@@ -184,6 +184,11 @@ fun VideoPlayerOverlay(
     /** what plays after this one (the up next card shows it) */
     nextVideo: ActivePlayable? = null,
     onVideoEnded: (() -> Unit)? = null,
+    /** the next button: a person's own Next (the resume ask waits for them) */
+    onSkipNext: (() -> Unit)? = null,
+    /** the previous button has somewhere to go (what played before, or the episode before) */
+    hasPrevious: Boolean = false,
+    onPrevious: (() -> Unit)? = null,
     /** played to its end with autoplay on (the coordinator counts these for "still watching?") */
     onPlayedToEnd: (() -> Unit)? = null,
     /** "are you still watching?" is up, and its yes */
@@ -1284,6 +1289,24 @@ fun VideoPlayerOverlay(
         latestOnStartedOver?.invoke(from)
         hudPoke++
     }
+    // previous and next: a few seconds in, previous starts this one over
+    // (like every remote); next is the queue's next one. never in a party or on the guide
+    val latestOnPrevious by androidx.compose.runtime.rememberUpdatedState(onPrevious)
+    val latestOnSkipNext by androidx.compose.runtime.rememberUpdatedState(onSkipNext)
+    val showPrevButton = hasPrevious && onPrevious != null && item.partyId.isNullOrBlank() && !item.isLiveGuide
+    val showNextButton = nextVideo != null && onSkipNext != null && item.partyId.isNullOrBlank() && !item.isLiveGuide
+    val onPrevClick: () -> Unit = {
+        if (canStartOver && net.ssync.player.VideoPrevious.restartsInstead(effectivePositionMs())) {
+            onStartOverClick()
+        } else {
+            latestOnPrevious?.invoke()
+        }
+        hudPoke++
+    }
+    val onNextClick: () -> Unit = {
+        latestOnSkipNext?.invoke()
+        hudPoke++
+    }
     val releaseChipFocus: () -> Unit = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } }
 
     Box(
@@ -1336,6 +1359,14 @@ fun VideoPlayerOverlay(
                     return@onPreviewKeyEvent true
                 }
                 when (code) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        if (showNextButton) onNextClick()
+                        showNextButton
+                    }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        if (showPrevButton) onPrevClick()
+                        showPrevButton
+                    }
                     android.view.KeyEvent.KEYCODE_CHANNEL_UP,
                     android.view.KeyEvent.KEYCODE_PAGE_UP -> {
                         if (item.isLiveGuide && onSurfChannel != null) {
@@ -1881,6 +1912,7 @@ fun VideoPlayerOverlay(
                                         modifier = Modifier.size(30.dp),
                                     )
                                 }
+                                if (showPrevButton) TvHudTrackButton(next = false, onClick = onPrevClick)
                                 IconButton(
                                     onClick = {
                                         skipBy(-10_000L)
@@ -1911,6 +1943,7 @@ fun VideoPlayerOverlay(
                                 ) {
                                     Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
+                                if (showNextButton) TvHudTrackButton(next = true, onClick = onNextClick)
                                 if (canStartOver) StartOverHudButton(onStartOverClick)
                                 if (item.isLiveGuide && onSurfChannel != null) {
                                     CinemaPill(
@@ -2244,9 +2277,10 @@ fun VideoPlayerOverlay(
                 // Center Cinema Transport: -10s / Play-Pause / +10s
                 Row(
                     modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (showPrevButton || showNextButton) 18.dp else 28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (showPrevButton) PhoneHudTrackButton(next = false, onClick = onPrevClick)
                     IconButton(
                         onClick = {
                             seekOrTranscode(effectivePositionMs() - 10_000L)
@@ -2293,6 +2327,7 @@ fun VideoPlayerOverlay(
                     ) {
                         Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
+                    if (showNextButton) PhoneHudTrackButton(next = true, onClick = onNextClick)
                 }
 
                 // Bottom Bar: Seek Scrubber + Timestamps + Speed + Subtitles/Audio Tracks

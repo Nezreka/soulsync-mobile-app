@@ -89,6 +89,9 @@ internal data class SearchResults(
     val songs: List<LibSong> = emptyList(),
     /** the music library's answer is still on its way */
     val musicPending: Boolean = false,
+    /** movies and shows the library doesn't have (tmdb): always the last results */
+    val missing: List<net.ssync.player.ExtraTitle> = emptyList(),
+    val missingPending: Boolean = false,
 )
 
 /** the device-side rows, best match first; plain work, run off the main thread */

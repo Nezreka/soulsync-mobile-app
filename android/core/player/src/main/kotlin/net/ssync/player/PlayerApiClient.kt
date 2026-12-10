@@ -490,6 +490,20 @@ class PlayerApiClient(
         return getJsonCancellable(url.toString()) { body -> json.decodeFromString<MusicQuickSearch>(body) }
     }
 
+    /**
+     * movies and shows that aren't in the library, from tmdb (/api/video/search;
+     * the kids cap and "not interested" already applied there). owned titles
+     * and people are left out: search finds those in the library itself
+     */
+    suspend fun searchUnownedTitles(query: String): MusicApiResult<List<ExtraTitle>> {
+        val url = "$base/api/video/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.trim())
+            .build()
+        return getJsonCancellable(url.toString()) { body ->
+            UnownedSearch.missing(json.decodeFromString<VideoSearchResponse>(body).results)
+        }
+    }
+
     suspend fun fetchPlaylists(): MusicApiResult<List<MusicPlaylist>> =
         getJson("$base/api/player/playlists") { body ->
             val env = json.decodeFromString<PlayerPlaylistsEnvelope>(body)

@@ -2267,6 +2267,10 @@ data class ExtraRail(
 @Serializable
 internal data class ExtraItemsResponse(val items: List<ExtraTitle> = emptyList())
 
+/** /api/video/search: tmdb's movies, shows and people, each title stamped with its library row when owned */
+@Serializable
+internal data class VideoSearchResponse(val results: List<ExtraTitle> = emptyList())
+
 @Serializable
 internal data class ExtraRailsResponse(val rails: List<ExtraRail> = emptyList())
 
