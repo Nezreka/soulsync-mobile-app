@@ -599,15 +599,23 @@ class PlaybackCoordinator(
                 api.markWatched(itemType = "movie", itemId = finished.itemId)
             }
         }
-        var remaining = videoQueue.drop(1)
-        // Refill the Live Guide channel schedule dynamically so 24/7 channels NEVER stop!
-        if (remaining.isEmpty() && finished != null && finished.isLiveGuide && !finished.channelId.isNullOrBlank()) {
-            val refilled = liveChannelRefiller?.invoke(finished.channelId!!)
-                ?.map { resolveOffline(it).copy(isVideo = true) }
-                .orEmpty()
-            if (refilled.isNotEmpty()) {
-                remaining = refilled
+        val remaining = videoQueue.drop(1)
+        // a live guide channel ran out of queue: its next hours are scheduled
+        // off the main thread (the refill builds the whole guide: on the main
+        // thread it froze the tv at the program change), then this goes on
+        val refill = liveChannelRefiller
+        if (remaining.isEmpty() && finished != null && finished.isLiveGuide && !finished.channelId.isNullOrBlank() && refill != null) {
+            val channelId = finished.channelId!!
+            scope.launch {
+                val refilled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    refill(channelId).map { resolveOffline(it).copy(isVideo = true) }
+                }
+                // closed or moved on while it scheduled
+                if (activeItem !== finished || refilled.isEmpty()) return@launch
+                videoQueue = listOf(finished) + refilled
+                playNextVideo(auto = auto, autoplay = autoplay)
             }
+            return true
         }
         if (remaining.isEmpty()) return false
         val next = remaining.first().copy(resumePositionMs = 0L, startIntent = StartIntent.AUTO, resumedFromMs = 0L)
@@ -623,7 +631,6 @@ class PlaybackCoordinator(
         // keep a Live Guide queue topped up. rebuilding every channel is heavy:
         // it runs off the main thread (it janked or stalled the tv at each
         // program change) and lands on the queue when it's done
-        val refill = liveChannelRefiller
         if (remaining.size <= 3 && next.isLiveGuide && !next.channelId.isNullOrBlank() && refill != null) {
             val channelId = next.channelId!!
             scope.launch {

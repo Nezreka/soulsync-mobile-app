@@ -2930,7 +2930,15 @@ private fun WatchPartyFullscreenReactions(
     LaunchedEffect(partyId) {
         while (true) {
             delay(200L)
-            nowMs = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            // the clock is for the countdowns (resume, a break, the reaction cooldown):
+            // with none running it stays still, and the party layer isn't redrawn
+            // five times a second through the whole film
+            val p = party
+            val serverNow = now / 1000.0 + serverOffsetSec
+            val counting = (p?.resumeAt ?: 0.0) > serverNow - 1.0 || p?.peeBreak != null ||
+                now < rateLimitedUntilMs + 1_000L
+            if (counting) nowMs = now
             videoEnded = exoPlayer.playbackState == Player.STATE_ENDED
         }
     }

@@ -262,11 +262,11 @@ fun HomeScreen(
 
     var billboardIndex by remember { mutableIntStateOf(0) }
 
-    suspend fun loadHomeData(forceRefresh: Boolean) {
+    suspend fun loadHomeData(forceRefresh: Boolean, revalidate: Boolean = false) {
         HomeWarmCache.baseUrl = api.baseUrl
         // Fast path when returning to Home within 2 minutes: only refresh lightweight Continue Watching
         // so navigation back to Home is instant and never triggers a 10-request recomposition storm.
-        val catalogFresh = !forceRefresh && HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)
+        val catalogFresh = !forceRefresh && !revalidate && HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)
         if (catalogFresh) {
             when (val c = api.fetchContinue()) {
                 is MusicApiResult.Success -> {
@@ -284,11 +284,14 @@ fun HomeScreen(
             // 1. Prioritize above-the-fold primary endpoints so Billboard + Continue Watching paint ASAP
             //    without contending with 6 below-the-fold secondary requests on cold start.
             val cDef = async { api.fetchContinue() }
-            val vDef = async { api.fetchVideoCatalog(forceRefresh = forceRefresh) }
+            val vDef = async { api.fetchVideoCatalog(forceRefresh = forceRefresh, revalidate = revalidate) }
             val lDef = async { layoutForThisScreen() }
 
+            var catalogChanged = true
             when (val v = vDef.await()) {
                 is MusicApiResult.Success -> {
+                    // the minute's check found the same catalogue: the same object, nothing to redo
+                    catalogChanged = v.data !== catalog
                     catalog = v.data
                     HomeWarmCache.catalog = v.data
                 }
@@ -317,7 +320,8 @@ fun HomeScreen(
 
             HomeWarmCache.catalogFetchedAtMs = System.currentTimeMillis()
             // Persist lightweight cold-start snapshot to disk so next app launch renders instantaneously
-            launch(Dispatchers.IO) {
+            // (the minute's check rewrote it each time; only a changed catalogue does now)
+            if (!revalidate || catalogChanged) launch(Dispatchers.IO) {
                 net.ssync.player.HomeDiskSnapshot.write(
                     appCacheDir,
                     net.ssync.player.HomeDiskSnapshot(
@@ -425,7 +429,8 @@ fun HomeScreen(
         // Auto-refresh silently every 60s so newly added episodes & movies land ASAP
         while (true) {
             delay(60_000L)
-            if (onScreen.value) loadHomeData(forceRefresh = true)
+            // the server's own cache is fine: what's new shows up within the minute
+            if (onScreen.value) loadHomeData(forceRefresh = false, revalidate = true)
         }
     }
 
@@ -712,6 +717,21 @@ fun HomeScreen(
                 catalog.movies.filter { m -> m.genres.any { it.equals(chosen, ignoreCase = true) } }
                     .sortedByDescending { it.rating ?: 0.0 },
             ).take(18)
+        }
+    }
+    // the genre rows the layout turns on, filtered once per catalog: they were
+    // filtered over the whole catalogue every time the list was rebuilt
+    val genreRowIds = homeLayout.rows.filter { it.on && it.id.startsWith("genre:") }.map { it.id }
+    val genreMovieRows = remember(catalog.movies, copies, genreRowIds) {
+        genreRowIds.filter { it.startsWith("genre:movie:") }.associateWith { id ->
+            val genre = id.removePrefix("genre:movie:")
+            copies.movies(catalog.movies.filter { m -> m.genres.any { it.equals(genre, ignoreCase = true) } })
+        }
+    }
+    val genreShowRows = remember(catalog.shows, copies, genreRowIds) {
+        genreRowIds.filter { it.startsWith("genre:show:") }.associateWith { id ->
+            val genre = id.removePrefix("genre:show:")
+            copies.shows(catalog.shows.filter { s -> s.genres.any { it.equals(genre, ignoreCase = true) } })
         }
     }
     val rediscoverMovies = remember(catalog.movies, copies) {
@@ -1806,7 +1826,7 @@ fun HomeScreen(
                 }
                 row.id.startsWith("genre:movie:") -> {
                     val genre = row.id.removePrefix("genre:movie:")
-                    val matches = copies.movies(catalog.movies.filter { m -> m.genres.any { it.equals(genre, ignoreCase = true) } })
+                    val matches = genreMovieRows[row.id].orEmpty()
                     if (matches.isNotEmpty()) {
                         item(key = "row-${row.id}") {
                             MediaRail("$genre Movies") {
@@ -1836,7 +1856,7 @@ fun HomeScreen(
                 }
                 row.id.startsWith("genre:show:") -> {
                     val genre = row.id.removePrefix("genre:show:")
-                    val matches = copies.shows(catalog.shows.filter { s -> s.genres.any { it.equals(genre, ignoreCase = true) } })
+                    val matches = genreShowRows[row.id].orEmpty()
                     if (matches.isNotEmpty()) {
                         item(key = "row-${row.id}") {
                             MediaRail("$genre Shows") {

@@ -52,6 +52,8 @@ class PlayerApiClient(
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
+    /** the last catalog answer's fingerprint: the same answer hands back the same object */
+    @Volatile private var cachedVideoCatalogPrint: Long = 0L
     @Volatile private var cachedMusicChannels: Pair<Long, List<MusicChannel>>? = null
 
     fun streamUrl(itemType: String, itemId: String): String =
@@ -227,16 +229,29 @@ class PlayerApiClient(
             json.decodeFromString<ContinueResponse>(body).items
         }
 
-    suspend fun fetchVideoCatalog(forceRefresh: Boolean = false): MusicApiResult<VideoCatalog> {
+    /**
+     * [forceRefresh]: the server reads its library again (pull to refresh).
+     * [revalidate]: past this device's cache, but the server's own is fine (home's
+     * once a minute check). an answer the same as the last one is the same
+     * object: nothing downstream rebuilds (home re-derived every row and redrew
+     * itself each minute, on every device, for a catalogue that hadn't changed)
+     */
+    suspend fun fetchVideoCatalog(forceRefresh: Boolean = false, revalidate: Boolean = false): MusicApiResult<VideoCatalog> {
         val now = System.currentTimeMillis()
         val hit = cachedVideoCatalog
-        if (!forceRefresh && hit != null && now - hit.first < 5 * 60_000L) {
+        if (!forceRefresh && !revalidate && hit != null && now - hit.first < 5 * 60_000L) {
             return MusicApiResult.Success(hit.second)
         }
         val url = if (forceRefresh) "$base/api/player/video-catalog?refresh=1" else "$base/api/player/video-catalog"
         val res = getJson(url) { body ->
-            val root = json.parseToJsonElement(body).jsonObject
-            VideoCatalogDecoder.decode(root)
+            val print = CatalogPrint.of(body)
+            val same = hit?.second
+            if (same != null && print == cachedVideoCatalogPrint) {
+                same
+            } else {
+                val root = json.parseToJsonElement(body).jsonObject
+                VideoCatalogDecoder.decode(root).also { cachedVideoCatalogPrint = print }
+            }
         }
         if (res is MusicApiResult.Success) {
             cachedVideoCatalog = now to res.data

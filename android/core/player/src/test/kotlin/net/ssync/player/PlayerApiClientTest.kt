@@ -70,6 +70,27 @@ class PlayerApiClientTest {
     }
 
     @Test
+    fun aRevalidateWithTheSameAnswerKeepsTheSameCatalog() = runTest {
+        val body = """{"movies":[{"id":7,"title":"Blade Runner 2049"}],"shows":[],"recent_episodes":[],"youtube":[]}"""
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(200).setBody(body)) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(body.replace("2049", "2099")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+        val first = (client.fetchVideoCatalog() as MusicApiResult.Success).data
+        // the minute's check: past the device cache, without asking the server to re-read
+        val again = (client.fetchVideoCatalog(revalidate = true) as MusicApiResult.Success).data
+        assertTrue(first === again)
+        assertEquals("/api/player/video-catalog", server.takeRequest().path)
+        assertEquals("/api/player/video-catalog", server.takeRequest().path)
+        val changed = (client.fetchVideoCatalog(revalidate = true) as MusicApiResult.Success).data
+        assertTrue(changed !== again)
+        assertEquals("Blade Runner 2099", changed.movies.first().title)
+        server.takeRequest()
+        // pull to refresh still asks the server to read its library again
+        client.fetchVideoCatalog(forceRefresh = true)
+        assertEquals("/api/player/video-catalog?refresh=1", server.takeRequest().path)
+    }
+
+    @Test
     fun fetchesWatchlistPresenceAndAudiobooks() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200)

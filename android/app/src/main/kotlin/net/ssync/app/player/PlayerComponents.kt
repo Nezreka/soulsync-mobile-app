@@ -493,8 +493,8 @@ fun PosterCard(
         val raw = badge?.trim().orEmpty()
         when {
             raw.isEmpty() -> null
-            raw.matches(Regex("^★?\\s*\\d+(\\.\\d+)?$")) && !cardPrefs.showMovieRatings -> null
-            raw.matches(Regex("^\\d+\\s*eps?$", RegexOption.IGNORE_CASE)) && !cardPrefs.showTvEpisodeCount -> null
+            raw.matches(CardBadgeRegex.RATING) && !cardPrefs.showMovieRatings -> null
+            raw.matches(CardBadgeRegex.EPS) && !cardPrefs.showTvEpisodeCount -> null
             else -> raw
         }
     }
@@ -502,8 +502,8 @@ fun PosterCard(
         val raw = subtitle?.trim().orEmpty()
         when {
             raw.isEmpty() -> null
-            !cardPrefs.showTvEpisodeCount && raw.matches(Regex("^\\d+\\s*episodes?$", RegexOption.IGNORE_CASE)) -> null
-            !cardPrefs.showYearOnCards && raw.matches(Regex("^\\d{4}$")) -> null
+            !cardPrefs.showTvEpisodeCount && raw.matches(CardBadgeRegex.EPISODES) -> null
+            !cardPrefs.showYearOnCards && raw.matches(CardBadgeRegex.YEAR) -> null
             else -> raw
         }
     }
@@ -556,7 +556,7 @@ fun PosterCard(
                     )
                 }
                 if (!effectiveBadge.isNullOrBlank()) {
-                    val isRating = effectiveBadge.matches(Regex("^★?\\s*\\d+(\\.\\d+)?$"))
+                    val isRating = effectiveBadge.matches(CardBadgeRegex.RATING)
                     Box(
                         modifier = Modifier
                             // with a caption along the bottom, the badge moves to the top corner
@@ -1055,4 +1055,12 @@ fun AdaptiveTvSheet(
             content = content,
         )
     }
+}
+
+/** a card's badge and subtitle rules, compiled once (a card re-matched them on every focus change) */
+private object CardBadgeRegex {
+    val RATING = Regex("^★?\\s*\\d+(\\.\\d+)?$")
+    val EPS = Regex("^\\d+\\s*eps?$", RegexOption.IGNORE_CASE)
+    val EPISODES = Regex("^\\d+\\s*episodes?$", RegexOption.IGNORE_CASE)
+    val YEAR = Regex("^\\d{4}$")
 }

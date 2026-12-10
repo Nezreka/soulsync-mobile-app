@@ -250,9 +250,12 @@ private fun decadeOf(year: Int?): Int? =
 
 private fun decadeLabel(decade: Int): String = "${decade.toString().takeLast(2)}s"
 
+private val NON_WORD = Regex("[^\\w]+")
+private val COLLECTION_SUFFIX = Regex("\\s+collection$", RegexOption.IGNORE_CASE)
+
 private fun slug(text: String): String {
     val norm = Normalizer.normalize(text.lowercase(Locale.US), Normalizer.Form.NFKD)
-    return norm.replace(Regex("[^\\w]+"), "-").trim('-')
+    return norm.replace(NON_WORD, "-").trim('-')
 }
 
 private val isoUtcFormat = object : ThreadLocal<SimpleDateFormat>() {
@@ -1100,7 +1103,7 @@ internal fun buildDesktopParityChannels(
             addChannel(
                 RawChannel(
                     id = "collection-${slug(col)}",
-                    name = col.replace(Regex("\\s+collection$", RegexOption.IGNORE_CASE), ""),
+                    name = col.replace(COLLECTION_SUFFIX, ""),
                     kind = ChannelKind.COLLECTION,
                     blurb = "${list.size} films, in order",
                     pool = inOrder.map { moviePoolItem(it, api) },
@@ -1128,7 +1131,7 @@ internal fun buildDesktopParityChannels(
                     .flatMap { episodesByShow[it.id].orEmpty() }
             }
             if (pool.size >= 2) {
-                val cleanName = col.name.replace(Regex("\\s+collection$", RegexOption.IGNORE_CASE), "").ifBlank { col.name }
+                val cleanName = col.name.replace(COLLECTION_SUFFIX, "").ifBlank { col.name }
                 val playable = pool.filter { it.seconds >= 60 }
                 if (playable.size >= 2) {
                     raw += RawChannel(
