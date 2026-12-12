@@ -454,7 +454,7 @@ fun VideoPlayerOverlay(
             val res = if (useAuto) {
                 autoPlayback.decide(item.itemType, item.itemId, item.part)
             } else {
-                api.fetchPlayable(item.itemType, item.itemId, part = item.part)
+                api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = net.ssync.player.DeviceCaps.of(context))
             }
             if (res == null) {
                 // the 4k question was answered no

@@ -74,9 +74,10 @@ class PlayerApiClient(
         quality: String = "original",
         part: String? = null,
         delayMs: Int = 0,
+        caps: DeviceCaps? = null,
     ): MusicApiResult<PlayableDecision> = getJson(
         "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: "") +
-            AudioDelay.param(delayMs),
+            AudioDelay.param(delayMs) + (caps?.declaration() ?: ""),
     ) { body ->
         val root = json.parseToJsonElement(body).jsonObject
         val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()

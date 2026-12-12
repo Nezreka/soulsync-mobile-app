@@ -1,6 +1,8 @@
 package net.ssync.player
 
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
@@ -21,13 +23,29 @@ data class DeviceCaps(
     val decodeHeight: Int?,
     val codecs: List<String>,
     val hdr: Boolean,
+    // what it plays as it is, for direct play (the server's _declared_plays):
+    // without these it's judged as a browser, so an mkv with ac3 sound went
+    // through the converter on a shield that plays it fine
+    val vcodecs: List<String> = emptyList(),
+    val acodecs: List<String> = emptyList(),
+    val containers: List<String> = emptyList(),
 ) {
     fun query(): String = buildString {
         append("max_h=").append(maxHeight)
         append("&codecs=").append(codecs.joinToString(","))
         append("&hdr=").append(if (hdr) 1 else 0)
         decodeHeight?.let { append("&dec_h=").append(it) }
+        append(declaration())
     }
+
+    /** "&containers=..&vcodecs=..&acodecs=..", or "" when it knows nothing
+     *  (the server needs containers and acodecs both, or it uses browser rules) */
+    fun declaration(): String =
+        if (containers.isEmpty() || acodecs.isEmpty()) "" else buildString {
+            append("&containers=").append(containers.joinToString(","))
+            if (vcodecs.isNotEmpty()) append("&vcodecs=").append(vcodecs.joinToString(","))
+            append("&acodecs=").append(acodecs.joinToString(","))
+        }
 
     companion object {
         @Volatile private var cached: DeviceCaps? = null
@@ -40,6 +58,51 @@ data class DeviceCaps(
         )
 
         fun of(context: Context): DeviceCaps = cached ?: probe(context).also { cached = it }
+
+        /** media3's extractors: what it opens without help */
+        val CONTAINERS = listOf("mp4", "m4v", "mov", "mkv", "webm", "ts")
+
+        private val SOFT_OK_VIDEO = listOf(
+            "vp8" to "video/x-vnd.on2.vp8",
+            "vp9" to "video/x-vnd.on2.vp9",
+            "av1" to "video/av01",
+            "mpeg2video" to "video/mpeg2",
+        )
+        private val AUDIO = listOf(
+            "opus" to "audio/opus",
+            "vorbis" to "audio/vorbis",
+            "flac" to "audio/flac",
+            "ac3" to "audio/ac3",
+            "eac3" to "audio/eac3",
+            "dts" to "audio/vnd.dts",
+            "truehd" to "audio/true-hd",
+        )
+
+        /**
+         * the direct-play lists from what the decoders and the sound output
+         * say. hwVideo: auto's hardware list (hevc only counts in hardware);
+         * vp8/vp9/av1/mpeg2 count with any decoder, as a browser's would.
+         * dolby and dts count with a decoder or when the output takes them
+         * as they are (passthrough to a receiver or tv)
+         */
+        fun declare(decoderMimes: Set<String>, hwVideo: List<String>, passthrough: Set<String>): Triple<List<String>, List<String>, List<String>> {
+            val mimes = decoderMimes.map { it.lowercase() }.toSet()
+            val video = (listOf("h264") + hwVideo + SOFT_OK_VIDEO.filter { it.second in mimes }.map { it.first }).distinct()
+            val audio = listOf("aac", "mp3", "pcm") +
+                AUDIO.filter { (name, mime) -> mime in mimes || name in passthrough }.map { it.first }
+            return Triple(video, audio.distinct(), CONTAINERS)
+        }
+
+        private fun passthrough(context: Context): Set<String> = runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val enc = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).flatMap { it.encodings.toList() }.toSet()
+            buildSet {
+                if (AudioFormat.ENCODING_AC3 in enc) add("ac3")
+                if (AudioFormat.ENCODING_E_AC3 in enc) add("eac3")
+                if (AudioFormat.ENCODING_DTS in enc) add("dts")
+                if (Build.VERSION.SDK_INT >= 25 && AudioFormat.ENCODING_DOLBY_TRUEHD in enc) add("truehd")
+            }
+        }.getOrDefault(emptySet())
 
         private fun probe(context: Context): DeviceCaps {
             val infos = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }
@@ -76,12 +139,19 @@ data class DeviceCaps(
                     else -> false
                 }
             }.getOrDefault(false)
+            val hwVideo = if ("h264" in codecs) codecs else listOf("h264") + codecs
+            val (vcodecs, acodecs, containers) = declare(
+                infos.flatMap { it.supportedTypes.toList() }.toSet(), hwVideo, passthrough(context),
+            )
             return DeviceCaps(
                 maxHeight = maxH,
                 // 4k decoders report 2160 or more; a 1080p-only box reports 1080
                 decodeHeight = tallest?.takeIf { it < 2160 },
-                codecs = if ("h264" in codecs) codecs else listOf("h264") + codecs,
+                codecs = hwVideo,
                 hdr = hdr,
+                vcodecs = vcodecs,
+                acodecs = acodecs,
+                containers = containers,
             )
         }
 
