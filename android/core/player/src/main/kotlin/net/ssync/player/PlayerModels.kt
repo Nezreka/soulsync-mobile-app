@@ -3233,6 +3233,10 @@ data class LiveTvChannel(
     val name: String,
     @SerialName("logo_url")
     val logoUrl: String? = null,
+    /** the station logo the server picked: an admin's own, the playlist's, then the guide's (#2691) */
+    val logo: String? = null,
+    /** the lineup groups it's in (the playlist's group-title, split on ';') */
+    val groups: List<String> = emptyList(),
     @SerialName("group_title")
     val groupTitle: String? = null,
     @SerialName("source_name")
@@ -3251,7 +3255,23 @@ data class LiveTvProgram(
     val startTs: Double = 0.0,
     @SerialName("end_ts")
     val endTs: Double = 0.0,
+    /** the feed's marks (#2693), 0 or 1 as the server sends them */
+    @SerialName("is_live") val isLive: Int = 0,
+    @SerialName("is_new") val isNew: Int = 0,
+    @SerialName("is_repeat") val isRepeat: Int = 0,
+    @SerialName("is_premiere") val isPremiere: Int = 0,
+    /** SD, HD or UHD, or unknown */
+    @SerialName("video_quality") val videoQuality: String? = null,
+    val rating: String? = null,
+    val category: String? = null,
+    /** every category the feed gives, in its order (#2694) */
+    val categories: List<String> = emptyList(),
+    /** a 1-hour block for a channel with no guide data: no marks, no category */
+    val placeholder: Boolean = false,
 )
+
+/** the station logo to show: the server's pick, else the playlist's (older servers) */
+val LiveTvChannel.stationLogo: String? get() = logo?.takeIf { it.isNotBlank() } ?: logoUrl
 
 @Serializable
 data class LiveTvTuneSession(

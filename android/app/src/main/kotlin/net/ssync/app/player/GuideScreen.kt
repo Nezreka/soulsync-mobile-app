@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -106,6 +107,7 @@ import net.ssync.player.SavedGuideChannel
 import net.ssync.player.VideoCatalog
 import net.ssync.player.StudioCollection
 import net.ssync.player.WatchingSession
+import net.ssync.player.stationLogo
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,7 +156,25 @@ internal data class EpgProgram(
     val endEpochSec: Long,
     /** something new, airing in the slot the server gave it */
     val premiere: Boolean = false,
+    /** a live airing's marks as the cell's lead-in ("LIVE · HD · "), or "" (#2693) */
+    val marks: String = "",
+    /** a live airing's category family, for the cell's tint (#2694); null: untinted */
+    val tone: net.ssync.player.LiveTvMarks.Tone? = null,
 )
+
+/** a guide cell's fill: the category's colour when it has one (the web
+ *  guide's mixes of the status colours), else the plain white wash. its own
+ *  function: the guide's grid lambda is already large */
+internal fun guideCellFill(tone: net.ssync.player.LiveTvMarks.Tone?, now: Boolean): Color {
+    val base = when (tone) {
+        net.ssync.player.LiveTvMarks.Tone.SPORTS -> lerp(SoulSyncColors.Info, SoulSyncColors.Success, 0.5f)
+        net.ssync.player.LiveTvMarks.Tone.MOVIE -> lerp(SoulSyncColors.Info, SoulSyncColors.Danger, 0.55f)
+        net.ssync.player.LiveTvMarks.Tone.KIDS -> SoulSyncColors.Info
+        net.ssync.player.LiveTvMarks.Tone.NEWS -> lerp(SoulSyncColors.Warning, SoulSyncColors.Success, 0.45f)
+        else -> null
+    } ?: return Color.White.copy(alpha = if (now) 0.08f else 0.03f)
+    return base.copy(alpha = if (now) 0.26f else 0.16f)
+}
 
 /** a premiere on one channel: the item and when it airs (epoch ms) */
 private data class PremiereSlot(val item: PoolItem, val atMs: Long)
@@ -1858,16 +1878,21 @@ internal object GuidePreload {
         val liveProgsById = (api.fetchLiveTvPrograms(windowStartSec, windowEndSec) as? MusicApiResult.Success)?.data.orEmpty()
         return liveChs.mapIndexed { idx, lt ->
             val num = lt.guideNumber?.substringBefore('.')?.toIntOrNull() ?: (idx + 1)
+            val logo = lt.stationLogo?.let { api.artwork.resolve(it) }
             val progs = liveProgsById[lt.id].orEmpty().map { p ->
+                val title = p.title.ifBlank { lt.name }
                 EpgProgram(
                     itemType = "live_tv",
                     itemId = lt.id,
                     detailId = null,
-                    title = p.title.ifBlank { lt.name },
+                    title = title,
                     subtitle = p.subtitle.orEmpty().ifBlank { lt.groupTitle.orEmpty() },
-                    artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                    artworkUrl = logo,
                     startEpochSec = p.startTs.toLong(),
                     endEpochSec = p.endTs.toLong(),
+                    marks = net.ssync.player.LiveTvMarks.prefix(net.ssync.player.LiveTvMarks.marks(p, title)),
+                    tone = net.ssync.player.LiveTvMarks.tone(net.ssync.player.LiveTvMarks.categories(p))
+                        .takeIf { it != net.ssync.player.LiveTvMarks.Tone.OTHER },
                 )
             }.ifEmpty {
                 listOf(
@@ -1877,7 +1902,7 @@ internal object GuidePreload {
                         detailId = null,
                         title = lt.name,
                         subtitle = lt.sourceName ?: lt.groupTitle ?: "Live TV",
-                        artworkUrl = lt.logoUrl?.let { api.artwork.resolve(it) },
+                        artworkUrl = logo,
                         startEpochSec = windowStartSec,
                         endEpochSec = windowEndSec,
                     ),
@@ -1890,7 +1915,7 @@ internal object GuidePreload {
                 kind = ChannelKind.LIVE_TV,
                 blurb = listOfNotNull(lt.groupTitle, lt.sourceName).joinToString(" · ").ifBlank { "Live TV" },
                 isMusic = false,
-                mosaicArt = listOfNotNull(lt.logoUrl?.let { api.artwork.resolve(it) }),
+                mosaicArt = listOfNotNull(logo),
                 programs = progs,
                 liveTvChannelId = lt.id,
             )
@@ -2993,8 +3018,7 @@ fun GuideScreen(
                                                         when {
                                                             isCommercial -> Color.White.copy(alpha = 0.015f)
                                                             isPicked -> SoulSyncColors.Accent.copy(alpha = 0.28f)
-                                                            isNow -> Color.White.copy(alpha = 0.08f)
-                                                            else -> Color.White.copy(alpha = 0.03f)
+                                                            else -> guideCellFill(prog.tone, isNow)
                                                         },
                                                     )
                                                     .border(
@@ -3025,7 +3049,7 @@ fun GuideScreen(
                                                         verticalArrangement = Arrangement.Center,
                                                     ) {
                                                         Text(
-                                                            text = (if (prog.premiere) "NEW · " else "") +
+                                                            text = (if (prog.premiere) "NEW · " else "") + prog.marks +
                                                                 (if (clippedLeft) "◀ ${prog.title}" else prog.title),
                                                             color = if (isNow || isPicked) Color.White else SoulSyncColors.TextSoft,
                                                             fontSize = 12.sp,
