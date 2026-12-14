@@ -177,4 +177,32 @@ class PlayerApiClientTest {
         // the episode's own query can't leak into the relay's
         assertTrue(url.endsWith("media.mp3%3Fx%3D1%26y%3D2"))
     }
+
+    @Test
+    fun aTuneWaitsForAColdChannelLongerThanOtherCalls() = runTest {
+        // the tune answers when the channel's first playlist exists: a cold
+        // converted channel takes longer than an ordinary read may (#2698)
+        val short = PlayerApiClient(
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            pinnedAuthenticatedClient = OkHttpClient.Builder()
+                .readTimeout(1, java.util.concurrent.TimeUnit.SECONDS)
+                .build(),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                .setBody("""{"success":true,"session":{"channel_id":"c1","playlist_url":"/api/live/stream/c1/index.m3u8"}}"""),
+        )
+        val tuned = short.tuneLiveTvChannel("c1")
+        assertTrue("tune gave up: $tuned", tuned is MusicApiResult.Success)
+        assertEquals("c1", (tuned as MusicApiResult.Success).data.channelId)
+        assertEquals("/api/live/tune/c1", server.takeRequest().path)
+        // an ordinary call keeps the short deadline
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                .setBody("""{"success":true,"session":{"channel_id":"c1"}}"""),
+        )
+        assertTrue(short.fetchLiveTvChannels() is MusicApiResult.Error)
+    }
 }

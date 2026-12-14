@@ -2674,12 +2674,22 @@ class PlayerApiClient(
             json.decodeFromString<LiveTvProgramsEnvelope>(body).programs
         }
 
+    /** the tune waits on the server for the channel's first playlist, up to
+     *  the admin's startup timeout (at most 120 s), and answers then: okhttp's
+     *  10 s read timeout gave up first on a cold converted channel (#2698) */
+    private val tuneClient by lazy {
+        pinnedAuthenticatedClient.newBuilder()
+            .readTimeout(130, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(140, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun tuneLiveTvChannel(channelId: String): MusicApiResult<LiveTvTuneSession> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("$base/api/live/tune/${encodeSeg(channelId)}")
             .post("{}".toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        execute(req) { body ->
+        execute(req, tuneClient) { body ->
             val env = json.decodeFromString<LiveTvTuneEnvelope>(body)
             env.session ?: throw IllegalStateException(env.message ?: env.error ?: "Could not tune live channel")
         }
@@ -2738,9 +2748,12 @@ class PlayerApiClient(
         }
     }
 
-    private fun <T> execute(request: Request, parser: (String) -> T): MusicApiResult<T> {
+    private fun <T> execute(request: Request, parser: (String) -> T): MusicApiResult<T> =
+        execute(request, pinnedAuthenticatedClient, parser)
+
+    private fun <T> execute(request: Request, client: OkHttpClient, parser: (String) -> T): MusicApiResult<T> {
         return try {
-            pinnedAuthenticatedClient.newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 when {
                     response.isSuccessful -> MusicApiResult.Success(parser(body))
