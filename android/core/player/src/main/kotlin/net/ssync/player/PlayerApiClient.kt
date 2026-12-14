@@ -296,6 +296,21 @@ class PlayerApiClient(
             json.decodeFromString<GuideScheduleAnswer>(body)
         }
 
+    /** a song's measured loudness (200 levels, 0..255) from the server's
+     *  music analysis; null when it isn't analysed yet or the server can't say.
+     *  now=1: a song not analysed yet is analysed now (newer servers), so
+     *  asking again a few seconds later finds it */
+    suspend fun fetchTrackWaveform(trackId: String): List<Int>? {
+        val res = getJson("$base/api/analysis/track/$trackId?now=1") { body ->
+            val root = json.parseToJsonElement(body).jsonObject
+            val analysis = root["analysis"] as? JsonObject
+            val wave = analysis?.get("waveform") as? kotlinx.serialization.json.JsonArray
+            wave?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() }
+                ?.takeIf { it.isNotEmpty() }
+        }
+        return (res as? MusicApiResult.Success)?.data
+    }
+
     suspend fun fetchGuidePremieres(): MusicApiResult<List<GuidePremiere>> =
         getJson("$base/api/player/guide/premieres") { body ->
             json.decodeFromString<GuidePremieresEnvelope>(body).premieres

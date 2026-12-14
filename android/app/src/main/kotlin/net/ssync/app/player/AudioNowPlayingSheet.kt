@@ -118,10 +118,7 @@ import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.sin
 
 private enum class NowPlayingPanel {
     ARTWORK,
@@ -660,6 +657,8 @@ fun AudioNowPlayingSheet(
                     onSeekFraction = { frac -> coordinator.seekTo((frac * dur).toLong()) },
                     onSeekDeltaMs = { delta -> coordinator.seekTo((pos + delta).coerceIn(0L, dur)) },
                     onTogglePlayPause = { coordinator.togglePlayPause() },
+                    trackId = item.itemId.takeIf { item.itemType == "track" },
+                    api = api,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -875,18 +874,29 @@ internal fun SonicWaveformScrubber(
     onSeekFraction: (Float) -> Unit,
     onSeekDeltaMs: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
+    /** a library song's id: its measured levels draw the bars */
+    trackId: String? = null,
+    api: PlayerApiClient? = null,
 ) {
     val barCount = 56
-    val bars = remember(seedKey) {
-        val h = seedKey.hashCode().toLong()
-        List(barCount) { idx ->
-            val phase = (idx.toFloat() / barCount) * PI.toFloat() * 4.5f
-            val env = sin((idx.toFloat() / (barCount - 1)) * PI.toFloat()).coerceIn(0.25f, 1f)
-            val pseudo = abs(sin((h * 0.0013f + idx * 1.73f).toDouble())).toFloat()
-            val wave = abs(sin(phase + (h % 7) * 0.4f))
-            (0.22f + env * (0.48f * pseudo + 0.30f * wave)).coerceIn(0.18f, 1.0f)
+    // the song's own loudness from the server's music analysis. a song not
+    // analysed yet is analysed when we ask (now=1), so it's asked again a few
+    // seconds later. until then the bars are even, not a made-up shape (they
+    // were sine waves seeded from the id)
+    var measured by remember(seedKey) { mutableStateOf<List<Float>?>(null) }
+    LaunchedEffect(seedKey, trackId, api) {
+        if (trackId == null || api == null) return@LaunchedEffect
+        for (wait in listOf(0L, 8_000L, 12_000L, 40_000L)) {
+            if (wait > 0) kotlinx.coroutines.delay(wait)
+            val levels = runCatching { api.fetchTrackWaveform(trackId) }.getOrNull()
+            val bars = levels?.let { net.ssync.player.WaveformBars.fromLevels(it, barCount) }
+            if (bars != null) {
+                measured = bars
+                return@LaunchedEffect
+            }
         }
     }
+    val bars = measured ?: remember(barCount) { net.ssync.player.WaveformBars.placeholder(barCount) }
     var isFocused by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val activeFrac = (dragFrac ?: progress).coerceIn(0f, 1f)

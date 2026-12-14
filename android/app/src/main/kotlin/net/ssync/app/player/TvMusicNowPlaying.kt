@@ -287,6 +287,8 @@ internal fun TvMusicNowPlaying(
                     onSeekFraction = { f -> coordinator.seekTo((f * durationMs).toLong()) },
                     onSeekDeltaMs = { d -> coordinator.seekTo((positionMs + d).coerceIn(0L, durationMs)) },
                     onTogglePlayPause = { coordinator.togglePlayPause() },
+                    trackId = item.itemId.takeIf { isTrack },
+                    api = api,
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
