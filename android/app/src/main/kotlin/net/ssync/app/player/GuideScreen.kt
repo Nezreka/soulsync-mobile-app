@@ -2614,9 +2614,23 @@ fun GuideScreen(
                             ),
                         ),
                 )
+                // close sits in the corner above the buttons: right from the
+                // last button reaches it (the tv's own search went down to the
+                // time bar instead), left or down goes back to play
+                val closeFocus = remember { FocusRequester() }
                 IconButton(
                     onClick = { picked = null },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .focusRequester(closeFocus)
+                        .focusProperties {
+                            left = tuneInFocus
+                            down = tuneInFocus
+                        }
+                        .dpadFocusable(CircleShape),
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White, modifier = Modifier.size(16.dp))
                 }
@@ -2650,6 +2664,8 @@ fun GuideScreen(
                             )
                         }
                     }
+                    val hasDetails = prog.detailId != null &&
+                        (prog.itemType == "movie" || prog.itemType == "episode" || prog.itemType == "track")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TvAwareButton(
                             onClick = { tuneInChannel(ch, prog) },
@@ -2659,13 +2675,14 @@ fun GuideScreen(
                             modifier = Modifier
                                 .height(34.dp)
                                 .focusRequester(tuneInFocus)
+                                .focusProperties { if (!hasDetails) right = closeFocus }
                                 .dpadFocusable(CircleShape, scaleOnFocus = true, onLightSurface = true),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(if (isLive) "Tune in" else "Play now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        if (prog.detailId != null && (prog.itemType == "movie" || prog.itemType == "episode" || prog.itemType == "track")) {
+                        if (hasDetails) {
                             TvAwareOutlinedButton(
                                 onClick = {
                                     when (prog.itemType) {
@@ -2677,7 +2694,10 @@ fun GuideScreen(
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp).dpadFocusable(CircleShape),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .focusProperties { right = closeFocus }
+                                    .dpadFocusable(CircleShape),
                             ) {
                                 Icon(Icons.Default.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))

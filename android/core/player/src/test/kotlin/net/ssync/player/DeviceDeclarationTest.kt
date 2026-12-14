@@ -58,4 +58,23 @@ class DeviceDeclarationTest {
             server.shutdown()
         }
     }
+
+    /** the converter hears the declaration too: without it a 4k av1 picture was
+     *  copied to a shield with no av1 decoder (black screen, sound playing) */
+    @Test fun theConverterHearsTheDeclarationToo() = runTest {
+        val server = MockWebServer().apply { start() }
+        try {
+            val client = PlayerApiClient(baseUrl = server.url("/").toString().trimEnd('/'), pinnedAuthenticatedClient = OkHttpClient())
+            val caps = DeviceCaps(1080, null, listOf("h264"), false, listOf("h264", "hevc"), listOf("aac", "opus"), listOf("mp4"))
+            val url = client.transcodeUrl("youtube", "M9CR", startSec = 513.0, caps = caps)
+            assertTrue(url.contains("&containers=mp4&vcodecs=h264,hevc&acodecs=aac,opus"))
+            server.enqueue(MockResponse().setBody("""{"success":true,"start":512.2,"seek":512.5}"""))
+            client.transcodeStart("youtube", "M9CR", 513.0, caps = caps)
+            assertTrue(server.takeRequest().path!!.endsWith("&containers=mp4&vcodecs=h264,hevc&acodecs=aac,opus"))
+            // no caps: the old address, unchanged
+            assertFalse(client.transcodeUrl("youtube", "M9CR").contains("containers="))
+        } finally {
+            server.shutdown()
+        }
+    }
 }

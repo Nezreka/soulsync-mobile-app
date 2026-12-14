@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -1048,11 +1050,16 @@ internal fun SyncedLyricsView(
         }
     }
 
-    LaunchedEffect(activeIdx, tvFocus.mode) {
+    // the view's own height: synced lines get half of it above and below, so
+    // the first and last lines can sit in the middle too
+    var viewportPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(activeIdx, tvFocus.mode, viewportPx) {
         // picking a line: the list stays where the remote put it
-        if (activeIdx >= 0 && !(isTv && tvFocus.mode == LyricsTvFocus.Mode.PICKING)) {
-            val target = (activeIdx - 2).coerceAtLeast(0)
-            listState.animateScrollToItem(target)
+        if (activeIdx >= 0 && viewportPx > 0 && !(isTv && tvFocus.mode == LyricsTvFocus.Mode.PICKING)) {
+            // the line being sung sits in the middle. it used to be scrolled to
+            // two items below the top: big tv lines that wrap, with a
+            // translation under them, put it below the view, out of sight
+            listState.centerLyricLine(activeIdx)
         }
     }
 
@@ -1122,10 +1129,14 @@ internal fun SyncedLyricsView(
                 },
             ),
     ) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val edgePad = if (hasTimestamps && viewportPx > 0) with(density) { (viewportPx * 0.4f).toDp() } else 12.dp
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportPx = it.height },
+        contentPadding = PaddingValues(vertical = edgePad),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
     ) {
         itemsIndexed(lines) { idx, line ->
@@ -1405,4 +1416,26 @@ private fun musicMediaKey(coordinator: PlaybackCoordinator, native: android.view
     val action = net.ssync.player.MediaKeys.actionFor(native.keyCode, native.source, playing) ?: return false
     if ((action == net.ssync.player.MediaKeyAction.PLAY) != playing) coordinator.togglePlayPause()
     return true
+}
+
+
+/** scroll so line [index] sits in the middle of the view: a short glide when
+ *  it is on screen, a jump to it first when it is not (a seek, a skip) */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.centerLyricLine(index: Int) {
+    fun offsetToCenter(): Float? {
+        val info = layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return null
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        return (item.offset + item.size / 2 - middle).toFloat()
+    }
+    val near = offsetToCenter()
+    if (near != null) {
+        if (kotlin.math.abs(near) > 1f) {
+            animateScrollBy(near)
+        }
+        return
+    }
+    scrollToItem(index)
+    androidx.compose.runtime.withFrameNanos { }
+    offsetToCenter()?.let { if (kotlin.math.abs(it) > 1f) animateScrollBy(it) }
 }

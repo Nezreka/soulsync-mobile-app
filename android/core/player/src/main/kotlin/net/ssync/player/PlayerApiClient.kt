@@ -182,11 +182,16 @@ class PlayerApiClient(
         part: String? = null,
         delayMs: Int = 0,
         audioIndex: Int = 0,
+        caps: DeviceCaps? = null,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
         append(AudioDelay.audioParam(audioIndex))
         append(AudioDelay.param(delayMs))
+        // what this device plays, as playable heard it: without it the converter
+        // planned by browser rules and copied a 4k av1 picture to a shield with
+        // no av1 decoder (black screen, sound playing)
+        append(caps?.declaration() ?: "")
         if (startSec > 0.5) {
             // three places: the server's seek point sits a fraction past a keyframe
             append("&t=${String.format(java.util.Locale.US, "%.3f", startSec)}")
@@ -211,9 +216,11 @@ class PlayerApiClient(
         part: String? = null,
         delayMs: Int = 0,
         audioIndex: Int = 0,
+        caps: DeviceCaps? = null,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs)
+        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs) +
+            (caps?.declaration() ?: "")
         val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()

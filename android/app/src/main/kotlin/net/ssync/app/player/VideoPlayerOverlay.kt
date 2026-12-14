@@ -411,6 +411,7 @@ fun VideoPlayerOverlay(
                 val point = api.transcodeStart(
                     item.itemType, item.itemId, startSec, quality = transcodeQuality, part = item.part,
                     delayMs = audioDelayMs, audioIndex = audioIndex,
+                    caps = net.ssync.player.DeviceCaps.of(context),
                 )
                 if (point != null) {
                     startSec = point.seek
@@ -427,6 +428,7 @@ fun VideoPlayerOverlay(
                 part = item.part,
                 delayMs = audioDelayMs,
                 audioIndex = audioIndex,
+                caps = net.ssync.player.DeviceCaps.of(context),
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
