@@ -829,6 +829,9 @@ internal fun buildDesktopParityChannels(
     // what's new and when it airs, from the server: the same on every device
     premieres: List<GuidePremiere> = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.premieres else emptyList(),
 ): List<EpgChannel> {
+    // the guide the server scheduled, the web guide's own: the same on every
+    // screen. built here only when there is none (an older server)
+    ServerGuide.channelsFor(api.baseUrl, windowStartSec, windowEndSec)?.let { return it }
     val raw = mutableListOf<RawChannel>()
     val nowMs = System.currentTimeMillis()
     val monthAgoMs = startOfLocalDayMs(nowMs) - 30L * 86_400_000L
@@ -1691,6 +1694,8 @@ internal fun forgetGuideForProfileSwitch() {
     GuideWarmCache.settled = false
     GuideWarmCache.sourcesAtSec = 0L
     GuideWarmCache.liveTvChannels = emptyList()
+    // the server's schedule is this profile's (its lineup, its kids cap)
+    ServerGuide.forget()
 }
 
 /** the guide's first half hour: the one before now, the same rule the screen draws from */
@@ -1785,6 +1790,9 @@ internal object GuidePreload {
             }
         }
         coroutineScope {
+            // the server's schedule (ServerGuide): when it answers, every build
+            // below hands it out instead of scheduling each channel here
+            val serverEarly = async { ServerGuide.load(api) }
             // the slowest reads start now, beside the quick ones, not after them
             val musicEarly = async {
                 (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
@@ -1832,6 +1840,7 @@ internal object GuidePreload {
                 studioCollections = (cDef.await() as? MusicApiResult.Success)?.data ?: cached?.studioCollections.orEmpty(),
                 commercialsConfig = (commDef.await() as? MusicApiResult.Success)?.data ?: cached?.commercialsConfig,
             )
+            serverEarly.await()
             onQuick(quick)
             val full = quick.copy(
                 musicChannels = musicEarly.await() ?: cached?.musicChannels,

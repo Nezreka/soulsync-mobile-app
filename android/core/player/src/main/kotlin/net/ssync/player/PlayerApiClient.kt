@@ -281,6 +281,14 @@ class PlayerApiClient(
         }
 
     /** what's new and when it airs: the same slots and channels on every device */
+    /** a page of the guide the server scheduled: [fromMs, toMs) for the
+     *  channels from [offset] ([limit] of them). an older server has no such
+     *  route: an Error, and the guide is built on this device as before */
+    suspend fun fetchGuideSchedule(fromMs: Long, toMs: Long, offset: Int, limit: Int): MusicApiResult<GuideScheduleAnswer> =
+        getJson("$base/api/player/guide/schedule?from=$fromMs&to=$toMs&offset=$offset&limit=$limit") { body ->
+            json.decodeFromString<GuideScheduleAnswer>(body)
+        }
+
     suspend fun fetchGuidePremieres(): MusicApiResult<List<GuidePremiere>> =
         getJson("$base/api/player/guide/premieres") { body ->
             json.decodeFromString<GuidePremieresEnvelope>(body).premieres

@@ -1891,6 +1891,36 @@ data class GuidePremiere(
     val hasPoster: Boolean = false,
 )
 
+/**
+ * the guide scheduled on the server (GET /api/player/guide/schedule,
+ * core/player/guide): the web guide's own schedule, so every screen airs the
+ * same thing at the same minute. a row is [start, end, type, id, detail_id,
+ * title, subtitle, art, premiere], start and end in seconds after [baseS].
+ * [building]: the day's first schedule is still being made (a 202): ask again.
+ */
+@Serializable
+data class GuideScheduleAnswer(
+    val success: Boolean = false,
+    val building: Boolean = false,
+    @SerialName("base_s") val baseS: String? = null,
+    val total: Int = 0,
+    val offset: Int = 0,
+    val channels: List<GuideScheduleChannel> = emptyList(),
+)
+
+@Serializable
+data class GuideScheduleChannel(
+    val id: String = "",
+    val number: Int = 0,
+    val name: String = "",
+    val kind: String = "",
+    val blurb: String = "",
+    val music: Boolean = false,
+    val ordered: Boolean = false,
+    val art: List<String> = emptyList(),
+    val programs: List<JsonArray> = emptyList(),
+)
+
 @Serializable
 internal data class GuidePremieresEnvelope(
     val success: Boolean = false,
