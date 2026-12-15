@@ -217,7 +217,12 @@ private class PinnedWebViewClient(private val client: OkHttpClient) : WebViewCli
             val type = res.header("Content-Type") ?: "application/octet-stream"
             val mime = type.substringBefore(';').trim()
             val charset = type.substringAfter("charset=", "").trim().ifBlank { null }
-            WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, mapOf("Cache-Control" to "no-cache"), body.byteStream())
+            // the server's own headers go through (CORS among them: a script from
+            // another address, a server's vite dev server, needs it to run)
+            val skip = setOf("content-type", "content-length", "content-encoding", "transfer-encoding", "connection")
+            val headers = res.headers.names().filter { it.lowercase() !in skip }
+                .associateWith { res.header(it) ?: "" } + ("Cache-Control" to "no-cache")
+            WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, headers, body.byteStream())
         } catch (e: Exception) {
             WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), "".byteInputStream())
         }
