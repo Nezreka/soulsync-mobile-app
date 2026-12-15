@@ -2106,93 +2106,11 @@ fun VideoPlayerOverlay(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     val canJumpToChannel = item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = item.title,
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (usingTranscode) {
-                                Text(
-                                    text = "TRANSCODED",
-                                    color = SoulSyncColors.AccentLight,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        if (item.subtitle.isNotBlank()) {
-                            Text(
-                                text = if (canJumpToChannel) "${item.subtitle} ›" else item.subtitle,
-                                color = if (canJumpToChannel) SoulSyncColors.AccentLight else SoulSyncColors.TextSoft,
-                                fontSize = 12.sp,
-                                fontWeight = if (canJumpToChannel) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = if (canJumpToChannel) {
-                                    Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { onOpenChannel?.invoke(item.parentId!!) }
-                                        .padding(vertical = 2.dp)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                        }
-                    }
+                    HudTitle(item, usingTranscode, canJumpToChannel, onOpenChannel, Modifier.weight(1f))
 
                     Spacer(modifier = Modifier.width(8.dp))
                     if (item.isLiveGuide && onSurfChannel != null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "CH ▼",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .dpadFocusable(RoundedCornerShape(999.dp))
-                                    .clickable {
-                                        onSurfChannel(-1)
-                                        hudPoke++
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
-                            Text(
-                                text = "CH ▲",
-                                color = SoulSyncColors.AccentLight,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .dpadFocusable(RoundedCornerShape(999.dp))
-                                    .clickable {
-                                        onSurfChannel(1)
-                                        hudPoke++
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
-                        }
+                        HudSurfPills { delta -> onSurfChannel(delta); hudPoke++ }
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     if (!isTv) {
@@ -4006,3 +3924,103 @@ private fun BoxScope.PartyCurtain(curtainMounted: Boolean, curtainOpen: Boolean,
         }
     }
 }
+
+/** the hud's title and subtitle (its own function: VideoPlayerOverlay's body
+ *  must stay under ART's compile limit on the shield, ~20k code units) */
+@Composable
+private fun HudTitle(
+    item: ActivePlayable,
+    usingTranscode: Boolean,
+    canJumpToChannel: Boolean,
+    onOpenChannel: ((String) -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = item.title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (usingTranscode) {
+                Text(
+                    text = "TRANSCODED",
+                    color = SoulSyncColors.AccentLight,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        if (item.subtitle.isNotBlank()) {
+            Text(
+                text = if (canJumpToChannel) "${item.subtitle} ›" else item.subtitle,
+                color = if (canJumpToChannel) SoulSyncColors.AccentLight else SoulSyncColors.TextSoft,
+                fontSize = 12.sp,
+                fontWeight = if (canJumpToChannel) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (canJumpToChannel) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenChannel?.invoke(item.parentId!!) }
+                        .padding(vertical = 2.dp)
+                } else {
+                    Modifier
+                },
+            )
+        }
+    }
+}
+
+/** live tv's CH ▼ / CH ▲ (its own function for the same compile limit) */
+@Composable
+private fun HudSurfPills(onSurf: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = "CH ▼",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .dpadFocusable(RoundedCornerShape(999.dp))
+                .clickable {
+                    onSurf(-1)
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+        Text(
+            text = "CH ▲",
+            color = SoulSyncColors.AccentLight,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .dpadFocusable(RoundedCornerShape(999.dp))
+                .clickable {
+                    onSurf(1)
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
+}
+
