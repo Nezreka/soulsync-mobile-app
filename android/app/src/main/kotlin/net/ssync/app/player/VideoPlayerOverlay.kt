@@ -52,7 +52,7 @@ import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
@@ -335,6 +335,8 @@ fun VideoPlayerOverlay(
     }
     var speedIndex by remember { mutableStateOf(1) }
     var showTracksSheet by remember { mutableStateOf(false) }
+    // which panel it is: "audio" (tracks, subtitles, sync) or "video" (quality, brightness)
+    var tracksMode by remember { mutableStateOf("audio") }
     // the audio sync control, opened from its own pill next to Audio & Subs
     var showSyncSheet by remember { mutableStateOf(false) }
     // plex's chapter picker: the server's chapters (with pictures once made), asked for once per video
@@ -1655,6 +1657,12 @@ fun VideoPlayerOverlay(
         // the tv's pill row, same reason as above: made here, not in the HUD lambda
         val tvPillActions = TvPillActions(
             openTracks = {
+                tracksMode = "audio"
+                showTracksSheet = true
+                hudPoke++
+            },
+            openVideo = {
+                tracksMode = "video"
                 showTracksSheet = true
                 hudPoke++
             },
@@ -2479,8 +2487,21 @@ fun VideoPlayerOverlay(
                         item {
                             CinemaPill(
                                 icon = Icons.Default.Subtitles,
-                                label = "Audio & Subs",
+                                label = "Audio",
                                 onClick = {
+                                    tracksMode = "audio"
+                                    showTracksSheet = true
+                                    hudPoke++
+                                },
+                            )
+                        }
+                        item {
+                            // quality and brightness
+                            CinemaPill(
+                                icon = Icons.Default.Tune,
+                                label = "Video",
+                                onClick = {
+                                    tracksMode = "video"
                                     showTracksSheet = true
                                     hudPoke++
                                 },
@@ -2505,19 +2526,6 @@ fun VideoPlayerOverlay(
                                     val order = listOf("fit", "fill", "stretch")
                                     val next = order[(order.indexOf(displayPrefs.pictureFit) + 1) % order.size]
                                     PlayerDevicePrefs.update { it.copy(pictureFit = next) }
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        item {
-                            CinemaPill(
-                                icon = Icons.Default.Brightness6,
-                                label = "${(displayPrefs.brightness * 100).roundToInt()}%",
-                                onClick = {
-                                    val steps = listOf(1.0f, 0.80f, 0.60f, 0.45f, 0.30f)
-                                    val curIdx = steps.indexOfFirst { kotlin.math.abs(it - displayPrefs.brightness) < 0.08f }
-                                    val next = steps[(curIdx + 1) % steps.size]
-                                    PlayerDevicePrefs.update { it.copy(brightness = next) }
                                     hudPoke++
                                 },
                             )
@@ -2724,6 +2732,7 @@ fun VideoPlayerOverlay(
                 audioIndex = audioIndex,
                 syncMs = audioDelayMs,
                 actions = audioSubsActions,
+                mode = tracksMode,
             )
         }
         if (showSyncSheet) {
@@ -2735,6 +2744,8 @@ fun VideoPlayerOverlay(
 /** what the tv's pill row does, made outside the HUD lambda */
 private class TvPillActions(
     val openTracks: () -> Unit,
+    /** the Video panel: quality and brightness */
+    val openVideo: () -> Unit,
     val openSync: () -> Unit,
     val cycleSpeed: () -> Unit,
     val openInfo: () -> Unit,
@@ -2759,7 +2770,7 @@ private fun TvRightPills(
     /** previous and next are on the left: a long row shows React and Send as icons */
     trackButtons: Boolean = false,
 ) {
-    val count = (if (actions.party != null) 1 else 0) + (if (showSocial) 2 else 0) + 4 +
+    val count = (if (actions.party != null) 1 else 0) + (if (showSocial) 2 else 0) + 5 +
         (if (actions.openChapters != null) 1 else 0) + (if (syncMs != null) 1 else 0) + (if (showInfo) 1 else 0)
     val compactSocial = showSocial && trackButtons && count >= 7
     // more pills than fit (Chapters, Sync, React and Send all showing) squeezed
@@ -2771,7 +2782,8 @@ private fun TvRightPills(
     ) {
         actions.party?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it::show, focusRequester = it.focus) }
         if (showSocial) SocialPills(onReact, onSend, iconOnly = compactSocial)
-        CinemaPill(icon = Icons.Default.Subtitles, label = "Audio & Subs", onClick = actions.openTracks)
+        CinemaPill(icon = Icons.Default.Subtitles, label = "Audio", onClick = actions.openTracks)
+        CinemaPill(icon = Icons.Default.Tune, label = "Video", onClick = actions.openVideo)
         actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
         if (syncMs != null) SyncPill(syncMs, actions.openSync)
         CinemaPill(icon = Icons.Default.Speed, label = speedLabel, onClick = actions.cycleSpeed)

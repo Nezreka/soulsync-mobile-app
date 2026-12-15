@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,9 +98,11 @@ fun AudioSubsSheet(
     audioIndex: Int,
     syncMs: Int,
     actions: AudioSubsActions,
+    /** "audio": tracks, subtitles and sync. "video": quality and brightness */
+    mode: String = "audio",
 ) {
     val isTv = LocalIsTv.current
-    val canSearchSubs = (itemType == "movie" || itemType == "episode") && itemId.toIntOrNull() != null
+    val canSearchSubs = mode == "audio" && (itemType == "movie" || itemType == "episode") && itemId.toIntOrNull() != null
     var sheetTab by remember { mutableStateOf("tracks") } // "tracks" | "search"
     AdaptiveTvSheet(
         onDismissRequest = actions.dismiss,
@@ -114,9 +117,11 @@ fun AudioSubsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "head") {
-                SheetHeader(canSearchSubs, sheetTab) { sheetTab = it }
+                SheetHeader(if (mode == "video") "Video" else "Audio & Subtitles", canSearchSubs, sheetTab) { sheetTab = it }
             }
-            if (sheetTab == "tracks") {
+            if (mode == "video") {
+                videoItems(qualities, selectedQuality, usingTranscode, actions)
+            } else if (sheetTab == "tracks") {
                 tracksItems(player, serverSubs, qualities, selectedQuality, usingTranscode, audioIndex, syncMs, actions)
             } else {
                 item(key = "search") {
@@ -128,13 +133,13 @@ fun AudioSubsSheet(
 }
 
 @Composable
-private fun SheetHeader(canSearchSubs: Boolean, tab: String, onTab: (String) -> Unit) {
+private fun SheetHeader(title: String, canSearchSubs: Boolean, tab: String, onTab: (String) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("Audio & Subtitles", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
         if (canSearchSubs) {
             Row(
                 modifier = Modifier
@@ -166,6 +171,38 @@ private fun SheetHeader(canSearchSubs: Boolean, tab: String, onTab: (String) -> 
     }
 }
 
+/** the Video panel: the stream's quality and the picture's brightness */
+private fun LazyListScope.videoItems(
+    qualities: List<HlsQualityOption>,
+    selectedQuality: String,
+    usingTranscode: Boolean,
+    actions: AudioSubsActions,
+) {
+    if (qualities.isNotEmpty()) {
+        item(key = "q-head") { SectionLabel("QUALITY") }
+        item(key = "q-direct") {
+            TrackOptionRow("Direct Play (Original)", selectedQuality == "direct" && !usingTranscode) {
+                actions.pickQuality("direct")
+            }
+        }
+        items(qualities, key = { "q-" + it.id }) { q ->
+            TrackOptionRow(if (q.id == "original") "${q.label} (HLS)" else q.label, selectedQuality == q.id) {
+                actions.pickQuality(q.id)
+            }
+        }
+    }
+    item(key = "b-head") { SectionLabel("BRIGHTNESS") }
+    items(BRIGHTNESS_STEPS, key = { "b-$it" }) { step ->
+        val now = PlayerDevicePrefs.state.collectAsState().value.brightness
+        TrackOptionRow("${(step * 100).roundToInt()}%", kotlin.math.abs(now - step) < 0.08f) {
+            PlayerDevicePrefs.update { it.copy(brightness = step) }
+        }
+    }
+}
+
+/** the picture's brightness steps (it dims over the video, 100% is untouched) */
+internal val BRIGHTNESS_STEPS = listOf(1.0f, 0.80f, 0.60f, 0.45f, 0.30f)
+
 @OptIn(UnstableApi::class)
 private fun LazyListScope.tracksItems(
     player: Player,
@@ -181,20 +218,6 @@ private fun LazyListScope.tracksItems(
     val groups = player.currentTracks.groups
     val audioGroups = groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
-
-    if (qualities.isNotEmpty()) {
-        item(key = "q-head") { SectionLabel("VIDEO QUALITY") }
-        item(key = "q-direct") {
-            TrackOptionRow("Direct Play (Original)", selectedQuality == "direct" && !usingTranscode) {
-                actions.pickQuality("direct")
-            }
-        }
-        items(qualities, key = { "q-" + it.id }) { q ->
-            TrackOptionRow(if (q.id == "original") "${q.label} (HLS)" else q.label, selectedQuality == q.id) {
-                actions.pickQuality(q.id)
-            }
-        }
-    }
 
     item(key = "a-head") { SectionLabel("AUDIO TRACKS") }
     if (usingTranscode && serverSubs.audio.size > 1) {
