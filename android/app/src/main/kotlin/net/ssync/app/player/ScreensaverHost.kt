@@ -121,9 +121,14 @@ fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, 
     LaunchedEffect(Screensaver.open) { openedAt = if (Screensaver.open) SystemClock.elapsedRealtime() else 0L }
     LaunchedEffect(isTv) {
         while (true) {
-            val on = Screensaver.idleMinutes(context, isTv) > 0
+            val minutes = Screensaver.idleMinutes(context, isTv)
             val tooLong = openedAt > 0 && SystemClock.elapsedRealtime() - openedAt > Screensaver.HOLD_MS
-            view.keepScreenOn = isTv && on && !tooLong
+            // ours should have started by now and didn't (the server has no
+            // saver page, or refused it): let go, so the tv's own screensaver
+            // runs instead of a still screen staying lit
+            val didntStart = !Screensaver.open && minutes > 0 &&
+                Screensaver.idleMs() > minutes * 60_000L + 120_000L
+            view.keepScreenOn = isTv && minutes > 0 && !tooLong && !didntStart
             delay(30_000)
         }
     }
