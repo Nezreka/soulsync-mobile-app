@@ -74,12 +74,15 @@ class GameStream(
     @Volatile var epoch = 1
     @Volatile var rumbleEnabled = true
 
-    private var pc: PeerConnection? = null
-    private var dc: DataChannel? = null
+    // set on the IO thread in connect(), read and torn down by close() on another
+    @Volatile private var pc: PeerConnection? = null
+    @Volatile private var dc: DataChannel? = null
     private var sink: VideoSink? = null
     private var videoTrack: VideoTrack? = null
     private val jobs = mutableListOf<Job>()
     @Volatile private var closed = false
+    /** close() and connect()'s hand-over of the connection, one at a time */
+    private val lock = Any()
 
     fun start(renderer: VideoSink) {
         sink = renderer
@@ -120,7 +123,16 @@ class GameStream(
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         val conn = factory.createPeerConnection(rtc, observer) ?: return fail("Couldn't open a stream")
-        pc = conn
+        // close() can land while this runs (leaving, the app going to the
+        // background): a connection made after it is let go here, never leaked,
+        // and nothing touches one close() already disposed
+        synchronized(lock) {
+            if (closed) {
+                conn.dispose()
+                return
+            }
+            pc = conn
+        }
         conn.addTransceiver(
             org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
@@ -134,7 +146,9 @@ class GameStream(
         dc?.registerObserver(channelObserver)
 
         val offer = createOffer(conn) ?: return fail("Couldn't start the stream")
+        if (closed) return
         if (!setLocal(conn, offer)) return fail("Couldn't start the stream")
+        if (closed) return
         val answer = when (val r = api.offer(sessionId, offer.description)) {
             is GamesResult.Ok -> r.data
             is GamesResult.Failed -> return fail(r.message)
@@ -147,9 +161,11 @@ class GameStream(
             }
             return fail(answer.error ?: "The game host didn't answer")
         }
+        if (closed) return
         if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp))) {
             return fail("The game host's answer didn't fit")
         }
+        if (closed) return
         jobs += scope.launch(Dispatchers.Default) { inputLoop() }
         jobs += scope.launch(Dispatchers.IO) { statsLoop() }
     }
@@ -298,8 +314,10 @@ class GameStream(
     }
 
     fun close() {
-        if (closed) return
-        closed = true
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+        }
         jobs.forEach { it.cancel() }
         val track = videoTrack
         val s = sink

@@ -624,6 +624,7 @@ fun PlayerShell(
                 SocialHub.forget()
                 ShareInbox.forget()
                 RatingsHub.forget()
+                net.ssync.app.games.GameHost.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1
                 navigateTo(PlayerDestination.Home, clearToRoot = true)

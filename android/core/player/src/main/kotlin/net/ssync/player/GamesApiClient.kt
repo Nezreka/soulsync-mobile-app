@@ -112,15 +112,15 @@ class GamesApiClient(
         post("/api/games/sessions/${seg(sessionId)}/watch/leave") { }
 
     /** take a free player slot (P2-P4) of a co-op game */
-    suspend fun coopJoin(sessionId: String): GamesResult<CoopJoin> =
-        post("/api/games/sessions/${seg(sessionId)}/coop/join") { json.decodeFromString(it) }
+    /** the device kind rides along (the server treats a missing one as a desktop) */
+    suspend fun coopJoin(sessionId: String, clientKind: String): GamesResult<CoopJoin> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/coop/join",
+            buildJsonObject { put("client_kind", clientKind) },
+        ) { json.decodeFromString(it) }
 
     suspend fun coopLeave(sessionId: String, slot: Int): GamesResult<Unit> =
         post("/api/games/sessions/${seg(sessionId)}/coop/leave", buildJsonObject { put("slot", slot) }) { }
-
-    /** ask the player for the controller (they hand it over from their screen) */
-    suspend fun requestControl(sessionId: String): GamesResult<Unit> =
-        post("/api/games/sessions/${seg(sessionId)}/preflight/start") { }
 
     // ── plumbing ───────────────────────────────────────────────────────
     private fun seg(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -152,6 +152,8 @@ class GamesApiClient(
                         else -> GamesResult.Failed(serverWords(text) ?: "Server returned HTTP ${res.code}", res.code)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // a screen that went away, not a server that failed
             } catch (e: Exception) {
                 GamesResult.Failed(e.message ?: "Can't reach the SoulSync server")
             }

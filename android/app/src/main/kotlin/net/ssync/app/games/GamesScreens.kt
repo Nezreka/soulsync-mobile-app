@@ -94,8 +94,24 @@ object GameHost {
     /** null until asked: the catalog answered (true), or Games is off / not set up (false) */
     var available by mutableStateOf<Boolean?>(null)
     var catalog by mutableStateOf<GamesCatalog?>(null)
+    /** the server the catalog came from, for its art (it sends /api/games/art/... paths) */
+    private var base = ""
 
-    fun client(api: PlayerApiClient) = GamesApiClient(api.baseUrl, api.pinnedAuthenticatedClient)
+    fun client(api: PlayerApiClient) = GamesApiClient(api.baseUrl, api.pinnedAuthenticatedClient).also { base = api.baseUrl.trimEnd('/') }
+
+    /** a server path as a full url: the image loader doesn't resolve relative ones */
+    fun art(url: String?): String? = when {
+        url.isNullOrBlank() -> null
+        url.startsWith("http") -> url
+        else -> base + (if (url.startsWith("/")) url else "/$url")
+    }
+
+    /** another profile on this device: nothing of the last one's games stays */
+    fun forget() {
+        catalog = null
+        available = null
+        request = null
+    }
 
     /** fetch the catalog: it says whether this profile has Games, and fills the pages */
     suspend fun refresh(api: PlayerApiClient): GamesCatalog? {
@@ -110,6 +126,15 @@ object GameHost {
         }
     }
 }
+
+/**
+ * for the calls that must outlive the screen making them: leaving a game
+ * (end, park, leave co-op) and leaving a watch. a composable's scope is
+ * cancelled as the overlay closes, before such a call ever went out
+ */
+private val outliving = kotlinx.coroutines.CoroutineScope(
+    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+)
 
 private fun playedText(seconds: Long): String? = when {
     seconds < 60 -> null
@@ -201,7 +226,7 @@ private fun GameRow(title: String, games: List<PlayerGame>, pad: androidx.compos
                 GameCard(
                     title = g.name,
                     subtitle = if (wide) listOfNotNull(g.systemName, if (g.hasInstantResume) "Instant Resume" else null).joinToString(" · ") else g.systemName,
-                    art = if (wide) g.backdropUrl ?: g.boxartUrl else g.boxartUrl,
+                    art = GameHost.art(if (wide) g.backdropUrl ?: g.boxartUrl else g.boxartUrl),
                     wide = wide,
                     onClick = { onOpen(g) },
                 )
@@ -219,7 +244,7 @@ private fun LiveRow(live: List<GameSession>, pad: androidx.compose.ui.unit.Dp) {
                 GameCard(
                     title = s.gameName,
                     subtitle = "Watch live · ${s.viewerCount} watching",
-                    art = s.boxartUrl,
+                    art = GameHost.art(s.boxartUrl),
                     wide = true,
                     live = true,
                     onClick = { GameHost.request = GameRequest.Watch(s) },
@@ -319,7 +344,7 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(game.id) { if (isTv) runCatching { playFocus.requestFocus() } }
     Box(Modifier.fillMaxSize()) {
-        val back = game.backdropUrl ?: game.boxartUrl
+        val back = GameHost.art(game.backdropUrl ?: game.boxartUrl)
         if (back != null) {
             AsyncImage(
                 model = back,
@@ -336,7 +361,7 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     if (game.boxartUrl != null) {
                         AsyncImage(
-                            model = game.boxartUrl,
+                            model = GameHost.art(game.boxartUrl),
                             imageLoader = LocalSoulSyncImageLoader.current,
                             contentDescription = game.name,
                             contentScale = ContentScale.Crop,
@@ -449,7 +474,13 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     // a controller plugged in or out mid-game: the touch pad follows it
     LaunchedEffect(Unit) {
         while (true) {
-            val now = GameInput.connectedControllers().isNotEmpty() || input.padSeen
+            val connected = GameInput.connectedControllers().isNotEmpty()
+            // gone, not just quiet: no device and nothing from it for 5 s (a pad
+            // the system doesn't list as a controller still counts while it talks)
+            if (!connected && input.padSeen &&
+                android.os.SystemClock.uptimeMillis() - input.padAt > 5_000
+            ) input.padGone()
+            val now = connected || input.padSeen
             if (now != hasPad) {
                 hasPad = now
                 if (!isTv) touchOn = !now
@@ -509,7 +540,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     fun leave(quit: Boolean) {
         val id = session?.id
-        scope.launch {
+        outliving.launch {
             if (id != null) {
                 when {
                     request is GameRequest.Coop -> games.coopLeave(id, slot)
@@ -708,19 +739,31 @@ fun GameWatchOverlay(
     LaunchedEffect(session.id) {
         when (val r = games.watchJoin(session.id, GameStream.clientKind(isTv))) {
             is GamesResult.Ok -> join = r.data
-            is GamesResult.Failed -> error = r.message
-            GamesResult.Revoked -> error = "This device was signed out."
+            // a refusal (the profile's age rating, watching turned off) is said,
+            // and nothing plays: the stream would only be refused too
+            is GamesResult.Failed -> { error = r.message; return@LaunchedEffect }
+            GamesResult.Revoked -> { error = "This device was signed out."; return@LaunchedEffect }
         }
+        var misses = 0
         while (true) {
             delay(5000)
-            (games.session(session.id) as? GamesResult.Ok)?.let { viewers = it.data.viewerCount }
-                ?: run { error = "This game ended."; return@LaunchedEffect }
+            when (val r = games.session(session.id)) {
+                is GamesResult.Ok -> { misses = 0; viewers = r.data.viewerCount }
+                is GamesResult.Failed -> {
+                    // gone (404), or three misses in a row; one blip isn't the end
+                    if (r.code == 404 || ++misses >= 3) {
+                        error = if (r.code == 404) "This game ended." else "Lost touch with the game."
+                        return@LaunchedEffect
+                    }
+                }
+                GamesResult.Revoked -> return@LaunchedEffect
+            }
         }
     }
     DisposableEffect(session.id) {
-        onDispose { scope.launch { games.watchLeave(session.id) } }
+        onDispose { outliving.launch { games.watchLeave(session.id) } }
     }
-    val hls = games.absolute(join?.hlsUrl ?: session.hlsUrl)
+    val hls = join?.let { games.absolute(it.hlsUrl ?: session.hlsUrl) }
     val player = remember(hls) {
         if (hls == null) null else {
             val factory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(pinnedClient)
@@ -742,6 +785,19 @@ fun GameWatchOverlay(
         }
     }
     DisposableEffect(player) { onDispose { player?.release() } }
+    // the app in the background: the stream pauses, and catches up live on return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(player, lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player?.pause()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> player?.run { seekToDefaultPosition(); play() }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
     DisposableEffect(Unit) {
         GameInputHook.onMenu = null
         onDispose { }
@@ -778,17 +834,12 @@ fun GameWatchOverlay(
             if (join?.canJoinCoop == true && GameHost.available == true) {
                 PillButton("Join co-op", primary = true) {
                     scope.launch {
-                        when (val r = games.coopJoin(session.id)) {
+                        when (val r = games.coopJoin(session.id, GameStream.clientKind(isTv))) {
                             is GamesResult.Ok -> GameHost.request = GameRequest.Coop(r.data.session ?: session, r.data.slot)
                             is GamesResult.Failed -> error = r.message
                             GamesResult.Revoked -> Unit
                         }
                     }
-                }
-            }
-            if (join?.canRequestControl == true && GameHost.available == true) {
-                PillButton("Ask for the controller") {
-                    scope.launch { error = if (games.requestControl(session.id) is GamesResult.Ok) "Asked. The player hands it over from their screen." else "Couldn't ask" }
                 }
             }
         }

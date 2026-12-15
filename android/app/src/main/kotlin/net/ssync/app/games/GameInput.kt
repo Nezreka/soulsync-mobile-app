@@ -35,10 +35,24 @@ class GameInput {
     /** a controller is connected and has sent something */
     @Volatile var padSeen = false
         private set
+    /** when the controller last sent anything (uptime ms) */
+    @Volatile var padAt = 0L
+        private set
 
     fun mask(): Int = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
 
     fun axes(): IntArray = touchAxes ?: padAxes
+
+    /**
+     * the controller went away: forget it was seen (so a phone's touch pad
+     * comes back) and let go of whatever it was holding (a button down at
+     * the moment it disconnected would otherwise stay held in the game)
+     */
+    fun padGone() {
+        padSeen = false
+        padMask.set(0); hatMask.set(0); triggerMask.set(0)
+        padAxes = intArrayOf(0, 0, 0, 0)
+    }
 
     fun clear() {
         padMask.set(0); hatMask.set(0); triggerMask.set(0); touchMask.set(0)
@@ -51,6 +65,7 @@ class GameInput {
         if (!isGameController(event.device, event.source)) return false
         val bit = KEY_TO_RETRO_BIT[event.keyCode] ?: return false
         padSeen = true
+        padAt = android.os.SystemClock.uptimeMillis()
         when (event.action) {
             KeyEvent.ACTION_DOWN -> padMask.updateAndGet { it or (1 shl bit) }
             KeyEvent.ACTION_UP -> padMask.updateAndGet { it and (1 shl bit).inv() }
@@ -63,6 +78,7 @@ class GameInput {
         if (event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) return false
         if (event.action != MotionEvent.ACTION_MOVE) return false
         padSeen = true
+        padAt = android.os.SystemClock.uptimeMillis()
         val dev = event.device
         fun axis(a: Int): Float {
             val range = dev?.getMotionRange(a, event.source)
