@@ -1328,6 +1328,31 @@ fun SettingsScreen(
                             Screensaver.setIdleMinutes(saverContext, m)
                         },
                     )
+                    // its scene and sound: on a tv any key closes the saver, so
+                    // its own controls can't be reached from the remote
+                    var saverAudio by remember { mutableStateOf(Screensaver.audio(saverContext)) }
+                    var saverScene by remember { mutableStateOf(Screensaver.scene(saverContext)) }
+                    var saverScenes by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+                    LaunchedEffect(Unit) { saverScenes = Screensaver.scenes() }
+                    if (saverScenes.isNotEmpty()) {
+                        SegmentedPillRow(
+                            options = listOf<Pair<String?, String>>(null to "Any") + saverScenes.map { (id, name) -> id to name },
+                            selected = saverScene,
+                            onSelect = { id ->
+                                saverScene = id
+                                Screensaver.setScene(saverContext, id)
+                            },
+                        )
+                    }
+                    SettingsToggleRow(
+                        label = "Screensaver sound",
+                        help = "Each scene's own music while it plays.",
+                        checked = saverAudio,
+                        onCheckedChange = { on ->
+                            saverAudio = on
+                            Screensaver.setAudio(saverContext, on)
+                        },
+                    )
                     TvAwareTextButton(
                         onClick = { Screensaver.open = true },
                         modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),

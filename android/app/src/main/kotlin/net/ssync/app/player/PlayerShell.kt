@@ -1256,6 +1256,7 @@ fun PlayerShell(
                 blocked = gameRequest != null ||
                     (saverItem?.isVideo == true && coordinator.isPlaying &&
                         (coordinator.showVideoOverlay || coordinator.isVideoMinimized)),
+                musicPlaying = coordinator.isPlaying && saverItem != null && saverItem.isVideo != true,
             )
 
             // Settings > Ask to resume or start over

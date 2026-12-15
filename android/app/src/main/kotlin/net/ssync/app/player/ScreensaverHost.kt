@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +76,36 @@ object Screensaver {
     fun scene(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("scene", null)
     fun audio(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("audio", false)
 
+    /** settings' own switches: on a tv any key closes the saver, so its own
+     *  scene and sound controls can't be reached from the remote */
+    fun setScene(context: Context, id: String?) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("scene", id).apply()
+    fun setAudio(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("audio", on).apply()
+
+    /** the server and connection the saver loads from (set by the host) */
+    @Volatile internal var source: Pair<String, OkHttpClient>? = null
+
+    /** the server's scenes, (id, name), in its order; empty when it can't say */
+    suspend fun scenes(): List<Pair<String, String>> {
+        val (base, client) = source ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                client.newCall(Request.Builder().url(base.trimEnd('/') + "/static/screensaver/manifest.json").get().build())
+                    .execute().use { res ->
+                        if (!res.isSuccessful) return@use emptyList()
+                        val arr = org.json.JSONObject(res.body?.string().orEmpty()).optJSONArray("scenes")
+                            ?: return@use emptyList()
+                        (0 until arr.length()).mapNotNull { i ->
+                            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                            val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            id to (o.optString("name").takeIf { it.isNotBlank() } ?: id)
+                        }
+                    }
+            }.getOrDefault(emptyList())
+        }
+    }
+
     internal fun savePrefs(context: Context, json: String) {
         runCatching {
             val o = org.json.JSONObject(json)
@@ -87,9 +119,24 @@ object Screensaver {
 
 /** the screensaver over everything, and the watcher that starts it */
 @Composable
-fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, blocked: Boolean) {
+fun ScreensaverHost(
+    baseUrl: String,
+    pinnedClient: OkHttpClient,
+    isTv: Boolean,
+    blocked: Boolean,
+    /** music is playing: the saver shows, without its own sound over the song */
+    musicPlaying: Boolean = false,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isBlocked by rememberUpdatedState(blocked)
+    // files it loads are kept: the bundle and the art are named by their
+    // content, so the next start draws at once instead of after a load
+    val saverClient = androidx.compose.runtime.remember(pinnedClient) {
+        pinnedClient.newBuilder()
+            .cache(okhttp3.Cache(java.io.File(context.cacheDir, "screensaver"), 64L * 1024 * 1024))
+            .build()
+    }
+    LaunchedEffect(baseUrl, saverClient) { Screensaver.source = baseUrl to saverClient }
     LaunchedEffect(isTv, baseUrl) {
         while (true) {
             delay(10_000)
@@ -136,10 +183,39 @@ fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, 
     if (!Screensaver.open) return
     val url = baseUrl.trimEnd('/') + "/player/screensaver-embed?" + buildString {
         Screensaver.scene(context)?.let { append("scene=").append(java.net.URLEncoder.encode(it, "UTF-8")).append('&') }
-        append("audio=").append(if (Screensaver.audio(context)) "1" else "0")
+        append("audio=").append(if (Screensaver.audio(context) && !musicPlaying) "1" else "0")
     }
+    var drawn by androidx.compose.runtime.remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        ScreensaverWebView(url, pinnedClient)
+        // music starting or stopping changes the sound: the page loads again
+        // with it (from the cache, so it's quick)
+        androidx.compose.runtime.key(url) {
+            ScreensaverWebView(url, saverClient, onDrawn = { drawn = true })
+        }
+        // the first start loads the scene: the logo, not a black screen
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !drawn,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(900)),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "saver-logo")
+                val alpha by pulse.animateFloat(
+                    0.35f, 0.9f,
+                    androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.tween(1400),
+                        androidx.compose.animation.core.RepeatMode.Reverse,
+                    ),
+                    label = "saver-logo-alpha",
+                )
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(id = net.ssync.app.R.drawable.soulsync_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(if (isTv) 96.dp else 72.dp)
+                        .graphicsLayer { this.alpha = alpha },
+                )
+            }
+        }
     }
 }
 
@@ -161,7 +237,7 @@ private suspend fun serverHasSaver(baseUrl: String, client: OkHttpClient): Boole
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ScreensaverWebView(url: String, pinnedClient: OkHttpClient) {
+private fun ScreensaverWebView(url: String, pinnedClient: OkHttpClient, onDrawn: () -> Unit) {
     var view: WebView? = null
     AndroidView(
         factory = { ctx ->
@@ -174,7 +250,10 @@ private fun ScreensaverWebView(url: String, pinnedClient: OkHttpClient) {
                 isFocusable = false
                 isFocusableInTouchMode = false
                 addJavascriptInterface(Bridge(ctx.applicationContext), "SoulSyncHost")
-                webViewClient = PinnedWebViewClient(pinnedClient)
+                webViewClient = PinnedWebViewClient(pinnedClient) {
+                    // the page is in; give the scene a moment to paint its first frame
+                    postDelayed({ onDrawn() }, 700)
+                }
                 loadUrl(url)
                 view = this
             }
@@ -208,7 +287,14 @@ private class Bridge(private val context: Context) {
  * same certificate pin and device token as everything else, and nothing
  * else the web view would trust on its own
  */
-private class PinnedWebViewClient(private val client: OkHttpClient) : WebViewClient() {
+private class PinnedWebViewClient(
+    private val client: OkHttpClient,
+    private val onFinished: () -> Unit,
+) : WebViewClient() {
+    override fun onPageFinished(view: WebView, url: String?) {
+        if (url != null && url != "about:blank") onFinished()
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         if (request.method != "GET") return null
         return try {
@@ -221,7 +307,7 @@ private class PinnedWebViewClient(private val client: OkHttpClient) : WebViewCli
             // another address, a server's vite dev server, needs it to run)
             val skip = setOf("content-type", "content-length", "content-encoding", "transfer-encoding", "connection")
             val headers = res.headers.names().filter { it.lowercase() !in skip }
-                .associateWith { res.header(it) ?: "" } + ("Cache-Control" to "no-cache")
+                .associateWith { res.header(it) ?: "" }
             WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, headers, body.byteStream())
         } catch (e: Exception) {
             WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), "".byteInputStream())
