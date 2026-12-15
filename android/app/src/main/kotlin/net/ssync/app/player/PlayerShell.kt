@@ -1246,6 +1246,17 @@ fun PlayerShell(
             }
             LaunchedEffect(api) { net.ssync.app.games.GameHost.refresh(api) }
 
+            // the server's screensaver after a quiet while, never over a video or a game
+            val saverItem = coordinator.activeItem
+            ScreensaverHost(
+                baseUrl = activeBaseUrl,
+                pinnedClient = pinnedClient,
+                isTv = isTv,
+                blocked = gameRequest != null ||
+                    (saverItem?.isVideo == true && coordinator.isPlaying &&
+                        (coordinator.showVideoOverlay || coordinator.isVideoMinimized)),
+            )
+
             // Settings > Ask to resume or start over
             ResumeAskHost(coordinator)
 

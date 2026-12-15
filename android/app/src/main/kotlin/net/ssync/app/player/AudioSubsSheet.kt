@@ -200,8 +200,8 @@ private fun LazyListScope.videoItems(
     }
 }
 
-/** the picture's brightness steps (it dims over the video, 100% is untouched) */
-internal val BRIGHTNESS_STEPS = listOf(1.0f, 0.80f, 0.60f, 0.45f, 0.30f)
+/** the picture's brightness steps, brightest first (the same steps as Settings) */
+internal val BRIGHTNESS_STEPS = PlayerDevicePrefs.BRIGHTNESS_STEPS.sortedDescending()
 
 @OptIn(UnstableApi::class)
 private fun LazyListScope.tracksItems(

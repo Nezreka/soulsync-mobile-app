@@ -54,11 +54,22 @@ class MainActivity : ComponentActivity() {
 
     // a game being played takes the controller first: its buttons and sticks
     // are the game's, never the app's focus (net.ssync.app.games.GameInputHook)
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // a key while the screensaver is up only wakes the app
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
+        net.ssync.app.player.Screensaver.noteActivity()
+        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event)
+    }
 
-    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
-        net.ssync.app.games.GameInputHook.dispatchMotion(ev) || super.dispatchGenericMotionEvent(ev)
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        net.ssync.app.player.Screensaver.noteActivity()
+        return net.ssync.app.games.GameInputHook.dispatchMotion(ev) || super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        net.ssync.app.player.Screensaver.noteActivity()
+        return super.dispatchTouchEvent(ev)
+    }
 
     private fun takeLink(intent: Intent?) {
         // a tapped notification: the shell opens its screen

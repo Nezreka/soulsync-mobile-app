@@ -1301,6 +1301,40 @@ fun SettingsScreen(
                     checked = devicePrefs.backgroundTrailers,
                     onCheckedChange = { on -> updateDevice { it.copy(backgroundTrailers = on) } },
                 )
+
+                SettingsDivider()
+
+                // the server's screensaver (Soul City, Sea, Voyage...), started after a quiet while
+                val saverContext = androidx.compose.ui.platform.LocalContext.current
+                val saverIsTv = net.ssync.pairing.ui.LocalIsTv.current
+                var saverMinutes by remember { mutableStateOf(Screensaver.idleMinutes(saverContext, saverIsTv)) }
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = "Screensaver", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "The server's animated scenes after a quiet while. Never over a video or a game; any key wakes the app.",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    SegmentedPillRow(
+                        options = Screensaver.IDLE_CHOICES.map { m -> m to if (m == 0) "Off" else "$m min" },
+                        selected = saverMinutes,
+                        onSelect = { m ->
+                            saverMinutes = m
+                            Screensaver.setIdleMinutes(saverContext, m)
+                        },
+                    )
+                    TvAwareTextButton(
+                        onClick = { Screensaver.open = true },
+                        modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
+                    ) {
+                        Text("Start it now", color = SoulSyncColors.AccentLight, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 

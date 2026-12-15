@@ -1,0 +1,171 @@
+package net.ssync.app.player
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.SystemClock
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/**
+ * The screensaver: the server's own (Soul City, Sea, Voyage and any scene
+ * added later), drawn by the web player's renderer in a web view
+ * (/player/screensaver-embed). Every scene and all its art come from the
+ * server, so the app never falls behind it.
+ *
+ * It starts itself after a quiet while (Settings: Screensaver), never over
+ * a video or a game; any key or the saver's own close ends it. Every
+ * request the web view makes goes through the app's pinned connection,
+ * so it trusts exactly the server the app does.
+ */
+object Screensaver {
+    var open by mutableStateOf(false)
+    @Volatile private var lastInput = SystemClock.elapsedRealtime()
+
+    /** a key, a touch, a controller: the app is in use */
+    fun noteActivity() {
+        lastInput = SystemClock.elapsedRealtime()
+    }
+
+    fun idleMs(): Long = SystemClock.elapsedRealtime() - lastInput
+
+    /** any key while it's up wakes the app (the key does nothing else) */
+    fun consumeKey(): Boolean {
+        if (!open) return false
+        open = false
+        noteActivity()
+        return true
+    }
+
+    private const val PREFS = "soulsync_screensaver"
+    val IDLE_CHOICES = listOf(0, 2, 5, 10, 15)
+
+    /** minutes of quiet before it starts; 0 never. a tv defaults to 5, a phone to off */
+    fun idleMinutes(context: Context, isTv: Boolean): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("idle", if (isTv) 5 else 0)
+
+    fun setIdleMinutes(context: Context, minutes: Int) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("idle", minutes).apply()
+
+    fun scene(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("scene", null)
+    fun audio(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("audio", false)
+
+    internal fun savePrefs(context: Context, json: String) {
+        runCatching {
+            val o = org.json.JSONObject(json)
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("scene", o.optString("sceneId").takeIf { it.isNotBlank() && it != "null" })
+                .putBoolean("audio", o.optBoolean("audio", false))
+                .apply()
+        }
+    }
+}
+
+/** the screensaver over everything, and the watcher that starts it */
+@Composable
+fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, blocked: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isBlocked by rememberUpdatedState(blocked)
+    LaunchedEffect(isTv) {
+        while (true) {
+            delay(10_000)
+            val minutes = Screensaver.idleMinutes(context, isTv)
+            if (!Screensaver.open && !isBlocked && minutes > 0 && Screensaver.idleMs() >= minutes * 60_000L) {
+                Screensaver.open = true
+            }
+        }
+    }
+    // a video or a game that starts takes the screen back
+    LaunchedEffect(blocked) { if (blocked) Screensaver.open = false }
+    if (!Screensaver.open) return
+    val url = baseUrl.trimEnd('/') + "/player/screensaver-embed?" + buildString {
+        Screensaver.scene(context)?.let { append("scene=").append(java.net.URLEncoder.encode(it, "UTF-8")).append('&') }
+        append("audio=").append(if (Screensaver.audio(context)) "1" else "0")
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        ScreensaverWebView(url, pinnedClient)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ScreensaverWebView(url: String, pinnedClient: OkHttpClient) {
+    var view: WebView? = null
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                // the scene's ambient sound plays without a tap
+                settings.mediaPlaybackRequiresUserGesture = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                addJavascriptInterface(Bridge(ctx.applicationContext), "SoulSyncHost")
+                webViewClient = PinnedWebViewClient(pinnedClient)
+                loadUrl(url)
+                view = this
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            view?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                destroy()
+            }
+        }
+    }
+}
+
+/** what the page can tell the app: it closed, or a scene / sound was picked */
+private class Bridge(private val context: Context) {
+    @JavascriptInterface
+    fun close() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { Screensaver.open = false; Screensaver.noteActivity() }
+    }
+
+    @JavascriptInterface
+    fun prefs(json: String) = Screensaver.savePrefs(context, json)
+}
+
+/**
+ * every request of the saver page through the app's pinned client: the
+ * same certificate pin and device token as everything else, and nothing
+ * else the web view would trust on its own
+ */
+private class PinnedWebViewClient(private val client: OkHttpClient) : WebViewClient() {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        if (request.method != "GET") return null
+        return try {
+            val res = client.newCall(Request.Builder().url(request.url.toString()).get().build()).execute()
+            val body = res.body ?: return null
+            val type = res.header("Content-Type") ?: "application/octet-stream"
+            val mime = type.substringBefore(';').trim()
+            val charset = type.substringAfter("charset=", "").trim().ifBlank { null }
+            WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, mapOf("Cache-Control" to "no-cache"), body.byteStream())
+        } catch (e: Exception) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), "".byteInputStream())
+        }
+    }
+}
