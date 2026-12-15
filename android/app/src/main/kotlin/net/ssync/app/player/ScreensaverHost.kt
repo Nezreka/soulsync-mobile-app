@@ -38,6 +38,8 @@ import okhttp3.Request
  */
 object Screensaver {
     var open by mutableStateOf(false)
+    /** does this server have the saver page (an older server doesn't): asked once per server */
+    @Volatile internal var availableOn: Triple<String, Boolean, Long>? = null
     @Volatile private var lastInput = SystemClock.elapsedRealtime()
 
     /** a key, a touch, a controller: the app is in use */
@@ -84,14 +86,20 @@ object Screensaver {
 fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, blocked: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isBlocked by rememberUpdatedState(blocked)
-    LaunchedEffect(isTv) {
+    LaunchedEffect(isTv, baseUrl) {
         while (true) {
             delay(10_000)
             val minutes = Screensaver.idleMinutes(context, isTv)
-            if (!Screensaver.open && !isBlocked && minutes > 0 && Screensaver.idleMs() >= minutes * 60_000L) {
+            if (!Screensaver.open && !isBlocked && minutes > 0 && Screensaver.idleMs() >= minutes * 60_000L &&
+                serverHasSaver(baseUrl, pinnedClient)
+            ) {
                 Screensaver.open = true
             }
         }
+    }
+    // opened by hand on a server without the page: say nothing, show nothing
+    LaunchedEffect(Screensaver.open, baseUrl) {
+        if (Screensaver.open && !serverHasSaver(baseUrl, pinnedClient)) Screensaver.open = false
     }
     // a video or a game that starts takes the screen back
     LaunchedEffect(blocked) { if (blocked) Screensaver.open = false }
@@ -103,6 +111,22 @@ fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         ScreensaverWebView(url, pinnedClient)
     }
+}
+
+/** the server serves /player/screensaver-embed (SoulSync from Dec 15 2026 on) */
+private suspend fun serverHasSaver(baseUrl: String, client: OkHttpClient): Boolean {
+    // a yes is kept; a no is asked again after 15 minutes (the server may have been updated)
+    Screensaver.availableOn?.let { (url, ok, at) ->
+        if (url == baseUrl && (ok || SystemClock.elapsedRealtime() - at < 15 * 60_000L)) return ok
+    }
+    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            client.newCall(Request.Builder().url(baseUrl.trimEnd('/') + "/player/screensaver-embed").get().build())
+                .execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+    Screensaver.availableOn = Triple(baseUrl, ok, SystemClock.elapsedRealtime())
+    return ok
 }
 
 @SuppressLint("SetJavaScriptEnabled")
