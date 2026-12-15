@@ -80,6 +80,9 @@ sealed interface PlayerDestination {
         val subtitle: String? = null,
         val showId: Int? = null,
     ) : PlayerDestination
+    /** the profile's games: continue playing, live now, favorites, a row per console */
+    data object Games : PlayerDestination
+    data class GameDetail(val gameId: Int) : PlayerDestination
     data object Search : PlayerDestination
     data class SearchQuery(val query: String) : PlayerDestination
     data object Settings : PlayerDestination

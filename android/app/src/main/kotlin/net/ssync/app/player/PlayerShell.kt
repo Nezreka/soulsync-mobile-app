@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.StarBorder
@@ -702,6 +703,8 @@ fun PlayerShell(
                     current is PlayerDestination.VideoPlaylists ||
                     current is PlayerDestination.Podcasts ||
                     current is PlayerDestination.Audiobooks ||
+                    current is PlayerDestination.Games ||
+                    current is PlayerDestination.GameDetail ||
                     // a book's and a show's page open on their own hero, like a movie's
                     current is PlayerDestination.AudiobookDetail ||
                     current is PlayerDestination.PodcastDetail ||
@@ -1216,6 +1219,33 @@ fun PlayerShell(
                     }
                 }
             }
+            // a game played, joined as co-op or watched: full screen over everything
+            val gameRequest = net.ssync.app.games.GameHost.request
+            LaunchedEffect(gameRequest) {
+                // the game's sound is the only sound: music or a video stops
+                if (gameRequest != null && coordinator.isPlaying) coordinator.togglePlayPause()
+            }
+            if (gameRequest != null) {
+                key(gameRequest) {
+                    if (gameRequest is net.ssync.app.games.GameRequest.Watch) {
+                        androidx.activity.compose.BackHandler { net.ssync.app.games.GameHost.request = null }
+                        net.ssync.app.games.GameWatchOverlay(
+                            api = api,
+                            session = gameRequest.session,
+                            pinnedClient = pinnedClient,
+                            onExit = { net.ssync.app.games.GameHost.request = null },
+                        )
+                    } else {
+                        net.ssync.app.games.GamePlayOverlay(
+                            api = api,
+                            request = gameRequest,
+                            onExit = { net.ssync.app.games.GameHost.request = null },
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(api) { net.ssync.app.games.GameHost.refresh(api) }
+
             // Settings > Ask to resume or start over
             ResumeAskHost(coordinator)
 
@@ -2438,6 +2468,14 @@ private fun PlayerSidebar(
                     SidebarItem(place.icon, place.label, place.selected, collapsed, itemModifier = activeMod(place.selected), onClick = place.open)
                 }
             }
+            // games: only for a profile that has them (the catalog answered)
+            if (net.ssync.app.games.GameHost.available == true && "/player/games" !in navHidden) {
+                val isGamesSel = current is PlayerDestination.Games || current is PlayerDestination.GameDetail
+                SidebarSectionBreak("PLAY", collapsed)
+                SidebarItem(Icons.Default.SportsEsports, "Games", isGamesSel, collapsed, itemModifier = activeMod(isGamesSel)) {
+                    onNavigate(PlayerDestination.Games)
+                }
+            }
 
             Spacer(modifier = Modifier.weight(1f))
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -2762,6 +2800,8 @@ private fun PlayerContent(
         PlayerDestination.Audiobooks -> AudiobooksScreen(api, coordinator, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.AudiobookDetail -> AudiobookDetailScreen(current.book, api, coordinator) { onNavigate(PlayerDestination.AudiobookDetail(it)) }
         PlayerDestination.Watchlist -> WatchlistScreen(api, onNavigate, onDeviceRevoked)
+        PlayerDestination.Games -> net.ssync.app.games.GamesHomeScreen(api) { onNavigate(PlayerDestination.GameDetail(it.id)) }
+        is PlayerDestination.GameDetail -> net.ssync.app.games.GameDetailScreen(api, current.gameId)
         PlayerDestination.YourRatings -> YourRatingsScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.WatchingNow -> WatchingNowScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.StartWatchParty -> WatchingNowScreen(

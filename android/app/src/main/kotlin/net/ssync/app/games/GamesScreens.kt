@@ -1,0 +1,803 @@
+package net.ssync.app.games
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import net.ssync.app.player.LocalSoulSyncImageLoader
+import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.player.GameSession
+import net.ssync.player.GamesApiClient
+import net.ssync.player.GamesCatalog
+import net.ssync.player.GamesResult
+import net.ssync.player.PlayerApiClient
+import net.ssync.player.PlayerGame
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+
+/** what's on screen over everything: a game being played, joined as co-op, or watched */
+sealed interface GameRequest {
+    data class Play(val game: PlayerGame, val resume: Boolean = true) : GameRequest
+    data class Coop(val session: GameSession, val slot: Int) : GameRequest
+    data class Watch(val session: GameSession) : GameRequest
+}
+
+/** the app's one game overlay, and whether this profile has Games at all */
+object GameHost {
+    var request by mutableStateOf<GameRequest?>(null)
+    /** null until asked: the catalog answered (true), or Games is off / not set up (false) */
+    var available by mutableStateOf<Boolean?>(null)
+    var catalog by mutableStateOf<GamesCatalog?>(null)
+
+    fun client(api: PlayerApiClient) = GamesApiClient(api.baseUrl, api.pinnedAuthenticatedClient)
+
+    /** fetch the catalog: it says whether this profile has Games, and fills the pages */
+    suspend fun refresh(api: PlayerApiClient): GamesCatalog? {
+        return when (val r = client(api).catalog()) {
+            is GamesResult.Ok -> r.data.also { catalog = it; available = true }
+            is GamesResult.Failed -> {
+                // 403: Games is off for this profile; 409: the server hasn't set Games up
+                if (r.code == 403 || r.code == 409 || r.code == 404) available = false
+                null
+            }
+            GamesResult.Revoked -> null
+        }
+    }
+}
+
+private fun playedText(seconds: Long): String? = when {
+    seconds < 60 -> null
+    seconds < 3600 -> "${seconds / 60} min played"
+    else -> "${seconds / 3600} h ${(seconds % 3600) / 60} min played"
+}
+
+// ── the Games page ─────────────────────────────────────────────────────
+@Composable
+fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
+    val isTv = LocalIsTv.current
+    var catalog by remember { mutableStateOf(GameHost.catalog) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val games = remember { GameHost.client(api) }
+    var live by remember { mutableStateOf<List<GameSession>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val c = GameHost.refresh(api)
+        if (c != null) catalog = c else if (catalog == null) error = "Couldn't load your games."
+        while (true) {
+            (games.liveSessions() as? GamesResult.Ok)?.let { live = it.data }
+            delay(15_000)
+        }
+    }
+    val cat = catalog
+    if (cat == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (error != null) Text(error!!, color = SoulSyncColors.TextSecondary) else CircularProgressIndicator(color = SoulSyncColors.Accent)
+        }
+        return
+    }
+    val byId = cat.games.associateBy { it.id }
+    val continueGames = cat.continuePlaying.mapNotNull { byId[it.gameId] }
+    val favorites = cat.favorites.mapNotNull { byId[it] }
+    val pad = if (isTv) 48.dp else 16.dp
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = if (isTv) 32.dp else 16.dp, bottom = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 28.dp else 20.dp),
+    ) {
+        item {
+            Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
+                Text("Games", color = Color.White, fontSize = if (isTv) 34.sp else 26.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.weight(1f))
+                if (cat.games.isNotEmpty()) {
+                    // a game not played yet (else the least played), picked fresh each time
+                    PillButton("Surprise me") {
+                        val pool = cat.games.filter { it.playSeconds == 0L }.ifEmpty { cat.games.sortedBy { it.playSeconds }.take(12) }
+                        onOpenGame(pool.random())
+                    }
+                }
+            }
+        }
+        if (cat.games.isEmpty()) {
+            item {
+                Text(
+                    "No games in your library yet. Add some from SoulSync's Games side on the web.",
+                    color = SoulSyncColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = pad),
+                )
+            }
+        }
+        if (continueGames.isNotEmpty()) item { GameRow("Continue playing", continueGames, pad, wide = true, onOpenGame) }
+        if (live.isNotEmpty()) item { LiveRow(live, pad) }
+        if (favorites.isNotEmpty()) item { GameRow("Favorites", favorites, pad, wide = false, onOpenGame) }
+        for (sys in cat.systems) {
+            val list = cat.games.filter { it.system == sys.code }
+            if (list.isNotEmpty()) item(key = "sys-${sys.code}") { GameRow(sys.name, list, pad, wide = false, onOpenGame) }
+        }
+    }
+}
+
+@Composable
+private fun RowTitle(text: String, pad: androidx.compose.ui.unit.Dp) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = if (LocalIsTv.current) 20.sp else 17.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = pad, bottom = 10.dp),
+    )
+}
+
+@Composable
+private fun GameRow(title: String, games: List<PlayerGame>, pad: androidx.compose.ui.unit.Dp, wide: Boolean, onOpen: (PlayerGame) -> Unit) {
+    Column {
+        RowTitle(title, pad)
+        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(games, key = { "$title-${it.id}" }) { g ->
+                GameCard(
+                    title = g.name,
+                    subtitle = if (wide) listOfNotNull(g.systemName, if (g.hasInstantResume) "Instant Resume" else null).joinToString(" · ") else g.systemName,
+                    art = if (wide) g.backdropUrl ?: g.boxartUrl else g.boxartUrl,
+                    wide = wide,
+                    onClick = { onOpen(g) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveRow(live: List<GameSession>, pad: androidx.compose.ui.unit.Dp) {
+    Column {
+        RowTitle("Live now", pad)
+        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(live, key = { it.id }) { s ->
+                GameCard(
+                    title = s.gameName,
+                    subtitle = "Watch live · ${s.viewerCount} watching",
+                    art = s.boxartUrl,
+                    wide = true,
+                    live = true,
+                    onClick = { GameHost.request = GameRequest.Watch(s) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun GameCard(title: String, subtitle: String?, art: String?, wide: Boolean, live: Boolean = false, onClick: () -> Unit) {
+    val isTv = LocalIsTv.current
+    var focused by remember { mutableStateOf(false) }
+    val w = if (wide) (if (isTv) 300.dp else 240.dp) else (if (isTv) 150.dp else 118.dp)
+    Column(
+        modifier = Modifier
+            .width(w)
+            .scale(if (focused) 1.06f else 1f)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(if (wide) 16f / 9f else 3f / 4f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF16181F))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else SoulSyncColors.Line, RoundedCornerShape(12.dp)),
+        ) {
+            if (art != null) {
+                AsyncImage(
+                    model = art,
+                    imageLoader = LocalSoulSyncImageLoader.current,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(title.take(1), color = SoulSyncColors.TextSecondary, fontSize = 32.sp, modifier = Modifier.align(Alignment.Center))
+            }
+            if (live) {
+                Text(
+                    "● LIVE",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFE5484D))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (!subtitle.isNullOrBlank()) Text(subtitle, color = SoulSyncColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun PillButton(label: String, primary: Boolean = false, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val fill = when {
+        focused -> Color.White
+        primary -> SoulSyncColors.Accent
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+    Text(
+        label,
+        color = if (focused) Color(0xFF0B0D14) else Color.White,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+    )
+}
+
+// ── a game's page ──────────────────────────────────────────────────────
+@Composable
+fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
+    val isTv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
+    var catalog by remember { mutableStateOf(GameHost.catalog) }
+    LaunchedEffect(gameId) { GameHost.refresh(api)?.let { catalog = it } }
+    val game = catalog?.games?.firstOrNull { it.id == gameId }
+    if (game == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SoulSyncColors.Accent) }
+        return
+    }
+    var favorite by remember(game.id) { mutableStateOf(game.favorite) }
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(game.id) { if (isTv) runCatching { playFocus.requestFocus() } }
+    Box(Modifier.fillMaxSize()) {
+        val back = game.backdropUrl ?: game.boxartUrl
+        if (back != null) {
+            AsyncImage(
+                model = back,
+                imageLoader = LocalSoulSyncImageLoader.current,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.35f,
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF20B0D14), Color(0x990B0D14), Color.Transparent))))
+        LazyColumn(contentPadding = PaddingValues(if (isTv) 56.dp else 20.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (game.boxartUrl != null) {
+                        AsyncImage(
+                            model = game.boxartUrl,
+                            imageLoader = LocalSoulSyncImageLoader.current,
+                            contentDescription = game.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(if (isTv) 200.dp else 120.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
+                    Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(game.systemName, color = SoulSyncColors.AccentLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(game.name, color = Color.White, fontSize = if (isTv) 34.sp else 24.sp, fontWeight = FontWeight.ExtraBold)
+                        val meta = listOfNotNull(
+                            game.year?.toString(),
+                            game.developer,
+                            game.maxPlayers?.takeIf { it > 1 }?.let { "1-$it players" },
+                            if (game.discCount > 1) "${game.discCount} discs" else null,
+                            playedText(game.playSeconds),
+                        )
+                        if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
+                        if (game.genres.isNotEmpty()) Text(game.genres.take(4).joinToString(" · "), color = SoulSyncColors.TextSoft, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+                            PillButton(if (game.hasInstantResume) "Resume" else "Play", primary = true, focusRequester = playFocus) {
+                                GameHost.request = GameRequest.Play(game, resume = true)
+                            }
+                            if (game.hasInstantResume) {
+                                PillButton("Start fresh") { GameHost.request = GameRequest.Play(game, resume = false) }
+                            }
+                            PillButton(if (favorite) "★ Favorite" else "☆ Favorite") {
+                                val next = !favorite
+                                favorite = next
+                                scope.launch { GameHost.client(api).setFavorite(game.id, next) }
+                            }
+                        }
+                        if (!game.summary.isNullOrBlank()) {
+                            Text(game.summary!!, color = SoulSyncColors.TextSoft, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
+                        }
+                        Text(
+                            controllerHint(isTv),
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun controllerHint(isTv: Boolean): String {
+    val pads = GameInput.connectedControllers()
+    return when {
+        pads.isNotEmpty() -> "Controller: ${pads.first().name}"
+        isTv -> "Pair a Bluetooth controller or plug one in to play. The remote can open the menu (Back)."
+        else -> "No controller? The on-screen controls appear when you play. A Bluetooth or USB controller works too."
+    }
+}
+
+// ── playing ─────────────────────────────────────────────────────────────
+/**
+ * A game, full screen: the stream, the controller (or the touch pad on a
+ * phone with none), and the in-game menu on Back. Leaving keeps the game's
+ * Instant Resume; Quit ends it.
+ */
+@Composable
+fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Unit) {
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
+    val games = remember { GameHost.client(api) }
+    val input = remember { GameInput() }
+    var session by remember { mutableStateOf<GameSession?>((request as? GameRequest.Coop)?.session) }
+    var startError by remember { mutableStateOf<String?>(null) }
+    var stream by remember { mutableStateOf<GameStream?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var hasPad by remember { mutableStateOf(GameInput.connectedControllers().isNotEmpty()) }
+    var touchOn by remember { mutableStateOf(!isTv && !hasPad) }
+    val slot = (request as? GameRequest.Coop)?.slot ?: 1
+    val title = when (request) {
+        is GameRequest.Play -> request.game.name
+        is GameRequest.Coop -> request.session.gameName
+        is GameRequest.Watch -> request.session.gameName
+    }
+    val system = when (request) {
+        is GameRequest.Play -> request.game.system
+        is GameRequest.Coop -> request.session.systemCode
+        is GameRequest.Watch -> request.session.systemCode
+    }
+
+    // the screen: landscape on a phone, awake, no system bars
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        val window = activity?.window
+        val oldOrientation = activity?.requestedOrientation
+        if (!isTv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val insets = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insets?.hide(WindowInsetsCompat.Type.systemBars())
+        GameInputHook.active = input
+        GameInputHook.onMenu = { menuOpen = !menuOpen }
+        onDispose {
+            GameInputHook.active = null
+            GameInputHook.onMenu = null
+            insets?.show(WindowInsetsCompat.Type.systemBars())
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (!isTv && oldOrientation != null) activity.requestedOrientation = oldOrientation
+        }
+    }
+
+    // a controller plugged in or out mid-game: the touch pad follows it
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = GameInput.connectedControllers().isNotEmpty() || input.padSeen
+            if (now != hasPad) {
+                hasPad = now
+                if (!isTv) touchOn = !now
+            }
+            delay(1500)
+        }
+    }
+
+    // the session: start (or Instant Resume) the game, or the co-op slot we joined
+    LaunchedEffect(request) {
+        if (request is GameRequest.Play) {
+            when (val r = games.start(request.game.id, GameStream.clientKind(isTv), instantResume = request.resume)) {
+                is GamesResult.Ok -> {
+                    session = r.data.session
+                    r.data.toast?.let { notice = it }
+                }
+                is GamesResult.Failed -> startError = r.message
+                GamesResult.Revoked -> startError = "This device was signed out."
+            }
+        }
+    }
+
+    val renderer = remember {
+        SurfaceViewRenderer(context).apply {
+            init(GameStream.eglBase.eglBaseContext, null)
+            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            setEnableHardwareScaler(true)
+        }
+    }
+    val sess = session
+    // the stream follows the app: stopped in the background, back on return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START) foreground = true
+            if (e == Lifecycle.Event.ON_STOP) foreground = false
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(sess?.id, foreground) {
+        if (sess == null || !foreground) return@DisposableEffect onDispose { }
+        val s = GameStream(context, games, sess.id, input, scope).also {
+            it.slot = slot
+            it.epoch = sess.handoffEpoch
+            it.start(renderer)
+        }
+        stream = s
+        onDispose {
+            s.close()
+            input.clear()
+            if (stream === s) stream = null
+        }
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { renderer.release() } } }
+
+    fun leave(quit: Boolean) {
+        val id = session?.id
+        scope.launch {
+            if (id != null) {
+                when {
+                    request is GameRequest.Coop -> games.coopLeave(id, slot)
+                    quit -> games.end(id)
+                    else -> games.park(id)
+                }
+            }
+        }
+        onExit()
+    }
+
+    // the menu has the controller while it's open, and nothing stays held in the game
+    LaunchedEffect(menuOpen) {
+        GameInputHook.menuOpen = menuOpen
+        if (menuOpen) input.clear()
+    }
+    DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
+    // a phone's back gesture isn't a key: it opens and closes the menu too
+    androidx.activity.compose.BackHandler { menuOpen = !menuOpen }
+
+    val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
+    val stats = stream?.stats?.collectAsState()?.value
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { renderer }, modifier = Modifier.fillMaxSize())
+
+        if (!isTv && touchOn && state == StreamState.Live && !menuOpen) {
+            TouchPad(padLayoutFor(system), input)
+        }
+        if (!isTv && !menuOpen) {
+            // the phone's way to the menu (a controller has Back / Home)
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 10.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Menu, "Menu", tint = Color.White) }
+        }
+
+        val status: String? = when {
+            startError != null -> startError
+            state is StreamState.Unavailable -> state.message
+            state is StreamState.Failed -> state.message
+            state == StreamState.Connecting -> null
+            else -> null
+        }
+        if (state != StreamState.Live && !menuOpen) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                if (status == null) {
+                    CircularProgressIndicator(color = SoulSyncColors.Accent)
+                    Spacer(Modifier.height(10.dp))
+                    Text(if (session == null) "Starting the game…" else "Connecting…", color = SoulSyncColors.TextSecondary)
+                } else {
+                    Text(status, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
+                    Spacer(Modifier.height(16.dp))
+                    PillButton("Back") { leave(quit = false) }
+                }
+            }
+        }
+        if (state == StreamState.Live && isTv && !hasPad && !menuOpen) {
+            Text(
+                "Pair a controller to play: Settings, Remotes & accessories. Back opens the menu.",
+                color = Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(12.dp),
+            )
+        }
+        notice?.let { n ->
+            LaunchedEffect(n) { delay(3500); notice = null }
+            Text(
+                n,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(menuOpen, enter = fadeIn(), exit = fadeOut()) {
+            GameMenu(
+                title = title,
+                stats = stats,
+                isTv = isTv,
+                isCoop = request is GameRequest.Coop,
+                discCount = session?.discCount ?: 0,
+                discIndex = session?.activeDiscIndex ?: 0,
+                touchOn = touchOn,
+                onResume = { menuOpen = false },
+                onSave = { session?.id?.let { id -> scope.launch { notice = if (games.saveState(id) is GamesResult.Ok) "Saved" else "Couldn't save" } }; menuOpen = false },
+                onLoad = { session?.id?.let { id -> scope.launch { notice = if (games.loadState(id) is GamesResult.Ok) "Loaded" else "Nothing saved yet" } }; menuOpen = false },
+                onNextDisc = {
+                    val s = session
+                    if (s != null && s.discCount > 1) {
+                        val next = (s.activeDiscIndex + 1) % s.discCount
+                        scope.launch {
+                            if (games.swapDisc(s.id, next) is GamesResult.Ok) {
+                                session = s.copy(activeDiscIndex = next)
+                                notice = "Disc ${next + 1} in"
+                            }
+                        }
+                    }
+                    menuOpen = false
+                },
+                onToggleTouch = { touchOn = !touchOn; menuOpen = false },
+                onLeave = { leave(quit = false) },
+                onQuit = { leave(quit = true) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GameMenu(
+    title: String,
+    stats: StreamStats?,
+    isTv: Boolean,
+    isCoop: Boolean,
+    discCount: Int,
+    discIndex: Int,
+    touchOn: Boolean,
+    onResume: () -> Unit,
+    onSave: () -> Unit,
+    onLoad: () -> Unit,
+    onNextDisc: () -> Unit,
+    onToggleTouch: () -> Unit,
+    onLeave: () -> Unit,
+    onQuit: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onResume), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF14161E)).clickable(enabled = false) {}.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (stats != null && stats.fps > 0) {
+                Text("${stats.fps} fps · ${stats.rttMs} ms · ${stats.bitrateKbps / 1000} Mbps", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+            }
+            MenuItem("Resume", first, onResume)
+            if (!isCoop) {
+                MenuItem("Save state", null, onSave)
+                MenuItem("Load state", null, onLoad)
+                if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
+            }
+            if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
+            MenuItem(if (isCoop) "Leave co-op" else "Leave (Instant Resume keeps your place)", null, onLeave)
+            if (!isCoop) MenuItem("Quit game", null, onQuit)
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(label: String, focus: FocusRequester?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Text(
+        label,
+        color = if (focused) Color(0xFF0B0D14) else Color.White,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onClick)
+            .focusable()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
+}
+
+// ── watching ────────────────────────────────────────────────────────────
+/**
+ * A live game, watched: the session's buffered HLS stream (any profile,
+ * Games or not). A profile with Games can join a free co-op slot.
+ */
+@Composable
+fun GameWatchOverlay(
+    api: PlayerApiClient,
+    session: GameSession,
+    pinnedClient: okhttp3.OkHttpClient,
+    onExit: () -> Unit,
+) {
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
+    val games = remember { GameHost.client(api) }
+    var join by remember { mutableStateOf<net.ssync.player.WatchJoin?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var viewers by remember { mutableIntStateOf(session.viewerCount) }
+    LaunchedEffect(session.id) {
+        when (val r = games.watchJoin(session.id, GameStream.clientKind(isTv))) {
+            is GamesResult.Ok -> join = r.data
+            is GamesResult.Failed -> error = r.message
+            GamesResult.Revoked -> error = "This device was signed out."
+        }
+        while (true) {
+            delay(5000)
+            (games.session(session.id) as? GamesResult.Ok)?.let { viewers = it.data.viewerCount }
+                ?: run { error = "This game ended."; return@LaunchedEffect }
+        }
+    }
+    DisposableEffect(session.id) {
+        onDispose { scope.launch { games.watchLeave(session.id) } }
+    }
+    val hls = games.absolute(join?.hlsUrl ?: session.hlsUrl)
+    val player = remember(hls) {
+        if (hls == null) null else {
+            val factory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(pinnedClient)
+            androidx.media3.exoplayer.ExoPlayer.Builder(context)
+                .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(factory))
+                .build().apply {
+                    setMediaItem(
+                        androidx.media3.common.MediaItem.Builder()
+                            .setUri(hls)
+                            .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                            .setLiveConfiguration(
+                                androidx.media3.common.MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(2500).build(),
+                            )
+                            .build(),
+                    )
+                    prepare()
+                    playWhenReady = true
+                }
+        }
+    }
+    DisposableEffect(player) { onDispose { player?.release() } }
+    DisposableEffect(Unit) {
+        GameInputHook.onMenu = null
+        onDispose { }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    androidx.media3.ui.PlayerView(ctx).apply {
+                        useController = false
+                        this.player = player
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Row(
+            Modifier.align(Alignment.TopStart).padding(if (isTv) 32.dp else 14.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("● LIVE", color = Color(0xFFE5484D), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(session.gameName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("$viewers watching", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(if (isTv) 32.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val first = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            PillButton("Back", focusRequester = first) { onExit() }
+            if (join?.canJoinCoop == true && GameHost.available == true) {
+                PillButton("Join co-op", primary = true) {
+                    scope.launch {
+                        when (val r = games.coopJoin(session.id)) {
+                            is GamesResult.Ok -> GameHost.request = GameRequest.Coop(r.data.session ?: session, r.data.slot)
+                            is GamesResult.Failed -> error = r.message
+                            GamesResult.Revoked -> Unit
+                        }
+                    }
+                }
+            }
+            if (join?.canRequestControl == true && GameHost.available == true) {
+                PillButton("Ask for the controller") {
+                    scope.launch { error = if (games.requestControl(session.id) is GamesResult.Ok) "Asked. The player hands it over from their screen." else "Couldn't ask" }
+                }
+            }
+        }
+        error?.let {
+            Text(
+                it,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(14.dp),
+            )
+        }
+    }
+}

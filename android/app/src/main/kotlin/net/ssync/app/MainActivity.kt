@@ -52,6 +52,14 @@ class MainActivity : ComponentActivity() {
     // a soulsync://pair link from a phone camera, waiting for the root to take it
     private var incomingLink by mutableStateOf<String?>(null)
 
+    // a game being played takes the controller first: its buttons and sticks
+    // are the game's, never the app's focus (net.ssync.app.games.GameInputHook)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
+        net.ssync.app.games.GameInputHook.dispatchMotion(ev) || super.dispatchGenericMotionEvent(ev)
+
     private fun takeLink(intent: Intent?) {
         // a tapped notification: the shell opens its screen
         if (net.ssync.app.player.NotificationCenter.takeIntent(intent)) return

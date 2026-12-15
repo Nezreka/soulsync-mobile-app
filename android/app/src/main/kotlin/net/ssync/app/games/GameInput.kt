@@ -1,0 +1,181 @@
+package net.ssync.app.games
+
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * What the player is pressing, as the game host reads it: a libretro
+ * RetroPad button mask and four stick axes (left x/y, right x/y, ±32767).
+ * The same bits the web player sends (use-games-webrtc.ts GAMEPAD_TO_RETRO_BIT):
+ * a controller's buttons by POSITION (bottom = B, right = A, left = Y,
+ * top = X), so every core maps them as it would a RetroPad.
+ *
+ * A Bluetooth or wired controller comes in through [onKey] / [onMotion];
+ * the touch pad writes [touchMask] and [touchAxes]. Both are merged into
+ * what's sent, so a phone can use either, or both.
+ */
+class GameInput {
+    private val padMask = AtomicInteger(0)
+    /** dpad from a hat axis (most controllers send the dpad that way) */
+    private val hatMask = AtomicInteger(0)
+    /** analog triggers pressed past half (L2 / R2) */
+    private val triggerMask = AtomicInteger(0)
+    val touchMask = AtomicInteger(0)
+
+    @Volatile private var padAxes = intArrayOf(0, 0, 0, 0)
+    /** the touch sticks; a stick being held wins over the controller's */
+    @Volatile var touchAxes: IntArray? = null
+
+    @Volatile var deadzone = 0.12f
+
+    /** a controller is connected and has sent something */
+    @Volatile var padSeen = false
+        private set
+
+    fun mask(): Int = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
+
+    fun axes(): IntArray = touchAxes ?: padAxes
+
+    fun clear() {
+        padMask.set(0); hatMask.set(0); triggerMask.set(0); touchMask.set(0)
+        padAxes = intArrayOf(0, 0, 0, 0)
+        touchAxes = null
+    }
+
+    /** a controller button. true when it's the game's (the app doesn't see it) */
+    fun onKey(event: KeyEvent): Boolean {
+        if (!isGameController(event.device, event.source)) return false
+        val bit = KEY_TO_RETRO_BIT[event.keyCode] ?: return false
+        padSeen = true
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> padMask.updateAndGet { it or (1 shl bit) }
+            KeyEvent.ACTION_UP -> padMask.updateAndGet { it and (1 shl bit).inv() }
+        }
+        return true
+    }
+
+    /** sticks, the hat dpad and analog triggers */
+    fun onMotion(event: MotionEvent): Boolean {
+        if (event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) return false
+        if (event.action != MotionEvent.ACTION_MOVE) return false
+        padSeen = true
+        val dev = event.device
+        fun axis(a: Int): Float {
+            val range = dev?.getMotionRange(a, event.source)
+            val v = event.getAxisValue(a)
+            val flat = range?.flat ?: 0f
+            return if (abs(v) <= maxOf(flat, deadzone)) 0f else v
+        }
+        padAxes = intArrayOf(
+            quantize(axis(MotionEvent.AXIS_X)),
+            quantize(axis(MotionEvent.AXIS_Y)),
+            quantize(axis(MotionEvent.AXIS_Z)),
+            quantize(axis(MotionEvent.AXIS_RZ)),
+        )
+        val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        var hat = 0
+        if (hy < -0.5f) hat = hat or (1 shl RETRO_UP)
+        if (hy > 0.5f) hat = hat or (1 shl RETRO_DOWN)
+        if (hx < -0.5f) hat = hat or (1 shl RETRO_LEFT)
+        if (hx > 0.5f) hat = hat or (1 shl RETRO_RIGHT)
+        hatMask.set(hat)
+        val lt = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+        val rt = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+        var trig = 0
+        if (lt > 0.5f) trig = trig or (1 shl RETRO_L2)
+        if (rt > 0.5f) trig = trig or (1 shl RETRO_R2)
+        triggerMask.set(trig)
+        return true
+    }
+
+    companion object {
+        const val RETRO_B = 0
+        const val RETRO_Y = 1
+        const val RETRO_SELECT = 2
+        const val RETRO_START = 3
+        const val RETRO_UP = 4
+        const val RETRO_DOWN = 5
+        const val RETRO_LEFT = 6
+        const val RETRO_RIGHT = 7
+        const val RETRO_A = 8
+        const val RETRO_X = 9
+        const val RETRO_L = 10
+        const val RETRO_R = 11
+        const val RETRO_L2 = 12
+        const val RETRO_R2 = 13
+        const val RETRO_L3 = 14
+        const val RETRO_R3 = 15
+
+        /** android's gamepad keys -> RetroPad bits, by position as the web maps a gamepad */
+        val KEY_TO_RETRO_BIT: Map<Int, Int> = mapOf(
+            KeyEvent.KEYCODE_BUTTON_A to RETRO_B, // bottom
+            KeyEvent.KEYCODE_BUTTON_B to RETRO_A, // right
+            KeyEvent.KEYCODE_BUTTON_X to RETRO_Y, // left
+            KeyEvent.KEYCODE_BUTTON_Y to RETRO_X, // top
+            KeyEvent.KEYCODE_BUTTON_L1 to RETRO_L,
+            KeyEvent.KEYCODE_BUTTON_R1 to RETRO_R,
+            KeyEvent.KEYCODE_BUTTON_L2 to RETRO_L2,
+            KeyEvent.KEYCODE_BUTTON_R2 to RETRO_R2,
+            KeyEvent.KEYCODE_BUTTON_THUMBL to RETRO_L3,
+            KeyEvent.KEYCODE_BUTTON_THUMBR to RETRO_R3,
+            KeyEvent.KEYCODE_BUTTON_SELECT to RETRO_SELECT,
+            KeyEvent.KEYCODE_BUTTON_START to RETRO_START,
+            KeyEvent.KEYCODE_DPAD_UP to RETRO_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN to RETRO_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT to RETRO_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT to RETRO_RIGHT,
+        )
+
+        fun quantize(v: Float): Int = (v.coerceIn(-1f, 1f) * 32767f).roundToInt()
+
+        /** a gamepad or joystick, not the TV remote's dpad (that drives the menu) */
+        fun isGameController(device: InputDevice?, source: Int): Boolean {
+            val s = device?.sources ?: source
+            return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+                s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+        }
+
+        /** the controllers plugged in or paired right now */
+        fun connectedControllers(): List<InputDevice> = InputDevice.getDeviceIds().toList()
+            .mapNotNull { InputDevice.getDevice(it) }
+            .filter { !it.isVirtual && isGameController(it, it.sources) }
+    }
+}
+
+/**
+ * MainActivity hands key and motion events here first while a game is being
+ * played: the controller is the game's, never the app's focus system.
+ */
+object GameInputHook {
+    @Volatile var active: GameInput? = null
+    /** the in-game menu: Back on a remote, or the controller's Home / Mode */
+    @Volatile var onMenu: (() -> Unit)? = null
+    /** the menu is open: the controller drives it (dpad moves, A picks, B closes), not the game */
+    @Volatile var menuOpen = false
+
+    /** [forward] hands an event on to the app's own handling */
+    fun dispatchKey(event: KeyEvent, forward: (KeyEvent) -> Boolean): Boolean {
+        val input = active ?: return false
+        val menuKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_BACK ||
+            (menuOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_B)
+        if (menuKey) {
+            if (event.action == KeyEvent.ACTION_UP) onMenu?.invoke()
+            return true
+        }
+        if (menuOpen) {
+            // A picks what's focused: the app's own confirm key
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                return forward(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER, event.repeatCount))
+            }
+            return false
+        }
+        return input.onKey(event)
+    }
+
+    fun dispatchMotion(event: MotionEvent): Boolean = if (menuOpen) false else active?.onMotion(event) ?: false
+}

@@ -135,6 +135,9 @@ fun WatchingNowScreen(
     var sessions by remember { mutableStateOf<List<WatchingSession>>(emptyList()) }
     var parties by remember { mutableStateOf<List<WatchParty>>(emptyList()) }
     var together by remember { mutableStateOf<List<TogetherTitle>>(emptyList()) }
+    // live games: anyone can watch one, Games or not (the server keeps the age rating)
+    var liveGames by remember { mutableStateOf<List<net.ssync.player.GameSession>>(emptyList()) }
+    val gamesApi = remember(api) { net.ssync.app.games.GameHost.client(api) }
     var sharing by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(true) }
     var showCreate by remember(initialSeed) { mutableStateOf(initialSeed != null) }
@@ -170,6 +173,7 @@ fun WatchingNowScreen(
             val pDef = async { api.fetchPresence() }
             val wpDef = async { api.fetchWatchParties() }
             val tDef = async { api.fetchWatchTogether() }
+            val gDef = async { gamesApi.liveSessions() }
             val p = pDef.await()
             if (p is MusicApiResult.DeviceRevoked) {
                 onDeviceRevoked()
@@ -181,6 +185,7 @@ fun WatchingNowScreen(
             }
             (wpDef.await() as? MusicApiResult.Success)?.let { parties = it.data }
             (tDef.await() as? MusicApiResult.Success)?.let { together = it.data }
+            (gDef.await() as? net.ssync.player.GamesResult.Ok)?.let { liveGames = it.data }
         }
     }
 
@@ -278,6 +283,7 @@ fun WatchingNowScreen(
             sessions = sessions,
             parties = parties,
             together = together,
+            liveGames = liveGames.map { it.copy(boxartUrl = gamesApi.absolute(it.boxartUrl)) },
             sharing = sharing,
             actions = WatchingNowActions(
                 join = { joinSession(it) },
@@ -311,6 +317,25 @@ fun WatchingNowScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (liveGames.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Live games", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(liveGames.size) { i ->
+                                val g = liveGames[i]
+                                net.ssync.app.games.GameCard(
+                                    title = g.gameName,
+                                    subtitle = "Watch live · ${g.viewerCount} watching",
+                                    art = gamesApi.absolute(g.boxartUrl),
+                                    wide = true,
+                                    live = true,
+                                ) { net.ssync.app.games.GameHost.request = net.ssync.app.games.GameRequest.Watch(g) }
+                            }
+                        }
+                    }
+                }
+            }
             // Header + Start Watch Party CTA
             item {
                 Row(

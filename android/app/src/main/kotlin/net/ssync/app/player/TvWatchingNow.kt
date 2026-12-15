@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
@@ -157,12 +158,34 @@ internal fun TvWatchingNow(
     together: List<TogetherTitle>,
     sharing: Boolean,
     actions: WatchingNowActions,
+    /** live games anyone can watch (Games or not) */
+    liveGames: List<net.ssync.player.GameSession> = emptyList(),
 ) {
     var menu by remember { mutableStateOf<MediaContextItem?>(null) }
     val nowSec = System.currentTimeMillis() / 1000.0
     val shelves = buildList {
         if (sessions.isNotEmpty()) {
             add(TvSpotlightShelf("on-air", "Playing now", cardStyle = TvCardStyle.WIDESCREEN, items = sessions.map { s -> sessionCard(api, s, actions) { menu = it } }))
+        }
+        if (liveGames.isNotEmpty()) {
+            add(
+                TvSpotlightShelf(
+                    "live-games", "Live games", cardStyle = TvCardStyle.WIDESCREEN,
+                    items = liveGames.map { g ->
+                        TvSpotlightCard(
+                            key = "g-${g.id}",
+                            title = g.gameName,
+                            subtitle = "Watch live · ${g.viewerCount} watching",
+                            metaChips = listOfNotNull(g.systemCode.uppercase(), if (g.coopAvailable) "Co-op" else null, "OK: Watch"),
+                            posterUrl = g.boxartUrl,
+                            backdropUrl = g.boxartUrl,
+                            fallbackIcon = Icons.Default.SportsEsports,
+                            isLive = true,
+                            onClick = { net.ssync.app.games.GameHost.request = net.ssync.app.games.GameRequest.Watch(g) },
+                        )
+                    },
+                ),
+            )
         }
         if (parties.isNotEmpty()) {
             add(TvSpotlightShelf("parties", "Watch parties", cardStyle = TvCardStyle.WIDESCREEN, items = parties.map { p -> partyCard(api, p, nowSec, actions) { menu = it } }))

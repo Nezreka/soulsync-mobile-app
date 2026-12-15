@@ -1,0 +1,306 @@
+package net.ssync.player
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * The games side of the server (api/games): the profile's library, a
+ * game's page, and the play sessions it streams over WebRTC (the web
+ * player's use-games-webrtc.ts, the same routes and shapes).
+ *
+ * Watching a live game needs no Games access: the session list and the
+ * watch routes answer every profile (within its age rating), so a profile
+ * without Games still sees and spectates live games from Watching now.
+ */
+class GamesApiClient(
+    baseUrl: String,
+    private val client: OkHttpClient,
+) {
+    private val base = baseUrl.trimEnd('/')
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true; explicitNulls = false }
+
+    fun absolute(url: String?): String? = when {
+        url.isNullOrBlank() -> null
+        url.startsWith("http") -> url
+        else -> base + (if (url.startsWith("/")) url else "/$url")
+    }
+
+    /** this profile's owned games, Continue playing, favorites and live sessions */
+    suspend fun catalog(): GamesResult<GamesCatalog> = get("/api/games/player/catalog") { json.decodeFromString(it) }
+
+    /** live game sessions anyone may watch (Watching now) */
+    suspend fun liveSessions(): GamesResult<List<GameSession>> =
+        get("/api/games/sessions") { json.decodeFromString<SessionList>(it).sessions }
+
+    suspend fun session(sessionId: String): GamesResult<GameSession> =
+        get("/api/games/sessions/${seg(sessionId)}") { json.decodeFromString<SessionEnvelope>(it).session!! }
+
+    suspend fun setFavorite(gameId: Int, on: Boolean): GamesResult<Unit> =
+        post("/api/games/favorites/$gameId", buildJsonObject { put("on", on) }) { }
+
+    /** start (or Instant Resume) a game; a game this profile is already playing joins that session */
+    suspend fun start(gameId: Int, clientKind: String, instantResume: Boolean = true): GamesResult<GameStart> =
+        post(
+            "/api/games/sessions/start",
+            buildJsonObject {
+                put("game_id", gameId)
+                put("client_kind", clientKind)
+                put("instant_resume", instantResume)
+            },
+        ) { json.decodeFromString(it) }
+
+    suspend fun iceConfig(sessionId: String): GamesResult<IceConfig> =
+        get("/api/games/sessions/${seg(sessionId)}/webrtc/ice-config") { json.decodeFromString(it) }
+
+    /** the offer goes up, the host's answer comes back (503 with simulated when no host runs) */
+    suspend fun offer(sessionId: String, sdp: String): GamesResult<WebRtcAnswer> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/webrtc/offer",
+            buildJsonObject {
+                put("sdp", sdp)
+                put("type", "offer")
+            },
+            acceptErrorBody = true,
+        ) { json.decodeFromString(it) }
+
+    suspend fun ice(sessionId: String, candidate: String, sdpMid: String): GamesResult<Unit> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/webrtc/ice",
+            buildJsonObject {
+                put("candidate", candidate)
+                put("sdpMid", sdpMid)
+            },
+        ) { }
+
+    /** keep the game running for later (Instant Resume) and let the controller go */
+    suspend fun park(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/park") { }
+    suspend fun end(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/end") { }
+    suspend fun pause(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/pause") { }
+
+    suspend fun swapDisc(sessionId: String, discIndex: Int): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/disc", buildJsonObject { put("disc_index", discIndex) }) { }
+
+    suspend fun saveState(sessionId: String, slot: Int = 0): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/save-state", buildJsonObject { put("slot", slot) }) { }
+
+    suspend fun loadState(sessionId: String, slot: Int = 0): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/load-state", buildJsonObject { put("slot", slot) }) { }
+
+    suspend fun telemetry(sessionId: String, body: JsonObject): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/telemetry", body) { }
+
+    /** spectate: the session's buffered HLS stream (Roku, and anyone without Games) */
+    suspend fun watchJoin(sessionId: String, clientKind: String): GamesResult<WatchJoin> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/watch/join",
+            buildJsonObject { put("client_kind", clientKind) },
+        ) { json.decodeFromString(it) }
+
+    suspend fun watchLeave(sessionId: String): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/watch/leave") { }
+
+    /** take a free player slot (P2-P4) of a co-op game */
+    suspend fun coopJoin(sessionId: String): GamesResult<CoopJoin> =
+        post("/api/games/sessions/${seg(sessionId)}/coop/join") { json.decodeFromString(it) }
+
+    suspend fun coopLeave(sessionId: String, slot: Int): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/coop/leave", buildJsonObject { put("slot", slot) }) { }
+
+    /** ask the player for the controller (they hand it over from their screen) */
+    suspend fun requestControl(sessionId: String): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/preflight/start") { }
+
+    // ── plumbing ───────────────────────────────────────────────────────
+    private fun seg(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    private suspend fun <T> get(path: String, parse: (String) -> T): GamesResult<T> =
+        call(Request.Builder().url(base + path).get().build(), false, parse)
+
+    private suspend fun <T> post(
+        path: String,
+        body: JsonObject = JsonObject(emptyMap()),
+        acceptErrorBody: Boolean = false,
+        parse: (String) -> T,
+    ): GamesResult<T> = call(
+        Request.Builder().url(base + path).post(body.toString().toRequestBody(JSON_TYPE)).build(),
+        acceptErrorBody,
+        parse,
+    )
+
+    private suspend fun <T> call(req: Request, acceptErrorBody: Boolean, parse: (String) -> T): GamesResult<T> =
+        withContext(Dispatchers.IO) {
+            try {
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    when {
+                        res.isSuccessful || (acceptErrorBody && text.startsWith("{")) ->
+                            runCatching { GamesResult.Ok(parse(text)) }
+                                .getOrElse { GamesResult.Failed("The server's answer didn't make sense") }
+                        res.code == 401 && net.ssync.network.isRevocation(text) -> GamesResult.Revoked
+                        else -> GamesResult.Failed(serverWords(text) ?: "Server returned HTTP ${res.code}", res.code)
+                    }
+                }
+            } catch (e: Exception) {
+                GamesResult.Failed(e.message ?: "Can't reach the SoulSync server")
+            }
+        }
+
+    /** the server's own sentence for a refusal ("This game exceeds this profile's maximum age rating.") */
+    private fun serverWords(text: String): String? = runCatching {
+        val o = json.parseToJsonElement(text) as? JsonObject ?: return null
+        (o["error"] as? JsonPrimitive)?.content ?: (o["message"] as? JsonPrimitive)?.content
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    companion object {
+        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+    }
+}
+
+sealed interface GamesResult<out T> {
+    data class Ok<T>(val data: T) : GamesResult<T>
+    data class Failed(val message: String, val code: Int = 0) : GamesResult<Nothing>
+    data object Revoked : GamesResult<Nothing>
+}
+
+fun <T> GamesResult<T>.orNull(): T? = (this as? GamesResult.Ok)?.data
+
+@Serializable
+data class GamesCatalog(
+    val ready: Boolean = false,
+    val missing: List<String> = emptyList(),
+    val games: List<PlayerGame> = emptyList(),
+    val favorites: List<Int> = emptyList(),
+    val systems: List<GameSystemCount> = emptyList(),
+    @SerialName("continue_playing") val continuePlaying: List<ContinueGame> = emptyList(),
+    @SerialName("live_sessions") val liveSessions: List<GameSession> = emptyList(),
+)
+
+@Serializable
+data class GameSystemCount(val code: String, val name: String, @SerialName("owned_games") val ownedGames: Int = 0)
+
+@Serializable
+data class PlayerGame(
+    val id: Int,
+    val name: String,
+    val system: String,
+    @SerialName("system_name") val systemName: String = "",
+    val region: String? = null,
+    val summary: String? = null,
+    val genres: List<String> = emptyList(),
+    val year: Int? = null,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val rating: Double? = null,
+    @SerialName("age_rating") val ageRating: String? = null,
+    @SerialName("max_players_offline") val maxPlayers: Int? = null,
+    val coop: Boolean = false,
+    @SerialName("boxart_url") val boxartUrl: String? = null,
+    @SerialName("backdrop_url") val backdropUrl: String? = null,
+    @SerialName("has_sram") val hasSram: Boolean = false,
+    @SerialName("has_instant_resume") val hasInstantResume: Boolean = false,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null,
+    @SerialName("play_seconds") val playSeconds: Long = 0,
+    @SerialName("disc_count") val discCount: Int = 0,
+    val favorite: Boolean = false,
+)
+
+@Serializable
+data class ContinueGame(
+    @SerialName("game_id") val gameId: Int,
+    @SerialName("game_name") val gameName: String = "",
+    val system: String = "",
+    @SerialName("boxart_url") val boxartUrl: String? = null,
+    @SerialName("has_instant_resume") val hasInstantResume: Boolean = false,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null,
+)
+
+@Serializable
+data class GameSession(
+    val id: String,
+    @SerialName("game_id") val gameId: Int = 0,
+    @SerialName("game_name") val gameName: String = "",
+    @SerialName("system_code") val systemCode: String = "",
+    val state: String = "",
+    @SerialName("handoff_state") val handoffState: String = "",
+    @SerialName("handoff_epoch") val handoffEpoch: Int = 0,
+    @SerialName("host_profile_id") val hostProfileId: Int = 0,
+    @SerialName("driver_profile_id") val driverProfileId: Int = 0,
+    @SerialName("viewer_count") val viewerCount: Int = 0,
+    @SerialName("coop_available") val coopAvailable: Boolean = false,
+    @SerialName("max_players") val maxPlayers: Int = 1,
+    val slots: Map<String, JsonElement> = emptyMap(),
+    @SerialName("hls_url") val hlsUrl: String? = null,
+    @SerialName("boxart_url") val boxartUrl: String? = null,
+    @SerialName("disc_count") val discCount: Int = 0,
+    @SerialName("active_disc_index") val activeDiscIndex: Int = 0,
+)
+
+@Serializable
+private data class SessionList(val sessions: List<GameSession> = emptyList())
+
+@Serializable
+private data class SessionEnvelope(val session: GameSession? = null)
+
+@Serializable
+data class GameStart(
+    val session: GameSession,
+    @SerialName("resumed_from") val resumedFrom: String? = null,
+    val toast: String? = null,
+)
+
+@Serializable
+data class IceServer(val urls: JsonElement? = null, val username: String? = null, val credential: String? = null) {
+    fun urlList(): List<String> = when (val u = urls) {
+        is JsonPrimitive -> listOf(u.content)
+        is kotlinx.serialization.json.JsonArray -> u.mapNotNull { (it as? JsonPrimitive)?.content }
+        else -> emptyList()
+    }
+}
+
+@Serializable
+data class IceConfig(
+    @SerialName("native_host") val nativeHost: Boolean = false,
+    val reason: String? = null,
+    @SerialName("unavailable_reason") val unavailableReason: String? = null,
+    @SerialName("ice_servers") val iceServers: List<IceServer> = emptyList(),
+    val webrtc: WebRtcInfo? = null,
+)
+
+@Serializable
+data class WebRtcInfo(@SerialName("data_channel") val dataChannel: DataChannelInfo? = null)
+
+@Serializable
+data class DataChannelInfo(val label: String? = null)
+
+@Serializable
+data class WebRtcAnswer(
+    val ok: Boolean = false,
+    val sdp: String? = null,
+    val type: String? = null,
+    val simulated: Boolean = false,
+    val reason: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class WatchJoin(
+    val session: GameSession? = null,
+    @SerialName("hls_url") val hlsUrl: String? = null,
+    @SerialName("can_request_control") val canRequestControl: Boolean = false,
+    @SerialName("can_join_coop") val canJoinCoop: Boolean = false,
+)
+
+@Serializable
+data class CoopJoin(val slot: Int = 2, val session: GameSession? = null)

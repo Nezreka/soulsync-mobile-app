@@ -94,6 +94,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
+    // games: the server-hosted game stream (WebRTC: low-latency video + audio, input over a data channel)
+    implementation("io.getstream:stream-webrtc-android:1.3.8")
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
