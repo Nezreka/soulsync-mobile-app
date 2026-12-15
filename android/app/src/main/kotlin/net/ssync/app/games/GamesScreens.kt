@@ -503,9 +503,22 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         }
     }
 
+    // the picture's own shape (4:3 for most consoles). in Compose the view is
+    // given the whole screen, so the renderer's aspect fit can't size it: the
+    // frame was scaled to 16:9 and its edges fell off the screen
+    var frameAspect by remember { mutableStateOf(0f) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val renderer = remember {
         SurfaceViewRenderer(context).apply {
-            init(GameStream.eglBase.eglBaseContext, null)
+            init(GameStream.eglBase.eglBaseContext, object : RendererCommon.RendererEvents {
+                override fun onFirstFrameRendered() {}
+                override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
+                    val turned = rotation % 180 != 0
+                    val w = if (turned) height else width
+                    val h = if (turned) width else height
+                    if (w > 0 && h > 0) mainHandler.post { frameAspect = w.toFloat() / h }
+                }
+            })
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             setEnableHardwareScaler(true)
         }
@@ -565,7 +578,13 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val stats = stream?.stats?.collectAsState()?.value
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { renderer }, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // the largest box of the picture's shape that fits: bars, never a crop
+            AndroidView(
+                factory = { renderer },
+                modifier = if (frameAspect > 0f) Modifier.aspectRatio(frameAspect) else Modifier.fillMaxSize(),
+            )
+        }
 
         if (!isTv && touchOn && state == StreamState.Live && !menuOpen) {
             TouchPad(padLayoutFor(system), input)
