@@ -11,6 +11,8 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +60,8 @@ object Screensaver {
     }
 
     private const val PREFS = "soulsync_screensaver"
+    /** how long ours keeps the TV awake once it shows, before the TV's own sleep may take over */
+    const val HOLD_MS = 2 * 60 * 60_000L
     val IDLE_CHOICES = listOf(0, 2, 5, 10, 15)
 
     /** minutes of quiet before it starts; 0 never. a tv defaults to 5, a phone to off */
@@ -103,6 +107,27 @@ fun ScreensaverHost(baseUrl: String, pinnedClient: OkHttpClient, isTv: Boolean, 
     }
     // a video or a game that starts takes the screen back
     LaunchedEffect(blocked) { if (blocked) Screensaver.open = false }
+
+    // Android TV has a screensaver of its own (the Shield's starts after a few
+    // quiet minutes) that came up before ours or over it. while ours is on,
+    // the app keeps the screen awake so ours is the one that runs; after
+    // ours has shown for a while the hold lets go, so the TV still sleeps
+    // by its own settings instead of running all night
+    // its own view: the root's flag is the video player's (keeps the screen on
+    // while a film plays), and one flag shared by two owners was undone by each
+    val view = androidx.compose.runtime.remember { android.view.View(context) }
+    AndroidView(factory = { view }, modifier = Modifier.size(0.dp))
+    var openedAt by androidx.compose.runtime.remember { mutableStateOf(0L) }
+    LaunchedEffect(Screensaver.open) { openedAt = if (Screensaver.open) SystemClock.elapsedRealtime() else 0L }
+    LaunchedEffect(isTv) {
+        while (true) {
+            val on = Screensaver.idleMinutes(context, isTv) > 0
+            val tooLong = openedAt > 0 && SystemClock.elapsedRealtime() - openedAt > Screensaver.HOLD_MS
+            view.keepScreenOn = isTv && on && !tooLong
+            delay(30_000)
+        }
+    }
+    DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
     if (!Screensaver.open) return
     val url = baseUrl.trimEnd('/') + "/player/screensaver-embed?" + buildString {
         Screensaver.scene(context)?.let { append("scene=").append(java.net.URLEncoder.encode(it, "UTF-8")).append('&') }
