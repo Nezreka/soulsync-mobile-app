@@ -137,6 +137,7 @@ class PlayerApiClient(
                     converts = str(a, "converts") == "true",
                     fileId = str(a, "file_id"),
                     itemId = str(a, "item_id"),
+                    outHeight = str(a, "out_height")?.toIntOrNull(),
                 )
             }
             PlayableDecision(

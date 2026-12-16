@@ -48,7 +48,7 @@ fun parsePlayQuality(root: JsonObject?): PlayQuality? {
     )
 }
 
-private val RUNGS = setOf("1080p", "720p", "480p")
+private val RUNGS = setOf("2160p", "1080p", "720p", "480p")
 
 /**
  * the badges in reading order: picture, hdr, atmos, sound, then how it

@@ -34,6 +34,22 @@ class AutoPlaybackTest {
         assertEquals("720p", auto.capForTest())
     }
 
+    @Test fun aFourKConversionStepsDownTo1080pNot720p() {
+        auto.pick = AutoPick(quality = "original", converts = true, fileId = "12", itemId = "6", outHeight = 2160)
+        assertFalse(auto.buffering())
+        t += 20_000L
+        assertTrue(auto.buffering())
+        assertEquals("1080p", auto.capForTest())
+    }
+
+    @Test fun a2160pRungStepsDownTo1080p() {
+        auto.pick = AutoPick(quality = "2160p", converts = true, fileId = "12", itemId = "6")
+        assertFalse(auto.buffering())
+        t += 20_000L
+        assertTrue(auto.buffering())
+        assertEquals("1080p", auto.capForTest())
+    }
+
     @Test fun stallsFarApartDontCount() {
         assertFalse(auto.buffering())
         t += 90_000L

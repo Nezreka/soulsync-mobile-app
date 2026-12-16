@@ -178,6 +178,9 @@ data class AutoPick(
     val converts: Boolean,
     val fileId: String?,
     val itemId: String?,
+    /** the height the server converts to (smart transcoder): 2160 for a 4k
+     *  hevc conversion, so a step down from it goes to 1080p, not 720p */
+    val outHeight: Int? = null,
 )
 
 /** a real stall since the last heartbeat (not a seek): the server's heavy

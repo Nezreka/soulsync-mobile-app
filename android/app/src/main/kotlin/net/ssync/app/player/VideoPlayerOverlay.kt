@@ -3240,7 +3240,7 @@ internal fun skipBottom(isTv: Boolean, hud: Boolean, deckPx: Int): androidx.comp
 }
 
 /** the rungs auto quality converts to (AutoPlayback.RUNGS) */
-private val AUTO_RUNGS = setOf("1080p", "720p", "480p")
+private val AUTO_RUNGS = setOf("2160p", "1080p", "720p", "480p")
 
 @Composable
 private fun BoxScope.PartyBreakBanner(peeBreak: net.ssync.player.WatchPartyPeeBreak?, peeEndsRemainingSec: Int, canResumePeeBreak: Boolean, isMyPeeBreak: Boolean, isTv: Boolean, onInteract: () -> Unit, onResume: () -> Unit) {

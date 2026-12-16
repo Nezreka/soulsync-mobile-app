@@ -94,7 +94,10 @@ class AutoPlayback(
     internal fun capForTest(): String? = cap
 
     private fun stepDown(): Boolean {
-        val playing = cap ?: pick?.quality?.takeIf { it != "original" } ?: "1080p"
+        // a 4k conversion (quality original or 2160p, out_height 2160) steps to
+        // 1080p first; anything else unknown counts as 1080p, as before
+        val playing = cap ?: pick?.quality?.takeIf { it != "original" }
+            ?: if ((pick?.outHeight ?: 0) > 1080) "2160p" else "1080p"
         val lower = RUNGS.getOrNull(RUNGS.indexOf(playing).coerceAtLeast(0) + 1) ?: return false
         cap = lower
         startedAt = now()  // give the new stream time to fill
@@ -102,7 +105,7 @@ class AutoPlayback(
     }
 
     companion object {
-        val RUNGS = listOf("1080p", "720p", "480p")
+        val RUNGS = listOf("2160p", "1080p", "720p", "480p")
     }
 }
 
