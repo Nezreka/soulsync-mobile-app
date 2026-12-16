@@ -157,6 +157,19 @@ class CityLifecycleTest {
     }
 
     @Test
+    fun aFrameFromBeforeThePauseDoesntEndIt() {
+        val c = JourneyClock(0.0)
+        c.start(0L)
+        c.pause(10_000_000_000L)
+        // the frame already drawing when the surface went: its vsync is from before the pause
+        assertEquals(9.984, c.t(9_984_000_000L), 1e-9)
+        // an hour later the city comes back where it was, no jump
+        assertEquals(10.0, c.t(3_610_000_000_000L), 1e-9)
+        assertEquals(11.0, c.t(3_611_000_000_000L), 1e-9)
+        assertTrue(src("city/CityView.kt").contains("done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)\n        // again once the frame in flight is done: it may have read the clock after the first\n        driver.pause()"))
+    }
+
+    @Test
     fun theClockFollowsTheDevicesSetting() {
         assertEquals("9:05 PM", CityLogic.clockText(21, 5, false))
         assertEquals("12:00 AM", CityLogic.clockText(0, 0, false))

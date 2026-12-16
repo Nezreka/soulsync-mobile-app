@@ -207,6 +207,8 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
         val done = java.util.concurrent.CountDownLatch(1)
         handler?.post { done.countDown() }
         done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        // again once the frame in flight is done: it may have read the clock after the first
+        driver.pause()
         ht.quitSafely()
         thread = null
         handler = null
@@ -285,7 +287,10 @@ class JourneyClock(private val startAt: Double) {
         if (!started) return startAt
         val p = pausedAt
         if (p != 0L) {
-            origin += (now - p).coerceAtLeast(0L)
+            // a frame from before the pause (one already drawing when the
+            // surface went) reads its own time and leaves the pause standing
+            if (now < p) return startAt + (now - origin) / 1e9
+            origin += now - p
             pausedAt = 0L
         }
         return startAt + (now - origin) / 1e9
