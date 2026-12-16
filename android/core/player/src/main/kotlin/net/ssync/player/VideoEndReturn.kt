@@ -29,6 +29,27 @@ object VideoEndReturn {
     fun due(endedAtMs: Long, lastActivityMs: Long, nowMs: Long): Boolean =
         lastActivityMs < endedAtMs && nowMs - endedAtMs >= AFTER_MS
 
+    /**
+     * the name the countdown says: a movie's title, an episode's show (the
+     * part of its subtitle before " • "), a youtube video's channel
+     */
+    fun pageName(itemType: String, title: String, subtitle: String): String? = when (itemType) {
+        "movie" -> title.ifBlank { null }
+        "episode" -> subtitle.takeIf { it.contains(" • ") }?.substringBefore(" • ")?.ifBlank { null }
+        "youtube" -> subtitle.ifBlank { null }
+        else -> null
+    }
+
+    /**
+     * what the wait says ("Back to Lost in 7", "Closing in 7"), or null once
+     * someone pressed or touched something since it ended (it stays)
+     */
+    fun countdownText(nowMs: Long, endedAtMs: Long, lastActivityMs: Long, name: String?, hasPage: Boolean): String? {
+        if (lastActivityMs >= endedAtMs) return null
+        val left = ((AFTER_MS - (nowMs - endedAtMs) + 999L) / 1000L).coerceAtLeast(0L)
+        return if (hasPage) "Back to ${name ?: "its page"} in $left" else "Closing in $left"
+    }
+
     /** its page, or null to just close. [showId], [season], [episodeNumber]: the episode's context */
     fun page(
         itemType: String,

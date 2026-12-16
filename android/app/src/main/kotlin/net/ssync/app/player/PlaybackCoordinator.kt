@@ -18,6 +18,7 @@ import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
 import net.ssync.player.VideoPrevious
+import net.ssync.player.VideoEndReturn
 import net.ssync.player.VideoUpNext
 
 data class ActivePlayable(
@@ -558,8 +559,29 @@ class PlaybackCoordinator(
 
     /** someone pressed, tapped or moved: they're still there */
     /** the last key or touch on the video (elapsedRealtime): an ended video's way back waits for none */
-    var lastActivityMs = 0L
+    var lastActivityMs by mutableLongStateOf(0L)
         private set
+
+    /** an ended video (or cast) with nothing next, waiting to go back to its page (VideoEndReturn) */
+    data class EndWait(val itemKey: String, val atMs: Long)
+    var endWait by mutableStateOf<EndWait?>(null)
+
+    fun endWaitKey(item: ActivePlayable): String = "${item.itemType}:${item.itemId}:${item.streamUrl}"
+
+    /** the overlay's ended frame: [atMs] 0 is playing again (the wait goes) */
+    fun noteEndWait(item: ActivePlayable, atMs: Long) {
+        endWait = if (atMs > 0L) EndWait(endWaitKey(item), atMs) else endWait?.takeIf { it.itemKey != endWaitKey(item) }
+    }
+
+    /**
+     * the chromecast finished its item and nothing comes next: the same way
+     * back as the phone's own player, while the player is up on the phone
+     */
+    fun castEnded() {
+        val cur = activeItem ?: return
+        if (!cur.isVideo || !VideoEndReturn.returns(hasNext = false, live = cur.isLiveGuide, itemType = cur.itemType, minimized = !showVideoOverlay)) return
+        endWait = EndWait(endWaitKey(cur), android.os.SystemClock.elapsedRealtime())
+    }
 
     fun noteActivity() {
         autoRun = 0
@@ -837,6 +859,7 @@ class PlaybackCoordinator(
 
     fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {
         stillWatching = false
+        endWait = null
         val current = closed
         val stillActive = activeItem?.let { it.itemId == closed.itemId && it.streamUrl == closed.streamUrl } == true
         val toCast = handingOffToCast

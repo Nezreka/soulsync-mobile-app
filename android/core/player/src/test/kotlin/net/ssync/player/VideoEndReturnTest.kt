@@ -49,4 +49,24 @@ class VideoEndReturnTest {
         assertFalse(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS - 1))
         assertFalse(VideoEndReturn.due(end, lastActivityMs = end + 3_000, nowMs = end + VideoEndReturn.AFTER_MS))
     }
+
+    @Test
+    fun theWaitSaysWhereItGoesAndAKeyHidesIt() {
+        val end = 100_000L
+        assertEquals("Back to Lost in 10", VideoEndReturn.countdownText(end, end, end - 1, "Lost", hasPage = true))
+        assertEquals("Back to Lost in 7", VideoEndReturn.countdownText(end + 3_000, end, end - 1, "Lost", hasPage = true))
+        assertEquals("Back to its page in 1", VideoEndReturn.countdownText(end + 9_500, end, 0L, null, hasPage = true))
+        assertEquals("Closing in 10", VideoEndReturn.countdownText(end, end, 0L, null, hasPage = false))
+        // pressed something after the end: it stays, the countdown goes
+        assertNull(VideoEndReturn.countdownText(end + 2_000, end, end + 1_000, "Lost", hasPage = true))
+    }
+
+    @Test
+    fun theNameIsTheShowTheMovieOrTheChannel() {
+        assertEquals("Heat", VideoEndReturn.pageName("movie", "Heat", ""))
+        assertEquals("Lost", VideoEndReturn.pageName("episode", "Pilot", "Lost • S1E1"))
+        assertNull(VideoEndReturn.pageName("episode", "Pilot", "S1 E1"))
+        assertEquals("Chan", VideoEndReturn.pageName("youtube", "Clip", "Chan"))
+        assertNull(VideoEndReturn.pageName("home", "x", "y"))
+    }
 }

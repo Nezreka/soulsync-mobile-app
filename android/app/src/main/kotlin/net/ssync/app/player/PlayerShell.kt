@@ -317,7 +317,7 @@ fun PlayerShell(
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {
-        castController.onMediaFinished = { coordinator.playNextVideo() }
+        castController.onMediaFinished = { if (!coordinator.playNextVideo()) coordinator.castEnded() }
         castController.onQueueItemChanged = { title, key -> coordinator.syncCastAdvancedTo(title, key) }
     }
     LaunchedEffect(castController.isConnected) {
@@ -418,6 +418,16 @@ fun PlayerShell(
             if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)
             coordinator.closeVideo(item, positionMs, durationMs)
         }
+    }
+    // the wait itself: the overlay's ended frame or the chromecast's end
+    // starts it, a key or touch (lastActivityMs) or a new item ends it
+    val endWait = coordinator.endWait
+    LaunchedEffect(endWait) {
+        val wait = endWait ?: return@LaunchedEffect
+        delay(net.ssync.player.VideoEndReturn.AFTER_MS)
+        val item = coordinator.activeItem ?: return@LaunchedEffect
+        if (coordinator.endWaitKey(item) != wait.itemKey) return@LaunchedEffect
+        endReturn(item, wait.atMs, coordinator.positionMs, coordinator.durationMs)
     }
 
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
@@ -1236,12 +1246,14 @@ fun PlayerShell(
                                 navigateTo(dest)
                             },
                             onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },
-                            onEndReturn = { at, pos, dur -> endReturn(videoItem, at, pos, dur) },
+                            onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }
                 }
             }
+            // an ended video's way back to its page, counting down over it
+            EndReturnCountdown(coordinator, isTv)
             // a game played, joined as co-op or watched: full screen over everything
             val gameRequest = net.ssync.app.games.GameHost.request
             LaunchedEffect(gameRequest) {
