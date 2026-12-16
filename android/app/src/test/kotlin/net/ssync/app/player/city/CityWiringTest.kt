@@ -11,7 +11,7 @@ class CityWiringTest {
     @Test
     fun theHostPicksNativeOrTheWebPage() {
         val host = src("ScreensaverHost.kt")
-        assertTrue(host.contains("val path = net.ssync.app.player.city.SaverPath.choose(sceneId, cityPack)"))
+        assertTrue(Regex("""val path = net\.ssync\.app\.player\.city\.SaverPath\.choose\(\n\s+sceneId, if \(held\) net\.ssync\.app\.player\.city\.SaverPath\.Pack\.PRESENT else cityPack,""").containsMatchIn(host))
         // the web view is still the path for every other scene and an older server
         assertTrue(Regex("""SaverPath\.Path\.WEB -> androidx\.compose\.runtime\.key\(url\) \{\n\s+ScreensaverWebView\(url, saverClient, onDrawn = \{ drawn = true \}\)""").containsMatchIn(host))
         assertTrue(Regex("""SaverPath\.Path\.NATIVE -> net\.ssync\.app\.player\.city\.CityPacks\.pack\(baseUrl\)\?\.let""").containsMatchIn(host))

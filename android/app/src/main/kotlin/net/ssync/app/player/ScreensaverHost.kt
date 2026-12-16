@@ -200,7 +200,12 @@ fun ScreensaverHost(
             cityPack = net.ssync.app.player.city.CityPacks.state(baseUrl)
         }
     }
-    val path = net.ssync.app.player.city.SaverPath.choose(sceneId, cityPack)
+    // a pack held from before keeps drawing while it's asked for again
+    val held = cityPack == net.ssync.app.player.city.SaverPath.Pack.UNKNOWN &&
+        net.ssync.app.player.city.CityPacks.pack(baseUrl) != null
+    val path = net.ssync.app.player.city.SaverPath.choose(
+        sceneId, if (held) net.ssync.app.player.city.SaverPath.Pack.PRESENT else cityPack,
+    )
     val url = baseUrl.trimEnd('/') + "/player/screensaver-embed?" + buildString {
         Screensaver.scene(context)?.let { append("scene=").append(java.net.URLEncoder.encode(it, "UTF-8")).append('&') }
         append("audio=").append(if (Screensaver.audio(context) && !musicPlaying) "1" else "0")

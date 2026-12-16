@@ -14,6 +14,8 @@ import org.json.JSONObject
  * release); the app only needs this layout under one base url.
  */
 data class CityPack(
+    /** the pack's version: a hash of what it's made from, so it changes only when the city does */
+    val version: String,
     val tile: Int,
     val tiles: Int,
     val seed: Int,
@@ -39,15 +41,25 @@ data class CityPack(
         fun base(serverUrl: String): String = serverUrl.trimEnd('/') + PATH
         fun indexUrl(serverUrl: String): String = base(serverUrl) + "city.json"
 
-        /** a file of the pack at one scale ("fhd" / "hd") */
-        fun artUrl(serverUrl: String, scale: String, file: String): String = base(serverUrl) + scale + "/" + file
+        /**
+         * a file of the pack at one scale ("fhd" / "hd"). the urls never change
+         * between versions and the art is cached an hour, so the version rides
+         * along: a city that changed is never drawn with the last one's tiles
+         */
+        fun artUrl(serverUrl: String, scale: String, file: String, version: String = ""): String =
+            base(serverUrl) + scale + "/" + file + if (version.isBlank()) "" else "?v=" + java.net.URLEncoder.encode(version, "UTF-8")
+
+        /** city.json's layout this app reads (the server's roku_pack.PACK_FORMAT) */
+        const val FORMAT = 1
         fun audioUrl(serverUrl: String, file: String): String = base(serverUrl) + file
 
-        /** city.json, or null when it isn't a pack this app can draw */
+        /** city.json, or null when it isn't a pack this app can draw (another format: the web view draws instead) */
         fun parse(json: String): CityPack? = runCatching {
             val o = JSONObject(json)
-            val version = o.optInt("version", 0)
-            if (version != 1) return null
+            // `format` is the layout; a pack from before it was written says version 1
+            val format = if (o.has("format")) o.optInt("format", -1) else o.optInt("version", -1)
+            if (format != FORMAT) return null
+            val version = o.opt("version")?.toString().orEmpty()
             val p = o.getJSONObject("plan")
             val defaults = CityLogic.Plan()
             val lanesJson = p.optJSONArray("lanes")
@@ -95,7 +107,7 @@ data class CityPack(
             val tile = o.getInt("tile")
             val tiles = o.getInt("tiles")
             if (tile <= 0 || tiles <= 0 || plan.route.isEmpty()) return null
-            CityPack(tile, tiles, o.optInt("seed", 7), plan, layers, sprites, herd, o.optString("audio").ifBlank { null })
+            CityPack(version, tile, tiles, o.optInt("seed", 7), plan, layers, sprites, herd, o.optString("audio").ifBlank { null })
         }.getOrNull()
     }
 }
@@ -110,6 +122,16 @@ object SaverPath {
     enum class Pack { UNKNOWN, PRESENT, ABSENT }
 
     fun wantsCity(sceneId: String?): Boolean = sceneId == null || sceneId == "city"
+
+    /**
+     * what's known of a server's pack: [known] it was asked, [present] it had
+     * one, asked [ageMs] ago, to be asked again after [retryMs]
+     */
+    fun packState(known: Boolean, present: Boolean, ageMs: Long, retryMs: Long): Pack = when {
+        !known || ageMs >= retryMs -> Pack.UNKNOWN
+        present -> Pack.PRESENT
+        else -> Pack.ABSENT
+    }
 
     fun choose(sceneId: String?, pack: Pack): Path = when {
         !wantsCity(sceneId) -> Path.WEB

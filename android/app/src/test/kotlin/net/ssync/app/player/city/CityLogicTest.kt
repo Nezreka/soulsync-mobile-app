@@ -129,7 +129,19 @@ class CityLogicTest {
         assertNull(CityPack.parse("not json"))
         assertNull(CityPack.parse("{}"))
         val json = javaClass.classLoader!!.getResource("city/city.json")!!.readText()
-        assertNull(CityPack.parse(json.replaceFirst("\"version\": 1", "\"version\": 2").replaceFirst("\"version\":1", "\"version\":2")))
+        // a pack from before `format` was written says version 1
+        assertNotNull(CityPack.parse(json))
+        assertNull(CityPack.parse(json.replaceFirst("\"version\":1", "\"version\": 2")))
+        // today's: format 1 and the version a hash of what it's made from
+        val today = json.replaceFirst("\"version\":1", "\"format\": 1, \"version\": \"3f9a1c\"")
+        assertEquals("3f9a1c", CityPack.parse(today)!!.version)
+        // a newer layout isn't drawn (the web view draws instead)
+        assertNull(CityPack.parse(json.replaceFirst("\"version\":1", "\"format\": 2, \"version\": \"3f9a1c\"")))
+    }
+
+    @Test
+    fun theArtUrlCarriesThePacksVersion() {
+        assertEquals("https://s.example/static/screensaver/roku/fhd/sprites/ufo.png?v=3f9a1c", CityPack.artUrl("https://s.example", "fhd", "sprites/ufo.png", "3f9a1c"))
     }
 
     @Test
@@ -180,6 +192,20 @@ class CityLogicTest {
             assertEquals(SaverPath.Path.WEB, SaverPath.choose("sea", p))
             assertEquals(SaverPath.Path.WEB, SaverPath.choose("voyage", p))
         }
+    }
+
+    @Test
+    fun aPackIsAskedForAgainOnItsOwnClock() {
+        // never asked
+        assertEquals(SaverPath.Pack.UNKNOWN, SaverPath.packState(false, false, 0, CityPacks.ABSENT_MS))
+        assertEquals(SaverPath.Pack.PRESENT, SaverPath.packState(true, true, 1000, CityPacks.REFRESH_MS))
+        // a pack is asked for again after an hour
+        assertEquals(SaverPath.Pack.UNKNOWN, SaverPath.packState(true, true, CityPacks.REFRESH_MS, CityPacks.REFRESH_MS))
+        // no pack: an older server is asked again in 15 minutes, one fetching its pack in a minute
+        assertEquals(SaverPath.Pack.ABSENT, SaverPath.packState(true, false, 59_000, CityPacks.COMING_MS))
+        assertEquals(SaverPath.Pack.UNKNOWN, SaverPath.packState(true, false, 60_000, CityPacks.COMING_MS))
+        assertEquals(SaverPath.Pack.ABSENT, SaverPath.packState(true, false, 14 * 60_000, CityPacks.ABSENT_MS))
+        assertTrue(CityPacks.COMING_MS < CityPacks.ABSENT_MS)
     }
 
     @Test

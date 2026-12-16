@@ -24,6 +24,7 @@ class CityArt(
     private val client: OkHttpClient,
     private val serverUrl: String,
     val scale: String,
+    private val version: String,
     private val assets: AssetManager,
 ) {
     private val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "city-art").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
@@ -118,7 +119,7 @@ class CityArt(
     }
 
     private fun fetch(file: String): Bitmap? {
-        val req = Request.Builder().url(CityPack.artUrl(serverUrl, scale, file)).get().build()
+        val req = Request.Builder().url(CityPack.artUrl(serverUrl, scale, file, version)).get().build()
         return client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) return null
             decode(res.body?.bytes() ?: return null)

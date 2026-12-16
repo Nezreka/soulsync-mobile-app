@@ -19,34 +19,51 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 
-/** soul city's pack on the server the app uses: asked once per server */
+/** soul city's pack on the server the app uses */
 object CityPacks {
-    /** (server, pack or null, when asked) */
-    @Volatile private var known: Triple<String, CityPack?, Long>? = null
+    /** what was learned from the server, and when */
+    private data class Known(val server: String, val pack: CityPack?, val at: Long, val retryMs: Long)
+
+    @Volatile private var known: Known? = null
+
+    /** a pack is asked for again after an hour (city.json is small; a server update may change the city) */
+    const val REFRESH_MS = 60 * 60_000L
+    /** no pack (an older server, another format): asked again after 15 minutes */
+    const val ABSENT_MS = 15 * 60_000L
+    /** a server fetching its pack (503, Retry-After 30): asked again after a minute */
+    const val COMING_MS = 60_000L
 
     /** what's known without asking */
-    fun state(serverUrl: String): SaverPath.Pack {
-        val k = known ?: return SaverPath.Pack.UNKNOWN
-        if (k.first != serverUrl) return SaverPath.Pack.UNKNOWN
-        if (k.second != null) return SaverPath.Pack.PRESENT
-        // a no is asked again after 15 minutes (the server may have been updated)
-        return if (SystemClock.elapsedRealtime() - k.third < 15 * 60_000L) SaverPath.Pack.ABSENT else SaverPath.Pack.UNKNOWN
-    }
+    fun state(serverUrl: String): SaverPath.Pack = stateOf(known, serverUrl, SystemClock.elapsedRealtime())
 
-    fun pack(serverUrl: String): CityPack? = known?.takeIf { it.first == serverUrl }?.second
+    private fun stateOf(k: Known?, serverUrl: String, now: Long): SaverPath.Pack = SaverPath.packState(
+        known = k?.server == serverUrl, present = k?.pack != null, ageMs = now - (k?.at ?: 0L), retryMs = k?.retryMs ?: 0L,
+    )
 
-    /** asks the server for city.json; a server without the pack (older, or none built) answers no */
+    fun pack(serverUrl: String): CityPack? = known?.takeIf { it.server == serverUrl }?.pack
+
+    /** asks the server for city.json; a server without the pack (older, fetching it, another format) answers no */
     suspend fun load(serverUrl: String, client: OkHttpClient): CityPack? {
-        state(serverUrl).let { if (it != SaverPath.Pack.UNKNOWN) return pack(serverUrl) }
-        val pack = withContext(Dispatchers.IO) {
+        if (state(serverUrl) != SaverPath.Pack.UNKNOWN) return pack(serverUrl)
+        val (pack, retry) = withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(Request.Builder().url(CityPack.indexUrl(serverUrl)).get().build()).execute().use { res ->
-                    if (!res.isSuccessful) null else CityPack.parse(res.body?.string().orEmpty())
+                    when {
+                        res.isSuccessful -> {
+                            val p = CityPack.parse(res.body?.string().orEmpty())
+                            if (p == null) Log.i(CityArt.TAG, "the server's city.json isn't a format this app draws")
+                            p to if (p != null) REFRESH_MS else ABSENT_MS
+                        }
+                        res.code == 503 -> null to COMING_MS
+                        else -> null to ABSENT_MS
+                    }
                 }
-            }.getOrNull()
+            }.getOrElse { null to COMING_MS }
         }
-        known = Triple(serverUrl, pack, SystemClock.elapsedRealtime())
-        return pack
+        // a pack that refreshes to nothing (the server went away a moment) keeps the one it had
+        val keep = pack ?: pack(serverUrl).takeIf { retry == COMING_MS }
+        known = Known(serverUrl, keep, SystemClock.elapsedRealtime(), if (keep != null) REFRESH_MS else retry)
+        return keep
     }
 }
 

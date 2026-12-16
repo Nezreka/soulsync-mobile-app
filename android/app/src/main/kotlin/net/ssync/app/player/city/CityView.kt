@@ -29,7 +29,7 @@ class CityDriver(
     scale: String,
     private val onReady: () -> Unit,
 ) {
-    val art = CityArt(client, serverUrl, scale, context.assets)
+    val art = CityArt(client, serverUrl, scale, pack.version, context.assets)
     val scene: CityScene
     private var startNanos = 0L
     @Volatile var ready = false
