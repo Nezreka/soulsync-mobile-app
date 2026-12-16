@@ -113,6 +113,7 @@ class CityScene(
         herd(canvas, t, scroll)
         find(canvas, t, scroll)
         marquee(canvas, scroll)
+        streetLife(canvas, t, scroll)
         traffic(canvas, t)
         hud(canvas)
     }
@@ -366,10 +367,23 @@ class CityScene(
             if (CityLogic.district(plan, i) != "downtown") continue
             val x = i * plan.spacing - scroll
             if (x + 1137 < 0 || x + 777 > w) continue
-            rect(canvas, x + 777, 770.0, 360.0, 30.0, 0xFFF0C8)
+            val center = when(pack.season) {
+                "christmas" -> 954.0
+                "halloween" -> 965.0
+                "thanksgiving", "fireworks" -> 959.0
+                else -> 951.0
+            }
+            val top = when(pack.season) {
+                "christmas" -> 771.0
+                "halloween" -> 779.0
+                "thanksgiving" -> 776.0
+                "fireworks" -> 781.0
+                else -> 768.0
+            }
+            rect(canvas,x+center-112,top,224.0,30.0,0xFFF0C8)
             canvas.save()
-            canvas.clipRect((x + 782).toFloat(), 768f, (x + 1132).toFloat(), 800f)
-            text(canvas, title, x + 957, 768.0, 32.0, marqueePaint)
+            canvas.clipRect((x+center-112).toFloat(),top.toFloat(),(x+center+112).toFloat(),(top+30).toFloat())
+            text(canvas,android.text.TextUtils.ellipsize(title,android.text.TextPaint(marqueePaint),216f,android.text.TextUtils.TruncateAt.END).toString(),x+center,top,30.0,marqueePaint)
             canvas.restore()
         }
     }
@@ -448,7 +462,63 @@ class CityScene(
     // ------------------------------------------------------------ traffic
 
     /** each lane's cars dealt to its slots exactly as the web deals them */
+    private val vehicles = mutableMapOf<Long, String>()
+    private val visible = mutableSetOf<Long>()
+    private val reserved = mutableSetOf<String>()
+
+    private fun streetLife(canvas: Canvas, t: Double, scroll: Double) {
+        val start = CityLogic.fl((scroll - 300) / plan.lap)
+        for (lap in start..CityLogic.fl((scroll + w + 300) / plan.lap)) {
+            for (vent in pack.vents) {
+                val x = lap * plan.lap + vent.x - scroll
+                if (x < -160 || x > w + 160) continue
+                for (i in 0 until 14) {
+                    val a = CityLogic.mod(t * .163 + i / 14.0 + vent.x * .07, 1.0)
+                    val wind = 39 + 17 * kotlin.math.sin(t - a * 6 + vent.x)
+                    val r = (7 + 30 * a) * vent.scale
+                    put(canvas, art.effect("glow"), x + wind * a * vent.scale - r,
+                        vent.y - 117 * a * vent.scale - r, 2*r, 2*r, .42*(1-a)*(1-a), 0xEAE4F6)
+                }
+            }
+        }
+        if (!pack.sprites.containsKey("walk-0-0")) return
+        for (k in CityLogic.fl((scroll-300)/360)..CityLogic.fl((scroll+w+300)/360)) {
+            val at = k * 360.0
+            if (CityLogic.district(plan, CityLogic.fl(at / plan.spacing)) != "downtown" ||
+                CityLogic.mod(at,plan.spacing) >= plan.block) continue
+            val style = Math.floorMod(k + seed, 6)
+            val pace = 21 + style * 2
+            val step = CityLogic.mod(t * pace + k * 75, 440.0)
+            val x = at - scroll + 55 + minOf(step,440-step)
+            if (x < -40 || x > w+40) continue
+            val frame = CityLogic.fl(step * 8 / 42) % 8
+            val (sp,b) = sprite("walk-$style-$frame") ?: continue
+            canvas.save()
+            canvas.translate(x.toFloat(),962f)
+            if (step > 220) canvas.scale(-1f,1f)
+            canvas.drawBitmap(b,null,RectF((-sp.ax).toFloat(),(-sp.ay).toFloat(),
+                (sp.w-sp.ax).toFloat(),(sp.h-sp.ay).toFloat()),null)
+            canvas.restore()
+        }
+        if (pack.season == "christmas") {
+            val center = 4 * plan.spacing + plan.block / 2
+            val delta = CityLogic.mod(scroll + w/2 - center + plan.lap/2,plan.lap)-plan.lap/2
+            val fade = ((4130 + w/2 - kotlin.math.abs(delta))/1950).coerceIn(0.0,1.0)
+            if (fade > 0) for (i in 0 until 225) {
+                val z = .28 + .72 * CityLogic.hash(i+102.0)
+                val u = CityLogic.mod(CityLogic.hash(i+501.0)*w - t*31*z + 17*kotlin.math.sin(t*.65+i), w)
+                val v = CityLogic.mod(CityLogic.hash(i+941.0)*1100+t*(24+71*z),1100.0)-10
+                fill.color = Color.WHITE
+                fill.alpha = (fade * (62 + 145*z)).toInt()
+                canvas.drawCircle(u.toFloat(),v.toFloat(),(3.3*z).toFloat(),fill)
+            }
+        }
+    }
+
     private fun traffic(canvas: Canvas, t: Double) {
+        visible.clear()
+        reserved.clear()
+        reserved.addAll(vehicles.values)
         for ((li, lane) in plan.lanes.withIndex()) {
             val dir = if (lane.speed < 0) -1 else 1
             val travel = t * lane.speed
@@ -459,11 +529,27 @@ class CityScene(
                 for (s in 0..3) {
                     val sx = xs[s] + travel
                     if (sx <= -340 || sx >= w + 340) continue
-                    val (sp, b) = sprite(CityLogic.vehicle(gi * 4 + s, dir, seed, li)) ?: continue
+                    val slot = gi * 4 + s
+                    val key = slot.toLong() * 2 + li
+                    visible.add(key)
+                    val model = vehicles.getOrPut(key) {
+                        val regular = CityLogic.vehicle(slot, dir, seed, li)
+                        val local = CityLogic.localCar(plan,slot,li,seed,pack.season)
+                        var chosen = if (local != null && local in pack.sprites && !regular.contains("visitors")) local else regular
+                        for (attempt in 1..64) {
+                            if (chosen.substringAfter("car-$li-") !in reserved) break
+                            chosen = CityLogic.vehicle(slot+attempt,dir,seed,li)
+                        }
+                        chosen.substringAfter("car-$li-").also { reserved.add(it) }
+                    }
+                    val base = "car-$li-$model"
+                    val name = if (pack.season == "christmas" && "winter-$base" in pack.sprites) "winter-$base" else base
+                    val (sp, b) = sprite(name) ?: continue
                     put(canvas, b, sx - sp.ax, groundY - sp.ay, sp.w, sp.h)
                 }
             }
         }
+        vehicles.keys.retainAll(visible)
     }
 
     // ------------------------------------------------------------ the hud
