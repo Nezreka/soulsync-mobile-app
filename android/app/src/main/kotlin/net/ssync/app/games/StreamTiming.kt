@@ -14,7 +14,7 @@ import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
 
 /**
- * Press to screen, measured as the web player does (input-latency.ts): the
+ * Press to renderer, measured as the web player does (input-latency.ts): the
  * game host echoes each frame's input seq with the frame's RTP timestamp
  * ({"type":"frame","slot","seq","rtp"}), and this times a change from sending
  * it to a frame that read it reaching the screen. Both ends on this device's
@@ -25,6 +25,11 @@ import org.webrtc.VideoSink
  * captureTimeNs = RTP timestamp / 90 (ms), and the decoded frame keeps it
  * ([TimedDecoderFactory]). The frames then reach the screen's sink in that
  * order ([TimedSink]). Frames are matched in ms of RTP time: [rtpMs].
+ *
+ * It stops where the frame reaches the renderer's sink, not the glass: the
+ * GL draw, the compositor and the TV's own processing come after (the web
+ * player's rVFC counts up to the expected display time). So it's labelled
+ * "to renderer" in the menu.
  */
 class InputLatencyMeter(private val size: Int = 60) {
     private val sent = LinkedHashMap<Long, Long>()
@@ -164,49 +169,18 @@ private class TimedDecoder(private val inner: VideoDecoder) : VideoDecoder {
     override fun getImplementationName(): String = inner.implementationName
 }
 
-/**
- * The host's answer puts picture and sound in one stream, which ties them into
- * one WebRTC sync group. With the sender reports the host now sends, Android's
- * WebRTC would then hold every video frame back to match the sound, by a
- * playout delay its Java audio layer never measures: it reports a fixed 75 ms
- * (half its 150 ms "high latency" guess) whatever the device does. That's
- * ~80-100 ms on every frame, press to screen. A game wants the picture now and
- * the sound kept short instead (low-latency audio, a small jitter buffer): so
- * here the sound gets a stream of its own, and no sync group.
- */
-object GameSdp {
-    fun separateAudioSync(sdp: String): String {
-        val eol = if (sdp.contains("\r\n")) "\r\n" else "\n"
-        val out = StringBuilder()
-        var inAudio = false
-        for (line in sdp.split(eol)) {
-            if (line.startsWith("m=")) inAudio = line.startsWith("m=audio")
-            val fixed = if (inAudio && (line.startsWith("a=msid:") || (line.startsWith("a=ssrc:") && line.contains(" msid:")))) {
-                Regex("msid:(\\S+)").replace(line) { "msid:${it.groupValues[1]}-audio" }
-            } else line
-            if (out.isNotEmpty()) out.append(eol)
-            out.append(fixed)
-        }
-        return out.toString()
-    }
-}
-
 /** a receiver's numbers between two getStats() samples (the web player's input-latency.ts twins) */
 object StreamReport {
     private fun num(m: Map<String, Any>?, k: String): Double = (m?.get(k) as? Number)?.toDouble() ?: 0.0
 
     /**
      * the share of packets lost since the last sample (%), for the host's
-     * bitrate. a packet NACK brought back isn't lost, but asking for it is the
-     * same sign of a full link: the larger of the two counts
+     * bitrate: what NACK couldn't bring back. nackCount isn't loss (it counts
+     * NACK messages, and a repaired packet cost the picture nothing)
      */
     fun lossPct(prev: Map<String, Any>?, cur: Map<String, Any>): Double {
         if (prev == null) return 0.0
-        val lost = maxOf(
-            0.0,
-            num(cur, "packetsLost") - num(prev, "packetsLost"),
-            num(cur, "nackCount") - num(prev, "nackCount"),
-        )
+        val lost = maxOf(0.0, num(cur, "packetsLost") - num(prev, "packetsLost"))
         val recv = maxOf(0.0, num(cur, "packetsReceived") - num(prev, "packetsReceived"))
         return if (lost + recv > 0) Math.round(lost * 1000.0 / (lost + recv)) / 10.0 else 0.0
     }

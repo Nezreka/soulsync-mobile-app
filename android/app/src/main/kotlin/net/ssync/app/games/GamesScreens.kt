@@ -717,11 +717,11 @@ private fun GameMenu(
     }
 }
 
-/** press to screen and the buffers, beside the stream line: its own small composable (the Shield's ART limit) */
+/** press to renderer and the buffers, beside the stream line: its own small composable (the Shield's ART limit) */
 @Composable
 private fun StreamTimingLine(stats: StreamStats) {
     val parts = listOfNotNull(
-        stats.inputMs?.let { "press to screen $it ms" },
+        stats.inputMs?.let { "press to renderer $it ms" },
         stats.audioBufferMs?.let { "sound buffered $it ms" },
         stats.videoBufferMs?.let { "picture $it ms" },
     )

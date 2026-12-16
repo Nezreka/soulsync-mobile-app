@@ -64,13 +64,18 @@ class GamesApiClient(
     suspend fun iceConfig(sessionId: String): GamesResult<IceConfig> =
         get("/api/games/sessions/${seg(sessionId)}/webrtc/ice-config") { json.decodeFromString(it) }
 
-    /** the offer goes up, the host's answer comes back (503 with simulated when no host runs) */
-    suspend fun offer(sessionId: String, sdp: String): GamesResult<WebRtcAnswer> =
+    /**
+     * the offer goes up, the host's answer comes back (503 with simulated when
+     * no host runs). audioSync false: the host puts the sound in a stream of its
+     * own, so WebRTC never holds the picture back to line the sound up
+     */
+    suspend fun offer(sessionId: String, sdp: String, audioSync: Boolean = true): GamesResult<WebRtcAnswer> =
         post(
             "/api/games/sessions/${seg(sessionId)}/webrtc/offer",
             buildJsonObject {
                 put("sdp", sdp)
                 put("type", "offer")
+                if (!audioSync) put("audio_sync", false)
             },
             acceptErrorBody = true,
         ) { json.decodeFromString(it) }

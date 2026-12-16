@@ -37,6 +37,7 @@ import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /** where a game stream is */
@@ -104,7 +105,7 @@ class GameStream(
         sink = TimedSink(renderer)
         GameFrameClock.clear()
         GameFrameClock.meter = latency
-        input.onChange = { sendInput(change = true) }
+        input.onChange = onInputChange
         jobs += scope.launch(Dispatchers.IO) { connect() }
     }
 
@@ -175,7 +176,12 @@ class GameStream(
         if (closed) return
         if (!setLocal(conn, offer)) return fail("Couldn't start the stream")
         if (closed) return
-        val answer = when (val r = api.offer(sessionId, offer.description)) {
+        // the sound in a stream of its own (no sync group): Android's audio layer
+        // tells WebRTC's lip sync a fixed 75 ms guess, so synced it would hold
+        // every frame back ~80-100 ms. the sound instead plays as soon as it can:
+        // its jitter buffer (typically 40-60 ms, never past 250 ms) plus the
+        // low-latency output, a little behind the picture, never by more
+        val answer = when (val r = api.offer(sessionId, offer.description, audioSync = false)) {
             is GamesResult.Ok -> r.data
             is GamesResult.Failed -> return fail(r.message)
             GamesResult.Revoked -> return fail("This device was signed out")
@@ -188,8 +194,7 @@ class GameStream(
             return fail(answer.error ?: "The game host didn't answer")
         }
         if (closed) return
-        val remote = GameSdp.separateAudioSync(answer.sdp.orEmpty())
-        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, remote))) {
+        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp.orEmpty()))) {
             return fail("The game host's answer didn't fit")
         }
         if (closed) return
@@ -204,6 +209,12 @@ class GameStream(
     // ── input: out the moment it changes (GameInput.onChange), the same again a
     // tick later (one lost datagram doesn't hold a press back), and a heartbeat ──
     private val sendLock = Any()
+    // key events arrive on the main thread: the data channel's state() and
+    // send() go through JNI and may block, so a change is sent from here
+    private val sendExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "game-input").apply { isDaemon = true } }
+    private val onInputChange: () -> Unit = {
+        runCatching { sendExecutor.execute { sendInput(change = true) } }
+    }
     private var seq = 0L
     private var lastMask = -1
     private var lastAxes = ""
@@ -288,7 +299,8 @@ class GameStream(
             }
             // the host sets its bitrate by these: this second's loss, the round trip
             dc?.takeIf { it.state() == DataChannel.State.OPEN }?.let { channel ->
-                val net = "{\"type\":\"net\",\"loss_pct\":$intervalLoss,\"rtt_ms\":$rtt}"
+                // recv_kbps: the video that got through, the link's real size when a queue builds
+                val net = "{\"type\":\"net\",\"loss_pct\":$intervalLoss,\"rtt_ms\":$rtt,\"recv_kbps\":$kbps}"
                 runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(net.toByteArray(Charsets.UTF_8)), false)) }
             }
             val inputMs = latency.percentile(0.5)
@@ -396,7 +408,9 @@ class GameStream(
             closed = true
         }
         jobs.forEach { it.cancel() }
-        if (input.onChange != null) input.onChange = null
+        // only ours: a newer stream may already have taken the input
+        if (input.onChange === onInputChange) input.onChange = null
+        sendExecutor.shutdown()
         if (GameFrameClock.meter === latency) GameFrameClock.meter = null
         val track = videoTrack
         val s = sink

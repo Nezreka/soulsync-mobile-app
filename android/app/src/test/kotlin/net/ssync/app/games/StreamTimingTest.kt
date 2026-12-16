@@ -1,9 +1,7 @@
 package net.ssync.app.games
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamTimingTest {
@@ -64,22 +62,6 @@ class StreamTimingTest {
         GameFrameClock.meter = null
     }
 
-    @Test fun `the sound gets a stream of its own, the picture keeps its`() {
-        val answer = listOf(
-            "v=0", "m=video 9 UDP/TLS/RTP/SAVPF 96", "a=ssrc:4201 msid:soulsync-game video", "a=msid:soulsync-game video",
-            "m=audio 9 UDP/TLS/RTP/SAVPF 111", "a=ssrc:4202 cname:soulsync", "a=ssrc:4202 msid:soulsync-game audio",
-            "a=msid:soulsync-game audio", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "",
-        ).joinToString("\r\n")
-        val out = GameSdp.separateAudioSync(answer)
-        assertTrue(out.contains("a=msid:soulsync-game video"))
-        assertTrue(out.contains("a=ssrc:4201 msid:soulsync-game video"))
-        assertTrue(out.contains("a=msid:soulsync-game-audio audio"))
-        assertTrue(out.contains("a=ssrc:4202 msid:soulsync-game-audio audio"))
-        assertTrue(out.contains("a=ssrc:4202 cname:soulsync"))
-        assertFalse(out.contains("\r\r"))
-        assertTrue(out.endsWith("\r\n"))
-    }
-
     @Test fun `the receiver report is this interval, not since the start`() {
         assertEquals(0.0, StreamReport.lossPct(null, mapOf("packetsLost" to 5, "packetsReceived" to 95)), 0.0)
         assertEquals(
@@ -90,9 +72,9 @@ class StreamTimingTest {
             ),
             0.0,
         )
-        // NACK repaired every loss: the asks still count
+        // NACK repaired every loss: nothing lost, whatever the NACK count
         assertEquals(
-            4.8,
+            0.0,
             StreamReport.lossPct(
                 mapOf("packetsLost" to 0L, "packetsReceived" to 100L, "nackCount" to 2L),
                 mapOf("packetsLost" to 0L, "packetsReceived" to 200L, "nackCount" to 7L),

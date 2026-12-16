@@ -43,6 +43,15 @@ class GamesApiClientTest {
         assertEquals("No game host", answer.error)
     }
 
+    @Test fun `the tv asks for its sound in a stream of its own, the default doesn't`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"sdp":"v=0","type":"answer"}"""))
+        api.offer("abc", "v=0", audioSync = false)
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"audio_sync\":false"))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"sdp":"v=0","type":"answer"}"""))
+        api.offer("abc", "v=0")
+        assertTrue(!server.takeRequest().body.readUtf8().contains("audio_sync"))
+    }
+
     @Test fun `a refusal reads as the server's own words`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"This game exceeds this profile's maximum age rating."}"""))
         val r = api.watchJoin("abc", "android_tv") as GamesResult.Failed
