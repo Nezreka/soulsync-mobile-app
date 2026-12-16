@@ -1921,6 +1921,8 @@ data class GuideScheduleChannel(
     val ordered: Boolean = false,
     val art: List<String> = emptyList(),
     val programs: List<JsonArray> = emptyList(),
+    /** GET /api/player/guide/favorites/now only: the index in [programs] of what's airing, -1 none */
+    val now: Int = -1,
 )
 
 @Serializable
@@ -2119,6 +2121,7 @@ data class HomeLayout(
             LayoutRow("recent-music", "standard", true),
             LayoutRow("youtube", "wide", true),
             LayoutRow("live-guide", "wide", true),
+            LayoutRow("favorite-channels", "wide", true),
             LayoutRow("premieres", "wide", true),
             LayoutRow("discovery-playlists", "standard", true),
             LayoutRow("top-movies", "ranked", true),
