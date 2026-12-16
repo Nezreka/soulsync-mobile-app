@@ -1,0 +1,477 @@
+package net.ssync.app.player.city
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LightingColorFilter
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import org.json.JSONObject
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.max
+
+/**
+ * one frame of soul city, drawn from the journey clock: the roku's planes
+ * (components/city/SoulCity.brs) in its order, far to near, each sliding at
+ * its own speed, with everything that moves on its own placed by
+ * [CityLogic] at this very moment. the scene is laid out 1080 tall; [w] is
+ * its width in those units (1920 on a tv).
+ */
+class CityScene(
+    private val pack: CityPack,
+    private val art: CityArt,
+    effectsJson: String,
+) {
+    var w = 1920.0
+        private set
+    /** the title lit on the cinema's marquee (what's playing), or blank */
+    @Volatile var marquee: String = ""
+
+    private val plan = pack.plan
+    private val seed = pack.seed
+    private val fx: JSONObject = runCatching { JSONObject(effectsJson) }.getOrDefault(JSONObject())
+
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val fill = Paint()
+    private val dst = RectF()
+    private val tinted = HashMap<Int, LightingColorFilter>()
+
+    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL); textSize = 44f; color = Color.WHITE
+        alpha = (0.55f * 255).toInt(); textAlign = Paint.Align.RIGHT
+    }
+    private val findPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL); textSize = 31f; color = 0xFFFFF7ED.toInt()
+    }
+    private val marqueePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.BOLD); textSize = 23f; color = 0xFF100D29.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+    private val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif", Typeface.BOLD); textSize = 30f; color = 0xFF782434.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+
+    private var sky = CityLogic.sky(12.0, w)
+    private var skyAt = -99.0
+    private var clockText = ""
+    private var clockSecond = -1L
+
+    fun resize(sceneWidth: Double) {
+        w = sceneWidth
+        skyAt = -99.0
+    }
+
+    // ------------------------------------------------------------ what to hold
+
+    /** the street tiles this moment wants (their files): every one on screen and one ahead */
+    fun wantedTiles(t: Double): List<String> {
+        val scroll = t * plan.speed
+        if (t - skyAt >= 5) updateSky(t)
+        val out = ArrayList<String>(8)
+        TileScheduler.wanted(pack, "world", "night", scroll, w).mapTo(out) { it.entry.file }
+        TileScheduler.wanted(pack, "water", sky.variant, scroll, w).mapTo(out) { it.entry.file }
+        return out
+    }
+
+    private fun updateSky(t: Double) {
+        skyAt = t
+        val c = Calendar.getInstance()
+        val hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60.0 + c.get(Calendar.SECOND) / 3600.0
+        sky = CityLogic.sky(hour, w)
+    }
+
+    // ------------------------------------------------------------ the frame
+
+    fun draw(canvas: Canvas, t: Double) {
+        val scroll = t * plan.speed
+        if (t - skyAt >= 5) updateSky(t)
+        drawSky(canvas)
+        hills(canvas, t)
+        cirrus(canvas, t)
+        ridges(canvas, t)
+        skyPass(canvas, t)
+        flock(canvas, t)
+        banner(canvas, t)
+        towers(canvas, scroll)
+        tiles(canvas, scroll, "water", sky.variant)
+        landmarks(canvas, t, scroll)
+        tiles(canvas, scroll, "world", "night")
+        // city()'s road in daylight: a grey wash over the street
+        if (sky.daylight > 0) rect(canvas, 0.0, 947.0, w, 133.0, 0xB0B6BF, sky.daylight * 0.27)
+        lamps(canvas, t, scroll)
+        train(canvas, t, scroll)
+        herd(canvas, t, scroll)
+        find(canvas, t, scroll)
+        marquee(canvas, scroll)
+        traffic(canvas, t)
+        hud(canvas)
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private fun put(canvas: Canvas, b: Bitmap?, x: Double, y: Double, bw: Double, bh: Double, alpha: Double = 1.0, tint: Int = 0) {
+        if (b == null || alpha <= 0.003) return
+        if (x > w || x + bw < 0) return
+        dst.set(x.toFloat(), y.toFloat(), (x + bw).toFloat(), (y + bh).toFloat())
+        paint.alpha = (alpha.coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
+        paint.colorFilter = if (tint != 0) tinted.getOrPut(tint) { LightingColorFilter(tint, 0) } else null
+        canvas.drawBitmap(b, null, dst, paint)
+    }
+
+    private fun rect(canvas: Canvas, x: Double, y: Double, rw: Double, rh: Double, rgb: Int, alpha: Double = 1.0) {
+        fill.color = rgb or 0xFF000000.toInt()
+        fill.alpha = (alpha.coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
+        canvas.drawRect(x.toFloat(), y.toFloat(), (x + rw).toFloat(), (y + rh).toFloat(), fill)
+    }
+
+    private fun sprite(key: String): Pair<CityPack.Sprite, Bitmap>? {
+        val s = pack.sprites[key] ?: return null
+        val b = art.sprite(s.file) ?: return null
+        return s to b
+    }
+
+    private fun fxNum(name: String, field: String, def: Double): Double = fx.optJSONObject(name)?.optDouble(field, def) ?: def
+
+    // ------------------------------------------------------------ the sky
+
+    private fun drawSky(canvas: Canvas) {
+        // the engine's two-colour gradient: the bottom colour under a white fade tinted with the top one
+        rect(canvas, 0.0, 0.0, w, 1080.0, sky.skyTo)
+        put(canvas, art.effect("fade"), 0.0, 0.0, w, 1080.0, 1.0, sky.skyFrom)
+        val stars = art.effect("stars")
+        var sx = 0.0
+        while (sx < w) {
+            put(canvas, stars, sx, 0.0, 480.0, 336.0)
+            put(canvas, stars, sx, 336.0, 480.0, 336.0)
+            sx += 480
+        }
+        put(canvas, art.effect("wash-base"), 0.0, 0.0, w, 965.0)
+        put(canvas, art.effect("wash-day"), 0.0, 0.0, w, 965.0, sky.dayWash)
+        put(canvas, art.effect("wash-cloud"), 0.0, 0.0, w, 965.0, sky.cloudWash)
+        val body = art.effect(if (sky.day) "sun" else "moon")
+        put(canvas, body, sky.sunX - 194, sky.sunY - 194, 388.0, 388.0, sky.sunAlpha)
+    }
+
+    // ------------------------------------------------------------ far planes
+
+    private fun hills(canvas: Canvas, t: Double) {
+        for (j in 0..2) {
+            val name = "hill-$j"
+            val b = art.effect(name) ?: continue
+            val top = fxNum(name, "top", 0.0)
+            val h = fxNum(name, "h", 0.0)
+            val off = CityLogic.HILL_SPEEDS[j] * t
+            for (n in CityLogic.fl(off / CityLogic.HILL_PERIOD)..CityLogic.fl((off + w) / CityLogic.HILL_PERIOD)) {
+                put(canvas, b, n * CityLogic.HILL_PERIOD - off, top, CityLogic.HILL_PERIOD + 1, h)
+            }
+        }
+    }
+
+    private fun cirrus(canvas: Canvas, t: Double) {
+        for (j in 0..1) {
+            val gap = CityLogic.cirrusGap(j)
+            val off = CityLogic.cirrusSpeed(j) * t
+            for (i in CityLogic.fl(off / gap) - 1..CityLogic.fl((off + w) / gap)) {
+                val c = CityLogic.cirrus(i, j)
+                val (_, b) = sprite(if (c.flip) "cirrus-m" else "cirrus") ?: continue
+                put(canvas, b, c.x - off, c.y, c.w, c.h, c.alpha)
+            }
+        }
+    }
+
+    private fun ridges(canvas: Canvas, t: Double) {
+        for (j in 0..1) {
+            val span = CityLogic.ridge(0, j).w - 1
+            val off = CityLogic.ridgeSpeed(j) * t
+            for (n in CityLogic.fl(off / span)..CityLogic.fl((off + w) / span)) {
+                val r = CityLogic.ridge(n, j)
+                val (_, b) = sprite(if (r.flip) "ridge-m" else "ridge") ?: continue
+                put(canvas, b, r.x - off, r.y, r.w, r.h, r.alpha)
+            }
+        }
+    }
+
+    private fun towers(canvas: Canvas, scroll: Double) {
+        val (sp, b) = sprite("towers") ?: return
+        val off = scroll * 0.56
+        val di = CityLogic.fl(scroll / plan.spacing)
+        for (i in di - 1..di + 2) {
+            for (s in CityLogic.towers(plan, i)) {
+                val h = s.w * sp.h / sp.w
+                put(canvas, b, s.x - off, s.bottom - h, s.w, h, s.alpha)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the street
+
+    private fun tiles(canvas: Canvas, scroll: Double, layer: String, variant: String) {
+        for (want in TileScheduler.wanted(pack, layer, variant, scroll, w)) {
+            val e = want.entry
+            val x = want.road.toDouble() * pack.tile + e.x - scroll
+            if (x > w) continue
+            put(canvas, art.tile(e.file), x, e.y, e.w, e.h)
+        }
+    }
+
+    /** street lamps' light: one in five flickers on its own 47 s loop; dark by day */
+    private fun lamps(canvas: Canvas, t: Double, scroll: Double) {
+        val night = 1 - sky.daylight
+        if (night <= 0.003) return
+        for (k in CityLogic.fl((scroll - 300) / 360)..CityLogic.fl((scroll + w + 300) / 360)) {
+            val lamp = CityLogic.streetLamp(plan, k) ?: continue
+            val name = "lamp-${lamp.kind}"
+            val lw = fxNum(name, "w", 0.0)
+            put(
+                canvas, art.effect(name), lamp.bulb - lw / 2 - scroll, fxNum(name, "top", 0.0), lw, fxNum(name, "h", 0.0),
+                night * CityLogic.lampPower(t, k, seed),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------ landmarks that hold their place
+
+    /** the lighthouse with its beam, the liner, the castle hill and the cove cabin */
+    private fun landmarks(canvas: Canvas, t: Double, scroll: Double) {
+        val di = CityLogic.fl(scroll / plan.spacing)
+        for (i in di - 1..di + 1) {
+            val d = CityLogic.district(plan, i)
+            val xw = i * plan.spacing
+            val (t0, t1) = CityLogic.onScreen(xw, plan.block, 0.0, plan, w)
+            if (t < t0 - 1 || t >= t1) continue
+            val x = xw - scroll
+            when (d) {
+                "beacon" -> lighthouse(canvas, t, CityLogic.bayAnchor(x, w))
+                "cruise" -> sprite("harbor")?.let { (sp, b) -> val gx = CityLogic.bayAnchor(x, w); put(canvas, b, gx - 398, 738 - sp.h, sp.w, sp.h) }
+                "highway" -> {
+                    sprite("castle")?.let { (sp, b) ->
+                        val gx = CityLogic.castleHill(x, plan.speed)
+                        put(canvas, b, gx - sp.w / 2, sp.top, sp.w, sp.h)
+                    }
+                    val gx = CityLogic.coveCabin(x, plan.speed)
+                    val track = plan.rail.track
+                    sprite("cove")?.let { (sp, b) -> put(canvas, b, gx - 192, track + 6 - sp.h, sp.w, sp.h) }
+                    put(canvas, art.effect("glow"), gx - 31, track - 194 - 31, 62.0, 62.0, 0.33, 0xFFB661)
+                }
+            }
+        }
+    }
+
+    private fun lighthouse(canvas: Canvas, t: Double, gx: Double) {
+        val bm = CityLogic.beam(t, plan)
+        art.effect("beam")?.let { b ->
+            canvas.save()
+            canvas.translate(gx.toFloat(), 545f)
+            canvas.rotate((bm.angle * 180 / PI).toFloat())
+            canvas.scale((bm.length / 512).toFloat(), bm.spread.toFloat())
+            dst.set(0f, -80f, 512f, 80f)
+            paint.alpha = (bm.alpha.coerceIn(0.0, 1.0) * 255).toInt()
+            paint.colorFilter = null
+            canvas.drawBitmap(b, null, dst, paint)
+            canvas.restore()
+        }
+        sprite("light")?.let { (sp, b) -> put(canvas, b, gx - 134, 712 - sp.h, sp.w, sp.h) }
+        put(canvas, art.effect("glow"), gx - 56, 545.0 - 56, 112.0, 112.0, 0.8, 0xFFEAB6)
+    }
+
+    /** the express on the arches, cut at its tunnels' bores */
+    private fun train(canvas: Canvas, t: Double, scroll: Double) {
+        val di = CityLogic.fl(scroll / plan.spacing)
+        for (i in di - 1..di + 1) {
+            if (CityLogic.district(plan, i) != "highway") continue
+            val xw = i * plan.spacing
+            val (t0, t1) = CityLogic.onScreen(xw, plan.block, 0.0, plan, w)
+            if (t < t0 - 1 || t >= t1) continue
+            val ex = CityLogic.express(t, xw, plan)
+            val track = plan.rail.track
+            val gx = ex.head - scroll
+            canvas.save()
+            canvas.clipRect((xw - scroll + 464).toFloat(), 0f, (xw - scroll + plan.block - 464).toFloat(), 949f)
+            rect(canvas, gx + 320, track - 14, ex.coaches * 384.0, 5.0, 0x100D29)
+            sprite("coach")?.let { (sp, b) ->
+                for (c in 0 until ex.coaches) put(canvas, b, gx + 361 + c * 384, track - sp.h, sp.w, sp.h)
+            }
+            sprite("engine")?.let { (sp, b) -> put(canvas, b, gx, track - sp.h, sp.w, sp.h) }
+            put(canvas, art.effect("glow"), gx + 34 - 44, track - 59 - 44, 88.0, 88.0, 0.6, 0xFFCE70)
+            canvas.restore()
+        }
+    }
+
+    // ------------------------------------------------------------ the saucer and its cow
+
+    private fun herd(canvas: Canvas, t: Double, scroll: Double) {
+        val ev = pack.herd ?: return
+        val n = plan.route.size
+        val di = CityLogic.fl(scroll / plan.spacing)
+        for (i in di - 1..di + 1) {
+            if (CityLogic.mod(i.toDouble(), n.toDouble()).toInt() != ev.district) continue
+            val xw = i * plan.spacing
+            val u = xw + (ev.x - ev.district * plan.spacing) - scroll
+            if (u <= -260 || u >= w + 260) continue
+            val cow = sprite("cow-${ev.id}${if (ev.flip) "-m" else ""}")
+            val a = CityLogic.herdAge(t, xw, plan, w)
+            val pose = CityLogic.herdPose(a.coerceIn(-14.0, 14.0), t)
+            // the roku's order: the cow, the tractor beam over it, the saucer, its glow
+            cow?.let { (sp, bmp) ->
+                canvas.save()
+                canvas.rotate((-pose.cowRot * 180 / PI).toFloat(), u.toFloat(), (ev.y - sp.h / 2 + pose.cowDy).toFloat())
+                put(canvas, bmp, u - sp.w / 2, ev.y - sp.h + pose.cowDy, sp.w, sp.h)
+                canvas.restore()
+            }
+            if (!pose.shown) continue
+            val b = u + pose.ufoDx
+            val v = ev.y + pose.ufoDy
+            put(canvas, art.effect("tractor"), b - 84, v, 168.0, 320 * max(0.01, (ev.y - v) / 320), pose.beam * 0.9)
+            sprite("ufo")?.let { (sp, bmp) -> put(canvas, bmp, b - sp.w / 2, v + 8 - sp.h, sp.w, sp.h) }
+            put(canvas, art.effect("glow"), b - 45, v - 45, 90.0, 90.0, 0.65, 0x77FFF0)
+        }
+    }
+
+    // ------------------------------------------------------------ the street find, the marquee
+
+    private var findLine = ""
+    private var findLineAlpha = 0.0
+
+    private fun find(canvas: Canvas, t: Double, scroll: Double) {
+        findLineAlpha = 0.0
+        val f = CityLogic.find(t, seed, plan, w) ?: return
+        if (t < f.born || t >= f.born + f.duration) return
+        val (sp, b) = sprite("find-${f.id}") ?: return
+        val alpha = CityLogic.findAlpha(t - f.born, f.duration)
+        put(canvas, b, f.xw - sp.w / 2 - scroll, f.y - sp.h, sp.w, sp.h, alpha)
+        findLine = "Find: " + f.name
+        findLineAlpha = alpha
+    }
+
+    private fun marquee(canvas: Canvas, scroll: Double) {
+        val title = marquee
+        if (title.isBlank()) return
+        val di = CityLogic.fl(scroll / plan.spacing)
+        for (i in di - 1..di + 1) {
+            if (CityLogic.district(plan, i) != "downtown") continue
+            val x = i * plan.spacing - scroll
+            if (x + 1137 < 0 || x + 777 > w) continue
+            rect(canvas, x + 777, 770.0, 360.0, 30.0, 0xFFF0C8)
+            canvas.save()
+            canvas.clipRect((x + 782).toFloat(), 768f, (x + 1132).toFloat(), 800f)
+            text(canvas, title, x + 957, 768.0, 32.0, marqueePaint)
+            canvas.restore()
+        }
+    }
+
+    /** a line centred vertically in a box at [y], [h] tall (the roku's vertAlign center) */
+    private fun text(canvas: Canvas, s: String, x: Double, y: Double, h: Double, p: Paint) {
+        val fm = p.fontMetrics
+        val baseline = y + h / 2 - (fm.ascent + fm.descent) / 2
+        canvas.drawText(s, x.toFloat(), baseline.toFloat(), p)
+    }
+
+    // ------------------------------------------------------------ things that pass overhead
+
+    private fun skyPass(canvas: Canvas, t: Double) {
+        val sp = CityLogic.skyPass(t, plan)
+        if (sp.progress < 0 || sp.progress > 1) return
+        val (s, b) = sprite("sky-${sp.id}") ?: return
+        val (x, y) = CityLogic.skyAt(sp.id, sp.progress, t, w)
+        // the roku turns a sprite counter-clockwise; a canvas turns clockwise
+        val rot = when (sp.id) {
+            0 -> -0.035
+            1 -> t * 0.08
+            else -> 0.0
+        }
+        canvas.save()
+        if (rot != 0.0) canvas.rotate((rot * 180 / PI).toFloat(), x.toFloat(), y.toFloat())
+        put(canvas, b, x - s.w / 2, y - s.h / 2, s.w, s.h, 0.74)
+        canvas.restore()
+    }
+
+    /** the geese, a V crossing high up */
+    private fun flock(canvas: Canvas, t: Double) {
+        val f = CityLogic.flock(t, seed)
+        if (t < f.start || t > f.start + f.duration) return
+        val bird = art.effect("bird") ?: return
+        val gx = CityLogic.flockX(f, t, w)
+        for (j in 0 until f.count) {
+            val rank = (j + 1) / 2
+            val dy = if (j % 2 == 1) 18 else -18
+            val u = -rank * 38.0 * f.dir
+            put(canvas, bird, gx + u - 11, f.y + rank * dy - 4, 22.0, 8.0, 0.69)
+        }
+    }
+
+    /** the biplane towing SOUL CITY, or a flying car, or a balloon */
+    private fun banner(canvas: Canvas, t: Double) {
+        val bn = CityLogic.bannerPass(t, seed, plan)
+        if (t < bn.start || t > bn.start + bn.duration) return
+        val (gx, gy) = CityLogic.bannerAt(bn, t, w)
+        canvas.save()
+        canvas.translate(gx.toFloat(), gy.toFloat())
+        if (bn.kind == "plane") {
+            sprite("biplane")?.let { (sp, b) -> put(canvas, b, -sp.w / 2, 48 - sp.h, sp.w, sp.h) }
+            // the streamer is drawn in group units: let it out past the scene's right edge check
+            fill.color = 0xFFB53331.toInt(); canvas.drawRect(122f, -23f, 365f, 23f, fill)
+            fill.color = 0xFFFFEDBF.toInt(); canvas.drawRect(122f, -19f, 365f, 19f, fill)
+            val word = "SOUL CITY"
+            for (k in word.indices) {
+                if (word[k] == ' ') continue
+                text(canvas, word[k].toString(), 122.0 + 19 + 25 * k, -21.0, 40.0, bannerPaint)
+            }
+        } else {
+            val name = if (bn.kind == "car") "cameo-car" else "cameo-balloon"
+            if (bn.kind == "car") canvas.rotate((0.09 * 180 / PI).toFloat())
+            pack.sprites[name]?.let { sp ->
+                art.sprite(sp.file)?.let { b ->
+                    dst.set((-sp.w / 2).toFloat(), (-sp.h).toFloat(), (sp.w / 2).toFloat(), 0f)
+                    paint.alpha = 255; paint.colorFilter = null
+                    canvas.drawBitmap(b, null, dst, paint)
+                }
+            }
+        }
+        canvas.restore()
+    }
+
+    // ------------------------------------------------------------ traffic
+
+    /** each lane's cars dealt to its slots exactly as the web deals them */
+    private fun traffic(canvas: Canvas, t: Double) {
+        for ((li, lane) in plan.lanes.withIndex()) {
+            val dir = if (lane.speed < 0) -1 else 1
+            val travel = t * lane.speed
+            val groundY = 1080 - lane.groundOffset
+            val g = CityLogic.trafficGroups(lane, t, w)
+            for (gi in g.first..g.last) {
+                val xs = CityLogic.trafficGroup(gi, lane, seed)
+                for (s in 0..3) {
+                    val sx = xs[s] + travel
+                    if (sx <= -340 || sx >= w + 340) continue
+                    val (sp, b) = sprite(CityLogic.vehicle(gi * 4 + s, dir, seed, li)) ?: continue
+                    put(canvas, b, sx - sp.ax, groundY - sp.ay, sp.w, sp.h)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the hud
+
+    private fun hud(canvas: Canvas) {
+        if (findLineAlpha > 0.003) {
+            findPaint.alpha = (findLineAlpha * 255).toInt()
+            text(canvas, findLine, 48.0, 44.0, 44.0, findPaint)
+        }
+        // the time is read once a second, not every frame
+        val sec = System.currentTimeMillis() / 1000
+        if (sec != clockSecond) {
+            clockSecond = sec
+            val c = Calendar.getInstance()
+            var h = c.get(Calendar.HOUR_OF_DAY)
+            val ap = if (h >= 12) " PM" else " AM"
+            h %= 12
+            if (h == 0) h = 12
+            clockText = "%d:%02d%s".format(h, c.get(Calendar.MINUTE), ap)
+        }
+        text(canvas, clockText, w - 48, 36.0, 56.0, clockPaint)
+    }
+}

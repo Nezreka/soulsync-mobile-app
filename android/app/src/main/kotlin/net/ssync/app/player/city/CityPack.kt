@@ -1,0 +1,144 @@
+package net.ssync.app.player.city
+
+import org.json.JSONObject
+
+/**
+ * soul city's art pack: the still street baked from the web's own renderer
+ * into 1080 px tiles (a lap is 36), the cast cut at the size the web draws
+ * it, at 1:1 ("fhd") and 2/3 ("hd"), and the city's mood as a wav. the
+ * roku draws from the same pack, so the two look the same.
+ *
+ * where it comes from lives here and nowhere else: the server serves it
+ * from [PATH] (city.json indexes it). how the pack reaches a server may
+ * change (a pack built in CI, shipped in the image or downloaded with a
+ * release); the app only needs this layout under one base url.
+ */
+data class CityPack(
+    val tile: Int,
+    val tiles: Int,
+    val seed: Int,
+    val plan: CityLogic.Plan,
+    /** "world-night-3" / "water-day-12" -> the tile's file and its box in its slot */
+    val layers: Map<String, Entry>,
+    /** "car-0-fleet-3", "ufo", ... -> the sprite's file, its drawn size, its anchor */
+    val sprites: Map<String, Sprite>,
+    val herd: Herd?,
+    /** the pack's ambient pad, relative to [PATH] */
+    val audio: String?,
+) {
+    data class Entry(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
+    data class Sprite(val file: String, val w: Double, val h: Double, val ax: Double = 0.0, val ay: Double = 0.0, val top: Double = 0.0)
+    data class Herd(val x: Double, val y: Double, val id: Int, val flip: Boolean, val district: Int)
+
+    fun layer(layer: String, variant: String, i: Int): Entry? = layers["$layer-$variant-$i"]
+
+    companion object {
+        /** the pack's place on the server */
+        const val PATH = "/static/screensaver/roku/"
+
+        fun base(serverUrl: String): String = serverUrl.trimEnd('/') + PATH
+        fun indexUrl(serverUrl: String): String = base(serverUrl) + "city.json"
+
+        /** a file of the pack at one scale ("fhd" / "hd") */
+        fun artUrl(serverUrl: String, scale: String, file: String): String = base(serverUrl) + scale + "/" + file
+        fun audioUrl(serverUrl: String, file: String): String = base(serverUrl) + file
+
+        /** city.json, or null when it isn't a pack this app can draw */
+        fun parse(json: String): CityPack? = runCatching {
+            val o = JSONObject(json)
+            val version = o.optInt("version", 0)
+            if (version != 1) return null
+            val p = o.getJSONObject("plan")
+            val defaults = CityLogic.Plan()
+            val lanesJson = p.optJSONArray("lanes")
+            val lanes = if (lanesJson == null) defaults.lanes else (0 until lanesJson.length()).map { i ->
+                val l = lanesJson.getJSONObject(i)
+                CityLogic.Lane(l.getDouble("width"), l.getDouble("groundOffset"), l.getDouble("speed"), l.getDouble("spacing"))
+            }
+            val rail = p.optJSONObject("railway")?.let {
+                CityLogic.Rail(it.getDouble("track"), it.getDouble("speed"), it.getDouble("interval"))
+            } ?: defaults.rail
+            val routeJson = p.optJSONArray("route")
+            val findJson = p.optJSONArray("find")
+            val plan = CityLogic.Plan(
+                route = routeJson?.let { r -> (0 until r.length()).map { r.getString(it) } } ?: defaults.route,
+                spacing = p.optDouble("block", defaults.spacing),
+                buffer = p.optDouble("buffer", defaults.buffer),
+                speed = p.optDouble("speed", defaults.speed),
+                lanes = lanes,
+                findPeriod = p.optDouble("findPeriod", defaults.findPeriod),
+                findStart = p.optDouble("findStart", defaults.findStart),
+                findDuration = p.optDouble("findDuration", defaults.findDuration),
+                beaconPeriod = p.optDouble("beaconPeriod", defaults.beaconPeriod),
+                find = findJson?.let { f -> (0 until f.length()).map { f.getString(it) } } ?: emptyList(),
+                rail = rail,
+            )
+            val layers = HashMap<String, Entry>()
+            val la = o.getJSONArray("layers")
+            for (i in 0 until la.length()) {
+                val e = la.getJSONObject(i)
+                layers["${e.getString("layer")}-${e.getString("variant")}-${e.getInt("i")}"] =
+                    Entry(e.getString("file"), e.getDouble("x"), e.getDouble("y"), e.getDouble("w"), e.getDouble("h"))
+            }
+            val sprites = HashMap<String, Sprite>()
+            val so = o.getJSONObject("sprites")
+            for (key in so.keys()) {
+                val s = so.getJSONObject(key)
+                sprites[key] = Sprite(
+                    s.getString("file"), s.getDouble("w"), s.getDouble("h"),
+                    s.optDouble("ax", 0.0), s.optDouble("ay", 0.0), s.optDouble("top", 0.0),
+                )
+            }
+            val herd = o.optJSONObject("events")?.optJSONObject("herd")?.let {
+                Herd(it.getDouble("x"), it.getDouble("y"), it.getInt("id"), it.optBoolean("flip", false), it.getInt("district"))
+            }
+            val tile = o.getInt("tile")
+            val tiles = o.getInt("tiles")
+            if (tile <= 0 || tiles <= 0 || plan.route.isEmpty()) return null
+            CityPack(tile, tiles, o.optInt("seed", 7), plan, layers, sprites, herd, o.optString("audio").ifBlank { null })
+        }.getOrNull()
+    }
+}
+
+/**
+ * which screensaver draws: soul city natively when it's the scene and the
+ * server has the pack, else the server's own page in a web view (the other
+ * scenes, an older server). "Any" is the web's first scene, the city.
+ */
+object SaverPath {
+    enum class Path { NATIVE, WEB, WAIT }
+    enum class Pack { UNKNOWN, PRESENT, ABSENT }
+
+    fun wantsCity(sceneId: String?): Boolean = sceneId == null || sceneId == "city"
+
+    fun choose(sceneId: String?, pack: Pack): Path = when {
+        !wantsCity(sceneId) -> Path.WEB
+        pack == Pack.PRESENT -> Path.NATIVE
+        pack == Pack.ABSENT -> Path.WEB
+        else -> Path.WAIT
+    }
+}
+
+/**
+ * the street's tile scheduler: which baked tiles to hold at a moment. every
+ * tile on screen plus one tile of road ahead (it loads ~30 s before it
+ * shows), nothing behind: at most [maxHeld] per layer (4 on a 1920 scene).
+ */
+object TileScheduler {
+    /** the most tiles a layer holds for a scene [width] wide */
+    fun maxHeld(width: Double, tile: Int): Int = kotlin.math.ceil((width + tile) / tile).toInt() + 1
+
+    data class Want(val road: Int, val key: String, val entry: CityPack.Entry)
+
+    /** the tiles of [layer] ("world" or "water") that should be held at [scroll] */
+    fun wanted(pack: CityPack, layer: String, variant: String, scroll: Double, width: Double): List<Want> {
+        val win = CityLogic.tileWindow(scroll, width, pack.tile, pack.tile.toDouble())
+        val out = ArrayList<Want>(win.last - win.first + 1)
+        for (k in win.first..win.last) {
+            val a = CityLogic.tileAsset(k, pack.tiles)
+            val e = pack.layer(layer, variant, a) ?: continue
+            out += Want(k, "$layer-$variant-$a", e)
+        }
+        return out
+    }
+}

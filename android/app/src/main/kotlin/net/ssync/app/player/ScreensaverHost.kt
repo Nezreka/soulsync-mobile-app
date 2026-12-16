@@ -31,9 +31,10 @@ import okhttp3.Request
 
 /**
  * The screensaver: the server's own (Soul City, Sea, Voyage and any scene
- * added later), drawn by the web player's renderer in a web view
- * (/player/screensaver-embed). Every scene and all its art come from the
- * server, so the app never falls behind it.
+ * added later). Soul City is drawn natively (player/city, the roku's
+ * renderer and the art pack it draws from) when the server has the pack;
+ * every other scene, and a server without the pack, is the web player's
+ * renderer in a web view (/player/screensaver-embed).
  *
  * It starts itself after a quiet while (Settings: Screensaver), never over
  * a video or a game; any key or the saver's own close ends it. Every
@@ -126,6 +127,10 @@ fun ScreensaverHost(
     blocked: Boolean,
     /** music is playing: the saver shows, without its own sound over the song */
     musicPlaying: Boolean = false,
+    /** what's playing here, lit on soul city's cinema marquee */
+    marqueeTitle: String = "",
+    /** with nothing playing, the marquee shows what's on Continue Watching (as the web's does) */
+    continueTitle: (suspend () -> String?)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isBlocked by rememberUpdatedState(blocked)
@@ -181,6 +186,21 @@ fun ScreensaverHost(
     }
     DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
     if (!Screensaver.open) return
+    val sceneId = Screensaver.scene(context)
+    val sound = Screensaver.audio(context) && !musicPlaying
+    // soul city natively when the server has its pack; asked once per server
+    var cityPack by androidx.compose.runtime.remember(baseUrl) {
+        mutableStateOf(net.ssync.app.player.city.CityPacks.state(baseUrl))
+    }
+    LaunchedEffect(baseUrl, sceneId) {
+        if (net.ssync.app.player.city.SaverPath.wantsCity(sceneId) &&
+            cityPack == net.ssync.app.player.city.SaverPath.Pack.UNKNOWN
+        ) {
+            net.ssync.app.player.city.CityPacks.load(baseUrl, saverClient)
+            cityPack = net.ssync.app.player.city.CityPacks.state(baseUrl)
+        }
+    }
+    val path = net.ssync.app.player.city.SaverPath.choose(sceneId, cityPack)
     val url = baseUrl.trimEnd('/') + "/player/screensaver-embed?" + buildString {
         Screensaver.scene(context)?.let { append("scene=").append(java.net.URLEncoder.encode(it, "UTF-8")).append('&') }
         append("audio=").append(if (Screensaver.audio(context) && !musicPlaying) "1" else "0")
@@ -189,8 +209,15 @@ fun ScreensaverHost(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // music starting or stopping changes the sound: the page loads again
         // with it (from the cache, so it's quick)
-        androidx.compose.runtime.key(url) {
-            ScreensaverWebView(url, saverClient, onDrawn = { drawn = true })
+        when (path) {
+            net.ssync.app.player.city.SaverPath.Path.NATIVE -> net.ssync.app.player.city.CityPacks.pack(baseUrl)?.let { pack ->
+                NativeCity(baseUrl, saverClient, pack, marqueeTitle, continueTitle, sound, onDrawn = { drawn = true })
+            }
+            net.ssync.app.player.city.SaverPath.Path.WEB -> androidx.compose.runtime.key(url) {
+                ScreensaverWebView(url, saverClient, onDrawn = { drawn = true })
+            }
+            // asking the server for the city's pack: the logo shows meanwhile
+            net.ssync.app.player.city.SaverPath.Path.WAIT -> Unit
         }
         // the first start loads the scene: the logo, not a black screen
         androidx.compose.animation.AnimatedVisibility(
@@ -217,6 +244,33 @@ fun ScreensaverHost(
             }
         }
     }
+}
+
+/** soul city natively, with what's playing (or Continue Watching's first) on the marquee */
+@Composable
+private fun NativeCity(
+    baseUrl: String,
+    client: OkHttpClient,
+    pack: net.ssync.app.player.city.CityPack,
+    marqueeTitle: String,
+    continueTitle: (suspend () -> String?)?,
+    sound: Boolean,
+    onDrawn: () -> Unit,
+) {
+    var marquee by androidx.compose.runtime.remember { mutableStateOf(marqueeTitle) }
+    LaunchedEffect(marqueeTitle) {
+        marquee = marqueeTitle.ifBlank { runCatching { continueTitle?.invoke() }.getOrNull().orEmpty() }
+    }
+    net.ssync.app.player.city.CitySaver(
+        serverUrl = baseUrl,
+        client = client,
+        pack = pack,
+        marquee = marquee,
+        sound = sound,
+        onDrawn = onDrawn,
+        // a tap on a phone wakes the app, as a key does
+        onTouch = { Screensaver.open = false; Screensaver.noteActivity() },
+    )
 }
 
 /** the server serves /player/screensaver-embed (SoulSync from Dec 15 2026 on) */
