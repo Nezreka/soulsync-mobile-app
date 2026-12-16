@@ -32,6 +32,17 @@ class GameInput {
 
     @Volatile var deadzone = 0.12f
 
+    /**
+     * called the moment what's pressed changes (a key, a stick, the hat, a
+     * touch): the stream sends it then, not on its next tick
+     */
+    @Volatile var onChange: (() -> Unit)? = null
+
+    /** the touch pad changed what it holds */
+    fun touched() {
+        onChange?.invoke()
+    }
+
     /** a controller is connected and has sent something */
     @Volatile var padSeen = false
         private set
@@ -66,10 +77,12 @@ class GameInput {
         val bit = KEY_TO_RETRO_BIT[event.keyCode] ?: return false
         padSeen = true
         padAt = android.os.SystemClock.uptimeMillis()
+        val before = padMask.get()
         when (event.action) {
             KeyEvent.ACTION_DOWN -> padMask.updateAndGet { it or (1 shl bit) }
             KeyEvent.ACTION_UP -> padMask.updateAndGet { it and (1 shl bit).inv() }
         }
+        if (padMask.get() != before) onChange?.invoke()
         return true
     }
 
@@ -80,6 +93,8 @@ class GameInput {
         padSeen = true
         padAt = android.os.SystemClock.uptimeMillis()
         val dev = event.device
+        val before = mask()
+        val axesBefore = padAxes
         fun axis(a: Int): Float {
             val range = dev?.getMotionRange(a, event.source)
             val v = event.getAxisValue(a)
@@ -106,6 +121,7 @@ class GameInput {
         if (lt > 0.5f) trig = trig or (1 shl RETRO_L2)
         if (rt > 0.5f) trig = trig or (1 shl RETRO_R2)
         triggerMask.set(trig)
+        if (mask() != before || !padAxes.contentEquals(axesBefore)) onChange?.invoke()
         return true
     }
 

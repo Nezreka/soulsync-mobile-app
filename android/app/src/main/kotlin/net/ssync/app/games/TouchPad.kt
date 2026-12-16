@@ -292,8 +292,10 @@ fun TouchPad(layout: PadLayout, input: GameInput, modifier: Modifier = Modifier,
                         if (stickOwner.isEmpty()) stickAt.clear()
                         held.keys.retainAll(now.keys)
                         held.putAll(now)
-                        input.touchMask.set(mask)
+                        val was = input.touchMask.getAndSet(mask)
+                        val wasAxes = input.touchAxes
                         input.touchAxes = if (axesTouched) axes else null
+                        if (was != mask || !(wasAxes contentEquals input.touchAxes)) input.touched()
                     }
                 }
             },
