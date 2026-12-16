@@ -178,6 +178,8 @@ internal fun TvSpotlightHome(
     /** home's On this day clips */
     memories: List<HomeVideo> = emptyList(),
     homeClient: HomeVideosApiClient? = null,
+    /** home's Favorite channels row (FavoriteChannelsRow.kt) */
+    favoriteChannels: List<HomeLiveHighlight> = emptyList(),
 ) {
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
@@ -490,7 +492,7 @@ internal fun TvSpotlightHome(
     }
     LaunchedEffect(
         continueItems, catalog, watchlist, studioCollections, discoverPlaylists,
-        albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient,
+        albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient, favoriteChannels,
     ) {
         val built = withContext(Dispatchers.Default) {
             val out = mutableListOf<TvSpotlightShelf>()
@@ -627,6 +629,10 @@ internal fun TvSpotlightHome(
                         )
                     }
                     out += TvSpotlightShelf("live-guide", "On Live TV Right Now", cardStyle = TvCardStyle.WIDESCREEN, items = cards)
+                }
+
+                row.id == HomeFavoriteChannels.ROW && favoriteChannels.isNotEmpty() -> {
+                    out += favoriteChannelsShelf(favoriteChannels, coordinator)
                 }
 
                 // a collection an admin put on home: its own shelf, titled by the server,

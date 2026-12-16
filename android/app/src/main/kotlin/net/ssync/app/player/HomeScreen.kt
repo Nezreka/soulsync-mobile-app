@@ -143,6 +143,8 @@ internal object HomeWarmCache {
     var memories: List<HomeVideo> = emptyList()
     var layoutShared: Boolean = true
     var liveGuideHighlights: List<HomeLiveHighlight> = emptyList()
+    /** home's Favorite channels row (FavoriteChannelsRow.kt) */
+    var favoriteChannels: List<HomeLiveHighlight> = emptyList()
     var hasLoadedOnce: Boolean = false
     val movieDetails: MutableMap<Int, net.ssync.player.MovieDetail> = java.util.Collections.synchronizedMap(LinkedHashMap(32, 0.75f, true))
     val showDetails: MutableMap<Int, net.ssync.player.ShowDetail> = java.util.Collections.synchronizedMap(LinkedHashMap(32, 0.75f, true))
@@ -682,6 +684,20 @@ fun HomeScreen(
             HomeWarmCache.liveGuideHighlights = built
         }
     }
+    // Favorite channels: what's on the profile's favorites, from the server's guide;
+    // asked again every two minutes so the cards stay on what's airing
+    var favoriteChannels by remember(api.baseUrl) {
+        mutableStateOf(if (warmHit) HomeWarmCache.favoriteChannels else emptyList())
+    }
+    val wantsFavorites = homeLayout.rows.any { it.on && it.id == HomeFavoriteChannels.ROW }
+    LaunchedEffect(api.baseUrl, wantsFavorites) {
+        while (wantsFavorites) {
+            val got = HomeFavoriteChannels.load(api)
+            favoriteChannels = got
+            HomeWarmCache.favoriteChannels = got
+            delay(120_000L)
+        }
+    }
     val seasonalBundle = remember(catalog.movies, catalog.shows, copies) {
         val cal = java.util.Calendar.getInstance()
         val month = cal.get(java.util.Calendar.MONTH) // 0..11
@@ -762,6 +778,7 @@ fun HomeScreen(
             books = books,
             homeLayout = homeLayout,
             liveGuideHighlights = liveGuideHighlights,
+            favoriteChannels = favoriteChannels,
             logos = logos,
             onNavigate = onNavigate,
             memories = memories,
@@ -1299,6 +1316,11 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
+                }
+                row.id == HomeFavoriteChannels.ROW && favoriteChannels.isNotEmpty() -> {
+                    item(key = "row-favorite-channels") {
+                        FavoriteChannelsRail(favoriteChannels, coordinator) { onNavigate(PlayerDestination.Guide) }
                     }
                 }
                 row.id == "premieres" && homePremieres.isNotEmpty() -> {
