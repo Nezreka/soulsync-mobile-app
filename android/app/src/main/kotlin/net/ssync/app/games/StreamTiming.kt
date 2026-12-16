@@ -195,10 +195,18 @@ object GameSdp {
 object StreamReport {
     private fun num(m: Map<String, Any>?, k: String): Double = (m?.get(k) as? Number)?.toDouble() ?: 0.0
 
-    /** the share of packets lost since the last sample (%), for the host's bitrate */
+    /**
+     * the share of packets lost since the last sample (%), for the host's
+     * bitrate. a packet NACK brought back isn't lost, but asking for it is the
+     * same sign of a full link: the larger of the two counts
+     */
     fun lossPct(prev: Map<String, Any>?, cur: Map<String, Any>): Double {
         if (prev == null) return 0.0
-        val lost = maxOf(0.0, num(cur, "packetsLost") - num(prev, "packetsLost"))
+        val lost = maxOf(
+            0.0,
+            num(cur, "packetsLost") - num(prev, "packetsLost"),
+            num(cur, "nackCount") - num(prev, "nackCount"),
+        )
         val recv = maxOf(0.0, num(cur, "packetsReceived") - num(prev, "packetsReceived"))
         return if (lost + recv > 0) Math.round(lost * 1000.0 / (lost + recv)) / 10.0 else 0.0
     }

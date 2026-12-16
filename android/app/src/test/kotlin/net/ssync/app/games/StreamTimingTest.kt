@@ -90,6 +90,15 @@ class StreamTimingTest {
             ),
             0.0,
         )
+        // NACK repaired every loss: the asks still count
+        assertEquals(
+            4.8,
+            StreamReport.lossPct(
+                mapOf("packetsLost" to 0L, "packetsReceived" to 100L, "nackCount" to 2L),
+                mapOf("packetsLost" to 0L, "packetsReceived" to 200L, "nackCount" to 7L),
+            ),
+            0.0,
+        )
         assertNull(StreamReport.bufferMs(null, mapOf("jitterBufferDelay" to 1.0)))
         assertEquals(
             40,
