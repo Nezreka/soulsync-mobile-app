@@ -399,6 +399,41 @@ fun PlayerShell(
         }
     }
 
+    // a video ended with nothing next and nobody touched it: close it and land
+    // on its page (VideoEndReturn). the page goes in first, in the same frame
+    // as the close, so a tv's focus lands on it (its FocusOnOpen), never on nothing
+    // the close only ends the session (save = false): the overlay's dispose
+    // makes the one save with the real end position (the coordinator's
+    // positionMs isn't kept up during playback)
+    fun endReturn(item: ActivePlayable, endedAtMs: Long) {
+        if (PipState.inPip) return
+        if (!net.ssync.player.VideoEndReturn.due(endedAtMs, coordinator.lastActivityMs, android.os.SystemClock.elapsedRealtime(), coordinator.videoQueue.size > 1)) return
+        scope.launch {
+            val ctx = if (item.itemType == "episode") {
+                item.itemId.toIntOrNull()?.let { (api.fetchEpisodeContext(it) as? MusicApiResult.Success)?.data }
+            } else null
+            val now = coordinator.activeItem
+            if (now == null || now.itemId != item.itemId || now.streamUrl != item.streamUrl) return@launch
+            if (coordinator.lastActivityMs >= endedAtMs || coordinator.isVideoMinimized || PipState.inPip || coordinator.videoQueue.size > 1) return@launch
+            val dest = net.ssync.player.VideoEndReturn.page(
+                item.itemType, item.itemId, item.parentId, item.isLiveGuide,
+                ctx?.showId, ctx?.seasonNumber, ctx?.episodeNumber,
+            )?.destination(item.subtitle)
+            if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)
+            coordinator.closeVideo(item, 0L, 0L, save = false)
+        }
+    }
+    // the wait itself: the overlay's ended frame starts it, a key or touch
+    // (lastActivityMs), something next or a new item ends it
+    val endWait = coordinator.endWait
+    LaunchedEffect(endWait) {
+        val wait = endWait ?: return@LaunchedEffect
+        delay(net.ssync.player.VideoEndReturn.AFTER_MS)
+        val item = coordinator.activeItem ?: return@LaunchedEffect
+        if (coordinator.endWaitKey(item) != wait.itemKey) return@LaunchedEffect
+        endReturn(item, wait.atMs)
+    }
+
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
     NotificationsWhileOpen(api, currentRecord, isTv)
     // a music link shared to the app: what it is and what to do with it
@@ -1215,11 +1250,14 @@ fun PlayerShell(
                                 navigateTo(dest)
                             },
                             onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },
+                            onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }
                 }
             }
+            // an ended video's way back to its page, counting down over it
+            EndReturnCountdown(coordinator, isTv)
             // a game played, joined as co-op or watched: full screen over everything
             val gameRequest = net.ssync.app.games.GameHost.request
             LaunchedEffect(gameRequest) {

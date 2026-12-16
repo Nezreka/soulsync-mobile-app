@@ -205,6 +205,8 @@ fun VideoPlayerOverlay(
     onOpenPage: ((PlayerDestination) -> Unit)? = null,
     /** started over in the player (the chip, the Start over button), from this spot */
     onStartedOver: ((fromMs: Long) -> Unit)? = null,
+    /** ended with nothing next (VideoEndReturn): when, so the shell counts down; 0 is playing again */
+    onEndWait: ((endedAtMs: Long) -> Unit)? = null,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -251,6 +253,7 @@ fun VideoPlayerOverlay(
     // played to its end: the up next card waits here when autoplay is off
     var endedHere by remember(item.streamUrl) { mutableStateOf(false) }
     val latestOnClose by androidx.compose.runtime.rememberUpdatedState(onClose)
+    val latestOnEndWait by androidx.compose.runtime.rememberUpdatedState(onEndWait)
 
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -382,6 +385,16 @@ fun VideoPlayerOverlay(
             exoDur > 0L -> exoDur
             else -> 0L
         }
+    }
+
+    // ended with nothing next: the shell counts down and goes back to its
+    // page (EndReturnCountdown.kt), unless a key or touch comes first
+    LaunchedEffect(endedHere, minimized, PipState.inPip) {
+        if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {
+            latestOnEndWait?.invoke(0L)
+            return@LaunchedEffect
+        }
+        latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())
     }
 
     // the last start still asking the server where it lands: a newer seek replaces it
