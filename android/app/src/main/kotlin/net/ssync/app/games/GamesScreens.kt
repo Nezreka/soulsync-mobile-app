@@ -136,6 +136,10 @@ private val outliving = kotlinx.coroutines.CoroutineScope(
     kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
 )
 
+/** live games are asked for while the server has games on */
+internal fun gamesPollOn(): Boolean =
+    net.ssync.player.ServerSides.pollsGames(net.ssync.app.player.ServerSidesHub.off.value)
+
 private fun playedText(seconds: Long): String? = when {
     seconds < 60 -> null
     seconds < 3600 -> "${seconds / 60} min played"
@@ -153,7 +157,8 @@ fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
     LaunchedEffect(Unit) {
         val c = GameHost.refresh(api)
         if (c != null) catalog = c else if (catalog == null) error = "Couldn't load your games."
-        while (true) {
+        // games turned off for the server: no more asking (soulsync #2783)
+        while (gamesPollOn()) {
             (games.liveSessions() as? GamesResult.Ok)?.let { live = it.data }
             delay(15_000)
         }

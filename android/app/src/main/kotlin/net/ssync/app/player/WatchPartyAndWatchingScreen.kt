@@ -173,7 +173,8 @@ fun WatchingNowScreen(
             val pDef = async { api.fetchPresence() }
             val wpDef = async { api.fetchWatchParties() }
             val tDef = async { api.fetchWatchTogether() }
-            val gDef = async { gamesApi.liveSessions() }
+            // games off for the server: its sessions aren't asked for (soulsync #2783)
+            val gDef = if (net.ssync.app.games.gamesPollOn()) async { gamesApi.liveSessions() } else null
             val p = pDef.await()
             if (p is MusicApiResult.DeviceRevoked) {
                 onDeviceRevoked()
@@ -185,7 +186,8 @@ fun WatchingNowScreen(
             }
             (wpDef.await() as? MusicApiResult.Success)?.let { parties = it.data }
             (tDef.await() as? MusicApiResult.Success)?.let { together = it.data }
-            (gDef.await() as? net.ssync.player.GamesResult.Ok)?.let { liveGames = it.data }
+            if (gDef == null) liveGames = emptyList()
+            (gDef?.await() as? net.ssync.player.GamesResult.Ok)?.let { liveGames = it.data }
         }
     }
 
