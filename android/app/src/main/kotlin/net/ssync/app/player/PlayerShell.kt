@@ -399,6 +399,27 @@ fun PlayerShell(
         }
     }
 
+    // a video ended with nothing next and nobody touched it: close it and land
+    // on its page (VideoEndReturn). the page goes in first, in the same frame
+    // as the close, so a tv's focus lands on it (its FocusOnOpen), never on nothing
+    fun endReturn(item: ActivePlayable, endedAtMs: Long, positionMs: Long, durationMs: Long) {
+        if (!net.ssync.player.VideoEndReturn.due(endedAtMs, coordinator.lastActivityMs, android.os.SystemClock.elapsedRealtime())) return
+        scope.launch {
+            val ctx = if (item.itemType == "episode") {
+                item.itemId.toIntOrNull()?.let { (api.fetchEpisodeContext(it) as? MusicApiResult.Success)?.data }
+            } else null
+            val now = coordinator.activeItem
+            if (now == null || now.itemId != item.itemId || now.streamUrl != item.streamUrl) return@launch
+            if (coordinator.lastActivityMs >= endedAtMs || coordinator.isVideoMinimized) return@launch
+            val dest = net.ssync.player.VideoEndReturn.page(
+                item.itemType, item.itemId, item.parentId, item.isLiveGuide,
+                ctx?.showId, ctx?.seasonNumber, ctx?.episodeNumber,
+            )?.destination(item.subtitle)
+            if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)
+            coordinator.closeVideo(item, positionMs, durationMs)
+        }
+    }
+
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
     NotificationsWhileOpen(api, currentRecord, isTv)
     // a music link shared to the app: what it is and what to do with it
@@ -1215,6 +1236,7 @@ fun PlayerShell(
                                 navigateTo(dest)
                             },
                             onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },
+                            onEndReturn = { at, pos, dur -> endReturn(videoItem, at, pos, dur) },
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }

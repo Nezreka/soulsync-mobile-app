@@ -1,0 +1,52 @@
+package net.ssync.player
+
+/**
+ * a video that ends with nothing after it goes back to its page instead of
+ * sitting on the last frame (the web's lib/end-return.ts, the roku's
+ * pbEndReturn): an episode to its show on that season and episode, a movie
+ * to its page, a youtube video to its channel on that video. the guide,
+ * trailers, home videos and anything else just close, which leaves you on
+ * the page you played it from. it waits a few seconds first, and a key or a
+ * touch in that time holds it there (the stars and the card stay reachable).
+ * something queued keeps up next as it was.
+ */
+object VideoEndReturn {
+    /** how long the ended frame waits (web: RETURN_AFTER_S) */
+    const val AFTER_MS = 10_000L
+
+    sealed interface Page {
+        data class Movie(val movieId: Int) : Page
+        /** [season] and [episodeNumber] when the server said (episode context) */
+        data class Show(val showId: Int, val season: Int?, val episodeNumber: Int?) : Page
+        data class Channel(val channelId: String, val videoId: String) : Page
+    }
+
+    /** does an ended video go back at all: nothing next, not the guide, not a trailer, full screen */
+    fun returns(hasNext: Boolean, live: Boolean, itemType: String, minimized: Boolean): Boolean =
+        !hasNext && !live && !minimized && itemType != "trailer" && itemType != "commercial"
+
+    /** the wait ran out and nobody touched anything since it ended */
+    fun due(endedAtMs: Long, lastActivityMs: Long, nowMs: Long): Boolean =
+        lastActivityMs < endedAtMs && nowMs - endedAtMs >= AFTER_MS
+
+    /** its page, or null to just close. [showId], [season], [episodeNumber]: the episode's context */
+    fun page(
+        itemType: String,
+        itemId: String,
+        parentId: String?,
+        live: Boolean,
+        showId: Int? = null,
+        season: Int? = null,
+        episodeNumber: Int? = null,
+    ): Page? {
+        if (live) return null
+        return when (itemType) {
+            "movie" -> itemId.toIntOrNull()?.let { Page.Movie(it) }
+            "episode" -> (showId ?: parentId?.toIntOrNull())?.let {
+                Page.Show(it, season, if (season != null) episodeNumber else null)
+            }
+            "youtube" -> parentId?.takeIf { it.isNotBlank() }?.let { Page.Channel(it, itemId) }
+            else -> null
+        }
+    }
+}

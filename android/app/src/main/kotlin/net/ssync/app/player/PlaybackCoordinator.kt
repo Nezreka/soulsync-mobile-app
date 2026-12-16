@@ -557,8 +557,13 @@ class PlaybackCoordinator(
         private set
 
     /** someone pressed, tapped or moved: they're still there */
+    /** the last key or touch on the video (elapsedRealtime): an ended video's way back waits for none */
+    var lastActivityMs = 0L
+        private set
+
     fun noteActivity() {
         autoRun = 0
+        lastActivityMs = android.os.SystemClock.elapsedRealtime()
     }
 
     /**
