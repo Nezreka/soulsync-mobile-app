@@ -1284,6 +1284,8 @@ fun PlayerShell(
                 }
             }
             LaunchedEffect(api) { net.ssync.app.games.GameHost.refresh(api) }
+            // the sides the server turned off: at sign-in and on every resume
+            ServerSidesWatcher(api)
 
             // the server's screensaver after a quiet while, never over a video or a game
             val saverItem = coordinator.activeItem
@@ -2466,7 +2468,9 @@ private fun PlayerSidebar(
                     extra = firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 ),
             ) { onNavigate(PlayerDestination.Home) }
-            val leftOut = PlayerNavPrefs.hidden.value
+            // an off side's places go too (soulsync #2783)
+            val sidesOff = ServerSidesHub.off.value
+            val leftOut = hiddenWithSides(PlayerNavPrefs.hidden.value, sidesOff)
             if ("/player/guide" !in leftOut) SidebarItem(Icons.Default.LiveTv, "Live Guide", isGuideSel, collapsed, itemModifier = activeMod(isGuideSel)) { onNavigate(PlayerDestination.Guide) }
             if ("/player/calendar" !in leftOut) SidebarItem(Icons.Default.CalendarMonth, "Calendar", isCalendarSel, collapsed, itemModifier = activeMod(isCalendarSel)) { onNavigate(PlayerDestination.Calendar) }
             if ("/player/watchlist" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
@@ -2483,10 +2487,10 @@ private fun PlayerSidebar(
             // the two sections below are drawn in the profile's own order, with the places it
             // left out gone (player settings, the same ones the web player's sidebar follows)
             val navOrder = PlayerNavPrefs.order.value
-            val navHidden = PlayerNavPrefs.hidden.value
+            val navHidden = leftOut
             val ownPageLibraries = HomeWarmCache.ownPageLibraries.value
             // a library an admin gave its own page (Anime, Kids, 4K): an entry after the page it is a kind of
-            fun libraryPlaces(kind: String) = ownPageLibraries.filter { it.kind == kind }.map { lib ->
+            fun libraryPlaces(kind: String) = ownPageLibraries.filter { it.kind == kind && net.ssync.player.ServerSides.showsLibraryKind(kind, sidesOff) }.map { lib ->
                 if (kind == "home") {
                     // home videos: their own page, and its albums count as on it
                     val here = (current is PlayerDestination.HomeVideos && current.library.id == lib.id) ||

@@ -187,10 +187,15 @@ internal object HomeWarmCache {
         musicRecentTracks = emptyList()
     }
 
+    // an empty catalog counts when video is off for the server (soulsync #2783)
     fun isCatalogFresh(url: String, maxAgeMs: Long = 90_000L): Boolean =
-        baseUrl == url &&
-            (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) &&
-            (System.currentTimeMillis() - catalogFetchedAtMs) < maxAgeMs
+        net.ssync.player.ServerSides.catalogFresh(
+            sameServer = baseUrl == url,
+            hasTitles = catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty(),
+            videoOff = ServerSidesHub.isOff(net.ssync.player.ServerSides.VIDEO),
+            ageMs = System.currentTimeMillis() - catalogFetchedAtMs,
+            maxAgeMs = maxAgeMs,
+        )
 }
 
 @kotlin.OptIn(
@@ -1952,7 +1957,8 @@ private data class QuickChip(val label: String, val icon: ImageVector, val dest:
 @Composable
 private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
     val guest = LocalIsGuest.current
-    val chips = remember(guest) {
+    val sidesOff = ServerSidesHub.off.value
+    val chips = remember(guest, sidesOff) {
         listOfNotNull(
             QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies),
             QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv),
@@ -1964,7 +1970,7 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
             QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube),
             QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts),
             QuickChip("Audiobooks", Icons.Default.Headphones, PlayerDestination.Audiobooks),
-        )
+        ).filter { shownWithSides(it.dest, sidesOff) }
     }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),

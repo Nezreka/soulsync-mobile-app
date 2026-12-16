@@ -1133,6 +1133,20 @@ class PlayerApiClient(
             json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server) }
         }
 
+    /** which sides the server turned off (soulsync #2783); an older server can't say */
+    suspend fun fetchSidesOff(): SidesRead = withContext(Dispatchers.IO) {
+        try {
+            pinnedAuthenticatedClient.newCall(Request.Builder().url("$base/api/sides").get().build()).execute().use { r ->
+                val off = if (r.isSuccessful) ServerSides.parseOff(r.body?.string().orEmpty()) else null
+                if (off != null) SidesRead.Known(off) else SidesRead.Unknown
+            }
+        } catch (e: java.io.IOException) {
+            SidesRead.Unreachable
+        } catch (e: Exception) {
+            SidesRead.Unknown
+        }
+    }
+
     suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> =
         withContext(Dispatchers.IO) {
             val req = Request.Builder()
