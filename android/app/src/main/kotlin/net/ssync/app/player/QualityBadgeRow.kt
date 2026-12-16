@@ -56,12 +56,13 @@ fun QualityBadgeRow(
 @Composable
 private fun QualityBadgePill(badge: QualityBadge, tv: Boolean) {
     val shape = RoundedCornerShape(if (tv) 7.dp else 6.dp)
-    val (text, edge, fill) = when (badge.tone) {
-        BadgeTone.HDR -> Triple(HdrGold, HdrGold.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.45f))
-        BadgeTone.ATMOS -> Triple(SoulSyncColors.AccentLight, SoulSyncColors.AccentLight.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.45f))
-        BadgeTone.DIRECT -> Triple(Color.White.copy(alpha = 0.68f), Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.45f))
-        BadgeTone.CONVERTED -> Triple(Color.White.copy(alpha = 0.92f), SoulSyncColors.AccentLight.copy(alpha = 0.45f), SoulSyncColors.Accent.copy(alpha = 0.30f))
-        BadgeTone.PLAIN -> Triple(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.45f))
+    val (text, edge, tint) = when (badge.tone) {
+        BadgeTone.HDR -> Triple(HdrGold, HdrGold.copy(alpha = 0.55f), Color.Transparent)
+        BadgeTone.ATMOS -> Triple(SoulSyncColors.AccentLight, SoulSyncColors.AccentLight.copy(alpha = 0.55f), Color.Transparent)
+        BadgeTone.DIRECT -> Triple(Color.White.copy(alpha = 0.68f), Color.White.copy(alpha = 0.16f), Color.Transparent)
+        // the tint sits on the same dark glass: it reads over a bright sky too
+        BadgeTone.CONVERTED -> Triple(Color.White.copy(alpha = 0.92f), SoulSyncColors.AccentLight.copy(alpha = 0.45f), SoulSyncColors.AccentLight.copy(alpha = 0.20f))
+        BadgeTone.PLAIN -> Triple(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.18f), Color.Transparent)
     }
     Text(
         text = badge.text,
@@ -73,7 +74,8 @@ private fun QualityBadgePill(badge: QualityBadge, tv: Boolean) {
         style = TextStyle(shadow = BadgeShadow),
         modifier = Modifier
             .clip(shape)
-            .background(fill)
+            .background(if (badge.tone == BadgeTone.CONVERTED) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.45f))
+            .background(tint)
             .border(1.dp, edge, shape)
             .padding(horizontal = if (tv) 10.dp else 8.dp, vertical = if (tv) 4.dp else 3.dp),
     )
