@@ -1251,6 +1251,8 @@ fun PlayerShell(
                             },
                             onStartedOver = { from -> coordinator.noteStartedOver(videoItem, from) },
                             onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },
+                            // fading out: the page underneath gets the focus back (HudFocus.kt)
+                            leaving = transition.targetState != androidx.compose.animation.EnterExitState.Visible,
                             onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },
                         )
                     }
