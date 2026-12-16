@@ -22,7 +22,6 @@ import kotlinx.serialization.json.put
 import net.ssync.player.GamesApiClient
 import net.ssync.player.GamesResult
 import org.webrtc.DataChannel
-import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
@@ -36,7 +35,9 @@ import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /** where a game stream is */
@@ -48,14 +49,29 @@ sealed interface StreamState {
     data class Failed(val message: String) : StreamState
 }
 
-/** what the stream measures once a second (the HUD and the server's telemetry) */
-data class StreamStats(val rttMs: Int = 0, val fps: Int = 0, val bitrateKbps: Int = 0, val lossPct: Double = 0.0)
+/**
+ * what the stream measures once a second (the HUD and the server's telemetry):
+ * press to screen ([inputMs], the median of the last 60 presses), and how long
+ * the sound and the picture wait in their buffers
+ */
+data class StreamStats(
+    val rttMs: Int = 0,
+    val fps: Int = 0,
+    val bitrateKbps: Int = 0,
+    val lossPct: Double = 0.0,
+    val inputMs: Int? = null,
+    val audioBufferMs: Int? = null,
+    val videoBufferMs: Int? = null,
+)
 
 /**
  * One play session's stream: the server-hosted game over WebRTC, as the web
  * player's use-games-webrtc.ts: recv-only H.264 video and Opus audio, and
- * an unordered, no-retransmit data channel carrying input at ~120 Hz
- * ({slot, buttons_mask, axes, seq, epoch}) and rumble back.
+ * an unordered, no-retransmit data channel carrying input
+ * ({slot, buttons_mask, axes, seq, epoch}) the moment it changes (again one
+ * tick later, and a 50 ms heartbeat for loss), rumble and the host's frame
+ * echo back ([InputLatencyMeter]), and a once-a-second loss / round-trip report
+ * the host sets its bitrate by.
  */
 class GameStream(
     private val context: Context,
@@ -77,25 +93,30 @@ class GameStream(
     // set on the IO thread in connect(), read and torn down by close() on another
     @Volatile private var pc: PeerConnection? = null
     @Volatile private var dc: DataChannel? = null
-    private var sink: VideoSink? = null
+    private var sink: TimedSink? = null
     private var videoTrack: VideoTrack? = null
+    private val latency = InputLatencyMeter()
     private val jobs = mutableListOf<Job>()
     @Volatile private var closed = false
     /** close() and connect()'s hand-over of the connection, one at a time */
     private val lock = Any()
 
     fun start(renderer: VideoSink) {
-        sink = renderer
+        sink = TimedSink(renderer)
+        GameFrameClock.clear()
+        GameFrameClock.meter = latency
+        input.onChange = onInputChange
         jobs += scope.launch(Dispatchers.IO) { connect() }
     }
 
     /** a different view to draw into (the surface came back after the app was in the background) */
     fun setSink(renderer: VideoSink?) {
         val old = sink
-        sink = renderer
+        val next = renderer?.let { TimedSink(it) }
+        sink = next
         val track = videoTrack ?: return
         if (old != null) runCatching { track.removeSink(old) }
-        if (renderer != null) runCatching { track.addSink(renderer) }
+        if (next != null) runCatching { track.addSink(next) }
     }
 
     private suspend fun connect() {
@@ -121,6 +142,12 @@ class GameStream(
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            // the sound's buffer kept short, and drained quickly when it grows
+            // (a burst after a stall): the picture renders on decode, so every
+            // ms of buffered sound is the sound behind the picture. 25 packets
+            // of 10 ms is the most it can ever hold (WebRTC's default: 2 s)
+            audioJitterBufferMaxPackets = AUDIO_JITTER_MAX_PACKETS
+            audioJitterBufferFastAccelerate = true
         }
         val conn = factory.createPeerConnection(rtc, observer) ?: return fail("Couldn't open a stream")
         // close() can land while this runs (leaving, the app going to the
@@ -149,7 +176,12 @@ class GameStream(
         if (closed) return
         if (!setLocal(conn, offer)) return fail("Couldn't start the stream")
         if (closed) return
-        val answer = when (val r = api.offer(sessionId, offer.description)) {
+        // the sound in a stream of its own (no sync group): Android's audio layer
+        // tells WebRTC's lip sync a fixed 75 ms guess, so synced it would hold
+        // every frame back ~80-100 ms. the sound instead plays as soon as it can:
+        // its jitter buffer (typically 40-60 ms, never past 250 ms) plus the
+        // low-latency output, a little behind the picture, never by more
+        val answer = when (val r = api.offer(sessionId, offer.description, audioSync = false)) {
             is GamesResult.Ok -> r.data
             is GamesResult.Failed -> return fail(r.message)
             GamesResult.Revoked -> return fail("This device was signed out")
@@ -162,7 +194,7 @@ class GameStream(
             return fail(answer.error ?: "The game host didn't answer")
         }
         if (closed) return
-        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp))) {
+        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp.orEmpty()))) {
             return fail("The game host's answer didn't fit")
         }
         if (closed) return
@@ -174,30 +206,55 @@ class GameStream(
         if (!closed) _state.value = StreamState.Failed(message)
     }
 
-    // ── input: ~120 Hz, a frame whenever something changed, and every other tick anyway ──
-    private suspend fun inputLoop() {
-        var seq = 0L
-        var lastMask = -1
-        var lastAxes = ""
-        var tick = 0
-        while (scope.isActive && !closed) {
-            val channel = dc
-            if (channel != null && channel.state() == DataChannel.State.OPEN) {
-                tick++
-                val mask = input.mask()
-                val axes = input.axes()
-                val key = axes.joinToString(",")
-                if (mask != lastMask || key != lastAxes || tick % 2 == 0) {
+    // ── input: out the moment it changes (GameInput.onChange), the same again a
+    // tick later (one lost datagram doesn't hold a press back), and a heartbeat ──
+    private val sendLock = Any()
+    // key events arrive on the main thread: the data channel's state() and
+    // send() go through JNI and may block, so a change is sent from here
+    private val sendExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "game-input").apply { isDaemon = true } }
+    private val onInputChange: () -> Unit = {
+        runCatching { sendExecutor.execute { sendInput(change = true) } }
+    }
+    private var seq = 0L
+    private var lastMask = -1
+    private var lastAxes = ""
+    private var lastSentNs = 0L
+    private var repeatPending = false
+
+    /** the input now; [change] gives it a new seq that's timed press to screen */
+    private fun sendInput(change: Boolean) {
+        val channel = dc ?: return
+        if (channel.state() != DataChannel.State.OPEN) return
+        synchronized(sendLock) {
+            val mask = input.mask()
+            val key = input.axes().joinToString(",")
+            val now = System.nanoTime()
+            val changed = mask != lastMask || key != lastAxes
+            when {
+                change || changed -> {
+                    if (!changed) return
                     lastMask = mask
                     lastAxes = key
                     seq++
-                    val frame = "{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[$key],\"seq\":$seq,\"epoch\":$epoch}"
-                    runCatching {
-                        channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame.toByteArray(Charsets.UTF_8)), false))
-                    }
+                    latency.noteSent(seq, now)
+                    repeatPending = true
                 }
+                repeatPending -> repeatPending = false // the same seq again
+                now - lastSentNs >= HEARTBEAT_NS -> seq++
+                else -> return
             }
-            delay(8)
+            lastSentNs = now
+            val frame = "{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[$key],\"seq\":$seq,\"epoch\":$epoch}"
+            runCatching {
+                channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame.toByteArray(Charsets.UTF_8)), false))
+            }
+        }
+    }
+
+    private suspend fun inputLoop() {
+        while (scope.isActive && !closed) {
+            sendInput(change = false)
+            delay(TICK_MS)
         }
     }
 
@@ -205,6 +262,8 @@ class GameStream(
     private suspend fun statsLoop() {
         var lastBytes = 0L
         var lastTs = 0.0
+        var prevVideo: Map<String, Any>? = null
+        var prevAudio: Map<String, Any>? = null
         while (scope.isActive && !closed) {
             delay(1000)
             val conn = pc ?: continue
@@ -213,15 +272,24 @@ class GameStream(
             var fps = 0
             var kbps = 0
             var loss = 0.0
+            var intervalLoss = 0.0
+            var audioBuffer: Int? = null
+            var videoBuffer: Int? = null
             for (s in report.statsMap.values) {
                 val m = s.members
                 if (s.type == "candidate-pair" && m["state"] == "succeeded") {
                     (m["currentRoundTripTime"] as? Number)?.let { rtt = (it.toDouble() * 1000).toInt() }
+                } else if (s.type == "inbound-rtp" && m["kind"] == "audio") {
+                    audioBuffer = StreamReport.bufferMs(prevAudio, m)
+                    prevAudio = m
                 } else if (s.type == "inbound-rtp" && m["kind"] == "video") {
                     fps = (m["framesPerSecond"] as? Number)?.toInt() ?: 0
                     val lost = (m["packetsLost"] as? Number)?.toLong() ?: 0
                     val recv = (m["packetsReceived"] as? Number)?.toLong() ?: 0
                     if (lost + recv > 0) loss = lost * 100.0 / (lost + recv)
+                    intervalLoss = StreamReport.lossPct(prevVideo, m)
+                    videoBuffer = StreamReport.bufferMs(prevVideo, m)
+                    prevVideo = m
                     val bytes = (m["bytesReceived"] as? Number)?.toLong() ?: 0
                     val ts = s.timestampUs / 1000.0
                     if (lastTs > 0 && ts > lastTs) kbps = (((bytes - lastBytes) * 8) / (ts - lastTs)).toInt()
@@ -229,7 +297,15 @@ class GameStream(
                     lastTs = ts
                 }
             }
-            _stats.value = StreamStats(rtt, fps, kbps, loss)
+            // the host sets its bitrate by these: this second's loss, the round trip
+            dc?.takeIf { it.state() == DataChannel.State.OPEN }?.let { channel ->
+                // recv_kbps: the video that got through, the link's real size when a queue builds
+                val net = "{\"type\":\"net\",\"loss_pct\":$intervalLoss,\"rtt_ms\":$rtt,\"recv_kbps\":$kbps}"
+                runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(net.toByteArray(Charsets.UTF_8)), false)) }
+            }
+            val inputMs = latency.percentile(0.5)
+            val inputP90 = latency.percentile(0.9)
+            _stats.value = StreamStats(rtt, fps, kbps, loss, inputMs, audioBuffer, videoBuffer)
             api.telemetry(
                 sessionId,
                 buildJsonObject {
@@ -237,6 +313,10 @@ class GameStream(
                     put("fps", fps)
                     put("bitrate_kbps", kbps)
                     put("packet_loss_pct", loss)
+                    inputMs?.let { put("input_latency_ms", it) }
+                    inputP90?.let { put("input_latency_p90_ms", it) }
+                    audioBuffer?.let { put("audio_buffer_ms", it) }
+                    videoBuffer?.let { put("video_buffer_ms", it) }
                 },
             )
         }
@@ -251,7 +331,16 @@ class GameStream(
             val msg = runCatching {
                 kotlinx.serialization.json.Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
             }.getOrNull() ?: return
-            if ((msg["type"] as? JsonPrimitive)?.content == "rumble") rumble(msg)
+            when ((msg["type"] as? JsonPrimitive)?.content) {
+                "rumble" -> rumble(msg)
+                // the frame that read our input seq, by its RTP timestamp: press to screen
+                "frame" -> {
+                    val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
+                    val q = (msg["seq"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    val r = (msg["rtp"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    if (s == slot && q != null && r != null) latency.noteAck(q, InputLatencyMeter.rtpMs(r))
+                }
+            }
         }
     }
 
@@ -319,6 +408,10 @@ class GameStream(
             closed = true
         }
         jobs.forEach { it.cancel() }
+        // only ours: a newer stream may already have taken the input
+        if (input.onChange === onInputChange) input.onChange = null
+        sendExecutor.shutdown()
+        if (GameFrameClock.meter === latency) GameFrameClock.meter = null
         val track = videoTrack
         val s = sink
         if (track != null && s != null) runCatching { track.removeSink(s) }
@@ -353,6 +446,11 @@ class GameStream(
     }
 
     companion object {
+        private const val TICK_MS = 8L
+        private const val HEARTBEAT_NS = 50_000_000L
+        /** the most sound the jitter buffer holds: 25 x 10 ms */
+        const val AUDIO_JITTER_MAX_PACKETS = 25
+
         /** one GL context for every game view (the renderer and the decoder share it) */
         val eglBase: EglBase by lazy { EglBase.create() }
 
@@ -364,8 +462,17 @@ class GameStream(
                     PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
                         .createInitializationOptions(),
                 )
+                // the sound out through Android's low-latency path (a short
+                // AudioTrack buffer, sized down as it runs); the default asked
+                // for the long one, ~100 ms+ of sound behind the picture on a TV
+                val audio = JavaAudioDeviceModule.builder(context.applicationContext)
+                    .setUseLowLatency(true)
+                    .setUseStereoOutput(true)
+                    .createAudioDeviceModule()
                 PeerConnectionFactory.builder()
-                    .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
+                    .setAudioDeviceModule(audio)
+                    // the hardware decoder noting each frame's RTP time: press to screen
+                    .setVideoDecoderFactory(TimedDecoderFactory(eglBase.eglBaseContext))
                     .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
                     .createPeerConnectionFactory()
                     .also { shared = it }

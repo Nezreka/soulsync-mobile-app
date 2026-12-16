@@ -702,6 +702,7 @@ private fun GameMenu(
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (stats != null && stats.fps > 0) {
                 Text("${stats.fps} fps · ${stats.rttMs} ms · ${stats.bitrateKbps / 1000} Mbps", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+                StreamTimingLine(stats)
             }
             MenuItem("Resume", first, onResume)
             if (!isCoop) {
@@ -714,6 +715,17 @@ private fun GameMenu(
             if (!isCoop) MenuItem("Quit game", null, onQuit)
         }
     }
+}
+
+/** press to renderer and the buffers, beside the stream line: its own small composable (the Shield's ART limit) */
+@Composable
+private fun StreamTimingLine(stats: StreamStats) {
+    val parts = listOfNotNull(
+        stats.inputMs?.let { "press to renderer $it ms" },
+        stats.audioBufferMs?.let { "sound buffered $it ms" },
+        stats.videoBufferMs?.let { "picture $it ms" },
+    )
+    if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
 }
 
 @Composable
