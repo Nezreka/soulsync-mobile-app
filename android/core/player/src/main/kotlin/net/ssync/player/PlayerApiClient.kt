@@ -296,6 +296,15 @@ class PlayerApiClient(
             json.decodeFromString<GuideScheduleAnswer>(body)
         }
 
+    /** home's Favorite channels row: this profile's favorite guide channels
+     *  in its order, each as [fetchGuideSchedule] draws a channel, from now
+     *  to [hours] on. no favorites (or video off): no channels. [building]
+     *  while the day's first guide is made; an older server: an Error */
+    suspend fun fetchGuideFavoritesNow(hours: Int = 6): MusicApiResult<GuideScheduleAnswer> =
+        getJson("$base/api/player/guide/favorites/now?hours=$hours") { body ->
+            json.decodeFromString<GuideScheduleAnswer>(body)
+        }
+
     /** a song's measured loudness (200 levels, 0..255) from the server's
      *  music analysis; null when it isn't analysed yet or the server can't say.
      *  now=1: a song not analysed yet is analysed now (newer servers), so

@@ -108,7 +108,7 @@ internal object ServerGuide {
                     continue
                 }
                 val baseS = answer.baseS?.toLongOrNull() ?: return false
-                answer.channels.forEach { out += toEpg(it, baseS, api) }
+                answer.channels.forEach { out += toEpg(it, baseS) { a -> api.artwork.resolve(a) } }
                 offset += answer.channels.size
                 if (answer.channels.isEmpty() || offset >= answer.total) break
             }
@@ -138,7 +138,9 @@ internal object ServerGuide {
     private fun cell(row: JsonArray, i: Int): String? =
         row.getOrNull(i)?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
 
-    private fun toEpg(c: GuideScheduleChannel, baseS: Long, api: PlayerApiClient): EpgChannel {
+    /** a channel of the server's schedule (or of home's favorites, the same
+     *  shape) as the guide draws one; [resolveArt] makes a server path a url */
+    internal fun toEpg(c: GuideScheduleChannel, baseS: Long, resolveArt: (String) -> String?): EpgChannel {
         val programs = c.programs.mapNotNull { row ->
             if (row.size < 7) return@mapNotNull null
             val start = row[0].jsonPrimitive.longOrNull ?: return@mapNotNull null
@@ -149,7 +151,7 @@ internal object ServerGuide {
                 detailId = row.getOrNull(4)?.takeUnless { it is JsonNull }?.jsonPrimitive?.intOrNull,
                 title = cell(row, 5).orEmpty(),
                 subtitle = cell(row, 6).orEmpty(),
-                artworkUrl = cell(row, 7)?.let { api.artwork.resolve(it) },
+                artworkUrl = cell(row, 7)?.let(resolveArt),
                 startEpochSec = baseS + start,
                 endEpochSec = baseS + end,
                 premiere = cell(row, 8) == "1",
@@ -162,7 +164,7 @@ internal object ServerGuide {
             kind = kindOf(c.kind),
             blurb = c.blurb,
             isMusic = c.music,
-            mosaicArt = c.art.mapNotNull { api.artwork.resolve(it) },
+            mosaicArt = c.art.mapNotNull(resolveArt),
             programs = programs,
         )
     }
