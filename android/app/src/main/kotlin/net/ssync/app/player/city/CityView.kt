@@ -28,6 +28,8 @@ class CityDriver(
     serverUrl: String,
     scale: String,
     private val onReady: () -> Unit,
+    /** where on the journey the clock starts, in seconds (0: downtown; the debug sandbox jumps ahead) */
+    private val startAt: Double = 0.0,
 ) {
     val art = CityArt(client, serverUrl, scale, pack.version, context.assets)
     val scene: CityScene
@@ -41,6 +43,7 @@ class CityDriver(
     private var statStart = 0L
     private var statWorst = 0L
     private var lastFrame = 0L
+    private var statDraw = 0L
 
     init {
         art.loadEffects(CityArt.EFFECTS)
@@ -57,16 +60,16 @@ class CityDriver(
     /** the journey clock for a frame at [frameNanos], holding it at 0 until the first street is in */
     fun clock(frameNanos: Long): Double {
         if (!ready) {
-            val want = scene.wantedTiles(0.0)
+            val want = scene.wantedTiles(startAt)
             art.holdTiles(want)
             if (art.tilesReady(want)) {
                 ready = true
                 startNanos = frameNanos
                 Handler(Looper.getMainLooper()).post(onReady)
             }
-            return 0.0
+            return startAt
         }
-        val t = (frameNanos - startNanos) / 1e9
+        val t = startAt + (frameNanos - startNanos) / 1e9
         // the tiles are asked for twice a second (the roku's tick)
         if (t - lastHold >= 0.5 || lastHold < 0) {
             lastHold = t
@@ -81,10 +84,12 @@ class CityDriver(
         canvas.drawColor(Color.BLACK)
         if (!ready) return
         val s = height / 1080f
+        val began = System.nanoTime()
         canvas.save()
         canvas.scale(s, s)
         scene.draw(canvas, t)
         canvas.restore()
+        statDraw += System.nanoTime() - began
         noteFrame(frameNanos)
     }
 
@@ -95,10 +100,15 @@ class CityDriver(
         statFrames++
         if (now - statStart >= 10_000_000_000L) {
             val secs = (now - statStart) / 1e9
-            Log.i(CityArt.TAG, "%.1f fps over %.0f s, worst gap %.1f ms; %s".format(statFrames / secs, secs, statWorst / 1e6, art.held()))
+            Log.i(
+                CityArt.TAG,
+                "%.1f fps over %.0f s, worst gap %.1f ms, drawing %.2f ms a frame; %s"
+                    .format(statFrames / secs, secs, statWorst / 1e6, statDraw / 1e6 / statFrames, art.held()),
+            )
             statStart = now
             statFrames = 0
             statWorst = 0
+            statDraw = 0
         }
     }
 

@@ -89,10 +89,11 @@ fun CitySaver(
     sound: Boolean,
     onDrawn: () -> Unit,
     onTouch: () -> Unit,
+    startAt: Double = 0.0,
 ) {
     val context = LocalContext.current
     val driver = remember(pack, serverUrl) {
-        CityDriver(context, pack, client, serverUrl, cityArtScale(context), onDrawn).also {
+        CityDriver(context, pack, client, serverUrl, cityArtScale(context), onDrawn, startAt).also {
             Log.i(CityArt.TAG, "soul city native, ${it.art.scale} art")
         }
     }
