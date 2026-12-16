@@ -81,6 +81,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -270,7 +271,7 @@ fun VideoPlayerOverlay(
     } else null
     // skip intro, recap and credits, from the server's markers (Settings > Playback)
     var skipMarkers by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.VideoMarker>>(emptyList()) }
-    LaunchedEffect(item.itemType, item.itemId) {
+    LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
         if (item.itemType != "trailer") SkipSitting.videosStarted++
         if (item.itemType in setOf("movie", "episode") && !item.isLiveGuide) {
             skipMarkers = (api.fetchMarkers(item.itemType, item.itemId) as? MusicApiResult.Success)?.data.orEmpty()
@@ -281,14 +282,13 @@ fun VideoPlayerOverlay(
     var reactPoke by remember { mutableStateOf(0) }
     var shareMomentAt by remember { mutableStateOf<Double?>(null) }
     var resumeAfterShare by remember { mutableStateOf(false) }
-    val socialHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(socialPlayback) {
+    LaunchedEffect(socialPlayback) @DontMemoize {
         val sp = socialPlayback ?: return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { positionMs to isPlaying }.collect { (p, playing) -> sp.tick(p, playing) }
     }
     // the tray tucks itself away after a few quiet seconds on a phone. on a
     // tv it holds the focus, so it stays until Back (or Up past it)
-    LaunchedEffect(reactOpen, reactPoke) {
+    LaunchedEffect(reactOpen, reactPoke) @DontMemoize {
         if (reactOpen && !isTv) {
             kotlinx.coroutines.delay(5_000L)
             reactOpen = false
@@ -318,13 +318,13 @@ fun VideoPlayerOverlay(
     // picture in picture on a phone: leaving the app with a video playing
     // shrinks it to a window (MainActivity.onUserLeaveHint), just the picture
     val inPip = PipState.inPip
-    DisposableEffect(isTv, minimized, isPlaying) {
+    DisposableEffect(isTv, minimized, isPlaying) @DontMemoize {
         PipState.canEnter = !isTv && !minimized && isPlaying
         onDispose { PipState.canEnter = false }
     }
     LaunchedEffect(inPip) { if (inPip) showHud = false }
     // "play on": a phone driving this screen through the server (RemotePlay)
-    LaunchedEffect(exoPlayer) {
+    LaunchedEffect(exoPlayer) @DontMemoize {
         RemoteVideoBus.commands.collect { (action, ms) ->
             when (action) {
                 "play" -> exoPlayer.play()
@@ -389,7 +389,7 @@ fun VideoPlayerOverlay(
 
     // ended with nothing next: the shell counts down and goes back to its
     // page (EndReturnCountdown.kt), unless a key or touch comes first
-    LaunchedEffect(endedHere, minimized, PipState.inPip) {
+    LaunchedEffect(endedHere, minimized, PipState.inPip) @DontMemoize {
         if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {
             latestOnEndWait?.invoke(0L)
             return@LaunchedEffect
@@ -451,7 +451,7 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(item.streamUrl, item.itemType, item.itemId) {
+    LaunchedEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
         playbackError = null
         isBuffering = true
         exoPlayer.stop()
@@ -541,7 +541,7 @@ fun VideoPlayerOverlay(
     }
 
     // Load HLS VOD quality options and Trickplay seek thumbnail manifest in parallel
-    LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) {
+    LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) @DontMemoize {
         if (!isRemoteStream || !canTranscode) return@LaunchedEffect
         val idInt = item.itemId.toIntOrNull()
         if (hlsQualities.isEmpty()) {
@@ -557,14 +557,14 @@ fun VideoPlayerOverlay(
     }
 
     // Real Live TV session heartbeat + clean leave on close
-    LaunchedEffect(item.itemType, item.itemId) {
+    LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
         if (item.itemType != "live_tv" || item.itemId.isBlank()) return@LaunchedEffect
         while (true) {
             delay(15_000L)
             api.heartbeatLiveTvChannel(item.itemId)
         }
     }
-    DisposableEffect(item.streamUrl, item.itemType, item.itemId) {
+    DisposableEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
         onDispose {
             val sid = activeHlsSessionId
             if (sid != null) {
@@ -791,7 +791,7 @@ fun VideoPlayerOverlay(
     // auto quality (the device's Auto, the default): a video that keeps
     // stalling steps down a rung instead of spinning (AutoQualityStepper)
     var autoRung by remember(item.streamUrl) { mutableStateOf("direct") }
-    LaunchedEffect(pendingAutoRung) {
+    LaunchedEffect(pendingAutoRung) @DontMemoize {
         val rung = pendingAutoRung ?: return@LaunchedEffect
         pendingAutoRung = null
         autoRung = rung
@@ -813,7 +813,7 @@ fun VideoPlayerOverlay(
         startHlsQualityAt(next, effectivePositionMs())
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer) @DontMemoize {
         val listener = object : Player.Listener {
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
@@ -966,7 +966,7 @@ fun VideoPlayerOverlay(
     // the video's own media session (music has the service's): play/pause in
     // the picture-in-picture window, headphone and bluetooth buttons, the
     // assistant. declared after the player's effect, so it lets go first
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer) @DontMemoize {
         val named = object : androidx.media3.common.ForwardingPlayer(exoPlayer) {
             override fun getMediaMetadata(): androidx.media3.common.MediaMetadata =
                 androidx.media3.common.MediaMetadata.Builder()
@@ -994,12 +994,12 @@ fun VideoPlayerOverlay(
     // the shade and the lock screen show what's playing, with its poster
     val imageLoaderForNote = LocalSoulSyncImageLoader.current
     var noteArt by remember(item.artworkUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(item.artworkUrl) {
+    LaunchedEffect(item.artworkUrl) @DontMemoize {
         val url = item.artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val req = coil.request.ImageRequest.Builder(context).data(url).size(512).allowHardware(false).build()
         noteArt = (imageLoaderForNote.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
     }
-    LaunchedEffect(videoSession, isPlaying, noteArt, item.title, item.isLiveGuide) {
+    LaunchedEffect(videoSession, isPlaying, noteArt, item.title, item.isLiveGuide) @DontMemoize {
         val s = videoSession ?: return@LaunchedEffect
         if (isTv || item.itemType == "trailer") return@LaunchedEffect
         VideoMediaNotification.show(context, s, item.title, item.subtitle, noteArt, isPlaying)
@@ -1014,15 +1014,15 @@ fun VideoPlayerOverlay(
             scope = scope,
         )
     }
-    LaunchedEffect(serverSubs) {
+    LaunchedEffect(serverSubs) @DontMemoize {
         if (isRemoteStream && canTranscode) serverSubs.refreshTracks()
     }
     // an ai job keeps being asked about while the player is open, sheet or not
-    LaunchedEffect(serverSubs, serverSubs.aiJob?.id, serverSubs.aiJob?.isActive == true) {
+    LaunchedEffect(serverSubs, serverSubs.aiJob?.id, serverSubs.aiJob?.isActive == true) @DontMemoize {
         serverSubs.pollAi()
     }
     // the app draws a server subtitle itself, so the player's own ones go off
-    LaunchedEffect(serverSubs.selected?.id) {
+    LaunchedEffect(serverSubs.selected?.id) @DontMemoize {
         if (serverSubs.selected != null) {
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                 .buildUpon()
@@ -1030,7 +1030,7 @@ fun VideoPlayerOverlay(
                 .build()
         }
     }
-    DisposableEffect(serverSubs) {
+    DisposableEffect(serverSubs) @DontMemoize {
         onDispose { serverSubs.flushDelay() }
     }
 
@@ -1041,7 +1041,7 @@ fun VideoPlayerOverlay(
     var lastProgressSaveMs by remember(item.itemType, item.itemId) { mutableLongStateOf(System.currentTimeMillis()) }
     var wasPlayingForSave by remember(item.itemType, item.itemId) { mutableStateOf(false) }
 
-    LaunchedEffect(exoPlayer) {
+    LaunchedEffect(exoPlayer) @DontMemoize {
         while (true) {
             if (!scrubbing) {
                 positionMs = effectivePositionMs()
@@ -1111,7 +1111,7 @@ fun VideoPlayerOverlay(
     }
 
     // True immersive fullscreen while video player is open in fullscreen (restores system bars when minimized or closed)
-    DisposableEffect(context, minimized) {
+    DisposableEffect(context, minimized) @DontMemoize {
         val window = (context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         if (!minimized) {
@@ -1133,7 +1133,7 @@ fun VideoPlayerOverlay(
     val tvParty = remember(item.itemId) { TvPartyPill() }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open) {
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open) @DontMemoize {
         // the controls stay up under the party panel, so its pill is there to take the focus back
         if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel && !tvParty.open) {
             delay(if (isTv) 5000L else 3500L)
@@ -1215,7 +1215,7 @@ fun VideoPlayerOverlay(
     val releaseUpNextFocus: () -> Unit = {
         if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
     }
-    LaunchedEffect(reactOpen) {
+    LaunchedEffect(reactOpen) @DontMemoize {
         if (reactOpen) {
             trayHadFocus = true
         } else if (trayHadFocus) {
@@ -1229,14 +1229,14 @@ fun VideoPlayerOverlay(
     var skipFeedbackText by remember { mutableStateOf<String?>(null) }
     var skipFeedbackNonce by remember { mutableStateOf(0) }
 
-    LaunchedEffect(skipFeedbackNonce) {
+    LaunchedEffect(skipFeedbackNonce) @DontMemoize {
         if (skipFeedbackText != null) {
             delay(900L)
             skipFeedbackText = null
         }
     }
 
-    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet) {
+    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet) @DontMemoize {
         if (isTv && !showTracksSheet && !showSyncSheet) {
             if (showHud) {
                 delay(60L)
@@ -1252,7 +1252,7 @@ fun VideoPlayerOverlay(
             }
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) @DontMemoize {
         if (!isTv) runCatching { rootFocus.requestFocus() }
     }
 
@@ -1326,6 +1326,22 @@ fun VideoPlayerOverlay(
         hudPoke++
     }
     val releaseChipFocus: () -> Unit = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } }
+    // the layers' shared callbacks (VideoOverlayLayers.kt), made once here
+    val currentPositionMs: () -> Long = { effectivePositionMs() }
+    val seekToMs: (Long) -> Unit = { ms -> seekOrTranscode(ms) }
+    val onReactionPicked: () -> Unit = {
+        reactPoke++
+        hudPoke++
+    }
+    val closeReactionTray: () -> Unit = {
+        if (isTv && runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+        reactOpen = false
+    }
+    val onDismissShare: () -> Unit = {
+        shareMomentAt = null
+        if (resumeAfterShare) exoPlayer.play()
+        resumeAfterShare = false
+    }
 
     Box(
         modifier = Modifier
@@ -1510,136 +1526,41 @@ fun VideoPlayerOverlay(
         )
 
         if (isBuffering && playbackError == null) {
-            var bufferSeconds by remember(item.streamUrl, usingTranscode) { mutableStateOf(0) }
-            LaunchedEffect(isBuffering, item.streamUrl, usingTranscode) {
-                bufferSeconds = 0
-                while (isBuffering) {
-                    delay(1_000L)
-                    bufferSeconds += 1
-                }
-            }
-            val statusHeadline = when {
-                bufferSeconds >= 18 -> "Still waking storage drive…"
-                bufferSeconds >= 8 -> "Waking storage drive…"
-                bufferSeconds >= 3 -> if (usingTranscode) "Preparing transcoded stream…" else "Locating media file on server…"
-                else -> if (usingTranscode) "Starting transcode…" else "Loading stream…"
-            }
-            val statusSubtext = when {
-                bufferSeconds >= 8 -> "Sleeping drives can take up to 30 seconds to spin up (${bufferSeconds}s)"
-                bufferSeconds >= 3 -> "Hang tight (${bufferSeconds}s)"
-                else -> null
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    color = SoulSyncColors.AccentLight,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(34.dp),
-                )
-                Text(
-                    text = statusHeadline,
-                    color = Color.White,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (statusSubtext != null) {
-                    Text(
-                        text = statusSubtext,
-                        color = SoulSyncColors.TextSoft,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
+            VideoBufferingStatus(item.streamUrl, usingTranscode, isBuffering)
         }
 
         if (playbackError != null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 28.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black.copy(alpha = 0.86f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Playback error",
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = playbackError.orEmpty(),
-                    color = SoulSyncColors.TextSoft,
-                    fontSize = 13.sp,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CinemaPill(
-                        icon = Icons.Default.PlayArrow,
-                        label = "Retry",
-                        onClick = {
-                            if (usingTranscode) {
-                                startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
-                            } else {
-                                playbackError = null
-                                isBuffering = true
-                                exoPlayer.prepare()
-                                exoPlayer.playWhenReady = true
-                            }
-                        },
-                    )
-                    if (!usingTranscode && canTranscode) {
-                        CinemaPill(
-                            icon = Icons.Default.Speed,
-                            label = "Transcode",
-                            onClick = {
-                                startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
-                            },
-                        )
+            VideoPlaybackErrorCard(
+                message = playbackError.orEmpty(),
+                showTranscode = !usingTranscode && canTranscode,
+                onRetry = {
+                    if (usingTranscode) {
+                        startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
+                    } else {
+                        playbackError = null
+                        isBuffering = true
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
                     }
-                    CinemaPill(
-                        icon = Icons.Default.Close,
-                        label = "Close",
-                        onClick = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-                    )
-                }
-            }
+                },
+                onTranscode = {
+                    startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
+                },
+                onClose = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+            )
         }
 
         var showTvInfo by remember(item.itemId) { mutableStateOf(false) }
         var showTvReportDialog by remember(item.itemId) { mutableStateOf(false) }
-        if (showTvInfo) {
-            ItemInfoSheet(
-                api = api,
-                itemType = item.itemType,
-                itemId = item.itemId,
-                fallbackTitle = item.title,
-                fallbackSubtitle = item.subtitle,
-                fallbackArtwork = item.artworkUrl,
-                onDismiss = { showTvInfo = false },
-            )
-        }
-        if (showTvReportDialog) {
-            ReportIssueDialog(
-                api = api,
-                itemType = item.itemType,
-                itemId = item.itemId,
-                title = item.title,
-                subtitle = item.subtitle,
-                positionSec = (effectivePositionMs() / 1000L).toInt(),
-                onDismiss = { showTvReportDialog = false },
-            )
-        }
+        TvInfoAndReport(
+            api = api,
+            item = item,
+            showInfo = showTvInfo,
+            showReport = showTvReportDialog,
+            positionMs = currentPositionMs,
+            onDismissInfo = { showTvInfo = false },
+            onDismissReport = { showTvReportDialog = false },
+        )
 
         // the end strip's callbacks, made out here for the same reason as below
         val releaseToPlayer: () -> Unit = {
@@ -1668,35 +1589,36 @@ fun VideoPlayerOverlay(
         }
         val showSocial = socialPlayback != null && SocialHub.enabled
         // the tv's pill row, same reason as above: made here, not in the HUD lambda
+        // a new TvPillActions every pass anyway: its lambdas aren't remembered
         val tvPillActions = TvPillActions(
-            openTracks = {
+            openTracks = @DontMemoize {
                 tracksMode = "audio"
                 showTracksSheet = true
                 hudPoke++
             },
-            openVideo = {
+            openVideo = @DontMemoize {
                 tracksMode = "video"
                 showTracksSheet = true
                 hudPoke++
             },
             openSync = openSyncSheet,
-            cycleSpeed = {
+            cycleSpeed = @DontMemoize {
                 speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
                 exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
                 hudPoke++
             },
-            openInfo = {
+            openInfo = @DontMemoize {
                 showTvInfo = true
                 hudPoke++
             },
-            openReport = {
+            openReport = @DontMemoize {
                 showTvReportDialog = true
                 hudPoke++
             },
-            exit = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+            exit = @DontMemoize { onClose(effectivePositionMs(), effectiveDurationMs()) },
             party = if (!item.partyId.isNullOrBlank()) tvParty else null,
             openChapters = if (chapters.isNotEmpty()) {
-                {
+                @DontMemoize {
                     showChapters = true
                     hudPoke++
                 }
@@ -2522,25 +2444,20 @@ fun VideoPlayerOverlay(
 
         // skip intro / recap / credits, bottom right over the picture
         if (skipMarkers.isNotEmpty() && !minimized) {
-            val skipNow = net.ssync.player.VideoSkips.at(skipMarkers, positionMs / 1000.0, durationMs / 1000.0)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-                VideoSkipButton(
-                    skip = skipNow,
-                    mode = skipNow?.let { net.ssync.player.VideoSkips.mode(playerSettings, it.kind) } ?: "ask",
-                    hudVisible = showHud,
-                    onSkip = { sk ->
-                        seekOrTranscode((sk.toSeconds * 1000).toLong())
-                        hudPoke++
-                    },
-                    onWatchIt = { sk -> seekOrTranscode((sk.fromSeconds * 1000).toLong()) },
-                    onReleaseFocus = { if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() } },
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(end = if (isTv) 56.dp else 20.dp, bottom = skipBottom(isTv, showHud, tvDeckPx)),
-                    skipTarget = skipTarget,
-                    undoTarget = undoSkipTarget,
-                )
-            }
+            VideoSkipLayer(
+                markers = skipMarkers,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                settings = playerSettings,
+                hudVisible = showHud,
+                isTv = isTv,
+                deckPx = tvDeckPx,
+                onSeek = seekToMs,
+                onPoke = tvHudPoke,
+                onReleaseFocus = releaseChipFocus,
+                skipTarget = skipTarget,
+                undoTarget = undoSkipTarget,
+            )
         }
 
         // "how was it?": small stars at the credits or the end, never over the last scene
@@ -2564,45 +2481,18 @@ fun VideoPlayerOverlay(
 
         // reactions rising over the picture, and the tray to make one
         socialPlayback?.let { sp ->
-            ReactionBurstLayer(sp.bursts)
-            if (reactOpen) {
-                // composed after the player's own Back, so Back closes the tray first
-                BackHandler {
-                    if (isTv && runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
-                    reactOpen = false
-                }
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ReactionTray(
-                        onPick = { e ->
-                            reactPoke++
-                            hudPoke++
-                            socialHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            scope.launch { sp.react(e, effectivePositionMs()) }
-                        },
-                        requestFocus = isTv,
-                        modifier = Modifier.padding(bottom = if (isTv) 220.dp else 176.dp),
-                    )
-                }
-            }
+            VideoReactionLayer(
+                sp = sp,
+                trayOpen = reactOpen,
+                isTv = isTv,
+                scope = scope,
+                positionMs = currentPositionMs,
+                onPicked = onReactionPicked,
+                onCloseTray = closeReactionTray,
+            )
         }
         shareMomentAt?.let { at ->
-            ShareSheet(
-                api = api,
-                item = net.ssync.player.ShareItem(
-                    itemType = item.itemType,
-                    itemId = item.itemId,
-                    title = item.title,
-                    subtitle = item.subtitle.ifBlank { null },
-                    artwork = shareArtwork(api, item.artworkUrl),
-                    parentId = item.parentId,
-                ),
-                atSeconds = at,
-                onDismiss = {
-                    shareMomentAt = null
-                    if (resumeAfterShare) exoPlayer.play()
-                    resumeAfterShare = false
-                },
-            )
+            VideoShareMoment(api, item, at, onDismissShare)
         }
 
         // Fullscreen Watch Party Curtain Unfurl, Live Sync, Pee Break Alert, 5s Resume Countdown & Dual-Side Emoji Reactions
@@ -2613,10 +2503,10 @@ fun VideoPlayerOverlay(
                 playingItemId = item.itemId,
                 api = api,
                 exoPlayer = exoPlayer,
-                currentPositionMs = { effectivePositionMs() },
-                onSeekMs = { seekOrTranscode(it) },
+                currentPositionMs = currentPositionMs,
+                onSeekMs = seekToMs,
                 hudVisible = showHud,
-                onInteract = { hudPoke++ },
+                onInteract = tvHudPoke,
                 tvParty = if (isTv) tvParty else null,
                 playerKeys = ::onMediaKey,
                 returnFocus = releaseChipFocus,
@@ -2755,7 +2645,7 @@ private fun SocialHeat(
 }
 
 @Composable
-private fun CinemaPill(
+internal fun CinemaPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -3311,7 +3201,7 @@ internal object PipState {
 /** the skip button's gap from the bottom: above the tv deck as it really is
  *  (the deck grew rows, and a fixed 230dp put Skip credits over Ends at) */
 @Composable
-private fun skipBottom(isTv: Boolean, hud: Boolean, deckPx: Int): androidx.compose.ui.unit.Dp {
+internal fun skipBottom(isTv: Boolean, hud: Boolean, deckPx: Int): androidx.compose.ui.unit.Dp {
     if (!hud) return if (isTv) 72.dp else 40.dp
     if (!isTv) return 190.dp
     if (deckPx <= 0) return 230.dp
