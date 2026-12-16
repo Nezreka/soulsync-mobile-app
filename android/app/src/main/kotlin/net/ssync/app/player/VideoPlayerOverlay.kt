@@ -208,6 +208,8 @@ fun VideoPlayerOverlay(
     onStartedOver: ((fromMs: Long) -> Unit)? = null,
     /** ended with nothing next (VideoEndReturn): when, so the shell counts down; 0 is playing again */
     onEndWait: ((endedAtMs: Long) -> Unit)? = null,
+    /** the player is closing (the shell's exit fade): the focus is the page's again */
+    leaving: Boolean = false,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1133,9 +1135,10 @@ fun VideoPlayerOverlay(
     val tvParty = remember(item.itemId) { TvPartyPill() }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open) @DontMemoize {
-        // the controls stay up under the party panel, so its pill is there to take the focus back
-        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !showMorePanel && !tvParty.open) {
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open, reactOpen) @DontMemoize {
+        // the controls stay up under the party panel, so its pill is there to take the focus back.
+        // and under the reaction tray: hiding them moved the focus off the tray it held
+        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !reactOpen && !showMorePanel && !tvParty.open) {
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
@@ -1212,6 +1215,9 @@ fun VideoPlayerOverlay(
     // true while any button inside has focus, so 0.7.2's self-heal grabbed
     // every arrow and sent it back to play/pause (Dec 4)
     var rootSelfFocused by remember { mutableStateOf(false) }
+    // the focus is on the player or anything in it / on one of the controls (HudFocus.kt)
+    var rootHasFocus by remember { mutableStateOf(false) }
+    var hudHasFocus by remember { mutableStateOf(false) }
     val releaseUpNextFocus: () -> Unit = {
         if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
     }
@@ -1348,7 +1354,10 @@ fun VideoPlayerOverlay(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocus)
-            .onFocusChanged { rootSelfFocused = it.isFocused }
+            .onFocusChanged {
+                rootSelfFocused = it.isFocused
+                rootHasFocus = it.hasFocus
+            }
             .focusable()
             .onFocusChanged { rootFocused = it.isFocused }
             .playerActivity(onActivity)
@@ -1561,6 +1570,27 @@ fun VideoPlayerOverlay(
             onDismissInfo = { showTvInfo = false },
             onDismissReport = { showTvReportDialog = false },
         )
+        // the controls up with nothing of theirs selected, or the focus off the
+        // player altogether: play/pause (or the picture, controls hidden) takes it
+        if (isTv) {
+            TvHudFocusKeeper(
+                move = {
+                    HudFocusRules.decide(
+                        isTv = true,
+                        hudVisible = showHud,
+                        rootHasFocus = rootHasFocus,
+                        rootSelfFocused = rootSelfFocused,
+                        hudHasFocus = hudHasFocus,
+                        layerOpen = leaving || stillWatching || showTracksSheet || showSyncSheet || showMorePanel || reactOpen ||
+                            tvParty.open || showChapters || showTvInfo || showTvReportDialog || shareMomentAt != null ||
+                            net.ssync.app.games.GameHost.request != null,
+                    )
+                },
+                controls = playPauseFocus,
+                timeline = scrubberFocus,
+                root = rootFocus,
+            )
+        }
 
         // the end strip's callbacks, made out here for the same reason as below
         val releaseToPlayer: () -> Unit = {
@@ -1637,7 +1667,8 @@ fun VideoPlayerOverlay(
             if (isTv) {
                 // Flagship 10-Foot Apple TV / Netflix / Plex Bottom-Docked Cinema Deck
                 // Leaves the top 65% of the video completely unobstructed; 2-row D-pad flow (Timeline <-> Action Deck)
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize().hudFocusWatch { hudHasFocus = it }) {
+                    HudGone { hudHasFocus = false }
                     // Subtle top vignette for contrast + deep bottom cinema scrim
                     Box(
                         modifier = Modifier
