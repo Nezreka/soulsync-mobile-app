@@ -156,16 +156,27 @@ class TimedDecoderFactory(egl: EglBase.Context?) : VideoDecoderFactory {
     }
 }
 
-private class TimedDecoder(private val inner: VideoDecoder) : VideoDecoder {
-    override fun initDecode(settings: VideoDecoder.Settings, callback: VideoDecoder.Callback): VideoCodecStatus =
-        inner.initDecode(settings) { frame, decodeTimeMs, qp ->
+// webrtc calls these from its native decoding thread and passes null where
+// its java side allows it (the DecodeInfo of a frame, for one). a kotlin
+// non-null parameter throws there, and webrtc aborts the whole app on any
+// exception from a decoder (Shield, Dec 16: a PS2 game's first 1440x1080
+// frame). so every parameter takes null, and the timing note, which is only
+// for the stats, can never take the stream down.
+internal class TimedDecoder(private val inner: VideoDecoder) : VideoDecoder {
+    override fun initDecode(settings: VideoDecoder.Settings?, callback: VideoDecoder.Callback?): VideoCodecStatus =
+        inner.initDecode(settings) { frame: VideoFrame?, decodeTimeMs: Int?, qp: Int? ->
             // the decoded frame's timestamp is the input's captureTimeNs: RTP / 90, in ms
-            GameFrameClock.onDecoded(frame.timestampNs / 1_000_000L, System.nanoTime())
-            callback.onDecodedFrame(frame, decodeTimeMs, qp)
+            if (frame != null) {
+                try {
+                    GameFrameClock.onDecoded(frame.timestampNs / 1_000_000L, System.nanoTime())
+                } catch (_: Throwable) {
+                }
+            }
+            callback?.onDecodedFrame(frame, decodeTimeMs, qp)
         }
 
     override fun release(): VideoCodecStatus = inner.release()
-    override fun decode(frame: EncodedImage, info: VideoDecoder.DecodeInfo): VideoCodecStatus = inner.decode(frame, info)
+    override fun decode(frame: EncodedImage?, info: VideoDecoder.DecodeInfo?): VideoCodecStatus = inner.decode(frame, info)
     override fun getImplementationName(): String = inner.implementationName
 }
 
