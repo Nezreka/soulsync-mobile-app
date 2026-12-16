@@ -2476,7 +2476,6 @@ private fun PlayerSidebar(
             if ("/player/guide" !in leftOut) SidebarItem(Icons.Default.LiveTv, "Live Guide", isGuideSel, collapsed, itemModifier = activeMod(isGuideSel)) { onNavigate(PlayerDestination.Guide) }
             if ("/player/calendar" !in leftOut) SidebarItem(Icons.Default.CalendarMonth, "Calendar", isCalendarSel, collapsed, itemModifier = activeMod(isCalendarSel)) { onNavigate(PlayerDestination.Calendar) }
             if ("/player/watchlist" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
-            if ("/player/ratings" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.StarBorder, "Your ratings", isYourRatingsSel, collapsed, itemModifier = activeMod(isYourRatingsSel)) { onNavigate(PlayerDestination.YourRatings) }
             if ("/player/watching" !in leftOut) SidebarItem(
                 icon = Icons.Default.Group,
                 label = "Watching now",
@@ -2554,6 +2553,8 @@ private fun PlayerSidebar(
                 )
             }
 
+            // your ratings sits down here with Users & Downloads (Boulder, Dec 16)
+            if ("/player/ratings" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.StarBorder, "Your ratings", isYourRatingsSel, collapsed, itemModifier = activeMod(isYourRatingsSel)) { onNavigate(PlayerDestination.YourRatings) }
             if (isAdmin) {
                 SidebarItem(
                     Icons.Default.AdminPanelSettings,
