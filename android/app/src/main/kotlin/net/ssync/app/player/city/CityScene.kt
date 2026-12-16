@@ -22,16 +22,23 @@ import kotlin.math.max
 class CityScene(
     private val pack: CityPack,
     private val art: CityArt,
-    effectsJson: String,
 ) {
-    var w = 1920.0
+    @Volatile var w = 1920.0
         private set
     /** the title lit on the cinema's marquee (what's playing), or blank */
     @Volatile var marquee: String = ""
 
     private val plan = pack.plan
     private val seed = pack.seed
-    private val fx: JSONObject = runCatching { JSONObject(effectsJson) }.getOrDefault(JSONObject())
+    // the effects' sizes (assets/city/effects.json), handed over by the art thread
+    @Volatile private var fx: JSONObject = JSONObject()
+
+    /** the clock in 24 hour time (the device's setting) */
+    @Volatile var h24 = false
+
+    fun effects(json: String) {
+        fx = runCatching { JSONObject(json) }.getOrDefault(JSONObject())
+    }
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val fill = Paint()
@@ -55,7 +62,7 @@ class CityScene(
     }
 
     private var sky = CityLogic.sky(12.0, w)
-    private var skyAt = -99.0
+    @Volatile private var skyAt = -99.0
     private var clockText = ""
     private var clockSecond = -1L
 
@@ -213,7 +220,12 @@ class CityScene(
             val e = want.entry
             val x = want.road.toDouble() * pack.tile + e.x - scroll
             if (x > w) continue
-            put(canvas, art.tile(e.file), x, e.y, e.w, e.h)
+            // the bays' day / night swap: the other light's tile draws until this one is in
+            val b = art.tile(e.file) ?: if (layer == "water") {
+                pack.layer(layer, if (variant == "day") "night" else "day", CityLogic.tileAsset(want.road, pack.tiles))
+                    ?.let { o -> art.tile(o.file) }
+            } else null
+            put(canvas, b, x, e.y, e.w, e.h)
         }
     }
 
@@ -466,11 +478,7 @@ class CityScene(
         if (sec != clockSecond) {
             clockSecond = sec
             val c = Calendar.getInstance()
-            var h = c.get(Calendar.HOUR_OF_DAY)
-            val ap = if (h >= 12) " PM" else " AM"
-            h %= 12
-            if (h == 0) h = 12
-            clockText = "%d:%02d%s".format(h, c.get(Calendar.MINUTE), ap)
+            clockText = CityLogic.clockText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), h24)
         }
         text(canvas, clockText, w - 48, 36.0, 56.0, clockPaint)
     }

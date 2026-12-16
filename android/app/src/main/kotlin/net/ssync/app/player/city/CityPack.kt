@@ -49,6 +49,21 @@ data class CityPack(
         fun artUrl(serverUrl: String, scale: String, file: String, version: String = ""): String =
             base(serverUrl) + scale + "/" + file + if (version.isBlank()) "" else "?v=" + java.net.URLEncoder.encode(version, "UTF-8")
 
+        /** the pad's own folder in the app's cache (not the http cache) */
+        const val PAD_DIR = "soulcity-pad"
+
+        /** where the pad of pack [version] is kept: a folder per version, so a changed city never plays the last one's */
+        fun padFile(dir: java.io.File, version: String, audio: String): java.io.File {
+            val v = version.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "unversioned" }
+            return java.io.File(java.io.File(dir, v), audio.substringAfterLast('/').ifBlank { "city-pad.wav" })
+        }
+
+        /** lets go of every other version's pad */
+        fun prunePads(dir: java.io.File, keep: java.io.File) {
+            val keepDir = keep.parentFile ?: return
+            dir.listFiles()?.forEach { if (it != keepDir) it.deleteRecursively() }
+        }
+
         /** city.json's layout this app reads (the server's roku_pack.PACK_FORMAT) */
         const val FORMAT = 1
         fun audioUrl(serverUrl: String, file: String): String = base(serverUrl) + file
@@ -152,6 +167,15 @@ object TileScheduler {
 
     data class Want(val road: Int, val key: String, val entry: CityPack.Entry)
 
+    /**
+     * which held tiles to let go of: those no longer wanted, but only once
+     * every wanted tile is [loaded] (until then the old ones still draw)
+     */
+    fun toDrop(held: Set<String>, wanted: Set<String>, loaded: (String) -> Boolean): Set<String> {
+        if (!wanted.all(loaded)) return emptySet()
+        return held - wanted
+    }
+
     /** the tiles of [layer] ("world" or "water") that should be held at [scroll] */
     fun wanted(pack: CityPack, layer: String, variant: String, scroll: Double, width: Double): List<Want> {
         val win = CityLogic.tileWindow(scroll, width, pack.tile, pack.tile.toDouble())
@@ -163,4 +187,37 @@ object TileScheduler {
         }
         return out
     }
+}
+
+/** a task for a pool that may have been shut down: false instead of RejectedExecutionException */
+object SafeExecutor {
+    fun submit(pool: java.util.concurrent.Executor, task: () -> Unit): Boolean = try {
+        pool.execute(task)
+        true
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+        false
+    }
+}
+
+/**
+ * the pad's hold on the speaker. it asks for it as a passing sound that may
+ * be ducked: anything else that wants the speaker gets it, the pad ducks or
+ * pauses meanwhile, and a lasting loss (music started elsewhere) stops it
+ * for the rest of the show
+ */
+object PadFocus {
+    data class State(val held: Boolean = false, val paused: Boolean = false, val ducked: Boolean = false, val lost: Boolean = false)
+
+    fun onChange(s: State, change: Int): State = when (change) {
+        android.media.AudioManager.AUDIOFOCUS_GAIN -> s.copy(held = true, paused = false, ducked = false)
+        android.media.AudioManager.AUDIOFOCUS_LOSS -> s.copy(lost = true)
+        android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> s.copy(paused = true)
+        android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> s.copy(ducked = true)
+        else -> s
+    }
+
+    /** the pad sounds only while the saver is in sight and it holds the speaker */
+    fun plays(s: State, visible: Boolean): Boolean = visible && s.held && !s.paused && !s.lost
+
+    fun volume(s: State): Float = if (s.ducked) 0.2f else 1f
 }

@@ -467,6 +467,13 @@ object CityLogic {
     /** the find's fade: 2 s in, 2 s out */
     fun findAlpha(phase: Double, duration: Double): Double = min(phase / 2, (duration - phase) / 2).coerceIn(0.0, 1.0)
 
+    /** the corner clock: "9:05 PM", or "21:05" when the device keeps 24 hour time */
+    fun clockText(hour: Int, minute: Int, h24: Boolean): String {
+        if (h24) return "%02d:%02d".format(hour, minute)
+        val h = (hour % 12).let { if (it == 0) 12 else it }
+        return "%d:%02d %s".format(h, minute, if (hour >= 12) "PM" else "AM")
+    }
+
     // ------------------------------------------------------------ which art
 
     /**

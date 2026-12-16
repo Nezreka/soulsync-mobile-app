@@ -40,28 +40,47 @@ class CityArt(
     private var spriteBytes = 0L
     private val spriteBudget = if (scale == "fhd") 24L shl 20 else 12L shl 20
 
-    private val effects = HashMap<String, Bitmap>()
+    // written by the art thread, read by the drawing thread
+    private val effects = ConcurrentHashMap<String, Bitmap>()
+    @Volatile var effectsReady = false
+        private set
 
-    /** the app's own effects (assets/city), loaded once at the start */
-    fun loadEffects(names: List<String>) {
-        for (n in names) {
-            runCatching {
-                assets.open("city/$n.png").use { decode(it.readBytes()) }
-            }.getOrNull()?.let { effects[n] = it }
+    /**
+     * the app's own effects (assets/city) and their sizes (effects.json),
+     * decoded on the art thread, never the main one; [then] gets effects.json
+     */
+    fun loadEffects(names: List<String>, then: (String) -> Unit) {
+        val queued = SafeExecutor.submit(pool) {
+            for (n in names) {
+                if (closed.get()) return@submit
+                runCatching {
+                    assets.open("city/$n.png").use { decode(it.readBytes()) }
+                }.getOrNull()?.let { effects[n] = it }
+            }
+            val json = runCatching { assets.open("city/effects.json").bufferedReader().use { it.readText() } }.getOrDefault("{}")
+            then(json)
+            effectsReady = true
         }
+        if (!queued) effectsReady = true
     }
 
     fun effect(name: String): Bitmap? = effects[name]
 
     // ------------------------------------------------------------ the street's tiles
 
-    /** hold exactly these tiles (file -> loaded or loading); drop the rest */
+    /**
+     * hold these tiles (loaded or loading). the ones no longer wanted are let
+     * go of only once every wanted one is in, so the street never shows a
+     * hole while its next tile (or the bays' day / night swap) loads
+     */
     fun holdTiles(files: Collection<String>) {
-        tilesWanted.retainAll(files.toSet())
-        tilesWanted.addAll(files)
-        val drop = tiles.keys.filter { it !in tilesWanted }
-        for (k in drop) tiles.remove(k)
+        val want = files.toSet()
+        tilesWanted.addAll(want)
         for (f in files) if (!tiles.containsKey(f)) request(f, tile = true)
+        val drop = TileScheduler.toDrop(tiles.keys.toSet(), want) { tiles.containsKey(it) || failedRecently(it) }
+        if (drop.isEmpty() && tilesWanted.size == want.size) return
+        tilesWanted.retainAll(want + tiles.keys.filter { it !in drop })
+        for (k in drop) tiles.remove(k)
     }
 
     fun tile(file: String): Bitmap? = tiles[file]
@@ -85,15 +104,17 @@ class CityArt(
 
     private fun request(file: String, tile: Boolean) {
         if (closed.get() || failedRecently(file) || !loading.add(file)) return
-        pool.execute {
+        // the pool may be shut down between that check and this (close() on
+        // the main thread): never let that throw on the drawing thread
+        val queued = SafeExecutor.submit(pool) {
             try {
-                if (closed.get() || (tile && file !in tilesWanted)) return@execute
+                if (closed.get() || (tile && file !in tilesWanted)) return@submit
                 val bmp = fetch(file)
                 if (bmp == null) {
                     failed[file] = System.nanoTime()
-                    return@execute
+                    return@submit
                 }
-                if (closed.get()) return@execute
+                if (closed.get()) return@submit
                 if (tile) {
                     if (file in tilesWanted) tiles[file] = bmp
                 } else {
@@ -116,6 +137,7 @@ class CityArt(
                 loading.remove(file)
             }
         }
+        if (!queued) loading.remove(file)
     }
 
     private fun fetch(file: String): Bitmap? {

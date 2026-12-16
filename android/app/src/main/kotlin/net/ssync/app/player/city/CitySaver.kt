@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -98,23 +99,37 @@ fun CitySaver(
         }
     }
     LaunchedEffect(marquee) { driver.scene.marquee = marquee }
+    LaunchedEffect(driver) { driver.scene.h24 = android.text.format.DateFormat.is24HourFormat(context) }
     val surface = remember { CityHost.useSurface() }
-    AndroidView(
-        factory = { ctx -> if (surface) CitySurfaceView(ctx, driver, onTouch) else CityCanvasView(ctx, driver, onTouch) },
-        modifier = Modifier.fillMaxSize(),
-    )
+    // a new driver (another pack or server mid-show) gets a new view: the
+    // factory runs once, and the old view would go on drawing a closed driver
+    key(driver) {
+        AndroidView(
+            factory = { ctx -> if (surface) CitySurfaceView(ctx, driver, onTouch) else CityCanvasView(ctx, driver, onTouch) },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
     DisposableEffect(driver) { onDispose { driver.close() } }
-    if (sound && pack.audio != null) CityPad(serverUrl, client, pack.audio)
+    // one pad per server, pack and file: a change lets go of the old player first
+    if (sound && pack.audio != null) key(serverUrl, pack.version, pack.audio) { CityPad(serverUrl, client, pack.version, pack.audio) }
 }
 
-/** the city's pad, fetched once into the cache through the pinned client, looped while it shows */
+/**
+ * the city's pad, the roku's wav, looped while the saver shows. it's kept in
+ * its own folder by the pack's version (never in the http cache, never a
+ * stale city's), pauses while the app is out of sight (home, the tv's own
+ * saver after the 2 h hold) and asks for the speaker politely: something
+ * else that wants it ducks or pauses the pad, and a lasting loss stops it
+ */
 @Composable
-private fun CityPad(serverUrl: String, client: OkHttpClient, audio: String) {
+private fun CityPad(serverUrl: String, client: OkHttpClient, version: String, audio: String) {
     val context = LocalContext.current
-    val player = remember { arrayOfNulls<MediaPlayer>(1) }
-    LaunchedEffect(serverUrl, audio) {
-        val file = File(context.cacheDir, "screensaver/" + audio.substringAfterLast('/'))
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val pad = remember { CityPadPlayer(context.applicationContext) }
+    LaunchedEffect(Unit) {
+        val file = CityPack.padFile(File(context.cacheDir, CityPack.PAD_DIR), version, audio)
         val ok = withContext(Dispatchers.IO) {
+            CityPack.prunePads(File(context.cacheDir, CityPack.PAD_DIR), file)
             if (file.isFile && file.length() > 0) return@withContext true
             runCatching {
                 file.parentFile?.mkdirs()
@@ -126,21 +141,98 @@ private fun CityPad(serverUrl: String, client: OkHttpClient, audio: String) {
                 }
             }.getOrDefault(false)
         }
-        if (!ok) return@LaunchedEffect
+        if (ok) pad.load(file, started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> pad.onStart()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> pad.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            pad.release()
+        }
+    }
+}
+
+/** the pad's player: its media player, its hold on the speaker, and what each change does to them */
+private class CityPadPlayer(context: Context) {
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    private var player: MediaPlayer? = null
+    private var prepared = false
+    private var visible = true
+    private var state = PadFocus.State()
+    private var released = false
+    private val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attributes)
+        .setOnAudioFocusChangeListener { change ->
+            state = PadFocus.onChange(state, change)
+            if (state.lost) abandon()
+            apply()
+        }
+        .build()
+
+    fun load(file: File, started: Boolean) {
+        if (released) return
+        visible = started
         runCatching {
-            player[0] = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            player = MediaPlayer().apply {
+                setAudioAttributes(attributes)
                 setDataSource(file.path)
                 isLooping = true
-                setOnPreparedListener { it.start() }
+                setOnPreparedListener { prepared = true; askAndApply() }
                 prepareAsync()
             }
         }.onFailure { Log.w(CityArt.TAG, "no pad: ${it.message}") }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            player[0]?.let { runCatching { it.stop() }; it.release() }
-            player[0] = null
+
+    fun onStart() {
+        visible = true
+        askAndApply()
+    }
+
+    fun onStop() {
+        visible = false
+        apply()
+        abandon()
+    }
+
+    private fun askAndApply() {
+        if (released || !prepared || !visible) return apply()
+        if (!state.held && !state.lost) {
+            val granted = audioManager.requestAudioFocus(focus) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            state = state.copy(held = granted, paused = false, ducked = false)
         }
+        apply()
+    }
+
+    private fun apply() {
+        val p = player ?: return
+        if (!prepared) return
+        runCatching {
+            if (PadFocus.plays(state, visible)) {
+                p.setVolume(PadFocus.volume(state), PadFocus.volume(state))
+                if (!p.isPlaying) p.start()
+            } else if (p.isPlaying) {
+                p.pause()
+            }
+        }
+    }
+
+    private fun abandon() {
+        if (state.held) audioManager.abandonAudioFocusRequest(focus)
+        state = state.copy(held = false)
+    }
+
+    fun release() {
+        released = true
+        abandon()
+        player?.let { runCatching { it.stop() }; it.release() }
+        player = null
     }
 }

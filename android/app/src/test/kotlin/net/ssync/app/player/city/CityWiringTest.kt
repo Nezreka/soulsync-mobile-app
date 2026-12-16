@@ -22,7 +22,7 @@ class CityWiringTest {
         val host = src("ScreensaverHost.kt")
         assertTrue(host.contains("val sound = Screensaver.audio(context) && !musicPlaying"))
         assertTrue(host.contains("onTouch = { Screensaver.open = false; Screensaver.noteActivity() }"))
-        assertTrue(src("city/CitySaver.kt").contains("if (sound && pack.audio != null) CityPad(serverUrl, client, pack.audio)"))
+        assertTrue(src("city/CitySaver.kt").contains("if (sound && pack.audio != null) key(serverUrl, pack.version, pack.audio) {"))
     }
 
     @Test

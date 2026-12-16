@@ -32,11 +32,14 @@ class CityDriver(
     private val startAt: Double = 0.0,
 ) {
     val art = CityArt(client, serverUrl, scale, pack.version, context.assets)
-    val scene: CityScene
-    private var startNanos = 0L
+    val scene: CityScene = CityScene(pack, art)
+    private val journey = JourneyClock(startAt)
     @Volatile var ready = false
         private set
     private var lastHold = -1.0
+    // the view's size, set on the main thread, taken up by the drawing thread
+    @Volatile private var pendingSize = 0L
+    private var appliedSize = 0L
 
     // frames per 10 s, for the log (adb logcat -s SoulCity)
     private var statFrames = 0
@@ -46,30 +49,40 @@ class CityDriver(
     private var statDraw = 0L
 
     init {
-        art.loadEffects(CityArt.EFFECTS)
-        val fxJson = runCatching { context.assets.open("city/effects.json").bufferedReader().use { it.readText() } }.getOrDefault("{}")
-        scene = CityScene(pack, art, fxJson)
+        // the effects decode on the art thread: opening the saver never decodes on the main one
+        art.loadEffects(CityArt.EFFECTS) { json -> scene.effects(json) }
     }
 
-    /** lay the scene out for a surface [width] x [height] px: 1080 units tall */
+    /** lay the scene out for a surface [width] x [height] px (1080 units tall), from any thread */
     fun resize(width: Int, height: Int) {
-        if (height > 0) scene.resize(width * 1080.0 / height)
+        if (height > 0) pendingSize = (width.toLong() shl 32) or height.toLong()
+    }
+
+    /** the surface went away (home, the screen off): the journey waits where it was */
+    fun pause() = journey.pause(System.nanoTime())
+
+    private fun applySize() {
+        val size = pendingSize
+        if (size == appliedSize || size == 0L) return
+        appliedSize = size
+        scene.resize((size ushr 32).toDouble() * 1080.0 / (size and 0xffffffffL).toDouble())
         lastHold = -1.0
     }
 
     /** the journey clock for a frame at [frameNanos], holding it at 0 until the first street is in */
     fun clock(frameNanos: Long): Double {
+        applySize()
         if (!ready) {
             val want = scene.wantedTiles(startAt)
             art.holdTiles(want)
-            if (art.tilesReady(want)) {
+            if (art.effectsReady && art.tilesReady(want)) {
                 ready = true
-                startNanos = frameNanos
+                journey.start(frameNanos)
                 Handler(Looper.getMainLooper()).post(onReady)
             }
             return startAt
         }
-        val t = startAt + (frameNanos - startNanos) / 1e9
+        val t = journey.t(frameNanos)
         // the tiles are asked for twice a second (the roku's tick)
         if (t - lastHold >= 0.5 || lastHold < 0) {
             lastHold = t
@@ -127,13 +140,15 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     @Volatile private var running = false
-    private var surfW = 0
-    private var surfH = 0
+    @Volatile private var surfW = 0
+    @Volatile private var surfH = 0
 
     init {
         holder.addCallback(this)
         isFocusable = false
         isFocusableInTouchMode = false
+        // above any other surface in the window (a paused video's), below the window's own ui (the logo)
+        setZOrderMediaOverlay(true)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -186,6 +201,7 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         running = false
+        driver.pause()
         val ht = thread ?: return
         // wait for the frame in flight: the surface goes once this returns
         val done = java.util.concurrent.CountDownLatch(1)
@@ -219,6 +235,11 @@ class CityCanvasView(context: Context, private val driver: CityDriver, private v
         driver.resize(w, h)
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) driver.pause()
+    }
+
     override fun onDraw(canvas: Canvas) {
         driver.draw(canvas, width, height, System.nanoTime())
         postInvalidateOnAnimation()
@@ -233,8 +254,40 @@ class CityCanvasView(context: Context, private val driver: CityDriver, private v
 
 /** which view draws the city: the surface, unless `setprop debug.ssync.cityhost view` (for measuring) */
 object CityHost {
-    fun useSurface(): Boolean = runCatching {
+    /** release builds always take the surface: no process is started on the main thread to ask */
+    fun useSurface(): Boolean = if (!net.ssync.app.BuildConfig.DEBUG) true else runCatching {
         val p = Runtime.getRuntime().exec(arrayOf("getprop", "debug.ssync.cityhost"))
         p.inputStream.bufferedReader().use { it.readText().trim() } != "view"
     }.getOrDefault(true)
+}
+
+/**
+ * the journey clock: held at [startAt] until started, then running with the
+ * display's frame times, and stopped while the saver is out of sight (it
+ * picks up where it was, so the street it comes back to is the one held)
+ */
+class JourneyClock(private val startAt: Double) {
+    @Volatile private var origin = 0L
+    @Volatile private var started = false
+    @Volatile private var pausedAt = 0L
+
+    fun start(now: Long) {
+        origin = now
+        pausedAt = 0L
+        started = true
+    }
+
+    fun pause(now: Long) {
+        if (started && pausedAt == 0L) pausedAt = now
+    }
+
+    fun t(now: Long): Double {
+        if (!started) return startAt
+        val p = pausedAt
+        if (p != 0L) {
+            origin += (now - p).coerceAtLeast(0L)
+            pausedAt = 0L
+        }
+        return startAt + (now - origin) / 1e9
+    }
 }
