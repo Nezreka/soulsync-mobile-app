@@ -35,30 +35,36 @@ class VideoEndReturnTest {
 
     @Test
     fun somethingNextTheGuideATrailerOrTheMiniPlayerStay() {
-        assertTrue(VideoEndReturn.returns(hasNext = false, live = false, itemType = "episode", minimized = false))
-        assertFalse(VideoEndReturn.returns(hasNext = true, live = false, itemType = "episode", minimized = false))
-        assertFalse(VideoEndReturn.returns(hasNext = false, live = true, itemType = "movie", minimized = false))
-        assertFalse(VideoEndReturn.returns(hasNext = false, live = false, itemType = "trailer", minimized = false))
-        assertFalse(VideoEndReturn.returns(hasNext = false, live = false, itemType = "movie", minimized = true))
+        assertTrue(VideoEndReturn.returns(hasNext = false, live = false, itemType = "episode", minimized = false, inPip = false))
+        assertFalse(VideoEndReturn.returns(hasNext = true, live = false, itemType = "episode", minimized = false, inPip = false))
+        assertFalse(VideoEndReturn.returns(hasNext = false, live = true, itemType = "movie", minimized = false, inPip = false))
+        assertFalse(VideoEndReturn.returns(hasNext = false, live = false, itemType = "trailer", minimized = false, inPip = false))
+        assertFalse(VideoEndReturn.returns(hasNext = false, live = false, itemType = "movie", minimized = true, inPip = false))
+        // picture in picture: the small window plays on, nothing navigates under it
+        assertFalse(VideoEndReturn.returns(hasNext = false, live = false, itemType = "movie", minimized = false, inPip = true))
     }
 
     @Test
     fun aKeyOrTouchAfterTheEndHoldsIt() {
         val end = 100_000L
-        assertTrue(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS))
-        assertFalse(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS - 1))
-        assertFalse(VideoEndReturn.due(end, lastActivityMs = end + 3_000, nowMs = end + VideoEndReturn.AFTER_MS))
+        assertTrue(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS, hasNext = false))
+        assertFalse(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS - 1, hasNext = false))
+        assertFalse(VideoEndReturn.due(end, lastActivityMs = end + 3_000, nowMs = end + VideoEndReturn.AFTER_MS, hasNext = false))
+        // an up next that landed during the wait: up next takes over
+        assertFalse(VideoEndReturn.due(end, lastActivityMs = end - 5, nowMs = end + VideoEndReturn.AFTER_MS, hasNext = true))
     }
 
     @Test
     fun theWaitSaysWhereItGoesAndAKeyHidesIt() {
         val end = 100_000L
-        assertEquals("Back to Lost in 10", VideoEndReturn.countdownText(end, end, end - 1, "Lost", hasPage = true))
-        assertEquals("Back to Lost in 7", VideoEndReturn.countdownText(end + 3_000, end, end - 1, "Lost", hasPage = true))
-        assertEquals("Back to its page in 1", VideoEndReturn.countdownText(end + 9_500, end, 0L, null, hasPage = true))
-        assertEquals("Closing in 10", VideoEndReturn.countdownText(end, end, 0L, null, hasPage = false))
+        assertEquals("Back to Lost in 10", VideoEndReturn.countdownText(end, end, end - 1, "Lost", hasPage = true, hasNext = false))
+        assertEquals("Back to Lost in 7", VideoEndReturn.countdownText(end + 3_000, end, end - 1, "Lost", hasPage = true, hasNext = false))
+        assertEquals("Back to its page in 1", VideoEndReturn.countdownText(end + 9_500, end, 0L, null, hasPage = true, hasNext = false))
+        assertEquals("Closing in 10", VideoEndReturn.countdownText(end, end, 0L, null, hasPage = false, hasNext = false))
         // pressed something after the end: it stays, the countdown goes
-        assertNull(VideoEndReturn.countdownText(end + 2_000, end, end + 1_000, "Lost", hasPage = true))
+        assertNull(VideoEndReturn.countdownText(end + 2_000, end, end + 1_000, "Lost", hasPage = true, hasNext = false))
+        // something turned up next: the countdown goes, up next shows
+        assertNull(VideoEndReturn.countdownText(end + 2_000, end, end - 1, "Lost", hasPage = true, hasNext = true))
     }
 
     @Test

@@ -18,7 +18,6 @@ import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
 import net.ssync.player.VideoPrevious
-import net.ssync.player.VideoEndReturn
 import net.ssync.player.VideoUpNext
 
 data class ActivePlayable(
@@ -557,12 +556,11 @@ class PlaybackCoordinator(
     var stillWatching by mutableStateOf(false)
         private set
 
-    /** someone pressed, tapped or moved: they're still there */
     /** the last key or touch on the video (elapsedRealtime): an ended video's way back waits for none */
     var lastActivityMs by mutableLongStateOf(0L)
         private set
 
-    /** an ended video (or cast) with nothing next, waiting to go back to its page (VideoEndReturn) */
+    /** an ended video with nothing next, waiting to go back to its page (VideoEndReturn) */
     data class EndWait(val itemKey: String, val atMs: Long)
     var endWait by mutableStateOf<EndWait?>(null)
 
@@ -573,16 +571,7 @@ class PlaybackCoordinator(
         endWait = if (atMs > 0L) EndWait(endWaitKey(item), atMs) else endWait?.takeIf { it.itemKey != endWaitKey(item) }
     }
 
-    /**
-     * the chromecast finished its item and nothing comes next: the same way
-     * back as the phone's own player, while the player is up on the phone
-     */
-    fun castEnded() {
-        val cur = activeItem ?: return
-        if (!cur.isVideo || !VideoEndReturn.returns(hasNext = false, live = cur.isLiveGuide, itemType = cur.itemType, minimized = !showVideoOverlay)) return
-        endWait = EndWait(endWaitKey(cur), android.os.SystemClock.elapsedRealtime())
-    }
-
+    /** someone pressed, tapped or moved: they're still there */
     fun noteActivity() {
         autoRun = 0
         lastActivityMs = android.os.SystemClock.elapsedRealtime()
@@ -857,7 +846,12 @@ class PlaybackCoordinator(
         }
     }
 
-    fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {
+    /**
+     * [save] false: only the session ends here (the player goes, the party and
+     * presence let go). the ended video's way back closes like this, and the
+     * overlay's dispose then makes the one save, with the real end position
+     */
+    fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long, save: Boolean = true) {
         stillWatching = false
         endWait = null
         val current = closed
@@ -879,7 +873,9 @@ class PlaybackCoordinator(
                     api.leaveWatchParty(current.partyId)
                 }
                 val reachedCredits = totalDurationMs > 0 && lastPositionMs >= (totalDurationMs * 0.92)
-                if (current.isLiveGuide) {
+                if (!save) {
+                    // the overlay's dispose saves it (closeVideo again, with its real position)
+                } else if (current.isLiveGuide) {
                     // Guide playback never appears in Continue Watching; only tracks watched state for movies.
                     if (reachedCredits && current.itemType == "movie") {
                         api.markWatched(itemType = "movie", itemId = current.itemId)

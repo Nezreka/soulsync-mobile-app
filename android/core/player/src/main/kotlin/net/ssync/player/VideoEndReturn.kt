@@ -21,13 +21,19 @@ object VideoEndReturn {
         data class Channel(val channelId: String, val videoId: String) : Page
     }
 
-    /** does an ended video go back at all: nothing next, not the guide, not a trailer, full screen */
-    fun returns(hasNext: Boolean, live: Boolean, itemType: String, minimized: Boolean): Boolean =
-        !hasNext && !live && !minimized && itemType != "trailer" && itemType != "commercial"
+    /**
+     * does an ended video go back at all: nothing next, not the guide, not a
+     * trailer, full screen (not the mini player, not picture in picture)
+     */
+    fun returns(hasNext: Boolean, live: Boolean, itemType: String, minimized: Boolean, inPip: Boolean): Boolean =
+        !hasNext && !live && !minimized && !inPip && itemType != "trailer" && itemType != "commercial"
 
-    /** the wait ran out and nobody touched anything since it ended */
-    fun due(endedAtMs: Long, lastActivityMs: Long, nowMs: Long): Boolean =
-        lastActivityMs < endedAtMs && nowMs - endedAtMs >= AFTER_MS
+    /**
+     * the wait ran out, nobody touched anything since it ended, and nothing
+     * turned up next meanwhile (the server's up next can land late)
+     */
+    fun due(endedAtMs: Long, lastActivityMs: Long, nowMs: Long, hasNext: Boolean): Boolean =
+        !hasNext && lastActivityMs < endedAtMs && nowMs - endedAtMs >= AFTER_MS
 
     /**
      * the name the countdown says: a movie's title, an episode's show (the
@@ -42,10 +48,11 @@ object VideoEndReturn {
 
     /**
      * what the wait says ("Back to Lost in 7", "Closing in 7"), or null once
-     * someone pressed or touched something since it ended (it stays)
+     * someone pressed or touched something since it ended (it stays) or
+     * something turned up next (up next takes over)
      */
-    fun countdownText(nowMs: Long, endedAtMs: Long, lastActivityMs: Long, name: String?, hasPage: Boolean): String? {
-        if (lastActivityMs >= endedAtMs) return null
+    fun countdownText(nowMs: Long, endedAtMs: Long, lastActivityMs: Long, name: String?, hasPage: Boolean, hasNext: Boolean): String? {
+        if (hasNext || lastActivityMs >= endedAtMs) return null
         val left = ((AFTER_MS - (nowMs - endedAtMs) + 999L) / 1000L).coerceAtLeast(0L)
         return if (hasPage) "Back to ${name ?: "its page"} in $left" else "Closing in $left"
     }

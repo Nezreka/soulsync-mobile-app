@@ -68,26 +68,56 @@ class EndReturnTest {
     @Test
     fun theOverlaySaysWhenItEndedAndTheShellWaits() {
         val overlay = src("VideoPlayerOverlay.kt")
-        assertTrue(overlay.contains("if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized)) {\n            latestOnEndWait?.invoke(0L)"))
+        assertTrue(overlay.contains("if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {\n            latestOnEndWait?.invoke(0L)"))
         assertTrue(overlay.contains("latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())"))
         val shell = src("PlayerShell.kt")
         assertTrue(shell.contains("onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },"))
         assertTrue(shell.contains("delay(net.ssync.player.VideoEndReturn.AFTER_MS)"))
         assertTrue(shell.contains("if (coordinator.endWaitKey(item) != wait.itemKey) return@LaunchedEffect"))
-        assertTrue(shell.contains("if (!net.ssync.player.VideoEndReturn.due(endedAtMs, coordinator.lastActivityMs, android.os.SystemClock.elapsedRealtime())) return"))
         assertTrue(shell.contains("if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)"))
         // the countdown over the player, only while a wait is on
         assertTrue(shell.contains("EndReturnCountdown(coordinator, isTv)"))
         val coord = src("PlaybackCoordinator.kt")
         assertTrue(Regex("""\n\s+fun noteActivity\(\) \{\n\s+autoRun = 0\n\s+lastActivityMs = android\.os\.SystemClock\.elapsedRealtime\(\)\n""").containsMatchIn(coord))
-        assertTrue(coord.contains("fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long) {\n        stillWatching = false\n        endWait = null"))
+    }
+
+    /**
+     * one save, with the real end: the way back only ends the session, and
+     * the overlay's dispose saves where the video really stopped. the
+     * coordinator's positionMs isn't kept up while it plays, so a save from
+     * it put a finished episode back in Continue Watching.
+     */
+    @Test
+    fun theWayBackSavesOnceWithTheRealEnd() {
+        val back = src("PlayerShell.kt").substringAfter("fun endReturn(item: ActivePlayable, endedAtMs: Long) {").substringBefore("\n    }\n")
+        assertTrue(back.contains("coordinator.closeVideo(item, 0L, 0L, save = false)"))
+        assertFalse(back.contains("positionMs"))
+        assertFalse(back.contains("durationMs"))
+        val close = src("PlaybackCoordinator.kt").substringAfter("fun closeVideo(closed: ActivePlayable, lastPositionMs: Long, totalDurationMs: Long, save: Boolean = true) {").substringBefore("\n    }\n")
+        assertTrue(close.contains("endWait = null"))
+        assertTrue(Regex("""if \(!save\) \{\n[^\n]*\n\s+\} else if \(current\.isLiveGuide\)""").containsMatchIn(close))
+        // the dispose's save: the player's own position, handed to closeVideo
+        val overlay = src("VideoPlayerOverlay.kt")
+        assertTrue(overlay.contains("            val pos = effectivePositionMs()\n            val dur = effectiveDurationMs()\n            runCatching { exoPlayer.stop() }\n            runCatching { exoPlayer.release() }\n            latestOnClose(pos, dur)"))
+        assertTrue(src("PlayerShell.kt").contains("onClose = { pos, dur -> coordinator.closeVideo(videoItem, pos, dur) },"))
+    }
+
+    /** not in picture in picture, and not once something turned up next */
+    @Test
+    fun pipAndALateUpNextStayPut() {
+        val back = src("PlayerShell.kt").substringAfter("fun endReturn(item: ActivePlayable, endedAtMs: Long) {").substringBefore("\n    }\n")
+        assertTrue(back.contains("if (PipState.inPip) return"))
+        assertTrue(back.contains("android.os.SystemClock.elapsedRealtime(), coordinator.videoQueue.size > 1)) return"))
+        assertTrue(back.contains("PipState.inPip || coordinator.videoQueue.size > 1) return@launch"))
+        val c = src("EndReturnCountdown.kt")
+        assertTrue(c.contains("if (!coordinator.showVideoOverlay || PipState.inPip || coordinator.endWaitKey(item) != wait.itemKey) return"))
+        assertTrue(c.contains("hasNext = coordinator.videoQueue.size > 1,"))
     }
 
     @Test
     fun theCountdownSaysHowToStayAndTakesNoFocus() {
         val c = src("EndReturnCountdown.kt")
         assertTrue(c.contains("if (isTv) \"Press any button to stay\" else \"Tap to stay\""))
-        assertTrue(c.contains("if (!coordinator.showVideoOverlay || coordinator.endWaitKey(item) != wait.itemKey) return"))
         assertTrue(c.contains("now, wait.atMs, coordinator.lastActivityMs,"))
         // nothing on it can take the remote's focus or a touch from the player
         assertFalse(c.contains("focusable"))
@@ -96,10 +126,9 @@ class EndReturnTest {
     }
 
     @Test
-    fun aChromecastEndWithNothingNextGoesBackToo() {
-        val shell = src("PlayerShell.kt")
-        assertTrue(shell.contains("castController.onMediaFinished = { if (!coordinator.playNextVideo()) coordinator.castEnded() }"))
-        val castEnded = src("PlaybackCoordinator.kt").substringAfter("fun castEnded() {").substringBefore("\n    }\n")
-        assertTrue(castEnded.contains("VideoEndReturn.returns(hasNext = false, live = cur.isLiveGuide, itemType = cur.itemType, minimized = !showVideoOverlay)"))
+    fun aChromecastEndKeepsItsOldWay() {
+        // casting hides the phone's player (hideLocalVideoForCast): there's no
+        // full screen page to come back from, so a cast end stays as it was
+        assertTrue(src("PlayerShell.kt").contains("castController.onMediaFinished = { coordinator.playNextVideo() }"))
     }
 }

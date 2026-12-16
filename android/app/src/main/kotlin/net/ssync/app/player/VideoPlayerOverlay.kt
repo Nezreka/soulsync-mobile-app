@@ -389,8 +389,8 @@ fun VideoPlayerOverlay(
 
     // ended with nothing next: the shell counts down and goes back to its
     // page (EndReturnCountdown.kt), unless a key or touch comes first
-    LaunchedEffect(endedHere, minimized) {
-        if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized)) {
+    LaunchedEffect(endedHere, minimized, PipState.inPip) {
+        if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {
             latestOnEndWait?.invoke(0L)
             return@LaunchedEffect
         }

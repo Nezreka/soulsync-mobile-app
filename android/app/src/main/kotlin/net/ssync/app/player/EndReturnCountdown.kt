@@ -34,7 +34,7 @@ import net.ssync.player.VideoEndReturn
 internal fun EndReturnCountdown(coordinator: PlaybackCoordinator, isTv: Boolean) {
     val wait = coordinator.endWait ?: return
     val item = coordinator.activeItem ?: return
-    if (!coordinator.showVideoOverlay || coordinator.endWaitKey(item) != wait.itemKey) return
+    if (!coordinator.showVideoOverlay || PipState.inPip || coordinator.endWaitKey(item) != wait.itemKey) return
     var now by remember(wait) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(wait) {
         while (true) {
@@ -46,6 +46,7 @@ internal fun EndReturnCountdown(coordinator: PlaybackCoordinator, isTv: Boolean)
     val text = VideoEndReturn.countdownText(
         now, wait.atMs, coordinator.lastActivityMs,
         VideoEndReturn.pageName(item.itemType, item.title, item.subtitle), hasPage,
+        hasNext = coordinator.videoQueue.size > 1,
     ) ?: return
     EndReturnPill(text, if (isTv) "Press any button to stay" else "Tap to stay")
 }
