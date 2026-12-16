@@ -27,7 +27,10 @@ data class CityPack(
     val herd: Herd?,
     /** the pack's ambient pad, relative to [PATH] */
     val audio: String?,
+    val season: String? = null,
+    val vents: List<Vent> = emptyList(),
 ) {
+    data class Vent(val x: Double, val y: Double, val scale: Double)
     data class Entry(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
     data class Sprite(val file: String, val w: Double, val h: Double, val ax: Double = 0.0, val ay: Double = 0.0, val top: Double = 0.0)
     data class Herd(val x: Double, val y: Double, val id: Int, val flip: Boolean, val district: Int)
@@ -69,7 +72,7 @@ data class CityPack(
         fun audioUrl(serverUrl: String, file: String): String = base(serverUrl) + file
 
         /** city.json, or null when it isn't a pack this app can draw (another format: the web view draws instead) */
-        fun parse(json: String): CityPack? = runCatching {
+        fun parse(json: String, date: java.util.Calendar = java.util.Calendar.getInstance()): CityPack? = runCatching {
             val o = JSONObject(json)
             // `format` is the layout; a pack from before it was written says version 1
             val format = if (o.has("format")) o.optInt("format", -1) else o.optInt("version", -1)
@@ -122,7 +125,38 @@ data class CityPack(
             val tile = o.getInt("tile")
             val tiles = o.getInt("tiles")
             if (tile <= 0 || tiles <= 0 || plan.route.isEmpty()) return null
-            CityPack(version, tile, tiles, o.optInt("seed", 7), plan, layers, sprites, herd, o.optString("audio").ifBlank { null })
+            // A season is an optional complete route. Never mix an incomplete
+            // edition with the old plan: the rail and cruise would be one stop off.
+            val candidate = CityLogic.season(date.get(java.util.Calendar.MONTH) + 1,
+                date.get(java.util.Calendar.DAY_OF_MONTH), date.get(java.util.Calendar.DAY_OF_WEEK) - 1)
+            val count = plan.spacing.toInt() / tile
+            val season = candidate?.takeIf { name ->
+                plan.route.size == 6 && count > 0 && tiles == 6 * count &&
+                    o.optJSONObject("seasons")?.optInt(name) == tiles + count &&
+                    (0 until tiles + count).all { layers.containsKey("world-$name-$it") }
+            }
+            val raw = o.optJSONObject("chimneys")?.optJSONArray(season ?: "normal")
+            val vents = List(raw?.length() ?: 0) { i ->
+                val a = raw!!.getJSONArray(i)
+                Vent(a.getDouble(0), a.getDouble(1), a.getDouble(2))
+            }
+            val selected = if (season == null) plan else plan.copy(
+                route = plan.route.toMutableList().apply { add(4, "holiday") })
+            val entries = if (season == null) layers else buildMap {
+                for (i in 0 until tiles + count) {
+                    put("world-night-$i", layers.getValue("world-$season-$i"))
+                    val original = when {
+                        i < 4 * count -> i
+                        i < 5 * count -> continue
+                        else -> i - count
+                    }
+                    for (light in listOf("night", "day"))
+                        layers["water-$light-$original"]?.let { put("water-$light-$i", it) }
+                }
+            }
+            CityPack(version, tile, if (season == null) tiles else tiles + count,
+                o.optInt("seed", 7), selected, entries, sprites, herd,
+                o.optString("audio").ifBlank { null }, season, vents)
         }.getOrNull()
     }
 }

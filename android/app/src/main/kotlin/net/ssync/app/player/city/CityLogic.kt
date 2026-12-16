@@ -202,12 +202,12 @@ object CityLogic {
         )
     }
 
-    fun cirrusSpeed(j: Int): Double = 4.0 + j * 4
+    fun cirrusSpeed(j: Int): Double = if (j == 1) 6.2 else 1.65
 
     /** city(): the ridge rows, mirror-tiled. tile n of row j on its plane */
     fun ridge(n: Int, j: Int): Placed {
         val span = if (j == 1) 1860.0 else 2340.0
-        val alpha = if (j == 1) 0.56 else 0.35
+        val alpha = 1.0
         val h = span * 724 / 2108
         return Placed(n * span, 953 - h, span + 1, h, n % 2 != 0, alpha)
     }
@@ -223,7 +223,7 @@ object CityLogic {
     fun towers(plan: Plan, i: Int): List<Tower> {
         if (district(plan, i) != "downtown") return emptyList()
         val base = i * plan.spacing * 0.56
-        return listOf(Tower("${i}a", base - 120, 2470.0, 899.0, 0.84), Tower("${i}b", base + 2290, 1810.0, 901.0, 0.68))
+        return listOf(Tower("${i}a", base - 120, 2470.0, 899.0, 1.0), Tower("${i}b", base + 2290, 1810.0, 901.0, 1.0))
     }
 
     // ------------------------------------------------------------ street lamps (journey.ts streetLamp, lampPower)
@@ -260,6 +260,32 @@ object CityLogic {
 
     // ------------------------------------------------------------ traffic (journey.ts vehicle, trafficGroup)
 
+    /** Local calendar, Sunday = 0, matching the web holiday windows. */
+    fun season(month: Int, day: Int, weekday: Int): String? = when (month * 100 + day) {
+        in 1218..1226 -> "christmas"
+        in 1029..1031 -> "halloween"
+        in 1122..1128 -> if (weekday == 4) "thanksgiving" else null
+        101, 704, 1231 -> "fireworks"
+        else -> null
+    }
+
+    // Choose the district at the slot's centre crossing, once for its whole pass.
+    fun localCar(plan: Plan, slot: Int, li: Int, seed: Int, holiday: String?): String? {
+        val lane = plan.lanes[li]
+        val batch = fl(slot / 3.0)
+        val dir = if (lane.speed > 0) 1 else -1
+        if (slot - batch * 3 != 1 + fl(hash((seed + dir * 103 + batch).toDouble()) * 2)) return null
+        val at = 960 + (960 - (slot + .5) * lane.spacing) * plan.speed / lane.speed
+        val mix = ease((mod(at, plan.spacing) - plan.block) / plan.buffer)
+        val zone = district(plan, fl(at / plan.spacing) + if (hash((slot * 17 + seed + dir * 83).toDouble()) < mix) 1 else 0)
+        val local = zone != "holiday"
+        val row = if (local) Plan().route.indexOf(zone)
+            else listOf("christmas", "halloween", "thanksgiving", "fireworks").indexOf(holiday)
+        if (row < 0) return null
+        val index = 2 * row + ((batch + seed + li) and 1)
+        return "car-$li-" + (if (local) "locals-" else "parade-") + index
+    }
+
     /** the vehicle dealt to lane slot [slot]: its sprite's key in city.json */
     fun vehicle(slot: Int, dir: Int, seed: Int, laneIdx: Int): String {
         var i = slot + mod(seed.toDouble(), 541.0).toInt()
@@ -282,7 +308,7 @@ object CityLogic {
     fun trafficGroup(g: Int, lane: Lane, seed: Int): DoubleArray {
         val sign = if (lane.speed < 0) -1 else 1
         val key = g * 4 + seed + sign * 103
-        val clearance = lane.width * 1.9
+        val clearance = lane.width * 2.62
         val slack = 4 * (lane.spacing - clearance)
         val offs = DoubleArray(4) { hash((key + it).toDouble()) * slack }
         offs.sort()
@@ -366,10 +392,10 @@ object CityLogic {
     // ------------------------------------------------------------ landmarks that hold their place
 
     /** the lighthouse and the liner (bay()): screen x of their anchor while their district (screen x = x) passes */
-    fun bayAnchor(x: Double, w: Double): Double = x + 2160 + ((w / 2 - x - 2160) * 0.58).coerceIn(-1160.0, 1160.0)
+    fun bayAnchor(x: Double, w: Double): Double = x + 2160 + 1160 * kotlin.math.tanh((w / 2 - x - 2160) / 2000)
 
     /** the castle hill (railway()) */
-    fun castleHill(x: Double, speed: Double): Double = x + 2460 + ((-x / speed - 42) * 14).coerceIn(-620.0, 620.0)
+    fun castleHill(x: Double, speed: Double): Double = x + 2460 + 620 * kotlin.math.tanh((-x / speed - 42) / 44)
 
     /** the cove cabin (railway()) */
     fun coveCabin(x: Double, speed: Double): Double = x + 1640 + ((-x / speed - 42) * 6).coerceIn(-200.0, 200.0)

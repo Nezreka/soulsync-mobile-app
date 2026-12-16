@@ -363,4 +363,25 @@ class CityLogicTest {
             assertEquals(h, CityLogic.hash(i.toDouble()), 0.0)
         }
     }
+
+    @Test fun holidayRouteRequiresEveryTileAndShiftsCruiseWater() {
+        val json = org.json.JSONObject(javaClass.classLoader!!.getResource("city/city.json")!!.readText())
+        val date = java.util.Calendar.getInstance().apply { set(2026, 11, 24) }
+        json.put("seasons", org.json.JSONObject().put("christmas", 42))
+        val layers = json.getJSONArray("layers")
+        val base = CityPack.parse(json.toString(), date)!!
+        assertNull(base.season)
+        for (i in 0 until 42) {
+            layers.put(org.json.JSONObject(layers.getJSONObject(0).toString())
+                .put("layer", "world").put("variant", "christmas").put("i", i))
+        }
+        val holiday = CityPack.parse(json.toString(), date)!!
+        assertEquals("christmas", holiday.season)
+        assertEquals(42, holiday.tiles)
+        assertEquals("holiday", holiday.plan.route[4])
+        assertNull(holiday.layer("water", "night", 24))
+        assertEquals(base.layer("water", "night", 30), holiday.layer("water", "night", 36))
+        assertEquals("thanksgiving", CityLogic.season(11, 26, 4))
+        assertNull(CityLogic.season(11, 26, 5))
+    }
 }
