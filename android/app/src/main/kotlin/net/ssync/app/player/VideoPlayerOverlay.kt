@@ -302,6 +302,8 @@ fun VideoPlayerOverlay(
     // picks starts like a hand-picked one, once startHlsQualityAt exists below
     val autoPlayback = remember(item.streamUrl) { AutoPlayback(api, context.applicationContext) }
     var pendingAutoRung by remember(item.streamUrl) { mutableStateOf<String?>(null) }
+    // the playable answer's quality badges (QualityBadgeRow)
+    var playQuality by remember(item.streamUrl) { mutableStateOf<net.ssync.player.PlayQuality?>(null) }
     var activeHlsSessionId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
     var hlsQualities by remember(api.baseUrl) { mutableStateOf<List<HlsQualityOption>>(emptyList()) }
     var trickplayManifest by remember(item.streamUrl, item.itemType, item.itemId) { mutableStateOf<TrickplayManifest?>(null) }
@@ -481,6 +483,7 @@ fun VideoPlayerOverlay(
             }
             if (res is MusicApiResult.Success) {
                 val decision = res.data
+                playQuality = decision.quality
                 val pick = decision.auto
                 // auto picked another copy that plays as it is (a 1080p one before the 4k)
                 if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
@@ -1728,6 +1731,10 @@ fun VideoPlayerOverlay(
                                 ),
                             ),
                     )
+                    QualityBadgeRow(
+                        playQuality, usingTranscode, selectedQuality, tv = true,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 40.dp),
+                    )
                     // the deck steps back while the panel under the picture is up
                     val deckAlpha by animateFloatAsState(if (showMorePanel) 0f else 1f, tween(180), label = "deckAlpha")
                     Column(
@@ -1750,7 +1757,7 @@ fun VideoPlayerOverlay(
                             )
                             .padding(start = 40.dp, end = 40.dp, top = 48.dp, bottom = 30.dp),
                     ) {
-                        // Row 1: Cinema Title, Live/Transcode Badges, Up Next & Ends-At Clock
+                        // Row 1: Cinema Title, Live Badge, Up Next & Ends-At Clock (quality badges: top right)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Bottom,
@@ -1788,18 +1795,6 @@ fun VideoPlayerOverlay(
                                                 letterSpacing = 0.6.sp,
                                             )
                                         }
-                                    }
-                                    if (usingTranscode) {
-                                        Text(
-                                            text = "TRANSCODED",
-                                            color = SoulSyncColors.AccentLight,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-                                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                                        )
                                     }
                                 }
                                 Text(
@@ -2079,6 +2074,10 @@ fun VideoPlayerOverlay(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.36f)),
             ) {
+                QualityBadgeRow(
+                    playQuality, usingTranscode, selectedQuality, tv = false,
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 70.dp, end = 16.dp),
+                )
                 // Top Bar: Minimize + Title (+ clickable Channel/Show subtitle) + Cast + Close
                 Row(
                     modifier = Modifier
@@ -2119,7 +2118,7 @@ fun VideoPlayerOverlay(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     val canJumpToChannel = item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null
-                    HudTitle(item, usingTranscode, canJumpToChannel, onOpenChannel, Modifier.weight(1f))
+                    HudTitle(item, canJumpToChannel, onOpenChannel, Modifier.weight(1f))
 
                     Spacer(modifier = Modifier.width(8.dp))
                     if (item.isLiveGuide && onSurfChannel != null) {
@@ -3943,7 +3942,6 @@ private fun BoxScope.PartyCurtain(curtainMounted: Boolean, curtainOpen: Boolean,
 @Composable
 private fun HudTitle(
     item: ActivePlayable,
-    usingTranscode: Boolean,
     canJumpToChannel: Boolean,
     onOpenChannel: ((String) -> Unit)?,
     modifier: Modifier,
@@ -3962,18 +3960,6 @@ private fun HudTitle(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (usingTranscode) {
-                Text(
-                    text = "TRANSCODED",
-                    color = SoulSyncColors.AccentLight,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
         }
         if (item.subtitle.isNotBlank()) {
             Text(

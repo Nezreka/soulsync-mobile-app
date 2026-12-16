@@ -67,6 +67,8 @@ data class PlayableDecision(
     val auto: AutoPick? = null,
     /** auto quality: converting a 4k file needs the person's word first */
     val needsChoice: FourKQuestion? = null,
+    /** the quality badges the hud shows (null: the server sent none) */
+    val quality: PlayQuality? = null,
 )
 
 // ── Video Catalog (Movies, TV, Recent Episodes, YouTube) ─────────────────────

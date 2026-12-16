@@ -89,6 +89,7 @@ class PlayerApiClient(
             needsTranscode = needsTranscode,
             durationMs = durationSec?.let { (it * 1000.0).toLong() } ?: 0L,
             fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
+            quality = parsePlayQuality(root),
         )
     }
 
@@ -144,6 +145,7 @@ class PlayerApiClient(
                 durationMs = str(root, "duration")?.toDoubleOrNull()?.let { (it * 1000.0).toLong() } ?: 0L,
                 auto = auto,
                 needsChoice = question,
+                quality = parsePlayQuality(root),
             )
         }
     }
