@@ -1,18 +1,20 @@
 # SoulSync Mobile App (`soulsync-mobile-app`)
 
-Native mobile and TV client for **SoulSync** — a full **1:1 port of SoulSync `/player`** paired securely to your home server via **SoulSync Connect** (`DESIGN-CONNECT v0`, Nov 21, 2026 Option B).
+Native phone, tablet and TV client for **SoulSync**: a full **1:1 port of SoulSync `/player`** for Android phones, tablets, Android TV and the Nvidia Shield, paired securely to your home server via **SoulSync Connect** (`DESIGN-CONNECT v0`, Option B).
 
-Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, and Live Guide** straight from your home SoulSync server with zero cloud media relay.
+Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, Home videos, the Live Guide and Games** straight from your home SoulSync server with zero cloud media relay. Current version: **1.0.0**.
 
 ---
 
 ## Install
 
-1. Download the latest APK from [Releases](https://github.com/Nezreka/soulsync-mobile-app/releases/latest) (`SoulSync-Player-0.5.5.apk`).
+1. Download the latest APK from [Releases](https://github.com/Nezreka/soulsync-mobile-app/releases/latest) (`SoulSync-Player-1.0.0.apk`).
 2. On your phone, tablet or Android TV, allow installs from your browser or file manager, then open the APK.
 3. In SoulSync, open **Settings → Devices → Add a device**, then scan the QR code with your phone's camera (it opens the app with the code filled in), or type the code into the app.
 
-Needs Android 8.0 or newer and a SoulSync server on 3.7.0 or newer. On an Android TV or Shield, sideload it with a file manager or `adb install`.
+Needs Android 8.0 or newer and a SoulSync server on 3.7.0 or newer (3.7.4 for games, the server-built guide, hero previews and card art). On an Android TV or Shield, sideload it with a file manager or `adb install`.
+
+Every release is signed with the same key, so a new APK installs over the old one and keeps your pairing, downloads and settings. No need to uninstall first.
 
 ---
 
@@ -20,7 +22,7 @@ Needs Android 8.0 or newer and a SoulSync server on 3.7.0 or newer. On an Androi
 
 ![How SoulSync Connect Works](docs/soulsync-connect-architecture.jpg)
 
-1. **Your SoulSync server connects out:** SoulSync holds open a lightweight outbound WebSocket to `connect.ssync.net` — no port forwarding is required for pairing.
+1. **Your SoulSync server connects out:** SoulSync holds open a lightweight outbound WebSocket to `connect.ssync.net`, so no port forwarding is required for pairing.
 2. **Generate a pairing code:** In SoulSync, open **Settings → Devices → Add a device**. SoulSync generates a one-time 16-character pairing code and registers only its `SHA-256` hash (`code_hash`) with the blind relay.
 3. **Enter the code in the app:** The app sends `code_hash` + an ephemeral X25519 public key (`POST /v1/lookup`). Your home server replies with an **RFC 9180 HPKE-encrypted** envelope containing its LAN/WAN addresses and TLS certificate fingerprint. The relay cannot read inside it.
 4. **Verify fingerprint & pick a profile:** You confirm the 12-character server fingerprint shown on both screens once, pick your SoulSync profile, and the app pins your server's leaf TLS certificate + device token in **Android Keystore (`AES-256-GCM`)**.
@@ -41,11 +43,15 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 ## Features (1:1 SoulSync `/player`)
 
 - **Premier Ink-Glass UI:** Full-bleed hero carousel, Netflix-style cover rails, Top 10 ranked badges, glassmorphic navigation (adaptive left sidebar on tablets/landscape/TV, bottom nav on phones), and official SoulSync branding.
+- **Hero previews on the TV home:** rest on a title and a muted clip plays in the art: the 30 seconds before where you stopped, **Previously** (the end of the last episode you watched), or the trailer. Downloaded YouTube videos get one too, and a Continue Watching title the TV can't play as it is gets a small converted clip from the server.
+- **Pictures made for each card:** Continue Watching shows the episode's own still, a movie its backdrop, live TV the episode on now, and a poster that's the only picture shows whole over a blur of itself instead of cropped. Captions sit over the picture: the show above the episode.
 - **Customizable Home Dashboard:** Show/hide, reorder, and sync your Home rails directly with SoulSync's web `/player` shared layout.
 - **Movies & TV Shows:** Library browse, detail sheets, seasons & episodes, cast & crew (`Person Detail`), personal Notes, Extras, Watchlist, Watching Now, and full-screen HLS/direct `ExoPlayer` with seek & progress sync.
 - **Music & Discover:** Artists, Albums, Tracks, Playlists, Discover mixes, and a full **Audio Now Playing** sheet with synced Lyrics, Queue management, and playback speed.
 - **YouTube, Podcasts & Audiobooks:** Full library browsing, episode/chapter playback, watchlist management, and resume progress.
-- **Live Guide (EPG):** Channel lineup, now-playing schedule, reminders, and favorites.
+- **Live Guide (EPG):** Channel lineup, now-playing schedule, reminders, a Favorite channels row on Home, and live TV. On a 3.7.4 server the guide comes ready scheduled from the server, the same as the web guide to the minute, instead of being built on the device; an older server still gets it built here.
+- **Games:** browse your SoulSync games library and play from the server: the game runs on SoulSync and streams to the app, with a Bluetooth or wired controller, Instant Resume, co-op (players 2 to 4 join a running game), handoff between screens, and watching someone else's game from Watching now. PS3, Xbox and Xbox 360 get their own pads.
+- **The touch pad:** on a phone, on-screen controls laid out like that console's pad, planned for the window the game really has: a phone either way up, a fold's narrow cover screen, its near-square inner one, half open on a table (the picture above the hinge, the pad below) or held like a book (nothing on the hinge). Buttons never go under 48 dp, the camera cutout and gesture strip stay clear, and every phone turns the game with you unless you pick **Keep the game sideways**.
 - **Android TV / D-Pad Ready:** A TV home built for a remote, focusable cards everywhere, a top-right mini player, and a Leanback-compatible manifest.
 - **Pages you arrange:** Movies, TV, Music and YouTube draw their rows from the same per-profile layouts as the web player: reorder, hide, restyle, and switch on extra rows. Changes made in a browser show up in the app.
 - **Libraries:** The server's own libraries (4K, Kids, Anime and so on) get their own pages in the sidebar, and a library hidden from a profile stays hidden in the app.
@@ -55,7 +61,12 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 - **Notifications:** new episodes of shows you're watching, well-reviewed films, your requests, watchlist titles arriving, season premieres, watch party invites and more, each switchable per profile, with quiet hours and a daily digest. Phones get system notifications; the TV shows a bell.
 - **Home videos:** your own clips as a library: On this day, folders as albums, a month-by-month timeline, search, and editing of name, date and picture. Phones get album downloads; the TV gets rows built for the remote with a month jump list.
 - **Back to the page when it ends:** a video with nothing after it goes back to its page after 10 seconds (an episode to its show on that season and episode, a movie to its page, a YouTube video to its channel), with a "Back to ... in N" countdown over the player. Any button or touch keeps it on the end screen; something queued plays as before.
-- **Screensaver:** the server's scenes after a quiet while (Settings: Screensaver; a TV defaults to 5 minutes, a phone to off), never over a video or a game, with their own sound unless music is playing. Soul City is drawn natively from the same art pack the Roku app draws (the server's `/static/screensaver/roku/`), so it runs at the TV's full frame rate and looks the same on both; the other scenes, and a server without the pack, use the server's own page. Any key or a tap wakes the app.
+- **Soul City screensaver:** the server's scenes after a quiet while (Settings: Screensaver; a TV defaults to 5 minutes, a phone to off), never over a video or a game, with their own sound unless music is playing. Soul City is drawn natively from the same art pack the Roku app draws (the server's `/static/screensaver/roku/`), so it runs at the TV's full frame rate and looks the same on both; the other scenes, and a server without the pack, use the server's own page. Any key or a tap wakes the app.
+- **Play on another screen:** from the cast sheet a phone sees your SoulSync TVs, hands over what it's playing at the same spot, and drives the TV (play, pause, seek, skip, stop).
+- **Watched or unwatched at every level:** a film, episode, season, show, YouTube video or channel, audiobook, podcast and home video, from the card menus. Either way it starts from the beginning next time.
+- **Quality badges:** resolution, HDR, sound and direct or converted, with the player controls.
+- **Sides that are off stay off:** when the server turns a side off for everyone (Movies & TV, Audiobooks, Podcasts, Games), its tabs and rows leave the app too.
+- **Android extras:** Android Auto for music, a Quick Settings tile, and Now Playing and Continue Watching home screen widgets.
 - **Casting:** Chromecast plays anything, with files the TV can't decode converted on the server.
 - **Admin stops and messages:** When an admin stops a stream from SoulSync's Server Activity, the app stops and shows their message; a message on its own shows without stopping.
 
@@ -63,10 +74,10 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 
 ## Repository Layout
 
-- [`android/`](android/) — Native Android & Android TV client (Kotlin, Jetpack Compose, Material 3, AndroidX Media3 `ExoPlayer` + `MediaSessionService`, `minSdk = 26`, `compileSdk = 35`).
-- [`ios/`](ios/) — Placeholder for the future native Swift/SwiftUI iOS client built against the same Connect protocol and conformance vectors.
-- [`spec/`](spec/) — Shared SoulSync Connect protocol reference and `conformance-vectors.json`.
-- [`docs/`](docs/) — Architecture diagrams and documentation.
+- [`android/`](android/): Native Android & Android TV client (Kotlin, Jetpack Compose, Material 3, AndroidX Media3 `ExoPlayer` + `MediaSessionService`, `minSdk = 26`, `compileSdk = 35`).
+- [`ios/`](ios/): Placeholder for the future native Swift/SwiftUI iOS client built against the same Connect protocol and conformance vectors.
+- [`spec/`](spec/): Shared SoulSync Connect protocol reference and `conformance-vectors.json`.
+- [`docs/`](docs/): Architecture diagrams and documentation.
 
 ---
 
@@ -79,7 +90,7 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 | `:core:network` | Android Library | `CertPinningOkHttp` (leaf cert SHA-256 pin + Bearer token), `CandidateAddressRacer` (LAN-first), `AdmitClient` (`app = "player"`) |
 | `:core:player` | Android Library | `PlayerApiClient`, `MusicApiClient`, `PlayerArtwork`, `PlayerModels`, `SoulSyncPlaybackService` (Media3 `ExoPlayer` + HLS + cert-pinned `OkHttpDataSource`) |
 | `:feature:pairing` | Android Library | SoulSync ink-glass theme, pairing code flow, 12-char fingerprint verify card, profile picker, `DpadFocusable` |
-| `:app` | Android App | `staging` & `prod` flavors, `PlayerShell`, `HomeScreen` + `HomeEditorSheet`, `MoviesAndTvScreens`, `MusicScreens`, `YouTubePodcastAudiobookScreens`, `GuideWatchlistWatchingScreens`, `VideoPlayerOverlay`, `AudioNowPlayingSheet` |
+| `:app` | Android App | `staging` & `prod` flavors, `PlayerShell`, `HomeScreen` + `HomeEditorSheet`, `MoviesAndTvScreens`, `MusicScreens`, `YouTubePodcastAudiobookScreens`, `GuideWatchlistWatchingScreens`, `VideoPlayerOverlay`, `AudioNowPlayingSheet`, `games/` (`GameStream`, `TouchPad`, `PadPlan`), `player/city/` (native Soul City) |
 
 ---
 
@@ -112,6 +123,8 @@ cd android
 ./gradlew :app:assembleProdDebug      # targets https://connect.ssync.net
 ```
 
+Releases are built by `.github/workflows/release-apk.yml`, signed with the release key from the repository secrets.
+
 ### Build Flavors
-- **`prod`** (`connect.ssync.net`) — Default flavor for production SoulSync servers once `connect.ssync.net` DNS is live.
-- **`staging`** (`soulsync-connect-staging.fly.dev`) — Staging flavor for end-to-end testing against Muse's staging rendezvous service.
+- **`prod`** (`connect.ssync.net`): the flavor every release is built from.
+- **`staging`** (`soulsync-connect-staging.fly.dev`): staging flavor for end-to-end testing against Muse's staging rendezvous service.
