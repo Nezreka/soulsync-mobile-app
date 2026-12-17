@@ -470,15 +470,11 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     remember { net.ssync.app.player.PlayerDevicePrefs.init(context) }
     val prefs by net.ssync.app.player.PlayerDevicePrefs.state.collectAsState()
     val fold by rememberFold(context as? Activity)
-    val foldable = remember { isFoldable(context) } || fold != null
-    // a phone stays sideways unless asked; a fold turns freely, so it can sit half open either way
-    val turnFree = when (prefs.gameRotation) {
-        "auto" -> true
-        "landscape" -> false
-        else -> foldable
-    }
+    // every phone turns with you unless asked to stay sideways: the pad lays
+    // out for whichever way up it is, and a fold can sit half open either way
+    val turnFree = prefs.gameRotation != "landscape"
 
-    // the screen: awake, no system bars, sideways on a phone (see turnFree)
+    // the screen: awake, no system bars, turning with the phone unless kept sideways (see turnFree)
     DisposableEffect(Unit) {
         val activity = context as? Activity
         val window = activity?.window

@@ -1,8 +1,6 @@
 package net.ssync.app.games
 
 import android.app.Activity
-import android.content.Context
-import android.os.Build
 import android.view.View
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -97,11 +95,6 @@ internal fun rememberFold(activity: Activity?): State<FoldingFeature?> = produce
         value = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
     }
 }
-
-/** a fold phone, folded or not: it has a hinge sensor (android 11 on) */
-internal fun isFoldable(context: Context): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-        context.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
 
 /** a box at [r] (dp) in its parent */
 internal fun Modifier.placedAt(r: Rect): Modifier =
