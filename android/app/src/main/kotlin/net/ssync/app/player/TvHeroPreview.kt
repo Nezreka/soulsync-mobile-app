@@ -79,10 +79,12 @@ import okhttp3.OkHttpClient
  * ([TvHeroPreviewState.onFocus]), draws [TvHeroPreviewLayer] over the
  * backdrop and hangs [tvHeroPreviewHost] on its shelves.
  *
- * a clip plays only as the file is: one the playable answer would convert
- * is skipped (the art stays), never converted. a 30 s muted clip isn't worth
- * an ffmpeg run on the server, and a 4K one would take the converter from
- * whoever is really watching.
+ * a clip plays as the file is: one the playable answer would convert is
+ * skipped (the art stays). the exception is a card in Continue Watching (a
+ * 4K AV1 youtube download the Shield can't decode): just its clip, converted
+ * at 720p (HeroPreviewRules.mayConvert). the server refuses that while a
+ * game streams or the converter is full, and gives its slot to anyone who
+ * presses Play; letting the player go closes the stream, which ends ffmpeg.
  */
 @Stable
 internal class TvHeroPreviewState {
@@ -94,6 +96,13 @@ internal class TvHeroPreviewState {
 
     var card: TvSpotlightCard? = null
         private set
+
+    /** the home row the focused card is in (TvSpotlightShelf.id) */
+    var rowId: String? = null
+        private set
+
+    /** this tv's preview screen (ps=): the server stops its last converted clip when the next starts */
+    val screenId: String = "hero-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
     /** the plan of the clip on screen */
     var plan by mutableStateOf<HeroPreviewPlan?>(null)
@@ -120,9 +129,10 @@ internal class TvHeroPreviewState {
         epoch++
     }
 
-    /** a card took focus (immediately, before the spotlight settles) */
-    fun onFocus(card: TvSpotlightCard) {
+    /** a card took focus (immediately, before the spotlight settles), in row [rowId] */
+    fun onFocus(card: TvSpotlightCard, rowId: String? = null) {
         this.card = card
+        this.rowId = rowId
         val target = targetOf(card)
         gate.focus(target?.let { "${it.first}:${it.second}" }, now())
         stop()
@@ -299,6 +309,7 @@ internal fun TvHeroPreviewLayer(
         delay(wait)
         if (!state.gate.due(SystemClock.elapsedRealtime())) return@LaunchedEffect
         val card = state.card ?: return@LaunchedEffect
+        val rowId = state.rowId
         val target = TvHeroPreviewState.targetOf(card) ?: return@LaunchedEffect
         val key = "${target.first}:${target.second}"
         val plan = state.planFor(key) {
@@ -308,10 +319,20 @@ internal fun TvHeroPreviewLayer(
             val clip = p.clip
             if (HeroPreviewRules.isClip(p.mode)) {
                 if (clip == null) return@let null
-                // direct play only: the same ask the player makes, with this device's abilities
-                val res = api.fetchPlayable(clip.itemType, clip.itemId, caps = net.ssync.player.DeviceCaps.of(context))
+                // direct play first: the same ask the player makes, with this device's abilities
+                val caps = net.ssync.player.DeviceCaps.of(context)
+                val res = api.fetchPlayable(clip.itemType, clip.itemId, caps = caps)
                 val d = (res as? MusicApiResult.Success)?.data
-                HeroPreviewRules.source(p, api.baseUrl, d?.url, clipDirect = d != null && !d.needsTranscode)
+                val direct = d != null && !d.needsTranscode
+                // it converts: only a Continue Watching card asks for the 720p converter
+                val convertUrl = if (d != null && !direct && HeroPreviewRules.mayConvert(p, rowId)) {
+                    val c = api.fetchPlayable(clip.itemType, clip.itemId, quality = HeroPreviewRules.CONVERT_QUALITY, caps = caps)
+                    (c as? MusicApiResult.Success)?.data?.takeIf { it.needsTranscode }?.url
+                } else {
+                    null
+                }
+                HeroPreviewRules.source(p, api.baseUrl, d?.url, clipDirect = direct, rowId = rowId,
+                    convertUrl = convertUrl, screenId = state.screenId)
             } else {
                 HeroPreviewRules.source(p, api.baseUrl, null, clipDirect = false)
             }
@@ -402,7 +423,8 @@ private fun HeroClipPlayer(
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                     .build()
                 val item = MediaItem.Builder().setUri(source.url)
-                if (!source.isTrailer) {
+                // a converted clip starts at the clip and the server ends it there
+                if (!source.isTrailer && !source.converted) {
                     item.setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder()
                             .setStartPositionMs(source.startMs)

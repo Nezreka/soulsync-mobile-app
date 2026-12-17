@@ -140,6 +140,74 @@ class HeroPreviewTest {
         assertEquals(HeroPreviewRules.MODE_NONE, plan("""{"mode":"start","clip":null}""").mode)
     }
 
+    // ── Continue Watching converts (Dec 16) ─────────────────────────────
+
+    private val convertAt720 = "http://s/api/player/transcode/youtube/dQw4w9WgXcQ?q=720p&containers=mp4&codecs=h264&acodecs=aac"
+
+    @Test
+    fun aContinueWatchingClipThatConvertsPlaysThe720pConverterForJustTheClip() {
+        val src = HeroPreviewRules.source(
+            ytResume, "http://s", "http://s/api/player/transcode/youtube/dQw4w9WgXcQ?q=original", clipDirect = false,
+            rowId = "continue", convertUrl = convertAt720, screenId = "hero-abc123",
+        )!!
+        assertTrue(src.converted)
+        assertFalse(src.isTrailer)
+        assertEquals(
+            "http://s/api/player/transcode/youtube/dQw4w9WgXcQ?containers=mp4&codecs=h264&acodecs=aac" +
+                "&q=720p&t=270.000&end=300.000&ps=hero-abc123&preview=1",
+            src.url,
+        )
+        // the moment shown is on the item's clock: Play carries on from it, at the normal quality
+        assertEquals(270_000L to 300_000L, src.startMs to src.endMs)
+        assertEquals(285_000L, HeroPreviewRules.playStartMs(ytResume, shownMs = 285_000L))
+    }
+
+    @Test
+    fun theConvertedClipIsAlways720pAPreviewAndFromItsStart() {
+        val u = HeroPreviewRules.convertedUrl(
+            "http://s/api/player/transcode/movie/7?q=1080p&t=12&preview=0&ps=old&vout=hevc",
+            resume.clip!!, "hero-tv0001",
+        )
+        assertEquals("http://s/api/player/transcode/movie/7?vout=hevc&q=720p&t=1170.000&end=1200.000&ps=hero-tv0001&preview=1", u)
+        // a clip from the very start asks no t
+        assertEquals(
+            "http://s/x?q=720p&end=30.000&preview=1",
+            HeroPreviewRules.convertedUrl("http://s/x", ytStart.clip!!, null),
+        )
+    }
+
+    @Test
+    fun aClipThatConvertsInAnyOtherRowKeepsTheArt() {
+        for (row in listOf(null, "recent", "trailers", "lc3", "youtube", "watchlist")) {
+            assertNull(
+                "row $row",
+                HeroPreviewRules.source(ytResume, "http://s", null, clipDirect = false, rowId = row, convertUrl = convertAt720),
+            )
+            assertFalse(HeroPreviewRules.mayConvert(ytResume, row))
+        }
+        assertTrue(HeroPreviewRules.mayConvert(ytResume, "continue"))
+    }
+
+    @Test
+    fun continueWatchingStillPlaysADirectFileAsItIs() {
+        val src = HeroPreviewRules.source(
+            resume, "http://s", "http://s/api/player/stream/movie/7", clipDirect = true,
+            rowId = "continue", convertUrl = convertAt720,
+        )!!
+        assertFalse(src.converted)
+        assertEquals("http://s/api/player/stream/movie/7?preview=1", src.url)
+    }
+
+    @Test
+    fun continueWatchingWithNoConverterAnswerKeepsTheArtAndATrailerNeverConverts() {
+        assertNull(HeroPreviewRules.source(ytResume, "http://s", null, clipDirect = false, rowId = "continue", convertUrl = null))
+        assertNull(HeroPreviewRules.source(ytResume, "http://s", null, clipDirect = false, rowId = "continue", convertUrl = ""))
+        assertFalse(HeroPreviewRules.mayConvert(trailer, "continue"))
+        val t = HeroPreviewRules.source(trailer, "http://s", null, clipDirect = false, rowId = "continue", convertUrl = convertAt720)!!
+        assertTrue(t.isTrailer)
+        assertFalse(t.converted)
+    }
+
     // ── the setting ──────────────────────────────────────────────────────
 
     @Test
