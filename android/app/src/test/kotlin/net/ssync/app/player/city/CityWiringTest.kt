@@ -26,6 +26,15 @@ class CityWiringTest {
     }
 
     @Test
+    fun watchingAVideoKeepsTheIdleClockFromRunning() {
+        val host = src("ScreensaverHost.kt")
+        // each tick while a video plays counts as activity, so a buffer or the
+        // gap to the next video can't open the saver mid-watch
+        assertTrue(host.contains("if (isBlocked) Screensaver.noteActivity()\n            val minutes = Screensaver.idleMinutes(context, isTv)"))
+        assertTrue(Regex("""LaunchedEffect\(blocked\) \{\n\s+if \(blocked\) Screensaver\.open = false\n(\s+//.*\n)*\s+Screensaver\.noteActivity\(\)""").containsMatchIn(host))
+    }
+
+    @Test
     fun theTvsOwnSaverStaysHeldOffWhileOursShows() {
         val host = src("ScreensaverHost.kt")
         assertTrue(host.contains("view.keepScreenOn = isTv && minutes > 0 && !tooLong && !didntStart"))

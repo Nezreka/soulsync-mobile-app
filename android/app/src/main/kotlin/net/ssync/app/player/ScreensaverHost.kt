@@ -146,6 +146,9 @@ fun ScreensaverHost(
     LaunchedEffect(isTv, baseUrl) {
         while (true) {
             delay(10_000)
+            // watching counts as using the app: the idle clock only starts once
+            // the video stops, so a buffer or the gap between two videos can't open it
+            if (isBlocked) Screensaver.noteActivity()
             val minutes = Screensaver.idleMinutes(context, isTv)
             if (!Screensaver.open && !isBlocked && minutes > 0 && Screensaver.idleMs() >= minutes * 60_000L &&
                 serverHasSaver(baseUrl, pinnedClient)
@@ -159,7 +162,11 @@ fun ScreensaverHost(
         if (Screensaver.open && !serverHasSaver(baseUrl, pinnedClient)) Screensaver.open = false
     }
     // a video or a game that starts takes the screen back
-    LaunchedEffect(blocked) { if (blocked) Screensaver.open = false }
+    LaunchedEffect(blocked) {
+        if (blocked) Screensaver.open = false
+        // a video starting or stopping is activity too: the idle clock starts over
+        Screensaver.noteActivity()
+    }
 
     // Android TV has a screensaver of its own (the Shield's starts after a few
     // quiet minutes) that came up before ours or over it. while ours is on,
