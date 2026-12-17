@@ -79,6 +79,17 @@ class CityScene(
         canvas.drawCircle(x.toFloat(),y.toFloat(),3f,fill)
     }
 
+    // Keep the last decoded pose while the next texture is in flight. A
+    // missing manifest entry is an intentionally transparent panel.
+    private val poses = mutableMapOf<String, Int>()
+    private fun animated(prefix: String, frame: Int): Pair<CityPack.Sprite, Bitmap>? {
+        val key = prefix + frame
+        if (key !in pack.sprites) return null
+        val current = sprite(key)
+        if (current != null) poses[prefix] = frame
+        return current ?: poses[prefix]?.let { sprite(prefix + it) }
+    }
+
     // Glass is packed at half scene scale. Share the clock across tile seams.
     private fun glass(canvas: Canvas,t: Double,scroll: Double) {
         if (pack.season != null || "rooms-0-0" !in pack.sprites) return
@@ -98,7 +109,9 @@ class CityScene(
                 val blend = if (kind == "rooms") 0.0 else CityLogic.ease((clock-frame-.76)/.24)
                 for (step in 0..1) {
                     if (step == 1 && blend == 0.0) break
-                    val (sp,b) = sprite("$kind-$tile-" + ((frame+step)%8)) ?: continue
+                    val prefix = "$kind-$tile-"
+                    val (sp,b) = animated(prefix, (frame+step)%8) ?: continue
+                    if (kind == "rooms") sprite(prefix + ((frame+1)%8))
                     val alpha = if (step==0) 1-blend else blend
                     put(canvas,b,k*pack.tile-scroll-2*sp.ax,-2*sp.ay,sp.w*2,sp.h*2,alpha)
                 }
@@ -353,8 +366,7 @@ class CityScene(
                 val drift = kotlin.math.sin(phase * 1.13)
                 put(canvas, mask, x + 6 * drift, y, width, height, .51 + .35 * kotlin.math.cos(phase * 2.26))
             } else {
-                val duty = CityLogic.ease((kotlin.math.abs(CityLogic.mod(phase,31.0 + i*6)-14)-7)*1.45)
-                val power = .055 + .13 * CityLogic.wave(phase*1.43) + .68*(1-duty)
+                val power = .065 + .035 * CityLogic.wave(phase*1.43)
                 put(canvas,mask,x,y,width,height,power*(1-sky.daylight*.7))
             }
         }
@@ -729,7 +741,10 @@ class CityScene(
         if (x < -40 || x > w + 40) return
         val style = Math.floorMod(id, styles)
         val frame = motion.pose(t, travel.pace, style)
-        val (sp, b) = sprite("walk-$style-$frame") ?: return
+        val prefix = "walk-$style-"
+        val pose = animated(prefix, frame)
+        for (i in 0..7) pack.sprites[prefix + i]?.let { art.sprite(it.file) }
+        val (sp, b) = pose ?: return
         canvas.save()
         canvas.translate(x.toFloat(), y.toFloat())
         canvas.scale(travel.facing.toFloat(), 1f)
