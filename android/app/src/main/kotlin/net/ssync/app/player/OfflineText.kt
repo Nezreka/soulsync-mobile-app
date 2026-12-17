@@ -17,6 +17,17 @@ internal fun inGroup(t: DownloadTask, type: String, id: String): Boolean = when 
     else -> t.groupType == type && t.groupId == id
 }
 
+/** a watched / unwatched mark [m] reaches download [t]: the item, or one under the show, season or channel marked */
+internal fun markCovers(m: net.ssync.player.WatchedMarks.Mark, t: DownloadTask): Boolean = m.ids.any { id ->
+    when (m.itemType) {
+        "show", "season" -> t.itemType == "episode" && inGroup(t, m.itemType, id)
+        "youtube_channel" -> t.itemType == "youtube" && (t.parentId == id || (t.groupType == "youtube" && t.groupId == id))
+        // a podcast episode is stored as "<podcast id>:<key>", marked by its key
+        "podcast_episode" -> t.itemType == "podcast_episode" && (t.itemId == id || t.itemId.endsWith(":$id"))
+        else -> t.itemType == m.itemType && t.itemId == id
+    }
+}
+
 /** "720p · 412 of 690 MB · 6.1 MB/s", "Waiting", "Server preparing 40%" */
 internal fun statusLine(t: DownloadTask, live: LiveProgress?): String {
     val q = OfflineFormat.qualityTag(t.quality)

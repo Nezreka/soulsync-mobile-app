@@ -105,6 +105,9 @@ internal fun HomeVideoSheet(
             thumbUrl = d.thumbUrl ?: video.thumbUrl,
             album = d.album.ifBlank { video.album },
             albumKey = d.albumKey.ifBlank { video.albumKey },
+            // the list's: a watched mark from this sheet lands there
+            watched = video.watched,
+            positionS = video.positionS,
         )
     } ?: video
     val title = HomeVideoText.title(v)
@@ -226,6 +229,12 @@ internal fun HomeVideoSheet(
                         groupType = if (v.albumKey.isNotBlank()) "home_album" else "",
                         groupId = v.albumKey,
                         groupTitle = HomeVideoText.albumName(HomeAlbum(v.albumKey, v.album)),
+                        // watched or not, from the top again either way
+                        watched = v.watched,
+                        onSetWatched = { next ->
+                            onSaved(v.copy(watched = next, positionS = 0.0), false)
+                            scope.launch { api.markWatched("home", v.id, watched = next) }
+                        },
                     ),
                     size = 40.dp,
                     iconSize = 20.dp,

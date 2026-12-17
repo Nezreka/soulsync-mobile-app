@@ -337,6 +337,28 @@ object OfflineDownloads {
         if (watched) pruneExpiredWatchedVideos(now)
     }
 
+    /**
+     * a watched / unwatched mark the server took: the download's own place goes
+     * (it starts over either way), and its watched flag follows. a show, season
+     * or channel takes every download under it
+     */
+    fun forgetPlace(m: net.ssync.player.WatchedMarks.Mark) {
+        val now = System.currentTimeMillis()
+        var hits = 0
+        update { list ->
+            list.map { t ->
+                if (!markCovers(m, t)) return@map t
+                hits++
+                t.copy(
+                    positionS = 0.0,
+                    watched = m.watched,
+                    watchedAtMs = if (!m.watched) 0L else t.watchedAtMs.takeIf { it > 0L } ?: now,
+                )
+            }
+        }
+        if (hits > 0 && m.watched) pruneExpiredWatchedVideos(now)
+    }
+
     /** remove downloaded videos past the configured auto-delete-after-viewing window (#2340) */
     fun pruneExpiredWatchedVideos(nowMs: Long = System.currentTimeMillis()): Int {
         val delayHours = _settings.value.autoDeleteWatchedVideoHours

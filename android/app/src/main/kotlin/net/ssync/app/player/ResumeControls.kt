@@ -65,17 +65,26 @@ object ProgressTicks {
  * [fallbackMs] is a position the page already has (plex's offset on next up)
  */
 @Composable
-internal fun rememberResumePoint(api: PlayerApiClient, itemType: String, itemId: String?, fallbackMs: Long = 0L): Long {
-    var point by remember(itemType, itemId) { mutableLongStateOf(ResumeRules.resumePointMs(fallbackMs)) }
+internal fun rememberResumePoint(
+    api: PlayerApiClient,
+    itemType: String,
+    itemId: String?,
+    fallbackMs: Long = 0L,
+    /** the show / season it sits in, as (type, id): marking the whole of it forgets [fallbackMs] too */
+    groups: List<Pair<String, String>> = emptyList(),
+): Long {
     val tick = ProgressTicks.tick
-    LaunchedEffect(api, itemType, itemId, tick, fallbackMs) {
+    // marked watched or unwatched here: the page's old offset (plex's next up) doesn't come back
+    val fallback = if (net.ssync.player.WatchedMarks.startsOver(itemType, itemId, groups)) 0L else fallbackMs
+    var point by remember(itemType, itemId) { mutableLongStateOf(ResumeRules.resumePointMs(fallback)) }
+    LaunchedEffect(api, itemType, itemId, tick, fallback) {
         if (itemId.isNullOrBlank()) {
             point = 0L
             return@LaunchedEffect
         }
         point = when (val r = api.fetchProgress(itemType, itemId)) {
             is MusicApiResult.Success -> r.data?.let { ResumeRules.resumePointMs(it.first, it.second) }
-                ?: ResumeRules.resumePointMs(fallbackMs)
+                ?: ResumeRules.resumePointMs(fallback)
             // offline: a download keeps its own place
             else -> OfflineDownloads.task(itemType, itemId)?.takeIf { !it.watched }
                 ?.let { ResumeRules.resumePointMs((it.positionS * 1000).toLong()) } ?: 0L

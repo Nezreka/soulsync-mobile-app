@@ -123,6 +123,8 @@ internal fun TvHomeVideos(
             fallbackTitle = HomeVideoText.title(v),
             fallbackSubtitle = HomeVideoText.date(v),
             fallbackArtwork = home.thumbUrl(v.id),
+            initialWatched = v.watched,
+            onWatchedChanged = { next -> state.replace(v.copy(watched = next, positionS = 0.0)) },
             onDismiss = { infoFor = null },
         )
     }
@@ -497,6 +499,8 @@ internal fun TvHomeAlbum(
             fallbackTitle = HomeVideoText.title(v),
             fallbackSubtitle = HomeVideoText.date(v),
             fallbackArtwork = home.thumbUrl(v.id),
+            initialWatched = v.watched,
+            onWatchedChanged = { next -> state.replace(v.copy(watched = next, positionS = 0.0)) },
             onDismiss = { infoFor = null },
         )
     }
