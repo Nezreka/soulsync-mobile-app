@@ -217,11 +217,11 @@ class CityScene(
         flock(canvas, t)
         banner(canvas, t)
         towers(canvas, scroll, t)
-        tiles(canvas, scroll, "water", sky.variant)
+        tiles(canvas, scroll, "water", sky.variant, t)
         waterLife(canvas, t, scroll)
         landmarks(canvas, t, scroll)
         signs(canvas, scroll, false)
-        tiles(canvas, scroll, "world", "night")
+        tiles(canvas, scroll, "world", "night", t)
         // city()'s road in daylight: a grey wash over the street
         if (sky.daylight > 0) rect(canvas, 0.0, 947.0, w, 133.0, 0xB0B6BF, sky.daylight * 0.27)
         glass(canvas,t,scroll)
@@ -329,6 +329,7 @@ class CityScene(
             for (s in CityLogic.towers(plan, i)) {
                 val h = s.w * sp.h / sp.w
                 put(canvas, b, s.x - off, s.bottom - h, s.w, h, s.alpha)
+                illuminate(canvas,"towers",t,s.x-off,s.bottom-h,s.w,h,i)
                 for ((u,v) in beacons) {
                     signal(canvas,s.x-off+s.w*u/880,s.bottom-h+s.w*v/880,t,u)
                 }
@@ -338,7 +339,37 @@ class CityScene(
 
     // ------------------------------------------------------------ the street
 
-    private fun tiles(canvas: Canvas, scroll: Double, layer: String, variant: String) {
+    // Masks use their parent's full bounds, including transparent padding.
+    // Keep the phase independent of scroll so a light never resets mid-pass.
+    private fun illuminate(canvas: Canvas, name: String, t: Double, x: Double, y: Double,
+                           width: Double, height: Double, seed: Int = 0) {
+        if (x > w || x + width < 0) return
+        for (i in 0..2) {
+            val (_, mask) = sprite("emit-$name-$i") ?: continue
+            val phase = t + seed * 3.13 + i * 19
+            if (i == 2) {
+                val drift = kotlin.math.sin(phase * 1.13)
+                put(canvas, mask, x + 6 * drift, y, width, height, .51 + .35 * kotlin.math.cos(phase * 2.26))
+            } else {
+                val duty = CityLogic.ease((kotlin.math.abs(CityLogic.mod(phase,31.0 + i*6)-14)-7)*1.45)
+                val power = .055 + .13 * CityLogic.wave(phase*1.43) + .68*(1-duty)
+                put(canvas,mask,x,y,width,height,power*(1-sky.daylight*.7))
+            }
+        }
+    }
+
+    private fun plume(canvas:Canvas,t:Double,x:Double,y:Double,size:Double,seed:Double) {
+        if (x < -170 || x > w+170) return
+        for (i in 0 until 14) {
+            val a = CityLogic.mod(t * .163 + i / 14.0 + seed * .07, 1.0)
+            val wind = (if (report?.scene == "wind") 108 else 39) + 17 * kotlin.math.sin(t - a*6 + seed)
+            val r = (7 + 30 * a) * size
+            put(canvas, art.effect("glow"), x + wind*a*size-r, y-117*a*size-r,
+                2*r, 2*r, .42*(1-a)*(1-a), 0xEAE4F6)
+        }
+    }
+
+    private fun tiles(canvas: Canvas, scroll: Double, layer: String, variant: String, t: Double) {
         for (want in TileScheduler.wanted(pack, layer, variant, scroll, w)) {
             val e = want.entry
             val x = want.road.toDouble() * pack.tile + e.x - scroll
@@ -349,6 +380,12 @@ class CityScene(
                     ?.let { o -> art.tile(o.file) }
             } else null
             put(canvas, b, x, e.y, e.w, e.h)
+            if (b != null) {
+                val stem = e.file.substringAfterLast('/').substringBeforeLast('.')
+                val index = stem.substringAfterLast('-').toIntOrNull() ?: continue
+                val name = stem.substringBeforeLast('-') + "-" + index
+                illuminate(canvas,name,t,x-e.x,0.0,pack.tile.toDouble(),1080.0,index)
+            }
         }
     }
 
@@ -381,15 +418,26 @@ class CityScene(
             val x = xw - scroll
             when (d) {
                 "beacon" -> lighthouse(canvas, t, CityLogic.bayAnchor(x, w))
-                "cruise" -> sprite("harbor")?.let { (sp, b) -> val gx = CityLogic.bayAnchor(x, w); put(canvas, b, gx - 398, 738 - sp.h, sp.w, sp.h) }
+                "cruise" -> sprite("harbor")?.let { (sp, b) ->
+                    val gx = CityLogic.bayAnchor(x, w)
+                    val bob = 2*kotlin.math.sin(t*.53)
+                    put(canvas,b,gx-398,738-sp.h+bob,sp.w,sp.h)
+                    illuminate(canvas,"harbor",t,gx-398,738-sp.h+bob,sp.w,sp.h)
+                    plume(canvas,t,gx-198,521+bob,.64,73.0)
+                }
                 "highway" -> {
                     sprite("castle")?.let { (sp, b) ->
                         val gx = CityLogic.castleHill(x, plan.speed)
                         put(canvas, b, gx - sp.w / 2, sp.top, sp.w, sp.h)
+                        illuminate(canvas,"castle",t,gx-695,sp.top,1390.0,1390.0*341/1738)
                     }
                     val gx = CityLogic.coveCabin(x, plan.speed)
                     val track = plan.rail.track
-                    sprite("cove")?.let { (sp, b) -> put(canvas, b, gx - 192, track + 6 - sp.h, sp.w, sp.h) }
+                    sprite("cove")?.let { (sp, b) ->
+                        put(canvas, b, gx - 192, track + 6 - sp.h, sp.w, sp.h)
+                        illuminate(canvas,"cove",t,gx-192,track+6-sp.h,sp.w,sp.h)
+                        plume(canvas,t,gx-39,track-203.0,.78,12.0)
+                    }
                     put(canvas, art.effect("glow"), gx - 31, track - 194 - 31, 62.0, 62.0, 0.33, 0xFFB661)
                 }
             }
@@ -418,7 +466,10 @@ class CityScene(
     private fun lighthouse(canvas: Canvas, t: Double, gx: Double) {
         val bm = CityLogic.beam(t, plan)
         fun tower() {
-            sprite("light")?.let { (sp, b) -> put(canvas, b, gx - 134, 712 - sp.h, sp.w, sp.h) }
+            sprite("light")?.let { (sp, b) ->
+                put(canvas, b, gx - 134, 712 - sp.h, sp.w, sp.h)
+                illuminate(canvas,"light",t,gx-134,712-sp.h,sp.w,sp.h)
+            }
         }
         if (bm.depth >= 0) tower()
         art.effect("beam")?.let { b ->
@@ -471,9 +522,15 @@ class CityScene(
             }
             rect(canvas, gx + 320, track - 14, ex.coaches * 384.0, 5.0, 0x100D29)
             sprite("coach")?.let { (sp, b) ->
-                for (c in 0 until ex.coaches) put(canvas, b, gx + 361 + c * 384, track - sp.h, sp.w, sp.h)
+                for (c in 0 until ex.coaches) {
+                    put(canvas,b,gx+361+c*384,track-sp.h,sp.w,sp.h)
+                    illuminate(canvas,"coach",t,gx+361+c*384,track-sp.h,sp.w,sp.h,c)
+                }
             }
-            sprite("engine")?.let { (sp, b) -> put(canvas, b, gx, track - sp.h, sp.w, sp.h) }
+            sprite("engine")?.let { (sp, b) ->
+                put(canvas,b,gx,track-sp.h,sp.w,sp.h)
+                illuminate(canvas,"engine",t,gx,track-sp.h,sp.w,sp.h)
+            }
             put(canvas, art.effect("glow"), gx + 34 - 44, track - 59 - 44, 88.0, 88.0, 0.6, 0xFFCE70)
             canvas.restore()
         }
@@ -697,14 +754,7 @@ class CityScene(
         for (lap in start..CityLogic.fl((scroll + w + 300) / plan.lap)) {
             for (vent in pack.vents) {
                 val x = lap * plan.lap + vent.x - scroll
-                if (x < -160 || x > w + 160) continue
-                for (i in 0 until 14) {
-                    val a = CityLogic.mod(t * .163 + i / 14.0 + vent.x * .07, 1.0)
-                    val wind = 39 + 17 * kotlin.math.sin(t - a * 6 + vent.x)
-                    val r = (7 + 30 * a) * vent.scale
-                    put(canvas, art.effect("glow"), x + wind * a * vent.scale - r,
-                        vent.y - 117 * a * vent.scale - r, 2*r, 2*r, .42*(1-a)*(1-a), 0xEAE4F6)
-                }
+                plume(canvas,t,x,vent.y,vent.scale,vent.x)
             }
         }
         if (!pack.sprites.containsKey("walk-0-0")) return
