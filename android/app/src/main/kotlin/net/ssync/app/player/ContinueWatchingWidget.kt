@@ -90,8 +90,9 @@ class ContinueWatchingWidget : AppWidgetProvider() {
         }
 
         /** a 16:9 still, small enough for a widget update */
-        private fun still(client: okhttp3.OkHttpClient, api: PlayerApiClient, row: ProgressRow): Bitmap? {
+        internal fun still(client: okhttp3.OkHttpClient, api: PlayerApiClient, row: ProgressRow): Bitmap? {
             val url = api.artwork.resolve(row.meta?.backdrop)
+                ?: api.artwork.resolve(row.meta?.artwork)
                 ?: api.artwork.forItem(row.itemType, row.itemId, preferBackdrop = true)
                 ?: return null
             return runCatching {
@@ -101,7 +102,7 @@ class ContinueWatchingWidget : AppWidgetProvider() {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     var sample = 1
-                    while (bounds.outWidth / (sample * 2) >= 360) sample *= 2
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 360) sample *= 2
                     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                         ?: return@use null
                     if (bmp.width > 360) Bitmap.createScaledBitmap(bmp, 360, 360 * bmp.height / bmp.width, true) else bmp

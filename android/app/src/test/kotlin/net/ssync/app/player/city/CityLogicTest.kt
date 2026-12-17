@@ -347,6 +347,8 @@ class CityLogicTest {
         val f = CityLogic.find(13.0 + 53 * 4, 7, fplan, 1920.0)!!
         assertTrue(f.name == "the ginger cat" || f.name == "the fox")
         assertTrue(f.xw > 13 * 36)
+        val other = CityLogic.find(13.0 + 53 * 4, 7, fplan, 1920.0, true)!!
+        assertTrue(other.id != f.id && other.xw - f.xw > 100)
         assertEquals(0.5, CityLogic.findAlpha(1.0, 25.0), 0.0)
         assertEquals(1.0, CityLogic.findAlpha(12.0, 25.0), 0.0)
         assertNull(CityLogic.find(100.0, 7, plan, 1920.0))
@@ -405,5 +407,14 @@ class CityLogicTest {
         }
         assertTrue(encounters.any { it.opacity > .9 })
         assertEquals(1, encounters.map { it.x }.distinct().size)
+    }
+
+    @Test fun weatherDimsSkyAndNullMusicDoesNotRequestAFile() {
+        val clear = CityLogic.sky(12.0,1920.0,0.0)
+        val clouds = CityLogic.sky(12.0,1920.0,1.0)
+        assertTrue(clear.sunAlpha > clouds.sunAlpha)
+        val json = org.json.JSONObject(javaClass.classLoader!!.getResource("city/city.json")!!.readText())
+        assertNull(CityPack.parse(json.put("audio",org.json.JSONObject.NULL).toString())!!.audio)
+        assertEquals("audio/city-pad.wav",CityPack.parse(json.put("audio","audio/city-pad.wav").toString())!!.audio)
     }
 }

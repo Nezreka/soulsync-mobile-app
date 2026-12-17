@@ -90,12 +90,39 @@ fun CitySaver(
     sound: Boolean,
     onDrawn: () -> Unit,
     onTouch: () -> Unit,
+    api: net.ssync.player.PlayerApiClient? = null,
     startAt: Double = 0.0,
 ) {
     val context = LocalContext.current
     val driver = remember(pack, serverUrl) {
         CityDriver(context, pack, client, serverUrl, cityArtScale(context), onDrawn, startAt).also {
             Log.i(CityArt.TAG, "soul city native, ${it.art.scale} art")
+        }
+    }
+    LaunchedEffect(driver, api) {
+        if (api == null) return@LaunchedEffect
+        while (true) {
+            val weather = api.fetchSidebarWeather()
+            if (weather is net.ssync.player.MusicApiResult.Success) driver.scene.report = weather.data
+            kotlinx.coroutines.delay(900_000)
+        }
+    }
+    LaunchedEffect(driver, api, client) {
+        if (api == null) return@LaunchedEffect
+        while (true) {
+            val result = api.fetchContinue(30)
+            if (result is net.ssync.player.MusicApiResult.Success) {
+                val rows = result.data.filter { !it.finished && it.meta != null }
+                    .distinctBy { it.meta?.parentTitle ?: it.meta?.title }.take(6)
+                driver.scene.continueTitle = rows.firstOrNull()?.meta?.let { it.parentTitle ?: it.title }.orEmpty()
+                driver.scene.boards = withContext(Dispatchers.IO) {
+                    rows.mapNotNull { row ->
+                        val title = row.meta?.parentTitle ?: row.meta?.title ?: return@mapNotNull null
+                        net.ssync.app.player.ContinueWatchingWidget.still(client,api,row)?.let { title to it }
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(300_000)
         }
     }
     LaunchedEffect(marquee) { driver.scene.marquee = marquee }
@@ -128,20 +155,26 @@ private fun CityPad(serverUrl: String, client: OkHttpClient, version: String, au
     val pad = remember { CityPadPlayer(context.applicationContext) }
     LaunchedEffect(Unit) {
         val file = CityPack.padFile(File(context.cacheDir, CityPack.PAD_DIR), version, audio)
-        val ok = withContext(Dispatchers.IO) {
-            CityPack.prunePads(File(context.cacheDir, CityPack.PAD_DIR), file)
-            if (file.isFile && file.length() > 0) return@withContext true
-            runCatching {
-                file.parentFile?.mkdirs()
-                client.newCall(Request.Builder().url(CityPack.audioUrl(serverUrl, audio)).get().build()).execute().use { res ->
-                    if (!res.isSuccessful) return@use false
-                    val tmp = File(file.path + ".part")
-                    res.body?.byteStream()?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: return@use false
-                    tmp.renameTo(file)
-                }
-            }.getOrDefault(false)
+        for (attempt in 0..2) {
+            val ok = withContext(Dispatchers.IO) {
+                CityPack.prunePads(File(context.cacheDir, CityPack.PAD_DIR), file)
+                if (file.isFile && file.length() > 44) return@withContext true
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    client.newCall(Request.Builder().url(CityPack.audioUrl(serverUrl, audio)).get().build()).execute().use { res ->
+                        if (!res.isSuccessful) return@use false
+                        val tmp = File(file.path + ".part")
+                        res.body?.byteStream()?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: return@use false
+                        tmp.length() > 44 && tmp.renameTo(file)
+                    }
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                pad.load(file, started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+                break
+            }
+            kotlinx.coroutines.delay(2500L * (attempt+1))
         }
-        if (ok) pad.load(file, started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
     }
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -185,6 +218,7 @@ private class CityPadPlayer(context: Context) {
                 setAudioAttributes(attributes)
                 setDataSource(file.path)
                 isLooping = true
+                setOnErrorListener { _, _, _ -> prepared = false; abandon(); file.delete(); true }
                 setOnPreparedListener { prepared = true; askAndApply() }
                 prepareAsync()
             }
