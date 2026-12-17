@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -189,3 +192,47 @@ fun SoulSyncArtwork(
         }
     }
 }
+
+/**
+ * a picture the wrong shape for its frame (a poster on a wide card, #2819):
+ * whole, over a dimmed blur of itself, never stretched or cut. the blur is
+ * android 12+; older boxes (the shield) get the dimmed crop behind
+ */
+@Composable
+fun WholeArtwork(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    fallbackIcon: ImageVector = Icons.Default.Movie,
+    maxPx: Int = 720,
+) {
+    Box(modifier) {
+        SoulSyncArtwork(
+            url = url,
+            contentDescription = null,
+            fallbackIcon = fallbackIcon,
+            maxPx = maxPx,
+            modifier = Modifier.fillMaxSize().blur(18.dp),
+        )
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+        SoulSyncArtwork(
+            url = url,
+            contentDescription = contentDescription,
+            fallbackIcon = fallbackIcon,
+            contentScale = ContentScale.Fit,
+            maxPx = maxPx,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** a wide card's picture, as the server picked it (#2819) */
+data class WideArt(val url: String, val whole: Boolean)
+
+/**
+ * the landscape picture, else the poster shown whole; null when the server
+ * sent neither (an older one): the caller keeps its own pick
+ */
+fun wideArtOf(resolve: (String?) -> String?, landscape: String?, poster: String?): WideArt? =
+    resolve(landscape)?.let { WideArt(it, whole = false) }
+        ?: resolve(poster)?.let { WideArt(it, whole = true) }

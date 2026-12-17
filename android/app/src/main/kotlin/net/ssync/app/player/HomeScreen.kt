@@ -888,7 +888,12 @@ fun HomeScreen(
             ?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
             ?: catalogTitle
             ?: item.itemId
-        val resolvedArt = when (item.itemType) {
+        // the server's pick by shape (#2819): the episode's still, the movie's
+        // backdrop; a poster only when there's nothing wide, shown whole
+        val picked = if (item.itemType == "movie" || item.itemType == "episode") {
+            wideArtOf({ api.artwork.resolve(it) }, item.landscapeUrl, item.posterUrl)
+        } else null
+        val resolvedArt = picked?.url ?: when (item.itemType) {
             "youtube" -> {
                 val ytItem = catalog.youtube.firstOrNull { it.id == item.itemId || it.youtubeId == item.itemId }
                 val channelCover = ytItem?.channelAvatar?.takeIf { it.isNotBlank() }
@@ -934,6 +939,7 @@ fun HomeScreen(
             title = displayTitle,
             subtitle = item.meta?.subtitle ?: item.itemType.replaceFirstChar { it.uppercase() },
             artworkUrl = resolvedArt,
+            wholeArtwork = picked?.whole == true,
             progress = item.progressFraction,
             captionShow = if (item.itemType == "youtube") item.meta?.subtitle?.takeIf { it.isNotBlank() } ?: "YouTube" else null,
             captionTitle = if (item.itemType == "youtube") displayTitle else null,
@@ -1559,26 +1565,24 @@ fun HomeScreen(
                                 val ep = g.newest
                                 // opens on the earliest of them, to watch in order (the tv's way)
                                 val start = g.earliest
-                                // the season's poster, else the show's, like plex and the tv
-                                // and web home rows: not the episode still
+                                // a poster row: the season's poster, else the show's, like plex.
+                                // a wide row (its default): the episode's own still, else the
+                                // show's backdrop, as the server picked it (#2819)
                                 val art = if (ep.hasSeasonPoster && ep.seasonId != null) {
                                     api.artwork.seasonPoster(ep.seasonId!!)
                                 } else {
                                     api.artwork.showPoster(ep.showId)
                                 }
-                                PosterCard(
-                                    title = ep.showTitle,
-                                    subtitle = if (g.count > 1) {
-                                        "${g.count} new · latest S${ep.seasonNumber} E${ep.episodeNumber}"
-                                    } else {
-                                        "S${ep.seasonNumber} E${ep.episodeNumber}" + (ep.title?.let { " · $it" } ?: "")
-                                    },
-                                    artworkUrl = art,
-                                    inLibrary = null,
-                                    // part watched: the bar, like a youtube card
-                                    progress = ep.progress.takeUnless { "episode:${ep.id}" in watchedNow },
-                                    watched = (watchedNow["episode:${ep.id}"] ?: (ep.progress == null && ep.id.toString() in catalog.watched.episodes)),
-                                    contextItem = MediaContextItem(
+                                val wideArt = wideArtOf({ api.artwork.resolve(it) }, ep.landscapeUrl, ep.posterUrl)
+                                    ?: WideArt(if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId), whole = false)
+                                val epSubtitle = if (g.count > 1) {
+                                    "${g.count} new · latest S${ep.seasonNumber} E${ep.episodeNumber}"
+                                } else {
+                                    "S${ep.seasonNumber} E${ep.episodeNumber}" + (ep.title?.let { " · $it" } ?: "")
+                                }
+                                val epProgress = ep.progress.takeUnless { "episode:${ep.id}" in watchedNow }
+                                val epWatched = (watchedNow["episode:${ep.id}"] ?: (ep.progress == null && ep.id.toString() in catalog.watched.episodes))
+                                val epCtx = MediaContextItem(
                                         itemType = "episode",
                                         itemId = ep.id.toString(),
                                         title = "${ep.showTitle} · S${ep.seasonNumber}E${ep.episodeNumber}",
@@ -1588,17 +1592,40 @@ fun HomeScreen(
                                         isVideo = true,
                                         parentId = ep.showId.toString(),
                                         onOpenDetails = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
-                                    ).let { if (g.count == 1) withWatched(it) else it },
-                                    onClick = {
-                                        onNavigate(
-                                            PlayerDestination.ShowDetail(
-                                                showId = ep.showId,
-                                                initialSeason = start.seasonNumber,
-                                                highlightEpisode = start.episodeNumber,
-                                            ),
-                                        )
-                                    },
-                                )
+                                    ).let { if (g.count == 1) withWatched(it) else it }
+                                val epOpen = {
+                                    onNavigate(
+                                        PlayerDestination.ShowDetail(
+                                            showId = ep.showId,
+                                            initialSeason = start.seasonNumber,
+                                            highlightEpisode = start.episodeNumber,
+                                        ),
+                                    )
+                                }
+                                if (row.style == "wide") {
+                                    WideMediaCard(
+                                        title = ep.showTitle,
+                                        subtitle = epSubtitle,
+                                        artworkUrl = wideArt.url,
+                                        wholeArtwork = wideArt.whole,
+                                        progress = epProgress,
+                                        watched = epWatched,
+                                        contextItem = epCtx,
+                                        onClick = epOpen,
+                                    )
+                                } else {
+                                    PosterCard(
+                                        title = ep.showTitle,
+                                        subtitle = epSubtitle,
+                                        artworkUrl = art,
+                                        inLibrary = null,
+                                        // part watched: the bar, like a youtube card
+                                        progress = epProgress,
+                                        watched = epWatched,
+                                        contextItem = epCtx,
+                                        onClick = epOpen,
+                                    )
+                                }
                             }
                         }
                     }

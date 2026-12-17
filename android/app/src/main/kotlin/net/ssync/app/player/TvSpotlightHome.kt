@@ -121,6 +121,13 @@ internal data class TvSpotlightCard(
     val castLine: String? = null,
     val posterUrl: String?,
     val backdropUrl: String?,
+    /**
+     * the tile's picture on a widescreen shelf (#2819): an episode's still, a
+     * movie's backdrop. null: the shelf draws posterUrl, as before
+     */
+    val wideUrl: String? = null,
+    /** wideUrl is a poster (nothing wide): shown whole over a blur of itself */
+    val wideWhole: Boolean = false,
     val fallbackIcon: ImageVector = Icons.Default.Movie,
     val progress: Float? = null,
     val badge: String? = null,
@@ -551,11 +558,22 @@ internal fun TvSpotlightHome(
                     }
                 }
                 row.id == "continue" && continueItems.isNotEmpty() -> {
+                    // the layout's style picks the shape: wide (the default) draws
+                    // each episode's own still and each movie's backdrop (#2819)
+                    val wideRow = row.style != "standard"
                     val cards = continueItems.take(50).mapNotNull { item ->
-                        continueCard(item, "cw")
+                        continueCard(item, "cw")?.let { c ->
+                            val picked = if (item.itemType == "movie" || item.itemType == "episode") {
+                                wideArtOf({ api.artwork.resolve(it) }, item.landscapeUrl, item.posterUrl)
+                            } else null
+                            c.copy(wideUrl = picked?.url ?: c.backdropUrl, wideWhole = picked?.whole == true)
+                        }
                     }
                     if (cards.isNotEmpty()) {
-                        out += TvSpotlightShelf("continue", "Continue Watching", cardStyle = TvCardStyle.POSTER, items = cards)
+                        out += TvSpotlightShelf(
+                            "continue", "Continue Watching",
+                            cardStyle = if (wideRow) TvCardStyle.WIDESCREEN else TvCardStyle.POSTER, items = cards,
+                        )
                     }
                 }
 
@@ -606,6 +624,9 @@ internal fun TvSpotlightHome(
                                 api.artwork.showPoster(ep.showId, width = 500)
                             },
                             backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
+                            wideUrl = wideArtOf({ api.artwork.resolve(it) }, ep.landscapeUrl, ep.posterUrl)?.url
+                                ?: if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
+                            wideWhole = ep.landscapeUrl == null && ep.posterUrl != null,
                             fallbackIcon = Icons.Default.Tv,
                             badge = epTag,
                             progress = ep.progress,
@@ -617,7 +638,11 @@ internal fun TvSpotlightHome(
                             onClick = { onNavigate(PlayerDestination.ShowDetail(ep.showId, initialSeason = start.seasonNumber, highlightEpisode = start.episodeNumber)) },
                         )
                     }
-                    out += TvSpotlightShelf("new-episodes", "Recently Added Episodes", cardStyle = TvCardStyle.POSTER, items = cards)
+                    // a wide row (the default) shows each episode's still, a standard one its poster (#2819)
+                    out += TvSpotlightShelf(
+                        "new-episodes", "Recently Added Episodes",
+                        cardStyle = if (row.style != "standard") TvCardStyle.WIDESCREEN else TvCardStyle.POSTER, items = cards,
+                    )
                 }
 
                 row.id == "live-guide" && liveGuideHighlights.isNotEmpty() -> {
@@ -1626,13 +1651,25 @@ internal fun TvCinemaPosterTile(
                 },
             ),
     ) {
-        SoulSyncArtwork(
-            url = card.posterUrl,
-            contentDescription = card.title,
-            fallbackIcon = card.fallbackIcon,
-            maxPx = 360,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // a widescreen tile draws the card's wide picture when it has one (#2819)
+        val wide = if (style == TvCardStyle.WIDESCREEN) card.wideUrl else null
+        if (wide != null && card.wideWhole) {
+            WholeArtwork(
+                url = wide,
+                contentDescription = card.title,
+                fallbackIcon = card.fallbackIcon,
+                maxPx = 360,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SoulSyncArtwork(
+                url = wide ?: card.posterUrl,
+                contentDescription = card.title,
+                fallbackIcon = card.fallbackIcon,
+                maxPx = 360,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // Subtle dark bottom gradient if showing progress bar or Live badge
         if (card.progress != null || card.isLive) {

@@ -299,7 +299,9 @@ private fun parseShowEpisodes(show: CatalogShow): List<CatalogShowEpisode> =
         val epNum = arr.getOrNull(2)?.jsonPrimitive?.intOrNull ?: 1
         val secs = arr.getOrNull(3)?.jsonPrimitive?.intOrNull ?: 2700
         val title = arr.getOrNull(4)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
-        CatalogShowEpisode(id, season, epNum, secs, title)
+        // newer servers say whether it has its own still (#2819)
+        val still = arr.getOrNull(5)?.jsonPrimitive?.intOrNull == 1
+        CatalogShowEpisode(id, season, epNum, secs, title, still)
     }
 
 private fun moviePoolItem(m: CatalogMovie, api: PlayerApiClient): PoolItem = PoolItem(
@@ -327,7 +329,8 @@ private fun showEpisodePoolItems(s: CatalogShow, api: PlayerApiClient): List<Poo
             subtitle = "S${ep.season} E${ep.episode}" + (ep.title?.let { " · $it" } ?: ""),
             seconds = ep.seconds,
             posterUrl = poster,
-            backdropUrl = backdrop,
+            // the episode airing, not its show: its still when it has one (#2819)
+            backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else backdrop,
         )
     }
 }

@@ -727,6 +727,8 @@ fun WideMediaCard(
     /** words over the picture (CardCaption): a youtube video's channel and title */
     captionShow: String? = null,
     captionTitle: String? = null,
+    /** the picture is a poster: shown whole over a blur of itself, not cut (#2819) */
+    wholeArtwork: Boolean = false,
     onClick: () -> Unit,
 ) {
     val showCaption = captionShow != null && captionTitle != null && youtubeTitlesOn()
@@ -762,13 +764,17 @@ fun WideMediaCard(
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         ) {
             Box(Modifier.fillMaxSize()) {
-                SoulSyncArtwork(
-                    url = artworkUrl,
-                    fallbackUrl = fallbackArtworkUrl,
-                    secondaryFallbackUrl = secondaryFallbackArtworkUrl,
-                    contentDescription = title,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (wholeArtwork) {
+                    WholeArtwork(url = artworkUrl, contentDescription = title, modifier = Modifier.fillMaxSize())
+                } else {
+                    SoulSyncArtwork(
+                        url = artworkUrl,
+                        fallbackUrl = fallbackArtworkUrl,
+                        secondaryFallbackUrl = secondaryFallbackArtworkUrl,
+                        contentDescription = title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

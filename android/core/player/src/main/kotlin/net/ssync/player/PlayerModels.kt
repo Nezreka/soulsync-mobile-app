@@ -43,6 +43,16 @@ data class ProgressRow(
     val meta: ProgressMeta? = null,
     @SerialName("updated_at")
     val updatedAt: String? = null,
+    /**
+     * the server's pick by card shape (core/player/card_art.py, #2819): a wide
+     * card draws landscapeUrl (the episode's still, else its show's backdrop;
+     * a movie's backdrop), a tall one posterUrl. null on an older server, or
+     * when there is none
+     */
+    @SerialName("landscape_url")
+    val landscapeUrl: String? = null,
+    @SerialName("poster_url")
+    val posterUrl: String? = null,
 ) {
     val progressFraction: Float
         get() {
@@ -176,6 +186,8 @@ data class CatalogShowEpisode(
     val episode: Int,
     val seconds: Int,
     val title: String?,
+    /** it has its own still (newer servers, #2819) */
+    val hasStill: Boolean = false,
 )
 
 @Serializable
@@ -212,6 +224,11 @@ data class CatalogRecentEpisode(
     @SerialName("duration_seconds")
     val durationSeconds: Int? = null,
     val watched: Boolean = false,
+    /** the server's pick by card shape (#2819): still, else the show's backdrop; season, else show poster */
+    @SerialName("landscape_url")
+    val landscapeUrl: String? = null,
+    @SerialName("poster_url")
+    val posterUrl: String? = null,
 ) {
     /** the card's bar, like a youtube video's */
     val progress: Float? get() = ytProgress(positionSeconds, durationSeconds, watched)
@@ -2933,6 +2950,8 @@ internal object VideoCatalogDecoder {
                 positionSeconds = obj["position_seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
                 durationSeconds = obj["duration_seconds"]?.jsonPrimitive?.doubleOrNull?.toInt(),
                 watched = obj["watched"].boolOrNull() ?: false,
+                landscapeUrl = obj["landscape_url"].strOrNull(),
+                posterUrl = obj["poster_url"].strOrNull(),
             )
         }
     }
