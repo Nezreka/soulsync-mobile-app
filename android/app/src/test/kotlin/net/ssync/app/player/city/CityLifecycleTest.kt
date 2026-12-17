@@ -177,7 +177,9 @@ class CityLifecycleTest {
         // destroy() waits for that frame and lets go of the surface
         val view = src("city/CityView.kt")
         assertTrue(view.contains("r.createRenderRequest().setVsyncTime(frameNanos).syncAndDraw()"))
-        assertTrue(view.contains("r.stop()\n            r.setSurface(null)\n            r.destroy()"))
+        assertTrue(view.contains("r.stop()\n            r.destroy()"))
+        // android 11 crashes (SIGSEGV in RenderProxy::setSurface) on a null surface
+        assertFalse(view.contains("setSurface(null)\n"))
         assertTrue(view.contains("if (idle) releaseRenderer() else { hw = null; node = null }"))
         val destroyed = view.substringAfter("override fun surfaceDestroyed")
         assertTrue(destroyed.indexOf("ht.quitSafely()") in 0 until destroyed.indexOf("releaseRenderer()"))

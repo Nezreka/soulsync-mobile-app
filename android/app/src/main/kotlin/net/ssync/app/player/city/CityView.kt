@@ -261,8 +261,9 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
         hw = null
         node = null
         if (Build.VERSION.SDK_INT >= 29) {
+            // destroy() waits on the render thread and lets go of the surface. never
+            // setSurface(null): android 11's RenderProxy acquires the null window (SIGSEGV)
             r.stop()
-            r.setSurface(null)
             r.destroy()
         }
     }
