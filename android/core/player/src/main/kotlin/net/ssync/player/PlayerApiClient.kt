@@ -1456,8 +1456,8 @@ class PlayerApiClient(
      * which clip to play while focus rests on it, and what Play starts. an
      * older server has no route (404): the hero keeps its art
      */
-    suspend fun fetchHeroPreview(kind: String, id: Int): MusicApiResult<HeroPreviewPlan> =
-        getJson("$base/api/player/preview/${encodeSeg(kind)}/$id") { body ->
+    suspend fun fetchHeroPreview(kind: String, id: String): MusicApiResult<HeroPreviewPlan> =
+        getJson("$base/api/player/preview/${encodeSeg(kind)}/${encodeSeg(id)}") { body ->
             parseHeroPreview(json.parseToJsonElement(body).jsonObject["preview"] as? JsonObject)
         }
 

@@ -132,6 +132,8 @@ internal data class TvSpotlightCard(
     val tmdbId: Int? = null,
     /** a continue watching episode: the hero previews it, not its show (TvHeroPreview.kt) */
     val previewEpisodeId: Int? = null,
+    /** a youtube video: the hero previews it (its place, else its opening) */
+    val previewYoutubeId: String? = null,
     /** words over the picture (CardCaption): a youtube video's channel and title */
     val captionShow: String? = null,
     val captionTitle: String? = null,
@@ -434,6 +436,7 @@ internal fun TvSpotlightHome(
                     backdropUrl = videoThumb,
                     fallbackIcon = Icons.Default.SmartDisplay,
                     progress = frac,
+                    previewYoutubeId = item.itemId,
                     onClick = {
                         // its channel, on this video (its year open, the video focused),
                         // the way an episode opens its season; play is one more press
@@ -751,6 +754,7 @@ internal fun TvSpotlightHome(
                             backdropUrl = thumb,
                             fallbackIcon = Icons.Default.SmartDisplay,
                             progress = yt.progress,
+                            previewYoutubeId = yt.id,
                             // a part watched card shows its bar instead
                             watched = yt.progress == null && (yt.watched || yt.id in catalog.watched.youtubeIds),
                             onClick = {

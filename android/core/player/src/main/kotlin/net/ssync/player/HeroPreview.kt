@@ -12,6 +12,9 @@ package net.ssync.player
  *   Play starts the next episode from the top
  * - otherwise its trailer; Play starts from the start
  * - no trailer: the art stays
+ * - a downloaded youtube video (/api/player/preview/youtube/<video id>): part
+ *   way in, the 30 s before the resume point like a film; otherwise its own
+ *   first 30 s ("start"), Play from the top. one that isn't downloaded: the art
  *
  * this file is the app's half, pure so the jvm tests reach it: the plan's
  * shape, when a preview may start, what it plays, and where Play starts.
@@ -37,7 +40,11 @@ object HeroPreviewRules {
     const val MODE_RESUME = "resume"
     const val MODE_PREVIOUSLY = "previously"
     const val MODE_TRAILER = "trailer"
+    const val MODE_START = "start"
     const val MODE_NONE = "none"
+
+    /** the modes that play a clip of a file (checked with playable first: direct play only) */
+    fun isClip(mode: String?): Boolean = mode == MODE_RESUME || mode == MODE_PREVIOUSLY || mode == MODE_START
 
     /** how long focus rests on a card before its clip starts */
     const val REST_MS = 1_500L
@@ -60,12 +67,13 @@ object HeroPreviewRules {
         else -> true
     }
 
-    /** the movie, show or episode a home card previews, or null (youtube, music, live) */
-    fun target(detailKind: String?, detailId: Int?, episodeId: Int? = null): Pair<String, Int>? {
-        if (episodeId != null) return "episode" to episodeId
+    /** the movie, show, episode or youtube video a home card previews, or null (music, live, home videos) */
+    fun target(detailKind: String?, detailId: Int?, episodeId: Int? = null, youtubeId: String? = null): Pair<String, String>? {
+        if (episodeId != null) return "episode" to episodeId.toString()
+        if (!youtubeId.isNullOrBlank()) return "youtube" to youtubeId
         val kind = detailKind ?: return null
         val id = detailId ?: return null
-        return if (kind == "movie" || kind == "show") kind to id else null
+        return if (kind == "movie" || kind == "show") kind to id.toString() else null
     }
 
     /**
@@ -77,7 +85,7 @@ object HeroPreviewRules {
     fun source(plan: HeroPreviewPlan?, base: String, clipUrl: String?, clipDirect: Boolean): HeroSource? {
         plan ?: return null
         return when (plan.mode) {
-            MODE_RESUME, MODE_PREVIOUSLY -> {
+            MODE_RESUME, MODE_PREVIOUSLY, MODE_START -> {
                 val clip = plan.clip ?: return null
                 if (!clipDirect || clipUrl.isNullOrBlank() || clip.endMs <= clip.startMs) return null
                 HeroSource(previewUrl(clipUrl), clip.startMs, clip.endMs, isTrailer = false)
@@ -213,12 +221,11 @@ fun parseHeroPreview(o: kotlinx.serialization.json.JsonObject?): HeroPreviewPlan
         val id = str(p, "item_id")
         if (type != null && id != null) HeroPlay(type, id, ms(p, "start") ?: 0L) else null
     } else null
-    val mode = str(o, "mode")?.takeIf {
-        it in setOf(HeroPreviewRules.MODE_RESUME, HeroPreviewRules.MODE_PREVIOUSLY, HeroPreviewRules.MODE_TRAILER)
-    } ?: HeroPreviewRules.MODE_NONE
+    val mode = str(o, "mode")?.takeIf { HeroPreviewRules.isClip(it) || it == HeroPreviewRules.MODE_TRAILER }
+        ?: HeroPreviewRules.MODE_NONE
     // a mode without what it plays is no preview
     val usable = when (mode) {
-        HeroPreviewRules.MODE_RESUME, HeroPreviewRules.MODE_PREVIOUSLY -> clip != null
+        HeroPreviewRules.MODE_RESUME, HeroPreviewRules.MODE_PREVIOUSLY, HeroPreviewRules.MODE_START -> clip != null
         HeroPreviewRules.MODE_TRAILER -> trailer != null
         else -> false
     }
