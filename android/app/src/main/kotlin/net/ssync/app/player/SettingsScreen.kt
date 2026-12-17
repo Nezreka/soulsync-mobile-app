@@ -1304,6 +1304,15 @@ fun SettingsScreen(
 
                 SettingsDivider()
 
+                // the tv home's hero preview (TvHeroPreview.kt): the phone has no hero clip yet
+                if (isTv) {
+                    HomePreviewsSetting(
+                        selected = devicePrefs.homePreviews,
+                        onSelect = { v -> updateDevice { it.copy(homePreviews = v) } },
+                    )
+                    SettingsDivider()
+                }
+
                 // the server's screensaver (Soul City, Sea, Voyage...), started after a quiet while
                 val saverContext = androidx.compose.ui.platform.LocalContext.current
                 val saverIsTv = net.ssync.pairing.ui.LocalIsTv.current

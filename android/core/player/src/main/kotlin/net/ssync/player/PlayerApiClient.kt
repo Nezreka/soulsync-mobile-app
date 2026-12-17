@@ -1451,6 +1451,16 @@ class PlayerApiClient(
             json.decodeFromString<TmdbSeasonDetail>(body)
         }
 
+    /**
+     * the tv home's hero preview for a movie, show or episode (HeroPreview.kt):
+     * which clip to play while focus rests on it, and what Play starts. an
+     * older server has no route (404): the hero keeps its art
+     */
+    suspend fun fetchHeroPreview(kind: String, id: Int): MusicApiResult<HeroPreviewPlan> =
+        getJson("$base/api/player/preview/${encodeSeg(kind)}/$id") { body ->
+            parseHeroPreview(json.parseToJsonElement(body).jsonObject["preview"] as? JsonObject)
+        }
+
     suspend fun fetchTitleExtras(kind: String, id: Int): MusicApiResult<TitleExtras> =
         getJson("$base/api/video/detail/$kind/$id/extras") { body ->
             json.decodeFromString<TitleExtras>(body)
