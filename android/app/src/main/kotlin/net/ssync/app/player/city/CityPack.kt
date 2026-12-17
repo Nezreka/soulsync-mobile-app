@@ -69,7 +69,9 @@ data class CityPack(
 
         /** city.json's layout this app reads (the server's roku_pack.PACK_FORMAT) */
         const val FORMAT = 1
-        fun audioUrl(serverUrl: String, file: String): String = base(serverUrl) + file
+        /** the pad, with the pack's version along for the same reason as [artUrl] */
+        fun audioUrl(serverUrl: String, file: String, version: String = ""): String =
+            base(serverUrl) + file + if (version.isBlank()) "" else "?v=" + java.net.URLEncoder.encode(version, "UTF-8")
 
         /** city.json, or null when it isn't a pack this app can draw (another format: the web view draws instead) */
         fun parse(json: String, date: java.util.Calendar = java.util.Calendar.getInstance()): CityPack? = runCatching {
@@ -219,6 +221,47 @@ object TileScheduler {
             val e = pack.layer(layer, variant, a) ?: continue
             out += Want(k, "$layer-$variant-$a", e)
         }
+        return out
+    }
+}
+
+/**
+ * art of one pack never drawn in another pack's boxes. the server answers a
+ * file asked for with another pack's version 409 {status: stale, version}
+ * (an older server 200s whatever it has now); a decoded image whose shape
+ * disagrees with its box is the same mistake seen from this side. either
+ * way the city reads city.json again and starts over on the new pack
+ */
+object PackFreshness {
+    private val VERSION = Regex(""""version"\s*:\s*"([^"]+)"""")
+
+    /** the server serves another pack than the one asked for */
+    fun staleAnswer(code: Int): Boolean = code == 409 || code == 410
+
+    /** the version a stale answer says the server serves, when it says */
+    fun servedVersion(body: String?): String? = body?.let { VERSION.find(it)?.groupValues?.get(1) }
+
+    /**
+     * a [bw] x [bh] image fits a [w] x [h] box: their shapes agree within 1%,
+     * plus the half pixel each side rounds to in a 2/3 ("hd") cut
+     */
+    fun shapeAgrees(bw: Int, bh: Int, w: Double, h: Double): Boolean {
+        if (bw <= 0 || bh <= 0 || w <= 0.0 || h <= 0.0) return true
+        val want = w / h
+        return kotlin.math.abs(bw.toDouble() / bh - want) <= want * (0.01 + 0.6 / bw + 0.6 / bh)
+    }
+
+    /** every file of the pack and its box (a file two entries draw at different shapes is left out) */
+    fun boxes(pack: CityPack): Map<String, Pair<Double, Double>> {
+        val out = HashMap<String, Pair<Double, Double>>()
+        val mixed = HashSet<String>()
+        fun put(file: String, w: Double, h: Double) {
+            val had = out.putIfAbsent(file, w to h) ?: return
+            if (!shapeAgrees(Math.round(had.first).toInt().coerceAtLeast(1), Math.round(had.second).toInt().coerceAtLeast(1), w, h)) mixed += file
+        }
+        for (e in pack.layers.values) put(e.file, e.w, e.h)
+        for (s in pack.sprites.values) put(s.file, s.w, s.h)
+        for (f in mixed) out.remove(f)
         return out
     }
 }

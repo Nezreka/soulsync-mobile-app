@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,6 +27,16 @@ object CityPacks {
     private data class Known(val server: String, val pack: CityPack?, val at: Long, val retryMs: Long)
 
     @Volatile private var known: Known? = null
+    @Volatile private var shapeRecheckAt = Long.MIN_VALUE / 2
+
+    /**
+     * moves each time the server turns out to serve another pack than the
+     * one drawn: the host reads city.json again then (not an hour later)
+     */
+    val stale = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** a bad shape (no word from the server) reads city.json again at most this often */
+    const val SHAPE_RECHECK_MS = 5 * 60_000L
 
     /** a pack is asked for again after an hour (city.json is small; a server update may change the city) */
     const val REFRESH_MS = 60 * 60_000L
@@ -42,6 +53,34 @@ object CityPacks {
     )
 
     fun pack(serverUrl: String): CityPack? = known?.takeIf { it.server == serverUrl }?.pack
+
+    /**
+     * art of pack [drawn] wasn't the server's: it serves [served] (null when
+     * it didn't say: a file's shape disagreed with its box). the next
+     * [state] is UNKNOWN, so city.json is read again. true when it will be
+     */
+    fun markStale(serverUrl: String, drawn: String, served: String?, now: Long = SystemClock.elapsedRealtime()): Boolean {
+        val k = known ?: return false
+        val held = k.pack ?: return false
+        // another server's, or the new pack is already in (an old view's late answer)
+        if (k.server != serverUrl || held.version != drawn || served == drawn) return false
+        if (served == null) {
+            // a file that is simply cut oddly must not read city.json in a loop
+            if (now - shapeRecheckAt < SHAPE_RECHECK_MS) return false
+            shapeRecheckAt = now
+        }
+        known = k.copy(at = now - k.retryMs)
+        stale.update { it + 1 }
+        return true
+    }
+
+    /** for tests: what was learned from [serverUrl] at [now] */
+    internal fun seed(serverUrl: String, pack: CityPack?, now: Long) {
+        known = Known(serverUrl, pack, now, REFRESH_MS)
+        shapeRecheckAt = Long.MIN_VALUE / 2
+    }
+
+    internal fun stateAt(serverUrl: String, now: Long): SaverPath.Pack = stateOf(known, serverUrl, now)
 
     /** asks the server for city.json; a server without the pack (older, fetching it, another format) answers no */
     suspend fun load(serverUrl: String, client: OkHttpClient): CityPack? {
@@ -161,7 +200,12 @@ private fun CityPad(serverUrl: String, client: OkHttpClient, version: String, au
                 if (file.isFile && file.length() > 44) return@withContext true
                 runCatching {
                     file.parentFile?.mkdirs()
-                    client.newCall(Request.Builder().url(CityPack.audioUrl(serverUrl, audio)).get().build()).execute().use { res ->
+                    client.newCall(Request.Builder().url(CityPack.audioUrl(serverUrl, audio, version)).get().build()).execute().use { res ->
+                        if (PackFreshness.staleAnswer(res.code)) {
+                            // the server's pack changed: city.json again, and this pad is never played
+                            CityPacks.markStale(serverUrl, version, PackFreshness.servedVersion(runCatching { res.body?.string() }.getOrNull()))
+                            return@use false
+                        }
                         if (!res.isSuccessful) return@use false
                         val tmp = File(file.path + ".part")
                         res.body?.byteStream()?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: return@use false

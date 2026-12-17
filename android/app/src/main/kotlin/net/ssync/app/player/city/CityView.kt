@@ -32,7 +32,10 @@ class CityDriver(
     /** where on the journey the clock starts, in seconds (0: downtown; the debug sandbox jumps ahead) */
     private val startAt: Double = 0.0,
 ) {
-    val art = CityArt(client, serverUrl, scale, pack.version, context.assets)
+    // art of another pack than this one sends the host back to city.json
+    val art = CityArt(client, serverUrl, scale, pack.version, context.assets, PackFreshness.boxes(pack)) { served ->
+        CityPacks.markStale(serverUrl, pack.version, served)
+    }
     val scene: CityScene = CityScene(pack, art)
     private val journey = JourneyClock(startAt)
     @Volatile var ready = false

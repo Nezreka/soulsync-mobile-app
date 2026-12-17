@@ -18,6 +18,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -192,7 +193,11 @@ fun ScreensaverHost(
     var cityPack by androidx.compose.runtime.remember(baseUrl) {
         mutableStateOf(net.ssync.app.player.city.CityPacks.state(baseUrl))
     }
-    LaunchedEffect(baseUrl, sceneId) {
+    // the server turned out to serve another pack than the one drawn: read
+    // city.json again now (the art of the old one is never drawn meanwhile)
+    val stalePack by net.ssync.app.player.city.CityPacks.stale.collectAsState()
+    LaunchedEffect(baseUrl, sceneId, stalePack) {
+        cityPack = net.ssync.app.player.city.CityPacks.state(baseUrl)
         if (net.ssync.app.player.city.SaverPath.wantsCity(sceneId) &&
             cityPack == net.ssync.app.player.city.SaverPath.Pack.UNKNOWN
         ) {
