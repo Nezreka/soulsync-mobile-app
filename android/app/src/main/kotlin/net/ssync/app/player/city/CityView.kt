@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -142,6 +143,13 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
     @Volatile private var running = false
     @Volatile private var surfW = 0
     @Volatile private var surfH = 0
+    // android 10+: the city's own renderer instead of lockHardwareCanvas. a
+    // hardware canvas hands its frame to the shared render thread and returns,
+    // so closing the saver tore the surface down under a frame still drawing:
+    // the Shield's driver deadlocked the two (an ANR on the key that closed
+    // it, Dec 16). destroy() waits for that frame and lets go of the surface
+    @Volatile private var hw: android.graphics.HardwareRenderer? = null
+    @Volatile private var node: android.graphics.RenderNode? = null
 
     init {
         holder.addCallback(this)
@@ -164,6 +172,15 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
         surfW = width
         surfH = height
         driver.resize(width, height)
+        if (Build.VERSION.SDK_INT >= 29 && hw == null) {
+            val n = android.graphics.RenderNode("city")
+            hw = android.graphics.HardwareRenderer().apply {
+                isOpaque = false // like the hardware canvas: a paused video can show through
+                setContentRoot(n)
+                setSurface(holder.surface)
+            }
+            node = n
+        }
         if (running) return
         running = true
         val ht = HandlerThread("city-render", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }
@@ -186,6 +203,21 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
     private fun render(frameNanos: Long) {
         val surface = holder.surface
         if (surface == null || !surface.isValid) return
+        val r = hw
+        val n = node
+        if (r != null && n != null) {
+            val w = surfW
+            val h = surfH
+            n.setPosition(0, 0, w, h)
+            val c = n.beginRecording(w, h)
+            try {
+                driver.draw(c, w, h, frameNanos)
+            } finally {
+                n.endRecording()
+            }
+            r.createRenderRequest().setVsyncTime(frameNanos).syncAndDraw()
+            return
+        }
         val canvas = try {
             surface.lockHardwareCanvas()
         } catch (e: Exception) {
@@ -202,16 +234,34 @@ class CitySurfaceView(context: Context, private val driver: CityDriver, private 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         running = false
         driver.pause()
-        val ht = thread ?: return
-        // wait for the frame in flight: the surface goes once this returns
-        val done = java.util.concurrent.CountDownLatch(1)
-        handler?.post { done.countDown() }
-        done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        // again once the frame in flight is done: it may have read the clock after the first
-        driver.pause()
-        ht.quitSafely()
-        thread = null
-        handler = null
+        val ht = thread
+        var idle = true
+        if (ht != null) {
+            // wait for the frame in flight: the surface goes once this returns
+            val done = java.util.concurrent.CountDownLatch(1)
+            handler?.post { done.countDown() }
+            idle = done.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            // again once the frame in flight is done: it may have read the clock after the first
+            driver.pause()
+            ht.quitSafely()
+            thread = null
+            handler = null
+        }
+        // a frame still recording past the wait would draw on a destroyed
+        // renderer: then it's let go of without destroy (a leak, never a crash)
+        if (idle) releaseRenderer() else { hw = null; node = null }
+    }
+
+    /** the render thread finishes the last frame, then lets go of the surface */
+    private fun releaseRenderer() {
+        val r = hw ?: return
+        hw = null
+        node = null
+        if (Build.VERSION.SDK_INT >= 29) {
+            r.stop()
+            r.setSurface(null)
+            r.destroy()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

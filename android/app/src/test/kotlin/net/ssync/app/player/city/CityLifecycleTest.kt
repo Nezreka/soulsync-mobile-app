@@ -166,7 +166,21 @@ class CityLifecycleTest {
         // an hour later the city comes back where it was, no jump
         assertEquals(10.0, c.t(3_610_000_000_000L), 1e-9)
         assertEquals(11.0, c.t(3_611_000_000_000L), 1e-9)
-        assertTrue(src("city/CityView.kt").contains("done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)\n        // again once the frame in flight is done: it may have read the clock after the first\n        driver.pause()"))
+        assertTrue(src("city/CityView.kt").contains("idle = done.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)\n            // again once the frame in flight is done: it may have read the clock after the first\n            driver.pause()"))
+    }
+
+    @Test
+    fun closingTheSaverWaitsForTheLastFrameBeforeTheSurfaceGoes() {
+        // the Shield's ANR (Dec 16): lockHardwareCanvas hands its frame to the
+        // shared render thread and returns, so the surface was torn down under
+        // a frame still drawing. the city's own renderer is destroyed first:
+        // destroy() waits for that frame and lets go of the surface
+        val view = src("city/CityView.kt")
+        assertTrue(view.contains("r.createRenderRequest().setVsyncTime(frameNanos).syncAndDraw()"))
+        assertTrue(view.contains("r.stop()\n            r.setSurface(null)\n            r.destroy()"))
+        assertTrue(view.contains("if (idle) releaseRenderer() else { hw = null; node = null }"))
+        val destroyed = view.substringAfter("override fun surfaceDestroyed")
+        assertTrue(destroyed.indexOf("ht.quitSafely()") in 0 until destroyed.indexOf("releaseRenderer()"))
     }
 
     @Test
