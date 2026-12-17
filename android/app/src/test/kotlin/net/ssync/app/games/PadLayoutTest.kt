@@ -7,7 +7,7 @@ import org.junit.Test
 class PadLayoutTest {
     private val systems = listOf(
         "nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis", "gg", "pce", "atari2600",
-        "psx", "ps2", "gc", "dc", "saturn", "segacd", "psp",
+        "psx", "ps2", "ps3", "gc", "dc", "saturn", "segacd", "psp", "xbox", "xbox360",
     )
 
     @Test fun `every console has its own layout and no two buttons share a bit`() {
@@ -35,6 +35,15 @@ class PadLayoutTest {
         assertEquals(GameInput.RETRO_A, bit("snes", "A"))
         assertEquals(GameInput.RETRO_B, bit("snes", "B"))
         assertTrue(padLayoutFor("n64").cButtons)
+        // ps3 and both xboxes by position too, each with a stick
+        assertEquals(GameInput.RETRO_B, bit("ps3", "✕"))
+        assertEquals(GameInput.RETRO_B, bit("xbox", "A"))
+        assertEquals(GameInput.RETRO_A, bit("xbox360", "B"))
+        assertEquals(GameInput.RETRO_X, bit("xbox360", "Y"))
+        for (s in listOf("ps3", "xbox", "xbox360")) assertTrue("$s has no stick", padLayoutFor(s).leftStick)
+        // the original playstation pad had no sticks
+        assertTrue(!padLayoutFor("psx").leftStick)
+        assertEquals("Back", padLayoutFor("xbox").select)
     }
 
     @Test fun `a controller's buttons go by position, as the web maps a gamepad`() {
