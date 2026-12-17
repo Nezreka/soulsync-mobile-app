@@ -395,4 +395,15 @@ class CityLogicTest {
         assertEquals("fireworks", CityLogic.season(6, 27, 6))
         assertNull(CityLogic.season(7, 12, 0))
     }
+
+    @Test fun serpentAppearsOnWaterOnlyDuringTheNearSweep() {
+        val plan = CityLogic.Plan()
+        val encounters = (0..720).mapNotNull {
+            val t = 240.0 + it * .05
+            val beam = CityLogic.beam(t, plan)
+            CityLogic.serpent(t, plan, 7, beam)?.also { assertTrue(beam.depth > 0) }
+        }
+        assertTrue(encounters.any { it.opacity > .9 })
+        assertEquals(1, encounters.map { it.x }.distinct().size)
+    }
 }
