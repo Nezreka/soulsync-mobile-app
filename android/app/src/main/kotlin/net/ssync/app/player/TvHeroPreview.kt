@@ -186,8 +186,8 @@ internal class TvHeroPreviewState {
     }
 
     companion object {
-        fun targetOf(card: TvSpotlightCard): Pair<String, Int>? =
-            HeroPreviewRules.target(card.detailKind, card.detailId, card.previewEpisodeId)
+        fun targetOf(card: TvSpotlightCard): Pair<String, String>? =
+            HeroPreviewRules.target(card.detailKind, card.detailId, card.previewEpisodeId, card.previewYoutubeId)
     }
 }
 
@@ -306,7 +306,7 @@ internal fun TvHeroPreviewLayer(
         }
         val source = plan?.let { p ->
             val clip = p.clip
-            if (p.mode == HeroPreviewRules.MODE_RESUME || p.mode == HeroPreviewRules.MODE_PREVIOUSLY) {
+            if (HeroPreviewRules.isClip(p.mode)) {
                 if (clip == null) return@let null
                 // direct play only: the same ask the player makes, with this device's abilities
                 val res = api.fetchPlayable(clip.itemType, clip.itemId, caps = net.ssync.player.DeviceCaps.of(context))

@@ -28,6 +28,17 @@ class HeroPreviewTest {
             "play":{"item_type":"movie","item_id":"7","start":0.0}}""",
     )
 
+    private val ytStart = plan(
+        """{"mode":"start","label":null,
+            "clip":{"item_type":"youtube","item_id":"dQw4w9WgXcQ","start":0.0,"end":30.0},
+            "trailer":null,"play":{"item_type":"youtube","item_id":"dQw4w9WgXcQ","start":0.0}}""",
+    )
+    private val ytResume = plan(
+        """{"mode":"resume","label":null,
+            "clip":{"item_type":"youtube","item_id":"dQw4w9WgXcQ","start":270.0,"end":300.0},
+            "trailer":null,"play":{"item_type":"youtube","item_id":"dQw4w9WgXcQ","start":300.0}}""",
+    )
+
     // ── which clip for which state ──────────────────────────────────────
 
     @Test
@@ -88,12 +99,45 @@ class HeroPreviewTest {
 
     @Test
     fun cardsMapToWhatTheyPreview() {
-        assertEquals("movie" to 7, HeroPreviewRules.target("movie", 7))
-        assertEquals("show" to 3, HeroPreviewRules.target("show", 3))
+        assertEquals("movie" to "7", HeroPreviewRules.target("movie", 7))
+        assertEquals("show" to "3", HeroPreviewRules.target("show", 3))
         // a continue watching episode previews the episode, not its show
-        assertEquals("episode" to 41, HeroPreviewRules.target("show", 3, episodeId = 41))
+        assertEquals("episode" to "41", HeroPreviewRules.target("show", 3, episodeId = 41))
         assertNull(HeroPreviewRules.target(null, null))
         assertNull(HeroPreviewRules.target("youtube", 9))
+        // a youtube card previews its video, by its youtube id
+        assertEquals("youtube" to "dQw4w9WgXcQ", HeroPreviewRules.target(null, null, youtubeId = "dQw4w9WgXcQ"))
+        assertNull(HeroPreviewRules.target(null, null, youtubeId = ""))
+    }
+
+    // ── youtube ─────────────────────────────────────────────────────────
+
+    @Test
+    fun anUnstartedYoutubeVideoPlaysItsOpeningAndPlayStartsAtTheTop() {
+        assertEquals(HeroPreviewRules.MODE_START, ytStart.mode)
+        assertTrue(HeroPreviewRules.isClip(ytStart.mode))
+        val src = HeroPreviewRules.source(ytStart, "http://s", "http://s/api/player/stream/youtube/dQw4w9WgXcQ", clipDirect = true)!!
+        assertEquals(0L to 30_000L, src.startMs to src.endMs)
+        assertFalse(src.isTrailer)
+        assertEquals("http://s/api/player/stream/youtube/dQw4w9WgXcQ?preview=1", src.url)
+        // the opening isn't where they are: Play starts from the top, whatever was on screen
+        assertFalse(HeroPreviewRules.clipIsPlayTarget(ytStart))
+        assertEquals(0L, HeroPreviewRules.playStartMs(ytStart, shownMs = 12_000L))
+    }
+
+    @Test
+    fun aPartWatchedYoutubeVideoCarriesOnFromTheMomentShown() {
+        assertTrue(HeroPreviewRules.clipIsPlayTarget(ytResume))
+        assertEquals(285_000L, HeroPreviewRules.playStartMs(ytResume, shownMs = 285_000L))
+        assertEquals(300_000L, HeroPreviewRules.playStartMs(ytResume, shownMs = null))
+    }
+
+    @Test
+    fun aYoutubeVideoThatWouldNeedConvertingKeepsTheArt() {
+        // av1 / vp9 on a device that doesn't decode it: playable converts, the preview skips
+        assertNull(HeroPreviewRules.source(ytStart, "http://s", "http://s/api/player/transcode/youtube/dQw4w9WgXcQ", clipDirect = false))
+        // a start without its clip is no preview
+        assertEquals(HeroPreviewRules.MODE_NONE, plan("""{"mode":"start","clip":null}""").mode)
     }
 
     // ── the setting ──────────────────────────────────────────────────────
