@@ -56,10 +56,12 @@
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="net.ssync.app.player.SoulSyncCastOptionsProvider" />
 
+        <!-- the window changing (rotation, fold / unfold, a controller paired) never
+             restarts the activity: a game stream or a video plays on through it -->
         <activity
             android:name=".MainActivity"
             android:banner="@drawable/tv_banner"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true">

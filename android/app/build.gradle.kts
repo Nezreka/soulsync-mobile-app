@@ -79,6 +79,7 @@ dependencies {
     // interpreted, which was most of why the tv felt laggy
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.window)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.androidx.compose.bom))

@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,12 +28,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,8 +60,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -455,12 +466,23 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         is GameRequest.Watch -> request.session.systemCode
     }
 
-    // the screen: landscape on a phone, awake, no system bars
+    // the touch pad's size and see-through, and whether a game turns with the phone (this device's prefs)
+    remember { net.ssync.app.player.PlayerDevicePrefs.init(context) }
+    val prefs by net.ssync.app.player.PlayerDevicePrefs.state.collectAsState()
+    val fold by rememberFold(context as? Activity)
+    val foldable = remember { isFoldable(context) } || fold != null
+    // a phone stays sideways unless asked; a fold turns freely, so it can sit half open either way
+    val turnFree = when (prefs.gameRotation) {
+        "auto" -> true
+        "landscape" -> false
+        else -> foldable
+    }
+
+    // the screen: awake, no system bars, sideways on a phone (see turnFree)
     DisposableEffect(Unit) {
         val activity = context as? Activity
         val window = activity?.window
         val oldOrientation = activity?.requestedOrientation
-        if (!isTv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insets = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -473,6 +495,13 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             insets?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (!isTv && oldOrientation != null) activity.requestedOrientation = oldOrientation
+        }
+    }
+
+    LaunchedEffect(turnFree) {
+        if (!isTv) {
+            (context as? Activity)?.requestedOrientation =
+                if (turnFree) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
 
@@ -582,25 +611,42 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // where the picture, the pad and the menu go in the window this phone has now:
+    // portrait, landscape, a fold's cover or inner screen, half open (PadPlan.kt).
+    // it follows a turn or a fold live; the stream carries on underneath
+    val view = LocalView.current
+    val density = LocalDensity.current.density
+    var frame by remember { mutableStateOf(PadFrame()) }
+    val padLayout = remember(system) { padLayoutFor(system) }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .then(if (isTv) Modifier else Modifier.onGloballyPositioned { frame = PadFrame.of(it, view) }),
+    ) {
+        val space = padSpace(maxWidth.value, maxHeight.value, frame, fold, density, frameAspect, PadSizes.SCALES[prefs.touchPadSize] ?: 1f)
+        val plan = if (isTv) null else remember(space, padLayout, touchOn) { planPad(space, if (touchOn) padLayout else null) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // the largest box of the picture's shape that fits: bars, never a crop
             AndroidView(
                 factory = { renderer },
-                modifier = if (frameAspect > 0f) Modifier.aspectRatio(frameAspect) else Modifier.fillMaxSize(),
+                modifier = when {
+                    plan != null -> Modifier.align(Alignment.TopStart).placedAt(plan.video)
+                    frameAspect > 0f -> Modifier.aspectRatio(frameAspect)
+                    else -> Modifier.fillMaxSize()
+                },
             )
         }
 
-        if (!isTv && touchOn && state == StreamState.Live && !menuOpen) {
-            TouchPad(padLayoutFor(system), input)
+        if (plan != null && touchOn && state == StreamState.Live && !menuOpen) {
+            TouchPad(plan, input, opacity = prefs.touchPadOpacity)
         }
-        if (!isTv && !menuOpen) {
+        if (plan != null && !menuOpen) {
             // the phone's way to the menu (a controller has Back / Home)
             Box(
                 Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 10.dp)
-                    .size(40.dp)
+                    .align(Alignment.TopStart)
+                    .placedAt(plan.menu)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.45f))
                     .clickable { menuOpen = true },
@@ -616,17 +662,21 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             else -> null
         }
         if (state != StreamState.Live && !menuOpen) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(14.dp))
-                if (status == null) {
-                    CircularProgressIndicator(color = SoulSyncColors.Accent)
-                    Spacer(Modifier.height(10.dp))
-                    Text(if (session == null) "Starting the game…" else "Connecting…", color = SoulSyncColors.TextSecondary)
-                } else {
-                    Text(status, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
-                    Spacer(Modifier.height(16.dp))
-                    PillButton("Back") { leave(quit = false) }
+            // over the picture's space (above the hinge, half open), else the middle
+            val statusAt = plan?.let { Modifier.align(Alignment.TopStart).placedAt(it.videoArea) } ?: Modifier.fillMaxSize()
+            Box(statusAt, contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(14.dp))
+                    if (status == null) {
+                        CircularProgressIndicator(color = SoulSyncColors.Accent)
+                        Spacer(Modifier.height(10.dp))
+                        Text(if (session == null) "Starting the game…" else "Connecting…", color = SoulSyncColors.TextSecondary)
+                    } else {
+                        Text(status, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
+                        Spacer(Modifier.height(16.dp))
+                        PillButton("Back") { leave(quit = false) }
+                    }
                 }
             }
         }
@@ -656,6 +706,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 discCount = session?.discCount ?: 0,
                 discIndex = session?.activeDiscIndex ?: 0,
                 touchOn = touchOn,
+                pad = if (isTv) null else PadTuning(prefs.touchPadSize, prefs.touchPadOpacity, turnFree),
                 onResume = { menuOpen = false },
                 onSave = { session?.id?.let { id -> scope.launch { notice = if (games.saveState(id) is GamesResult.Ok) "Saved" else "Couldn't save" } }; menuOpen = false },
                 onLoad = { session?.id?.let { id -> scope.launch { notice = if (games.loadState(id) is GamesResult.Ok) "Loaded" else "Nothing saved yet" } }; menuOpen = false },
@@ -673,6 +724,15 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     menuOpen = false
                 },
                 onToggleTouch = { touchOn = !touchOn; menuOpen = false },
+                onTune = { t ->
+                    net.ssync.app.player.PlayerDevicePrefs.update {
+                        it.copy(
+                            touchPadSize = t.size,
+                            touchPadOpacity = t.opacity,
+                            gameRotation = if (t.turnFree == turnFree) it.gameRotation else if (t.turnFree) "auto" else "landscape",
+                        )
+                    }
+                },
                 onLeave = { leave(quit = false) },
                 onQuit = { leave(quit = true) },
             )
@@ -689,19 +749,23 @@ private fun GameMenu(
     discCount: Int,
     discIndex: Int,
     touchOn: Boolean,
+    pad: PadTuning?,
     onResume: () -> Unit,
     onSave: () -> Unit,
     onLoad: () -> Unit,
     onNextDisc: () -> Unit,
     onToggleTouch: () -> Unit,
+    onTune: (PadTuning) -> Unit,
     onLeave: () -> Unit,
     onQuit: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onResume), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onResume).padding(12.dp), contentAlignment = Alignment.Center) {
+        // scrolls on a short screen (a fold's cover held sideways): nothing cut off
         Column(
-            Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF14161E)).clickable(enabled = false) {}.padding(22.dp),
+            Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF14161E)).clickable(enabled = false) {}
+                .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -716,9 +780,64 @@ private fun GameMenu(
                 if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
             }
             if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
+            if (pad != null && touchOn) TouchPadTuning(pad, onTune)
+            if (pad != null) {
+                MenuItem(if (pad.turnFree) "Keep the game sideways" else "Turn the game with the phone", null) { onTune(pad.copy(turnFree = !pad.turnFree)) }
+            }
             MenuItem(if (isCoop) "Leave co-op" else "Leave (Instant Resume keeps your place)", null, onLeave)
             if (!isCoop) MenuItem("Quit game", null, onQuit)
         }
+    }
+}
+
+/** the touch pad's settings in the menu: its size, how see-through, and whether the game turns with the phone */
+internal data class PadTuning(val size: String, val opacity: Float, val turnFree: Boolean)
+
+/** S, M, L and a see-through slider, beside a sample button drawn as the pad draws one */
+@Composable
+private fun TouchPadTuning(pad: PadTuning, onTune: (PadTuning) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Touch controls size", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            for ((key, label) in listOf("s" to "S", "m" to "M", "l" to "L")) {
+                SizeChip(label, pad.size == key) { onTune(pad.copy(size = key)) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE8E8EE).copy(alpha = pad.opacity * 0.35f))
+                    .border(2.dp, Color.White.copy(alpha = pad.opacity * 0.5f), CircleShape),
+            )
+            Slider(
+                value = pad.opacity,
+                onValueChange = { onTune(pad.copy(opacity = it)) },
+                valueRange = 0.2f..1f,
+                colors = SliderDefaults.colors(thumbColor = SoulSyncColors.Accent, activeTrackColor = SoulSyncColors.Accent),
+                modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { contentDescription = "Touch controls opacity" },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SizeChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(start = 4.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .selectable(selected = on, onClick = onClick)
+            .padding(4.dp)
+            .clip(CircleShape)
+            .background(if (on) Color.White else Color.White.copy(alpha = 0.1f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (on) Color(0xFF0B0D14) else Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
 

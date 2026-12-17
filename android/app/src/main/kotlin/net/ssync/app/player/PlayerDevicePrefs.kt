@@ -30,6 +30,12 @@ data class DeviceDisplayPrefs(
     val eqEnabled: Boolean = false,
     val eqPreset: String = "flat",
     val eqCustom: String = "0,0,0,0,0",
+    // the games touch pad on this phone: its size (s, m, l) and how see-through it is
+    val touchPadSize: String = "m",
+    val touchPadOpacity: Float = 0.55f,
+    // a game on a phone: "landscape" keeps it sideways, "auto" turns with the phone,
+    // "" is this device's default (landscape on a phone, auto on a fold)
+    val gameRotation: String = "",
 )
 
 object PlayerDevicePrefs {
@@ -49,6 +55,9 @@ object PlayerDevicePrefs {
     private const val KEY_EQ_ENABLED = net.ssync.player.EqCurves.KEY_ENABLED
     private const val KEY_EQ_PRESET = net.ssync.player.EqCurves.KEY_PRESET
     private const val KEY_EQ_CUSTOM = net.ssync.player.EqCurves.KEY_CUSTOM
+    private const val KEY_PAD_SIZE = "touch_pad_size"
+    private const val KEY_PAD_OPACITY = "touch_pad_opacity"
+    private const val KEY_GAME_ROTATION = "game_rotation"
 
     val CROSSFADE_OPTIONS: List<Int> = listOf(0, 2, 4, 6, 8, 10, 12)
     val PREFETCH_OPTIONS: List<Int> = listOf(0, 3, 5, 10)
@@ -150,6 +159,9 @@ object PlayerDevicePrefs {
             eqEnabled = sp.getBoolean(KEY_EQ_ENABLED, false),
             eqPreset = sp.getString(KEY_EQ_PRESET, "flat") ?: "flat",
             eqCustom = sp.getString(KEY_EQ_CUSTOM, "0,0,0,0,0") ?: "0,0,0,0,0",
+            touchPadSize = sp.getString(KEY_PAD_SIZE, "m")?.takeIf { it in listOf("s", "m", "l") } ?: "m",
+            touchPadOpacity = sp.getFloat(KEY_PAD_OPACITY, 0.55f).coerceIn(0.2f, 1f),
+            gameRotation = sp.getString(KEY_GAME_ROTATION, "")?.takeIf { it in listOf("", "auto", "landscape") } ?: "",
         )
     }
 
@@ -172,6 +184,9 @@ object PlayerDevicePrefs {
             putBoolean(KEY_EQ_ENABLED, next.eqEnabled)
             putString(KEY_EQ_PRESET, next.eqPreset)
             putString(KEY_EQ_CUSTOM, next.eqCustom)
+            putString(KEY_PAD_SIZE, next.touchPadSize)
+            putFloat(KEY_PAD_OPACITY, next.touchPadOpacity)
+            putString(KEY_GAME_ROTATION, next.gameRotation)
             apply()
         }
     }
