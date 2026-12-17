@@ -260,13 +260,26 @@ object CityLogic {
 
     // ------------------------------------------------------------ traffic (journey.ts vehicle, trafficGroup)
 
-    /** Local calendar, Sunday = 0, matching the web holiday windows. */
-    fun season(month: Int, day: Int, weekday: Int): String? = when (month * 100 + day) {
-        in 1218..1226 -> "christmas"
-        in 1029..1031 -> "halloween"
-        in 1122..1128 -> if (weekday == 4) "thanksgiving" else null
-        101, 704, 1231 -> "fireworks"
-        else -> null
+    /** Local calendar, Sunday = 0, matching the web holiday windows
+     *  (holidays.ts): about two weeks with the day in the middle.
+     *  christmas dec 18-28, new year dec 29-jan 4, halloween oct 24-nov 7,
+     *  the fourth jun 27-jul 11, thanksgiving a week either side of the
+     *  fourth thursday of november */
+    fun season(month: Int, day: Int, weekday: Int): String? {
+        if (month == 11 || month == 12) {
+            val ofNov = if (month == 11) day else 30 + day
+            val nov1 = Math.floorMod(weekday - (ofNov - 1), 7)
+            val thursday = 1 + Math.floorMod(4 - nov1, 7) + 21
+            if (kotlin.math.abs(ofNov - thursday) <= 7) return "thanksgiving"
+        }
+        val md = month * 100 + day
+        return when {
+            md in 1218..1228 -> "christmas"
+            md in 1024..1107 -> "halloween"
+            md >= 1229 || md <= 104 -> "fireworks"
+            md in 627..711 -> "fireworks"
+            else -> null
+        }
     }
 
     // Choose the district at the slot's centre crossing, once for its whole pass.
