@@ -65,6 +65,7 @@ object CityLogic {
     data class Rail(val track: Double, val speed: Double, val interval: Double)
 
     data class Plan(
+        val motion: CityMotion = CityMotion(),
         val route: List<String> = listOf("downtown", "neighborhood", "beacon", "valley", "highway", "cruise"),
         /** one district's stretch, street to street (city.json plan.block) */
         val spacing: Double = 6480.0,

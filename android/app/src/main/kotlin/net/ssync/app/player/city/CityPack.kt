@@ -92,7 +92,25 @@ data class CityPack(
             } ?: defaults.rail
             val routeJson = p.optJSONArray("route")
             val findJson = p.optJSONArray("find")
+            val motion = p.optJSONObject("motion")?.let { cfg ->
+                val d = defaults.motion
+                fun read(name: String, fallback: Double) = cfg.optDouble(name, fallback)
+                    .takeIf { it.isFinite() && it > 0 } ?: fallback
+                CityMotion(
+                    walkMin = read("walkMin", d.walkMin),
+                    walkSpread = read("walkSpread", d.walkSpread),
+                    pathPace = read("pathPace", d.pathPace),
+                    paradeSlow = read("paradeSlow", d.paradeSlow),
+                    paradeFast = read("paradeFast", d.paradeFast),
+                    gullRadius = read("gullRadius", d.gullRadius),
+                    gullRate = read("gullRate", d.gullRate),
+                    roomStep = read("roomStep", d.roomStep),
+                    roomMin = read("roomMin", d.roomMin),
+                    roomMax = maxOf(read("roomMin", d.roomMin), read("roomMax", d.roomMax)),
+                )
+            } ?: defaults.motion
             val plan = CityLogic.Plan(
+                motion = motion,
                 route = routeJson?.let { r -> (0 until r.length()).map { r.getString(it) } } ?: defaults.route,
                 spacing = p.optDouble("block", defaults.spacing),
                 buffer = p.optDouble("buffer", defaults.buffer),

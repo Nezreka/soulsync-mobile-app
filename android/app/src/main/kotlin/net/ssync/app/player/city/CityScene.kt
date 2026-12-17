@@ -92,10 +92,12 @@ class CityScene(
         for (k in CityLogic.fl(scroll/pack.tile)..CityLogic.fl((scroll+w)/pack.tile)) {
             val tile = Math.floorMod(k,pack.tiles)
             for (kind in listOf("rooms","shops")) {
-                val clock = t / (if (kind=="rooms") 5.75 else .44)
+                val clock = if (kind == "rooms") motion.roomFrame(t).toDouble() else t / .44
                 val frame = CityLogic.fl(clock)
-                val blend = CityLogic.ease((clock-frame-.76)/.24)
+                // Blending transparent copies briefly relights every dark pane.
+                val blend = if (kind == "rooms") 0.0 else CityLogic.ease((clock-frame-.76)/.24)
                 for (step in 0..1) {
+                    if (step == 1 && blend == 0.0) break
                     val (sp,b) = sprite("$kind-$tile-" + ((frame+step)%8)) ?: continue
                     val alpha = if (step==0) 1-blend else blend
                     put(canvas,b,k*pack.tile-scroll-2*sp.ax,-2*sp.ay,sp.w*2,sp.h*2,alpha)
@@ -668,8 +670,11 @@ class CityScene(
             val dy = if (j % 2 == 1) 18 else -18
             val u = -rank * 38.0 * f.dir
             val wing = sprite("goose-" + (CityLogic.fl(t*8+j*.72) % 8))
+            canvas.save()
+            canvas.scale(f.dir.toFloat(), 1f, (gx + u).toFloat(), 0f)
             if (wing == null) put(canvas, bird, gx + u - 11, f.y + rank * dy - 4, 22.0, 8.0, 0.69)
             else put(canvas,wing.second,gx+u-wing.first.ax,f.y+rank*dy+34-wing.first.ay,wing.first.w,wing.first.h,.84)
+            canvas.restore()
         }
     }
 
@@ -713,6 +718,61 @@ class CityScene(
     private val visible = mutableSetOf<Long>()
     private val reserved = mutableSetOf<String>()
 
+    private val motion = plan.motion
+    private val styles = when {
+        "walk-47-0" in pack.sprites -> 48
+        "walk-15-0" in pack.sprites -> 16
+        else -> 6
+    }
+
+    private fun walker(canvas: Canvas, t: Double, x: Double, y: Double, id: Int, travel: CityMotion.Travel) {
+        if (x < -40 || x > w + 40) return
+        val style = Math.floorMod(id, styles)
+        val frame = motion.pose(t, travel.pace, style)
+        val (sp, b) = sprite("walk-$style-$frame") ?: return
+        canvas.save()
+        canvas.translate(x.toFloat(), y.toFloat())
+        canvas.scale(travel.facing.toFloat(), 1f)
+        put(canvas, b, -sp.ax, -sp.ay, sp.w, sp.h)
+        canvas.restore()
+    }
+
+    private fun pedestrians(canvas: Canvas, t: Double, scroll: Double) {
+        for (k in CityLogic.fl((scroll-360)/360)..CityLogic.fl((scroll+w+80)/360)) {
+            val at = k * 360.0
+            val zone = CityLogic.district(plan, CityLogic.fl(at / plan.spacing))
+            if ((zone != "downtown" && zone != "neighborhood") || CityLogic.mod(at, plan.spacing) >= plan.block) continue
+            val travel = motion.street(t, plan.speed, k, seed)
+            val x = at - scroll + 61 + travel.offset
+            walker(canvas,t,x,962.0,k+seed,travel)
+            // Mirror each sprite about its own feet. Companions never swap world positions.
+            if (k % 3 != 1) walker(canvas,t,x-27,965.0,k+seed+97,travel)
+            if (zone == "downtown" && k % 2 == 0) walker(canvas,t,x+45,959.0,k+seed+173,travel)
+        }
+        for (section in CityLogic.fl(scroll/plan.spacing)-1..CityLogic.fl((scroll+w)/plan.spacing)) {
+            val left = section * plan.spacing - scroll
+            val zone = CityLogic.district(plan, section)
+            if (zone == "holiday" && pack.season == "fireworks") {
+                for (i in 0..8) {
+                    val p = motion.parade(t, plan.speed, i)
+                    walker(canvas,t,left+p.offset,924.0+i%3*10,i,p)
+                }
+            }
+            val path = when (zone) {
+                "downtown" -> 117
+                "valley" -> if (pack.season == null) 228 else continue
+                "cruise" -> 1490
+                else -> continue
+            }
+            val start = left + plan.block + path
+            if (start < -460 || start > w + 70) continue
+            val slot = if (pack.season == null) section else section - Math.floorDiv(section+2,7)
+            val p = motion.sidewalk(t, slot*8.0,415.0,plan.speed+motion.pathPace)
+            walker(canvas,t,start+p.offset,958.0,slot,p)
+            walker(canvas,t,start+p.offset-23,957.0,slot+4,p)
+        }
+    }
+
     private fun streetLife(canvas: Canvas, t: Double, scroll: Double) {
         val bikeX = CityLogic.mod(t*83,5400.0)-100
         if (bikeX < w+80) sprite("bike-" + (CityLogic.fl(t*5.5)%8))?.let { (sp,b) ->
@@ -742,11 +802,14 @@ class CityScene(
             }
             if (zone != "highway") continue
             for (n in 0..2) {
-                val a = t*.14+n*.43
-                val u = x+plan.block+1190+490*kotlin.math.sin(a)
+                val a = t*motion.gullRate+n*.43
+                val u = x+plan.block+1190+motion.gullRadius*kotlin.math.sin(a)
                 if (u < -60 || u > w+60) continue
                 sprite("gull-" + (CityLogic.fl(t*9+n*1.2)%8))?.let { (sp,b) ->
+                    canvas.save()
+                    canvas.scale(motion.gullFacing(a, plan.speed).toFloat(), 1f, u.toFloat(), 0f)
                     put(canvas,b,u-sp.ax,516+48*kotlin.math.cos(2*a)+n*24-sp.ay,sp.w,sp.h)
+                    canvas.restore()
                 }
             }
         }
@@ -758,31 +821,7 @@ class CityScene(
             }
         }
         if (!pack.sprites.containsKey("walk-0-0")) return
-        for (k in CityLogic.fl((scroll-300)/360)..CityLogic.fl((scroll+w+300)/360)) {
-            val at = k * 360.0
-            if (CityLogic.district(plan, CityLogic.fl(at / plan.spacing)) !in listOf("downtown","neighborhood") ||
-                CityLogic.mod(at,plan.spacing) >= plan.block) continue
-            val styles = when {
-                "walk-47-0" in pack.sprites -> 48
-                "walk-15-0" in pack.sprites -> 16
-                else -> 6
-            }
-            val pace = 21 + Math.floorMod(k + seed, 14)
-            val step = CityLogic.mod(t * pace + k * 75, 440.0)
-            val x = at - scroll + 55 + minOf(step,440-step)
-            if (x < -40 || x > w+40) continue
-            for (guest in 0..(if (styles == 48 && k % 3 != 0) 1 else 0)) {
-                val style = Math.floorMod(k + seed + guest * 23, styles)
-                val frame = (CityLogic.fl(step * 8 / 42) + guest * 3) % 8
-                val (sp,b) = sprite("walk-$style-$frame") ?: continue
-                canvas.save()
-                canvas.translate((x + guest * 26).toFloat(),962f + guest * 3)
-                if (step > 220) canvas.scale(-1f,1f)
-                canvas.drawBitmap(b,null,RectF((-sp.ax).toFloat(),(-sp.ay).toFloat(),
-                    (sp.w-sp.ax).toFloat(),(sp.h-sp.ay).toFloat()),null)
-                canvas.restore()
-            }
-        }
+        pedestrians(canvas, t, scroll)
         if (pack.season == "christmas" && report?.scene != "snow") {
             val center = 4 * plan.spacing + plan.block / 2
             val delta = CityLogic.mod(scroll + w/2 - center + plan.lap/2,plan.lap)-plan.lap/2
