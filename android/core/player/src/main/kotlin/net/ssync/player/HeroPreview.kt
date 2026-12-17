@@ -16,6 +16,12 @@ package net.ssync.player
  *   way in, the 30 s before the resume point like a film; otherwise its own
  *   first 30 s ("start"), Play from the top. one that isn't downloaded: the art
  *
+ * a clip plays as the file is. the one exception (Boulder, Dec 16): a card
+ * in home's Continue Watching row whose file the tv can't play as it is (a
+ * 4K AV1 youtube download on the Shield) gets just its clip converted, at
+ * 720p H.264, from the clip's start to its end (the converter's ?preview=1,
+ * ?t=, ?end=). every other row keeps the art.
+ *
  * this file is the app's half, pure so the jvm tests reach it: the plan's
  * shape, when a preview may start, what it plays, and where Play starts.
  */
@@ -33,8 +39,18 @@ data class HeroPreviewPlan(
     val play: HeroPlay? = null,
 )
 
-/** what the preview player loads: an address and the window of it to show */
-data class HeroSource(val url: String, val startMs: Long, val endMs: Long?, val isTrailer: Boolean)
+/**
+ * what the preview player loads: an address and the window of it to show.
+ * [converted]: the server's converter, asked from [startMs] to [endMs]: the
+ * stream itself starts at the clip (its 0 is [startMs]) and ends with it
+ */
+data class HeroSource(
+    val url: String,
+    val startMs: Long,
+    val endMs: Long?,
+    val isTrailer: Boolean,
+    val converted: Boolean = false,
+)
 
 object HeroPreviewRules {
     const val MODE_RESUME = "resume"
@@ -45,6 +61,19 @@ object HeroPreviewRules {
 
     /** the modes that play a clip of a file (checked with playable first: direct play only) */
     fun isClip(mode: String?): Boolean = mode == MODE_RESUME || mode == MODE_PREVIOUSLY || mode == MODE_START
+
+    /** the quality a converted clip asks for (Continue Watching only) */
+    const val CONVERT_QUALITY = "720p"
+
+    /** the home row whose clips may be converted */
+    const val CONVERT_ROW = "continue"
+
+    /**
+     * may this card's clip be converted when its file doesn't play as it is:
+     * only a clip, and only from home's Continue Watching row
+     */
+    fun mayConvert(plan: HeroPreviewPlan?, rowId: String?): Boolean =
+        plan != null && isClip(plan.mode) && rowId == CONVERT_ROW
 
     /** how long focus rests on a card before its clip starts */
     const val REST_MS = 1_500L
@@ -77,18 +106,33 @@ object HeroPreviewRules {
     }
 
     /**
-     * what the preview plays. a clip of the library plays only as the file is
-     * ([clipDirect] = the playable answer converts nothing): a preview never
-     * starts the server's converter (a 4K conversion for a 30 s muted clip
-     * nobody asked for). [clipUrl] is that direct address. null: the art stays
+     * what the preview plays. a clip of the library plays as the file is
+     * ([clipDirect] = the playable answer converts nothing; [clipUrl] is that
+     * direct address). one that would convert keeps the art, unless the card
+     * is in Continue Watching ([rowId], see [mayConvert]) and [convertUrl] is
+     * playable's converter address asked at [CONVERT_QUALITY]: then just the
+     * clip is converted ([convertedUrl]). null: the art stays
      */
-    fun source(plan: HeroPreviewPlan?, base: String, clipUrl: String?, clipDirect: Boolean): HeroSource? {
+    fun source(
+        plan: HeroPreviewPlan?,
+        base: String,
+        clipUrl: String?,
+        clipDirect: Boolean,
+        rowId: String? = null,
+        convertUrl: String? = null,
+        screenId: String? = null,
+    ): HeroSource? {
         plan ?: return null
         return when (plan.mode) {
             MODE_RESUME, MODE_PREVIOUSLY, MODE_START -> {
                 val clip = plan.clip ?: return null
-                if (!clipDirect || clipUrl.isNullOrBlank() || clip.endMs <= clip.startMs) return null
-                HeroSource(previewUrl(clipUrl), clip.startMs, clip.endMs, isTrailer = false)
+                if (clip.endMs <= clip.startMs) return null
+                if (clipDirect && !clipUrl.isNullOrBlank()) {
+                    return HeroSource(previewUrl(clipUrl), clip.startMs, clip.endMs, isTrailer = false)
+                }
+                if (!mayConvert(plan, rowId) || convertUrl.isNullOrBlank()) return null
+                HeroSource(convertedUrl(convertUrl, clip, screenId), clip.startMs, clip.endMs,
+                    isTrailer = false, converted = true)
             }
             MODE_TRAILER -> {
                 val t = plan.trailer ?: return null
@@ -97,6 +141,36 @@ object HeroPreviewRules {
             }
             else -> null
         }
+    }
+
+    /**
+     * the converter's address for just the clip: from its start (t=) to its
+     * end (end=), at [CONVERT_QUALITY], as a preview (out of Server Activity,
+     * refused while a game streams or the converter is full), on this tv's
+     * own preview screen (ps=: the next card's preview stops this one). the
+     * server keeps a preview at 720p H.264 whatever the address says
+     */
+    fun convertedUrl(url: String, clip: HeroClip, screenId: String?): String {
+        fun secs(ms: Long) = String.format(java.util.Locale.US, "%.3f", ms / 1000.0)
+        val hash = url.indexOf('#')
+        var head = if (hash >= 0) url.substring(0, hash) else url
+        // what the address already says about these is the clip's to say
+        val q = head.indexOf('?')
+        if (q >= 0) {
+            val kept = head.substring(q + 1).split('&').filter { p ->
+                val k = p.substringBefore('=')
+                p.isNotEmpty() && k !in setOf("t", "end", "q", "ps", "preview")
+            }
+            head = head.substring(0, q) + (if (kept.isEmpty()) "" else "?" + kept.joinToString("&"))
+        }
+        val args = buildList {
+            add("q=$CONVERT_QUALITY")
+            if (clip.startMs > 0L) add("t=" + secs(clip.startMs))
+            add("end=" + secs(clip.endMs))
+            if (!screenId.isNullOrBlank()) add("ps=$screenId")
+            add("preview=1")
+        }
+        return head + (if (head.contains('?')) "&" else "?") + args.joinToString("&")
     }
 
     /** a library stream asked as a preview (?preview=1): Server Activity leaves it out */

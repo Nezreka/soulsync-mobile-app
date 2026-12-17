@@ -1485,7 +1485,7 @@ internal fun TvSpotlightHome(
                                                 .then(if (shelfIdx == 0 && cardIdx == 0) Modifier.focusRequester(topCardFocus) else Modifier),
                                             onFocused = {
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
-                                                heroPreview.onFocus(card)
+                                                heroPreview.onFocus(card, shelf.id)
                                                 settleFocus(card)
                                             },
                                         )
