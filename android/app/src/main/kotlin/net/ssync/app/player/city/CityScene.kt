@@ -61,6 +61,118 @@ class CityScene(
         textAlign = Paint.Align.CENTER
     }
 
+    @Volatile var report: net.ssync.player.SidebarWeather? = null
+    @Volatile var boards: List<Pair<String, Bitmap>> = emptyList()
+    private val signPaint = android.text.TextPaint(marqueePaint)
+
+    private val beacons = listOf(47 to 133,319 to 11,522 to 89,534 to 118,616 to 114,633 to 137)
+    private val masts = intArrayOf(465,1530,2730,3840)
+
+    private fun signal(canvas: Canvas,x: Double,y: Double,t: Double,id: Int) {
+        if (x < -40 || x > w+40) return
+        val power = CityLogic.ease((CityLogic.wave(t*1.47+id*1.37)-.42)/.35)
+        fill.color = 0xFF382235.toInt()
+        canvas.drawCircle(x.toFloat(),y.toFloat(),3f,fill)
+        put(canvas,art.effect("glow"),x-33,y-33,66.0,66.0,power,0xFF2316)
+        fill.color = 0xFFFF3425.toInt()
+        fill.alpha = (power*255).toInt()
+        canvas.drawCircle(x.toFloat(),y.toFloat(),3f,fill)
+    }
+
+    // Glass is packed at half scene scale. Share the clock across tile seams.
+    private fun glass(canvas: Canvas,t: Double,scroll: Double) {
+        if (pack.season != null || "rooms-0-0" !in pack.sprites) return
+        val first = CityLogic.fl(scroll / plan.spacing)
+        for (i in first..first+1) {
+            if (CityLogic.district(plan,i) != "valley") continue
+            for ((j,position) in masts.withIndex()) {
+                signal(canvas,i*plan.spacing-scroll+position,742-(300+CityLogic.hash(j.toDouble())*195)*.98,t,j*3)
+            }
+        }
+        for (k in CityLogic.fl(scroll/pack.tile)..CityLogic.fl((scroll+w)/pack.tile)) {
+            val tile = Math.floorMod(k,pack.tiles)
+            for (kind in listOf("rooms","shops")) {
+                val clock = t / (if (kind=="rooms") 5.75 else .44)
+                val frame = CityLogic.fl(clock)
+                val blend = CityLogic.ease((clock-frame-.76)/.24)
+                for (step in 0..1) {
+                    val (sp,b) = sprite("$kind-$tile-" + ((frame+step)%8)) ?: continue
+                    val alpha = if (step==0) 1-blend else blend
+                    put(canvas,b,k*pack.tile-scroll-2*sp.ax,-2*sp.ay,sp.w*2,sp.h*2,alpha)
+                }
+            }
+        }
+    }
+
+    private fun signs(canvas: Canvas, scroll: Double, foreground: Boolean) {
+        val cards = boards
+        val forecast = report
+        fun line(label: String, x: Double, y: Double, size: Float, maxWidth: Float, color: Int) {
+            signPaint.textSize = size
+            signPaint.color = color
+            val clipped = android.text.TextUtils.ellipsize(label,signPaint,maxWidth,android.text.TextUtils.TruncateAt.END)
+            text(canvas,clipped.toString(),x,y,size*1.3,signPaint)
+        }
+        val first = CityLogic.fl(scroll / plan.spacing)
+        for (i in first..CityLogic.fl((scroll + w + 200) / plan.spacing)) {
+            val zone = CityLogic.district(plan,i)
+            val x = i * plan.spacing - scroll
+            fun poster(u: Double, y: Double, slot: Int) {
+                if (u < -180 || u > w+180 || cards.isEmpty() || (slot == 2 && cards.size == 1 && w > 1960)) return
+                val card = cards[Math.floorMod(CityLogic.fl(i.toDouble()/plan.route.size)*(if (cards.size == 3) 4 else 3) + slot,cards.size)]
+                if (slot == 0) {
+                    for (dx in intArrayOf(-103,103)) rect(canvas,u+dx,y,8.0,650-y,0x312838)
+                    rect(canvas,u-171,y-195,342.0,198.0,0x372741)
+                    rect(canvas,u-166,y-190,332.0,188.0,0xE4AA68)
+                }
+                rect(canvas,u-163,y-187,326.0,182.0,0x17152D)
+                val image = card.second
+                val scale = minOf(326.0/image.width,182.0/image.height)
+                put(canvas,image,u-image.width*scale/2,y-96-image.height*scale/2,image.width*scale,image.height*scale)
+                rect(canvas,u-163,y-73,326.0,68.0,0x101029,.86)
+                line("CONTINUE WATCHING",u,y-69,13f,305f,0xFFFFC170.toInt())
+                line(card.first,u,y-48,22f,305f,Color.WHITE)
+            }
+            if (!foreground && zone == "downtown") poster(x+1250,365.0,0)
+            if (foreground && zone == "highway") {
+                poster(x+570,524.0,1)
+                poster(x+2890,530.0,2)
+            }
+            if (foreground) continue
+            val temp = forecast?.tempLabel ?: continue
+            val u = x + when(zone) {
+                "downtown" -> 3225
+                "neighborhood" -> 1390
+                "highway" -> 1180
+                else -> continue
+            }
+            if (u < -140 || u > w+140) continue
+            val y = when(zone) { "downtown" -> 229.0; "neighborhood" -> 491.0; else -> 455.0 }
+            rect(canvas,u-5,y,10.0,947-y,0x352C40)
+            rect(canvas,u-125,y-47,250.0,94.0,0xDFB774)
+            rect(canvas,u-122,y-44,244.0,88.0,0x19223B)
+            line("L O C A L   W E A T H E R",u,y-36,13f,230f,0xFFFFC170.toInt())
+            line(temp + (if (forecast.units == "fahrenheit") "F" else "C") + "  " + forecast.condition.orEmpty(),u,y-8,22f,227f,Color.WHITE)
+        }
+    }
+
+    private fun precipitation(canvas: Canvas,t: Double) {
+        val mode = report?.scene ?: return
+        if (mode !in listOf("rain","snow","wind")) return
+        val rain = mode == "rain"
+        val wind = mode == "wind"
+        fill.strokeWidth = if (rain) 1.4f else 3f
+        for (i in 0 until (if (wind) 30 else 190)) {
+            val z = .4 + CityLogic.hash(i+41.0)*.6
+            val x = CityLogic.mod(w*CityLogic.hash(i+3.0)-t*z*(if (wind) 240 else 68)+12*kotlin.math.sin(t+i),w)
+            val y = CityLogic.mod(1120*CityLogic.hash(i+83.0)+t*z*(if (rain) 540 else 62),1120.0)-20
+            fill.color = if (wind) 0x99DAA55C.toInt() else 0x80E4F3FF.toInt()
+            if (mode=="snow") canvas.drawCircle(x.toFloat(),y.toFloat(),(z*3).toFloat(),fill)
+            else canvas.drawLine(x.toFloat(),y.toFloat(),(x-if(wind) 7 else 2).toFloat(),(y+if(wind) 3.0 else 17*z).toFloat(),fill)
+        }
+    }
+
+    @Volatile var continueTitle = ""
     private var sky = CityLogic.sky(12.0, w)
     @Volatile private var skyAt = -99.0
     private var clockText = ""
@@ -85,9 +197,11 @@ class CityScene(
 
     private fun updateSky(t: Double) {
         skyAt = t
-        val c = Calendar.getInstance()
+        val offset = report?.utcOffsetSeconds
+        val c = if (offset == null) Calendar.getInstance()
+            else Calendar.getInstance(java.util.SimpleTimeZone(offset*1000,"local"))
         val hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60.0 + c.get(Calendar.SECOND) / 3600.0
-        sky = CityLogic.sky(hour, w)
+        sky = CityLogic.sky(hour, w, report?.cloudCover?.coerceIn(0,100)?.div(100.0) ?: .28)
     }
 
     // ------------------------------------------------------------ the frame
@@ -102,13 +216,16 @@ class CityScene(
         skyPass(canvas, t)
         flock(canvas, t)
         banner(canvas, t)
-        towers(canvas, scroll)
+        towers(canvas, scroll, t)
         tiles(canvas, scroll, "water", sky.variant)
         waterLife(canvas, t, scroll)
         landmarks(canvas, t, scroll)
+        signs(canvas, scroll, false)
         tiles(canvas, scroll, "world", "night")
         // city()'s road in daylight: a grey wash over the street
         if (sky.daylight > 0) rect(canvas, 0.0, 947.0, w, 133.0, 0xB0B6BF, sky.daylight * 0.27)
+        glass(canvas,t,scroll)
+        signs(canvas, scroll, true)
         lamps(canvas, t, scroll)
         train(canvas, t, scroll)
         herd(canvas, t, scroll)
@@ -116,6 +233,7 @@ class CityScene(
         marquee(canvas, scroll)
         streetLife(canvas, t, scroll)
         traffic(canvas, t)
+        precipitation(canvas,t)
         hud(canvas)
     }
 
@@ -203,7 +321,7 @@ class CityScene(
         }
     }
 
-    private fun towers(canvas: Canvas, scroll: Double) {
+    private fun towers(canvas: Canvas, scroll: Double, t: Double) {
         val (sp, b) = sprite("towers") ?: return
         val off = scroll * 0.56
         val di = CityLogic.fl(scroll / plan.spacing)
@@ -211,6 +329,9 @@ class CityScene(
             for (s in CityLogic.towers(plan, i)) {
                 val h = s.w * sp.h / sp.w
                 put(canvas, b, s.x - off, s.bottom - h, s.w, h, s.alpha)
+                for ((u,v) in beacons) {
+                    signal(canvas,s.x-off+s.w*u/880,s.bottom-h+s.w*v/880,t,u)
+                }
             }
         }
     }
@@ -337,6 +458,17 @@ class CityScene(
             val gx = ex.head - scroll
             canvas.save()
             canvas.clipRect((xw - scroll + 464).toFloat(), 0f, (xw - scroll + plan.block - 464).toFloat(), 949f)
+            val drift = if (report?.scene == "wind") 43 else 12
+            for (n in 22 downTo 0) {
+                val birth = CityLogic.fl(t*4)-n
+                val age = t-birth/4.0
+                val emitted = ex.head+55+plan.rail.speed*age-xw
+                if (emitted < 445 || emitted > plan.block-445) continue
+                val u = gx+55+(plan.rail.speed+drift)*age
+                val v = track-73-68*kotlin.math.ln1p(age*1.55)-age*6
+                val r = 13+age*(12+CityLogic.hash(birth.toDouble())*7)
+                put(canvas,art.effect("glow"),u-r,v-r,2*r,2*r,.68*(1-age/6),0xE1DEEB)
+            }
             rect(canvas, gx + 320, track - 14, ex.coaches * 384.0, 5.0, 0x100D29)
             sprite("coach")?.let { (sp, b) ->
                 for (c in 0 until ex.coaches) put(canvas, b, gx + 361 + c * 384, track - sp.h, sp.w, sp.h)
@@ -391,10 +523,14 @@ class CityScene(
         put(canvas, b, f.xw - sp.w / 2 - scroll, f.y - sp.h, sp.w, sp.h, alpha)
         findLine = "Find: " + f.name
         findLineAlpha = alpha
+        val other = CityLogic.find(t, seed, plan, w, second = true) ?: return
+        val (piece, image) = sprite("find-" + other.id) ?: return
+        put(canvas, image, other.xw - piece.w / 2 - scroll, other.y - piece.h, piece.w, piece.h, alpha)
+        findLine += "  &  " + other.name
     }
 
     private fun marquee(canvas: Canvas, scroll: Double) {
-        val title = marquee
+        val title = marquee.ifBlank { continueTitle }
         if (title.isBlank()) return
         val di = CityLogic.fl(scroll / plan.spacing)
         for (i in di - 1..di + 1) {
@@ -576,21 +712,28 @@ class CityScene(
             val at = k * 360.0
             if (CityLogic.district(plan, CityLogic.fl(at / plan.spacing)) !in listOf("downtown","neighborhood") ||
                 CityLogic.mod(at,plan.spacing) >= plan.block) continue
-            val style = Math.floorMod(k + seed, if ("walk-15-0" in pack.sprites) 16 else 6)
-            val pace = 21 + style * 2
+            val styles = when {
+                "walk-47-0" in pack.sprites -> 48
+                "walk-15-0" in pack.sprites -> 16
+                else -> 6
+            }
+            val pace = 21 + Math.floorMod(k + seed, 14)
             val step = CityLogic.mod(t * pace + k * 75, 440.0)
             val x = at - scroll + 55 + minOf(step,440-step)
             if (x < -40 || x > w+40) continue
-            val frame = CityLogic.fl(step * 8 / 42) % 8
-            val (sp,b) = sprite("walk-$style-$frame") ?: continue
-            canvas.save()
-            canvas.translate(x.toFloat(),962f)
-            if (step > 220) canvas.scale(-1f,1f)
-            canvas.drawBitmap(b,null,RectF((-sp.ax).toFloat(),(-sp.ay).toFloat(),
-                (sp.w-sp.ax).toFloat(),(sp.h-sp.ay).toFloat()),null)
-            canvas.restore()
+            for (guest in 0..(if (styles == 48 && k % 3 != 0) 1 else 0)) {
+                val style = Math.floorMod(k + seed + guest * 23, styles)
+                val frame = (CityLogic.fl(step * 8 / 42) + guest * 3) % 8
+                val (sp,b) = sprite("walk-$style-$frame") ?: continue
+                canvas.save()
+                canvas.translate((x + guest * 26).toFloat(),962f + guest * 3)
+                if (step > 220) canvas.scale(-1f,1f)
+                canvas.drawBitmap(b,null,RectF((-sp.ax).toFloat(),(-sp.ay).toFloat(),
+                    (sp.w-sp.ax).toFloat(),(sp.h-sp.ay).toFloat()),null)
+                canvas.restore()
+            }
         }
-        if (pack.season == "christmas") {
+        if (pack.season == "christmas" && report?.scene != "snow") {
             val center = 4 * plan.spacing + plan.block / 2
             val delta = CityLogic.mod(scroll + w/2 - center + plan.lap/2,plan.lap)-plan.lap/2
             val fade = ((4130 + w/2 - kotlin.math.abs(delta))/1950).coerceIn(0.0,1.0)
@@ -635,7 +778,11 @@ class CityScene(
                     val base = "car-$li-$model"
                     val name = if (pack.season == "christmas" && "winter-$base" in pack.sprites) "winter-$base" else base
                     val (sp, b) = sprite(name) ?: continue
-                    put(canvas, b, sx - sp.ax, groundY - sp.ay - .7*kotlin.math.sin((sx+t*plan.speed)*.048), sp.w, sp.h)
+                    val bump = kotlin.math.sin((sx+t*plan.speed)*.048)
+                    put(canvas, b, sx - sp.ax, groundY - sp.ay - .7*bump, sp.w, sp.h)
+                    val nose = if (dir > 0) sx + sp.w - sp.ax else sx - sp.ax
+                    val power = (.25+.08*bump)*(1-.84*sky.daylight)
+                    put(canvas,art.effect("glow"),nose-dir*38-48,groundY-10,96.0,17.0,power,0xFFE5B1)
                 }
             }
         }

@@ -130,7 +130,7 @@ fun ScreensaverHost(
     /** what's playing here, lit on soul city's cinema marquee */
     marqueeTitle: String = "",
     /** with nothing playing, the marquee shows what's on Continue Watching (as the web's does) */
-    continueTitle: (suspend () -> String?)? = null,
+    cityApi: net.ssync.player.PlayerApiClient? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isBlocked by rememberUpdatedState(blocked)
@@ -216,7 +216,7 @@ fun ScreensaverHost(
         // with it (from the cache, so it's quick)
         when (path) {
             net.ssync.app.player.city.SaverPath.Path.NATIVE -> net.ssync.app.player.city.CityPacks.pack(baseUrl)?.let { pack ->
-                NativeCity(baseUrl, saverClient, pack, marqueeTitle, continueTitle, sound, onDrawn = { drawn = true })
+                NativeCity(baseUrl, saverClient, pack, marqueeTitle, cityApi, sound, onDrawn = { drawn = true })
             }
             net.ssync.app.player.city.SaverPath.Path.WEB -> androidx.compose.runtime.key(url) {
                 ScreensaverWebView(url, saverClient, onDrawn = { drawn = true })
@@ -258,24 +258,23 @@ private fun NativeCity(
     client: OkHttpClient,
     pack: net.ssync.app.player.city.CityPack,
     marqueeTitle: String,
-    continueTitle: (suspend () -> String?)?,
+    cityApi: net.ssync.player.PlayerApiClient?,
     sound: Boolean,
     onDrawn: () -> Unit,
 ) {
-    var marquee by androidx.compose.runtime.remember { mutableStateOf(marqueeTitle) }
-    LaunchedEffect(marqueeTitle) {
-        marquee = marqueeTitle.ifBlank { runCatching { continueTitle?.invoke() }.getOrNull().orEmpty() }
-    }
+    androidx.compose.runtime.key(cityApi) {
     net.ssync.app.player.city.CitySaver(
         serverUrl = baseUrl,
         client = client,
         pack = pack,
-        marquee = marquee,
+        marquee = marqueeTitle,
+        api = cityApi,
         sound = sound,
         onDrawn = onDrawn,
         // a tap on a phone wakes the app, as a key does
         onTouch = { Screensaver.open = false; Screensaver.noteActivity() },
     )
+    }
 }
 
 /** the server serves /player/screensaver-embed (SoulSync from Dec 15 2026 on) */

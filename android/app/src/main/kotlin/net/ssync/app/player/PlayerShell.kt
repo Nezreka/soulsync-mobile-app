@@ -1300,11 +1300,7 @@ fun PlayerShell(
                         (coordinator.showVideoOverlay || coordinator.isVideoMinimized)),
                 musicPlaying = coordinator.isPlaying && saverItem != null && saverItem.isVideo != true,
                 marqueeTitle = saverItem?.takeIf { coordinator.isPlaying }?.title.orEmpty(),
-                continueTitle = {
-                    (api.fetchContinue(30) as? net.ssync.player.MusicApiResult.Success)?.data
-                        ?.firstOrNull { !it.finished && it.meta != null && (it.meta?.backdrop != null || it.meta?.artwork != null) }
-                        ?.meta?.let { it.parentTitle ?: it.title }
-                },
+                cityApi = api,
             )
 
             // Settings > Ask to resume or start over

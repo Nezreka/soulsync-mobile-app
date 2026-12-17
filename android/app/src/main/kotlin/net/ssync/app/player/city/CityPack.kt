@@ -156,7 +156,7 @@ data class CityPack(
             }
             CityPack(version, tile, if (season == null) tiles else tiles + count,
                 o.optInt("seed", 7), selected, entries, sprites, herd,
-                o.optString("audio").ifBlank { null }, season, vents)
+                o.optString("audio").takeIf { it.startsWith("audio/") && !it.contains("..") }, season, vents)
         }.getOrNull()
     }
 }

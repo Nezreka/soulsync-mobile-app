@@ -125,8 +125,7 @@ object CityLogic {
     }
 
     /** the hour's light; clouds is the web's no-weather 0.28 */
-    fun sky(hour: Double, w: Double): Sky {
-        val clouds = 0.28
+    fun sky(hour: Double, w: Double, clouds: Double = 0.28): Sky {
         val day = hour >= 6 && hour < 18
         val progress = mod(hour - 6, 12.0) / 12.0
         val arc = ease(sin(progress * PI) * 3)
@@ -484,14 +483,16 @@ object CityLogic {
 
     data class Find(val turn: Int, val id: Int, val xw: Double, val y: Double, val born: Double, val duration: Double, val name: String)
 
-    fun find(t: Double, seed: Int, plan: Plan, w: Double): Find? {
+    fun find(t: Double, seed: Int, plan: Plan, w: Double, second: Boolean = false): Find? {
         val count = plan.find.size
-        if (count == 0) return null
+        if (count == 0 || (second && count < 2)) return null
         val turn = fl(t / plan.findPeriod)
-        val id = mod((turn + seed).toDouble(), count.toDouble()).toInt()
-        val travel = min(plan.findDuration * plan.speed, w - 120).coerceAtLeast(0.0)
+        val half = (count / 2).coerceAtLeast(1)
+        val slot = if (second) half + (turn + turn / half) % half else turn % half
+        val id = mod((slot + seed).toDouble(), count.toDouble()).toInt()
+        val travel = min(plan.findDuration * plan.speed, (w - 120) * .68).coerceAtLeast(0.0)
         val room = (w - 120 - travel).coerceAtLeast(0.0)
-        val start = 60 + travel + hash((turn + seed).toDouble()) * room
+        val start = 60 + travel + ((if (second) .64 else 0.0) + .36 * hash((turn + seed + if (second) 71 else 0).toDouble())) * room
         val born = turn * plan.findPeriod + plan.findStart
         val xw = start + born * plan.speed
         val location = mod(xw, plan.spacing)
