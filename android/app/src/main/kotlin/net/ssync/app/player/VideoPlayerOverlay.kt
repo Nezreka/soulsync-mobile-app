@@ -284,6 +284,8 @@ fun VideoPlayerOverlay(
     var reactPoke by remember { mutableStateOf(0) }
     var shareMomentAt by remember { mutableStateOf<Double?>(null) }
     var resumeAfterShare by remember { mutableStateOf(false) }
+    // closing React or Send puts the remote back on its own pill
+    val socialFocus = remember { SocialPillFocus() }
     LaunchedEffect(socialPlayback) @DontMemoize {
         val sp = socialPlayback ?: return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { positionMs to isPlaying }.collect { (p, playing) -> sp.tick(p, playing) }
@@ -1138,10 +1140,10 @@ fun VideoPlayerOverlay(
     val tvParty = remember(item.itemId) { TvPartyPill() }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open, reactOpen) @DontMemoize {
+    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open, reactOpen, shareMomentAt) @DontMemoize {
         // the controls stay up under the party panel, so its pill is there to take the focus back.
         // and under the reaction tray: hiding them moved the focus off the tray it held
-        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !reactOpen && !showMorePanel && !tvParty.open) {
+        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !reactOpen && shareMomentAt == null && !showMorePanel && !tvParty.open) {
             delay(if (isTv) 5000L else 3500L)
             showHud = false
         }
@@ -1231,7 +1233,7 @@ fun VideoPlayerOverlay(
             trayHadFocus = false
             if (isTv) {
                 kotlinx.coroutines.delay(40L)
-                if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+                socialFocus.restore(socialFocus.react, playPauseFocus, rootFocus)
             }
         }
     }
@@ -1343,10 +1345,11 @@ fun VideoPlayerOverlay(
         hudPoke++
     }
     val closeReactionTray: () -> Unit = {
-        if (isTv && runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+        if (isTv) socialFocus.restore(socialFocus.react, playPauseFocus, rootFocus)
         reactOpen = false
     }
     val onDismissShare: () -> Unit = {
+        if (isTv) socialFocus.restore(socialFocus.send, playPauseFocus, rootFocus)
         shareMomentAt = null
         if (resumeAfterShare) exoPlayer.play()
         resumeAfterShare = false
@@ -1650,6 +1653,7 @@ fun VideoPlayerOverlay(
             },
             exit = @DontMemoize { onClose(effectivePositionMs(), effectiveDurationMs()) },
             party = if (!item.partyId.isNullOrBlank()) tvParty else null,
+            social = socialFocus,
             openChapters = if (chapters.isNotEmpty()) {
                 @DontMemoize {
                     showChapters = true
@@ -2606,6 +2610,8 @@ private class TvPillActions(
     val openChapters: (() -> Unit)? = null,
     /** null: not in a watch party */
     val party: TvPartyPill? = null,
+    /** React and Send's focus, for closing back onto them */
+    val social: SocialPillFocus? = null,
 )
 
 /** the tv's pills right of play/pause. syncMs null hides Sync */
@@ -2632,7 +2638,7 @@ private fun TvRightPills(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         actions.party?.let { CinemaPill(icon = Icons.Default.Groups, label = "Party", onClick = it::show, focusRequester = it.focus) }
-        if (showSocial) SocialPills(onReact, onSend, iconOnly = compactSocial)
+        if (showSocial) SocialPills(onReact, onSend, iconOnly = compactSocial, focus = actions.social)
         CinemaPill(icon = Icons.Default.Subtitles, label = "Audio", onClick = actions.openTracks)
         CinemaPill(icon = Icons.Default.Tune, label = "Video", onClick = actions.openVideo)
         actions.openChapters?.let { CinemaPill(icon = Icons.Default.VideoLibrary, label = "Chapters", onClick = it) }
@@ -2652,9 +2658,9 @@ private fun SyncPill(ms: Int, onClick: () -> Unit) {
 
 /** React and Send, under the picture: their own function, not more of the HUD's lambda */
 @Composable
-private fun SocialPills(onReact: () -> Unit, onSend: () -> Unit, iconOnly: Boolean = false) {
-    CinemaPill(icon = Icons.Outlined.AddReaction, label = "React", onClick = onReact, iconOnly = iconOnly)
-    CinemaPill(icon = Icons.AutoMirrored.Filled.Send, label = "Send", onClick = onSend, iconOnly = iconOnly)
+private fun SocialPills(onReact: () -> Unit, onSend: () -> Unit, iconOnly: Boolean = false, focus: SocialPillFocus? = null) {
+    CinemaPill(icon = Icons.Outlined.AddReaction, label = "React", onClick = onReact, focusRequester = focus?.react, iconOnly = iconOnly)
+    CinemaPill(icon = Icons.AutoMirrored.Filled.Send, label = "Send", onClick = onSend, focusRequester = focus?.send, iconOnly = iconOnly)
 }
 
 /** the reactions' heat over the seek bar, when this viewer sees reactions */

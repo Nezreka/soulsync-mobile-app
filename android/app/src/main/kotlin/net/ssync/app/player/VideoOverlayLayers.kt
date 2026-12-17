@@ -208,7 +208,10 @@ internal fun VideoSkipLayer(
     }
 }
 
-/** reactions rising over the picture, and the tray to make one */
+/**
+ * reactions rising over the picture, and the tray to make one: the phone's
+ * capsule, the tv's panel (TvReactionPanel.kt). yours most used first on both
+ */
 @Composable
 internal fun VideoReactionLayer(
     sp: SocialPlayback,
@@ -219,23 +222,39 @@ internal fun VideoReactionLayer(
     onPicked: () -> Unit,
     onCloseTray: () -> Unit,
 ) {
-    ReactionBurstLayer(sp.bursts)
+    val usage = rememberReactionUsage()
+    if (!isTv) ReactionBurstLayer(sp.bursts)
     if (trayOpen) {
         val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         // composed after the player's own Back, so Back closes the tray first
         BackHandler(onBack = onCloseTray)
+        val pick: (SocialEmoji) -> Unit = { e ->
+            onPicked()
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            usage.record(e.id)
+            scope.launch { sp.react(e, positionMs()) }
+        }
+        // the order is fixed while it's open: a pick doesn't reshuffle what's under the remote
+        val order = remember(usage.loaded) { usage.order() }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            ReactionTray(
-                onPick = { e ->
-                    onPicked()
-                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    scope.launch { sp.react(e, positionMs()) }
-                },
-                requestFocus = isTv,
-                modifier = Modifier.padding(bottom = if (isTv) 220.dp else 176.dp),
-            )
+            if (isTv) {
+                TvReactionPanel(
+                    order = order,
+                    positionMs = positionMs,
+                    onPick = pick,
+                    modifier = Modifier.padding(bottom = 220.dp),
+                )
+            } else {
+                ReactionTray(
+                    onPick = pick,
+                    order = order,
+                    modifier = Modifier.padding(bottom = 176.dp),
+                )
+            }
         }
     }
+    // a tv's own reaction rises over the panel: the sign it went
+    if (isTv) ReactionBurstLayer(sp.bursts)
 }
 
 /** sending this moment to someone */

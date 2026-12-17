@@ -41,7 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,7 +72,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -150,7 +152,20 @@ object SocialEmojis {
     )
     val QUICK = ALL.take(6)
     private val byId = ALL.associateBy { it.id }
-    fun of(id: String?): SocialEmoji? = id?.let { byId[it] }
+    fun of(id: String?): SocialEmoji? = id?.let { byId[it] ?: offered(SocialHub.home?.reactions).firstOrNull { e -> e.id == id } }
+
+    /**
+     * the reactions to offer: the server's list when it sent one (it rejects
+     * anything else), in its order, with the bundled animation where there is
+     * one. one the app doesn't know yet shows as the plain emoji
+     */
+    fun offered(server: List<net.ssync.player.SocialReaction>?): List<SocialEmoji> {
+        val list = server.orEmpty().filter { it.id.isNotBlank() }
+        if (list.isEmpty()) return ALL
+        return list.mapNotNull { r ->
+            byId[r.id] ?: r.emoji.takeIf { it.isNotBlank() }?.let { SocialEmoji(r.id, r.codepoint, it, r.label.ifBlank { r.id }) }
+        }.ifEmpty { ALL }
+    }
     const val ATTRIBUTION = "Animated emoji: Noto Animated Emoji by Google, CC BY 4.0"
 }
 
@@ -321,6 +336,8 @@ fun ReactionTray(
     emojiSize: Dp = if (LocalIsTv.current) 44.dp else 36.dp,
     onDismiss: (() -> Unit)? = null,
     requestFocus: Boolean = false,
+    /** every reaction in the order to show them: yours most used first, then the rest */
+    order: List<SocialEmoji> = SocialEmojis.offered(SocialHub.home?.reactions),
 ) {
     var more by remember { mutableStateOf(false) }
     var wave by remember { mutableStateOf(0) }
@@ -338,7 +355,7 @@ fun ReactionTray(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            SocialEmojis.QUICK.forEachIndexed { i, e ->
+            order.take(6).forEachIndexed { i, e ->
                 var key by remember { mutableStateOf(0) }
                 LaunchedEffect(wave) {
                     delay(70L * i)
@@ -371,7 +388,7 @@ fun ReactionTray(
                 modifier = Modifier.padding(top = 4.dp).widthIn(max = (emojiSize + 16.dp) * 6 + 40.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
-                SocialEmojis.ALL.drop(6).forEachIndexed { i, e ->
+                order.drop(6).forEachIndexed { i, e ->
                     var key by remember { mutableStateOf(0) }
                     LaunchedEffect(more) {
                         if (more) {
@@ -708,6 +725,20 @@ fun ShareSheet(
         SocialHub.ensure(api)
         people = (api.fetchSharePeople() as? MusicApiResult.Success)?.data.orEmpty()
     }
+    // a tv: the remote starts on the first person (Close when there's nobody),
+    // never on the dimmed backdrop. the backdrop and the card used to be
+    // clickable, so focusable: the first arrow landed on the backdrop, which has
+    // nothing beside it, and every arrow after went nowhere (Dec 16)
+    val firstPerson = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    var sheetHasFocus by remember { mutableStateOf(false) }
+    var closeHasFocus by remember { mutableStateOf(false) }
+    val loaded = people != null
+    LaunchedEffect(isTv, loaded) {
+        if (!isTv || !loaded) return@LaunchedEffect
+        val target = if (people.isNullOrEmpty()) closeFocus else firstPerson
+        focusWhenAttached(target) { !ShareFocus.shouldTakeFirst(sheetHasFocus, closeHasFocus) }
+    }
     LaunchedEffect(done) {
         if (done != null) {
             delay(if (skippedNote != null) 2600 else 1300)
@@ -721,6 +752,8 @@ fun ShareSheet(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f))
+                // a tap outside closes it; the remote never stops here
+                .focusProperties { canFocus = false }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
             contentAlignment = if (isTv) Alignment.Center else Alignment.BottomCenter,
         ) {
@@ -730,7 +763,9 @@ fun ShareSheet(
                     .clip(if (isTv) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(Brush.verticalGradient(listOf(Color(0xFF1B1B25), Color(0xFF0E0E14))))
                     .border(1.dp, Color.White.copy(alpha = 0.10f), if (isTv) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .focusProperties { canFocus = false }
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .onFocusChanged { sheetHasFocus = it.hasFocus }
                     .navigationBarsPadding()
                     .imePadding()
                     .heightIn(max = if (isTv) 640.dp else 760.dp)
@@ -763,7 +798,8 @@ fun ShareSheet(
                         }
                     }
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).dpadFocusable(CircleShape).clickable { onDismiss() },
+                        Modifier.focusRequester(closeFocus).onFocusChanged { closeHasFocus = it.isFocused }
+                            .size(if (isTv) 44.dp else 36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).dpadFocusable(CircleShape).clickable { onDismiss() },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp)) }
                 }
@@ -791,8 +827,8 @@ fun ShareSheet(
                         color = SoulSyncColors.TextSoft, fontSize = 14.sp,
                     )
                     else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(list, key = { it.id }) { p ->
-                            PersonChoice(api, p, p.id in picked) {
+                        itemsIndexed(list, key = { _, it -> it.id }) { i, p ->
+                            PersonChoice(api, p, p.id in picked, if (i == 0) firstPerson else null) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 picked = if (p.id in picked) picked - p.id else picked + p.id
                             }
@@ -801,7 +837,7 @@ fun ShareSheet(
                 }
                 if (home?.capped != true) {
                     Spacer(Modifier.height(16.dp))
-                    NoteField(note, onChange = { note = it.take(280) })
+                    NoteField(note, onChange = { note = it.take(280) }, isTv = isTv)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text("Add a reaction", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
@@ -885,7 +921,7 @@ private fun MomentChoice(label: String, selected: Boolean, icon: Boolean, onClic
 }
 
 @Composable
-private fun PersonChoice(api: PlayerApiClient, p: SocialPerson, selected: Boolean, onClick: () -> Unit) {
+private fun PersonChoice(api: PlayerApiClient, p: SocialPerson, selected: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
     val lift by animateFloatAsState(
         if (selected) 1.06f else 1f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy),
@@ -894,6 +930,7 @@ private fun PersonChoice(api: PlayerApiClient, p: SocialPerson, selected: Boolea
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .width(72.dp)
             .clip(RoundedCornerShape(16.dp))
             .tvArtFocus(RoundedCornerShape(16.dp))
@@ -928,25 +965,66 @@ private fun PersonChoice(api: PlayerApiClient, p: SocialPerson, selected: Boolea
     }
 }
 
+/**
+ * the note. a tv opens the keyboard only on OK: a field that took the focus
+ * as the remote passed through brought up the full-screen keyboard and the
+ * arrows went to it
+ */
 @Composable
-private fun NoteField(value: String, onChange: (String) -> Unit) {
+private fun NoteField(value: String, onChange: (String) -> Unit, isTv: Boolean = false) {
+    var editing by remember { mutableStateOf(!isTv) }
+    var fieldHadFocus by remember { mutableStateOf(false) }
+    val shell = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(editing) {
+        if (isTv && editing) focusWhenAttached(field) { fieldHadFocus }
+    }
+    val endEditing: () -> Unit = {
+        if (isTv) {
+            // the box takes the focus before the field stops taking it
+            runCatching { shell.requestFocus() }
+            editing = false
+            fieldHadFocus = false
+        }
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.06f))
             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+            .then(
+                if (isTv) {
+                    Modifier.focusRequester(shell).dpadFocusable(RoundedCornerShape(16.dp)).clickable { editing = true }
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        if (value.isEmpty()) Text("Say why (optional)", color = SoulSyncColors.TextSecondary, fontSize = 15.sp)
+        if (value.isEmpty()) Text(if (isTv && !editing) "Say why (optional): press OK to type" else "Say why (optional)", color = SoulSyncColors.TextSecondary, fontSize = 15.sp)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
             cursorBrush = SolidColor(SoulSyncColors.AccentLight),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { endEditing() }),
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth().dpadFocusable(RoundedCornerShape(12.dp)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(field)
+                .focusProperties { canFocus = editing }
+                .onFocusChanged {
+                    if (it.isFocused) {
+                        fieldHadFocus = true
+                    } else if (isTv && editing && fieldHadFocus) {
+                        // the remote moved on (up or down out of it)
+                        editing = false
+                        fieldHadFocus = false
+                    }
+                }
+                .then(if (isTv) Modifier else Modifier.dpadFocusable(RoundedCornerShape(12.dp))),
         )
         if (value.length > 200) {
             Text("${280 - value.length}", color = SoulSyncColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd))
