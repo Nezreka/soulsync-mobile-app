@@ -16,6 +16,8 @@ data class DeviceDisplayPrefs(
     val pictureFit: String = "fit",
     val brightness: Float = 1.0f,
     val backgroundTrailers: Boolean = true,
+    // the tv home's hero preview (HeroPreview.kt): off, unmetered (wi-fi only, the default) or always
+    val homePreviews: String = net.ssync.player.HeroPreviewRules.SETTING_UNMETERED,
     val subtitleSize: String = "medium",
     val subtitleBox: Boolean = true,
     val musicVisual: String = "aurora",
@@ -36,6 +38,7 @@ object PlayerDevicePrefs {
     private const val KEY_FIT = "picture_fit"
     private const val KEY_BRIGHTNESS = "brightness"
     private const val KEY_TRAILERS = "background_trailers"
+    private const val KEY_HOME_PREVIEWS = "home_previews"
     private const val KEY_SUB_SIZE = "subtitle_size"
     private const val KEY_SUB_BOX = "subtitle_box"
     private const val KEY_VISUAL = "music_visual"
@@ -136,6 +139,7 @@ object PlayerDevicePrefs {
             pictureFit = sp.getString(KEY_FIT, "fit") ?: "fit",
             brightness = sp.getFloat(KEY_BRIGHTNESS, 1.0f).coerceIn(0.15f, 1.0f),
             backgroundTrailers = sp.getBoolean(KEY_TRAILERS, true),
+            homePreviews = net.ssync.player.HeroPreviewRules.cleanSetting(sp.getString(KEY_HOME_PREVIEWS, null)),
             subtitleSize = sp.getString(KEY_SUB_SIZE, "medium") ?: "medium",
             subtitleBox = sp.getBoolean(KEY_SUB_BOX, true),
             musicVisual = sp.getString(KEY_VISUAL, "aurora") ?: "aurora",
@@ -157,6 +161,7 @@ object PlayerDevicePrefs {
             putString(KEY_FIT, next.pictureFit)
             putFloat(KEY_BRIGHTNESS, next.brightness)
             putBoolean(KEY_TRAILERS, next.backgroundTrailers)
+            putString(KEY_HOME_PREVIEWS, next.homePreviews)
             putString(KEY_SUB_SIZE, next.subtitleSize)
             putBoolean(KEY_SUB_BOX, next.subtitleBox)
             putString(KEY_VISUAL, next.musicVisual)

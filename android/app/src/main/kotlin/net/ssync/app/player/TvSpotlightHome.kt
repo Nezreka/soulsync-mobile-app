@@ -130,6 +130,8 @@ internal data class TvSpotlightCard(
     val detailKind: String? = null, // "movie" | "show"
     val detailId: Int? = null,
     val tmdbId: Int? = null,
+    /** a continue watching episode: the hero previews it, not its show (TvHeroPreview.kt) */
+    val previewEpisodeId: Int? = null,
     /** words over the picture (CardCaption): a youtube video's channel and title */
     val captionShow: String? = null,
     val captionTitle: String? = null,
@@ -353,6 +355,7 @@ internal fun TvSpotlightHome(
                         progress = frac,
                     ).copy(
                         posterUrl = preferredPoster,
+                        previewEpisodeId = epId,
                         onClick = {
                             if (epId != null) {
                                 onNavigate(PlayerDestination.EpisodeDetail(show.id, epId))
@@ -376,6 +379,7 @@ internal fun TvSpotlightHome(
                             ?: api.artwork.forItem("episode", item.itemId, preferBackdrop = true),
                         fallbackIcon = Icons.Default.Tv,
                         progress = frac,
+                        previewEpisodeId = epId,
                         onClick = {
                             when {
                                 showId != null && epId != null -> onNavigate(PlayerDestination.EpisodeDetail(showId, epId))
@@ -997,6 +1001,8 @@ internal fun TvSpotlightHome(
     // the spotlight follows the card focus rests on, not every card it passes (TvFocusSettle.kt)
     val settleFocus = rememberSettledFocus<TvSpotlightCard> { focusedCard = it }
     val activeCard = focusedCard ?: defaultCard
+    // the muted clip in the art once focus rests (TvHeroPreview.kt)
+    val heroPreview = rememberTvHeroPreview()
 
     // Lazy cached overview + cast + logo enrichment + upfront batch TMDB logo prefetch
     val enrichmentCache = remember { mutableStateMapOf<String, SpotlightEnrichment>() }
@@ -1213,6 +1219,17 @@ internal fun TvSpotlightHome(
                 )
             }
         }
+        TvHeroPreviewLayer(
+            state = heroPreview,
+            api = api,
+            coordinator = coordinator,
+            shelves = shelfListState,
+            topRow = topRowState,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .fillMaxWidth(0.76f)
+                .fillMaxHeight(0.68f),
+        )
 
         // Seamless cinema feathering from left & bottom into the living ambient canvas
         Box(
@@ -1400,16 +1417,19 @@ internal fun TvSpotlightHome(
                     state = shelfListState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.55f),
+                        .weight(0.55f)
+                        .tvHeroPreviewHost(heroPreview) { heroPreview.play(api, coordinator) },
                     contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "sent-to-you") {
-                        SentToYouRow(
-                            api = api,
-                            onOpen = { onNavigate(PlayerDestination.ShareDetail(it.id)) },
-                            startPadding = 76.dp,
-                        )
+                        Box(Modifier.tvHeroPreviewElsewhere(heroPreview)) {
+                            SentToYouRow(
+                                api = api,
+                                onOpen = { onNavigate(PlayerDestination.ShareDetail(it.id)) },
+                                startPadding = 76.dp,
+                            )
+                        }
                     }
                     itemsIndexed(shelves, key = { _, s -> s.id }) { shelfIdx, shelf ->
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1461,6 +1481,7 @@ internal fun TvSpotlightHome(
                                                 .then(if (shelfIdx == 0 && cardIdx == 0) Modifier.focusRequester(topCardFocus) else Modifier),
                                             onFocused = {
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
+                                                heroPreview.onFocus(card)
                                                 settleFocus(card)
                                             },
                                         )
@@ -1471,7 +1492,9 @@ internal fun TvSpotlightHome(
                     }
                     // what people here said lately; no row when nobody reviewed anything
                     item(key = "reviewed-on-server") {
-                        ReviewedOnServerRow(api = api, onNavigate = onNavigate, startPadding = 76.dp)
+                        Box(Modifier.tvHeroPreviewElsewhere(heroPreview)) {
+                            ReviewedOnServerRow(api = api, onNavigate = onNavigate, startPadding = 76.dp)
+                        }
                     }
                 }
             }
