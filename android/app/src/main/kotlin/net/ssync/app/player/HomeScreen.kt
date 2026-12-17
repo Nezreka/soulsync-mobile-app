@@ -248,6 +248,15 @@ fun HomeScreen(
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var isRefreshing by remember { mutableStateOf(false) }
     var continueItems by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.continueItems else emptyList()) }
+    // a watched / unwatched mark made anywhere (a title page, a card's menu): continue and the checks catch up at once
+    val watchedNow = remember(api.baseUrl) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    FollowWatchedMarks { m ->
+        continueItems = continueItems.filterNot { m.covers(it.itemType, it.itemId, it.meta?.parentId) }
+        m.ids.forEach {
+            watchedNow["${m.itemType}:$it"] = m.watched
+            if (m.itemType == "youtube") ytWatchedNow[it] = m.watched
+        }
+    }
     var catalog by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.catalog else VideoCatalog()) }
     var watchlist by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.watchlist else emptyList()) }
     var studioCollections by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.studioCollections else emptyList()) }
@@ -825,6 +834,19 @@ fun HomeScreen(
         }
         return
     }
+    // a movie or episode card's menu flips watched: the catalog knows every movie's and the recent episodes'
+    fun withWatched(ctx: MediaContextItem): MediaContextItem {
+        val key = "${ctx.itemType}:${ctx.itemId}"
+        val known = watchedNow[key] ?: when (ctx.itemType) {
+            "movie" -> ctx.itemId in catalog.watched.movies || ctx.itemId.toIntOrNull()?.let { moviesById[it]?.watched } == true
+            "episode" -> ctx.itemId in catalog.watched.episodes
+            else -> return ctx
+        }
+        return ctx.copy(watched = known, onSetWatched = { next ->
+            watchedNow[key] = next
+            scope.launch { api.markWatched(ctx.itemType, ctx.itemId, watched = next) }
+        })
+    }
     // a continue watching card: the main row and a library's own row draw the same
     // a continue card taken off its row: gone at once, then the server (watched marks it, else the place is forgotten)
     fun dropContinue(item: ProgressRow, watched: Boolean?) {
@@ -1257,7 +1279,7 @@ fun HomeScreen(
                                 val open = {
                                     onNavigate(if (c.kind == "movie") PlayerDestination.MovieDetail(c.id) else PlayerDestination.ShowDetail(c.id))
                                 }
-                                val ctx = MediaContextItem(
+                                val ctx = withWatched(MediaContextItem(
                                     itemType = c.kind,
                                     itemId = c.id.toString(),
                                     title = c.title,
@@ -1266,7 +1288,7 @@ fun HomeScreen(
                                     streamUrl = if (c.kind == "movie") api.streamUrl("movie", c.id.toString()) else null,
                                     isVideo = true,
                                     onOpenDetails = open,
-                                )
+                                ))
                                 when (row.style) {
                                     "ranked" -> RankedPosterCard(rank = idx + 1, title = c.title, artworkUrl = c.poster, contextItem = ctx, onClick = open)
                                     "wide" -> WideMediaCard(title = c.title, subtitle = c.subtitle, artworkUrl = c.backdrop, fallbackArtworkUrl = c.poster, contextItem = ctx, onClick = open)
@@ -1554,8 +1576,8 @@ fun HomeScreen(
                                     artworkUrl = art,
                                     inLibrary = null,
                                     // part watched: the bar, like a youtube card
-                                    progress = ep.progress,
-                                    watched = ep.progress == null && ep.id.toString() in catalog.watched.episodes,
+                                    progress = ep.progress.takeUnless { "episode:${ep.id}" in watchedNow },
+                                    watched = (watchedNow["episode:${ep.id}"] ?: (ep.progress == null && ep.id.toString() in catalog.watched.episodes)),
                                     contextItem = MediaContextItem(
                                         itemType = "episode",
                                         itemId = ep.id.toString(),
@@ -1566,7 +1588,7 @@ fun HomeScreen(
                                         isVideo = true,
                                         parentId = ep.showId.toString(),
                                         onOpenDetails = { onNavigate(PlayerDestination.ShowDetail(ep.showId)) },
-                                    ),
+                                    ).let { if (g.count == 1) withWatched(it) else it },
                                     onClick = {
                                         onNavigate(
                                             PlayerDestination.ShowDetail(
@@ -1586,7 +1608,7 @@ fun HomeScreen(
                         val top10 = topMovies
                         MediaRail("Top 10 in Your Library") {
                             itemsIndexed(top10, key = { _, m -> "${row.id}-${m.id}" }) { idx, m ->
-                                val movieCtx = MediaContextItem(
+                                val movieCtx = withWatched(MediaContextItem(
                                     itemType = "movie",
                                     itemId = m.id.toString(),
                                     title = m.title,
@@ -1595,7 +1617,7 @@ fun HomeScreen(
                                     streamUrl = api.streamUrl("movie", m.id.toString()),
                                     isVideo = true,
                                     onOpenDetails = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
-                                )
+                                ))
                                 if (row.style == "ranked") {
                                     RankedPosterCard(
                                         rank = idx + 1,
@@ -1650,7 +1672,7 @@ fun HomeScreen(
                     item(key = "row-movies") {
                         MediaRail("Recently Added Movies", actionLabel = "All", onAction = { onNavigate(PlayerDestination.Movies) }) {
                             items(sortedMovies.take(20), key = { it.id }) { m ->
-                                val mCtx = MediaContextItem(
+                                val mCtx = withWatched(MediaContextItem(
                                     itemType = "movie",
                                     itemId = m.id.toString(),
                                     title = m.title,
@@ -1659,7 +1681,7 @@ fun HomeScreen(
                                     streamUrl = api.streamUrl("movie", m.id.toString()),
                                     isVideo = true,
                                     onOpenDetails = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
-                                )
+                                ))
                                 if (row.style == "wide") {
                                     WideMediaCard(
                                         title = m.title,
@@ -1679,8 +1701,9 @@ fun HomeScreen(
                                         contextItem = mCtx,
                                         chip = movie4k(m.id),
                                         inLibrary = null,
-                                        progress = m.progress,
-                                        watched = m.progress == null && m.id.toString() in catalog.watched.movies,
+                                        // a mark since the catalog came: its check, no bar
+                                        progress = m.progress.takeUnless { mCtx.watched != null && "movie:${m.id}" in watchedNow },
+                                        watched = mCtx.watched == true && (m.progress == null || "movie:${m.id}" in watchedNow),
                                         onClick = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
                                     )
                                 }
@@ -1863,7 +1886,7 @@ fun HomeScreen(
                                         subtitle = m.year?.toString(),
                                         artworkUrl = api.artwork.moviePoster(m.id),
                                         width = cardWidth,
-                                        contextItem = MediaContextItem(
+                                        contextItem = withWatched(MediaContextItem(
                                             itemType = "movie",
                                             itemId = m.id.toString(),
                                             title = m.title,
@@ -1872,7 +1895,7 @@ fun HomeScreen(
                                             streamUrl = api.streamUrl("movie", m.id.toString()),
                                             isVideo = true,
                                             onOpenDetails = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
-                                        ),
+                                        )),
                                         chip = movie4k(m.id),
                                         onClick = { onNavigate(PlayerDestination.MovieDetail(m.id)) },
                                     )

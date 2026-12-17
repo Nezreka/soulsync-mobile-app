@@ -94,7 +94,7 @@ fun ItemInfoSheet(
 ) {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
-    val canWatchToggle = itemType in setOf("movie", "show", "season", "episode", "youtube", "podcast_episode", "audiobook")
+    val canWatchToggle = itemType in setOf("movie", "show", "season", "episode", "youtube", "podcast_episode", "audiobook", "home")
     var watchedState by remember(itemType, itemId, initialWatched) { mutableStateOf(initialWatched == true) }
     val client = remember(api) { ItemInfoApiClient(api.baseUrl, api.pinnedAuthenticatedClient) }
     var attempt by remember { mutableIntStateOf(0) }

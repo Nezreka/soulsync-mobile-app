@@ -1174,6 +1174,7 @@ fun ShowDetailScreen(
     val upNextResumeMs = rememberResumePoint(
         api, "episode", upNext?.second?.id?.toString(),
         fallbackMs = upNext?.let { (se, ep) -> nextUpOffsetMs(se.seasonNumber, ep) } ?: 0L,
+        groups = listOfNotNull("show" to show.id.toString(), upNext?.first?.id?.let { "season" to it.toString() }),
     )
     fun resumeUpNext(startOver: Boolean) {
         val (se, ep) = upNext ?: return
@@ -1465,7 +1466,9 @@ fun ShowDetailScreen(
                         val next = !seasonWatched
                         activeSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
                         showWatchedScope.launch {
-                            api.markWatched("season", activeSeason.id.toString(), watched = next)
+                            val r = api.markWatched("season", activeSeason.id.toString(), watched = next)
+                            // its episodes start over too (a download's own place, an old offset)
+                            if (r is MusicApiResult.Success) net.ssync.player.WatchedMarks.note("episode", "", activeSeason.episodes.map { it.id.toString() }, next)
                         }
                     },
                     hasMissing = hasMissingInSeason,

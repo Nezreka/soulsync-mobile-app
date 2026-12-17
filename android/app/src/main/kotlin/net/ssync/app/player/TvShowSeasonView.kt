@@ -692,6 +692,7 @@ internal fun TvSeasonButtons(
     val epResumeMs = rememberResumePoint(
         api, "episode", ep?.takeIf { it.owned }?.id?.toString(),
         fallbackMs = if (resume) show.nextUp?.viewOffsetMs ?: 0L else 0L,
+        groups = listOf("show" to show.id.toString(), "season" to season.id.toString()),
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = TvDetailGutter, end = 36.dp),

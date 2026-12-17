@@ -222,6 +222,7 @@ fun PlayerShell(
     LaunchedEffect(api, context) {
         OfflineDownloads.init(context)
         OfflineSync.attach(context, api)
+        WatchedMarksWiring.attach()
         val dlMeta = (api.fetchMyDownloads(includeRemoved = false) as? MusicApiResult.Success)?.data
         if (dlMeta != null) isAdminUser = dlMeta.isAdmin
     }

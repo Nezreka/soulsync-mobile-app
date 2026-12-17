@@ -1037,6 +1037,7 @@ internal fun TvCinemaShowDetail(
                             val heroResumeMs = rememberResumePoint(
                                 api, "episode", ep.id.toString(),
                                 fallbackMs = if (resume) show.nextUp?.viewOffsetMs ?: 0L else 0L,
+                                groups = listOf("show" to show.id.toString()) + orderedSeasons.filter { it.seasonNumber == sNum }.map { "season" to it.id.toString() },
                             )
                             TvHeroButton(
                                 label = (if (heroResumeMs > 0L) ResumeRules.resumeLabel(heroResumeMs) + " ·" else "Play") + " S$sNum E${ep.episodeNumber}",
@@ -1212,7 +1213,11 @@ internal fun TvCinemaShowDetail(
                             onToggleSeasonWatched = {
                                 val next = !seasonWatched
                                 tabSeason.episodes.forEach { epWatchedOverrides[it.id] = next }
-                                showScope.launch { api.markWatched("season", tabSeason.id.toString(), watched = next) }
+                                showScope.launch {
+                                    val r = api.markWatched("season", tabSeason.id.toString(), watched = next)
+                                    // its episodes start over too (a download's own place, an old offset)
+                                    if (r is MusicApiResult.Success) net.ssync.player.WatchedMarks.note("episode", "", tabSeason.episodes.map { it.id.toString() }, next)
+                                }
                             },
                             onStartWatchParty = { ep -> onStartEpisodeParty(ep, tabSeason.seasonNumber) },
                         )

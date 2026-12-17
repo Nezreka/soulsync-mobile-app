@@ -247,6 +247,8 @@ class PlaybackCoordinator(
         if (!holds.allows(holdKey(item), positionMs, finished || markWatched)) return
         val pos = positionMs / 1000.0
         val dur = durationMs.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0
+        // watched again since a mark: its new place counts
+        if (!finished && !markWatched) net.ssync.player.WatchedMarks.played(item.itemType, item.itemId)
         OfflineSync.noteLocal(item.itemType, item.itemId, pos, dur, markWatched || finished)
         val saved = if (OfflineSync.online.value || !isLocalFile(item)) {
             api.saveProgress(

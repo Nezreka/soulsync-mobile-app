@@ -89,6 +89,7 @@ fun MoviesScreen(
     library: net.ssync.player.PlayerLibrary? = null,
 ) {
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl && HomeWarmCache.catalog.movies.isNotEmpty()
+    val cardWatched = rememberCardWatched(api)
     var allMovies by remember(api.baseUrl) {
         mutableStateOf(if (warmHit) HomeWarmCache.catalog.movies else emptyList())
     }
@@ -293,11 +294,28 @@ fun MoviesScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(filtered, key = { it.id }) { m ->
+                            val seen = cardWatched.state("movie", m.id.toString(), m.watched || m.id.toString() in HomeWarmCache.catalog.watched.movies)
                             PosterCard(
                                 title = m.title,
                                 subtitle = m.year?.toString(),
                                 artworkUrl = api.artwork.moviePoster(m.id),
                                 badge = m.rating?.let { "%.1f".format(it) },
+                                // hold: its menu, Mark watched / unwatched with the rest
+                                progress = m.progress.takeUnless { seen || cardWatched.marked("movie", m.id.toString()) },
+                                watched = seen,
+                                contextItem = cardWatched.menu(
+                                    MediaContextItem(
+                                        itemType = "movie",
+                                        itemId = m.id.toString(),
+                                        title = m.title,
+                                        subtitle = m.year?.toString().orEmpty(),
+                                        artworkUrl = api.artwork.moviePoster(m.id),
+                                        streamUrl = api.streamUrl("movie", m.id.toString()),
+                                        isVideo = true,
+                                        onOpenDetails = { onMovieClick(m.id) },
+                                    ),
+                                    seen,
+                                ),
                                 onClick = { onMovieClick(m.id) },
                             )
                         }

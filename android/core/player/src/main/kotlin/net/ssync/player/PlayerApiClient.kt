@@ -1097,7 +1097,8 @@ class PlayerApiClient(
             .url("$base/api/player/watched")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        execute(req) { }
+        // the server forgot the place either way: whatever the app still holds goes too
+        execute(req) { }.also { if (it is MusicApiResult.Success) WatchedMarks.note(itemType, itemId, itemIds, watched) }
     }
 
     /** the saved position for one item: (seconds, finished), or null when there is none */

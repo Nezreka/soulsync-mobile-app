@@ -35,6 +35,28 @@ class OfflineTextTest {
     }
 
     @Test
+    fun aWatchedMarkReachesTheDownloadsUnderIt() {
+        fun m(type: String, vararg ids: String) = net.ssync.player.WatchedMarks.Mark(type, ids.toList(), watched = false)
+        val s2e5 = ep("5", 2005)
+        assertTrue(markCovers(m("episode", "5"), s2e5))
+        assertFalse(markCovers(m("episode", "6"), s2e5))
+        assertFalse(markCovers(m("movie", "5"), s2e5))
+        assertTrue(markCovers(m("show", "12"), s2e5))
+        assertFalse(markCovers(m("show", "13"), s2e5))
+        val yt = DownloadTask(key = "youtube:v1", itemType = "youtube", itemId = "v1", title = "v", parentId = "UCx")
+        assertTrue(markCovers(m("youtube_channel", "UCx"), yt))
+        assertTrue(markCovers(m("youtube", "v1"), yt))
+        assertFalse(markCovers(m("youtube_channel", "UCy"), yt))
+        // stored "<podcast>:<key>", marked by its key
+        val pod = DownloadTask(key = "podcast_episode:4:abc", itemType = "podcast_episode", itemId = "4:abc", title = "p")
+        assertTrue(markCovers(m("podcast_episode", "abc", "def"), pod))
+        assertFalse(markCovers(m("podcast_episode", "bc"), pod))
+        val home = DownloadTask(key = "home:31", itemType = "home", itemId = "31", title = "h")
+        assertTrue(markCovers(m("home", "31"), home))
+        assertTrue(markCovers(m("audiobook", "B0"), DownloadTask(key = "audiobook:B0", itemType = "audiobook", itemId = "B0", title = "b")))
+    }
+
+    @Test
     fun sortIndexReadsSeasonAndEpisodeFromTitles() {
         val season = DownloadTarget(type = "season", id = "12:2", title = "Severance")
         assertEquals(2005, sortIndexFor("Trojan's Horse", "S2 E5", season, 2000, 0, 10))

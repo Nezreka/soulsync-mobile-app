@@ -277,7 +277,8 @@ internal fun homePlayable(api: PlayerApiClient, home: HomeVideosApiClient, v: Ho
     artworkUrl = homeThumb(home, v),
     streamUrl = api.streamUrl("home", v.id),
     isVideo = true,
-    resumePositionMs = HomeVideoText.resumeMs(v),
+    // marked watched or unwatched since the list came: from the top
+    resumePositionMs = if (net.ssync.player.WatchedMarks.startsOver("home", v.id)) 0L else HomeVideoText.resumeMs(v),
     startIntent = net.ssync.player.StartIntent.SAVED,
     durationMs = (v.durationS * 1000).toLong(),
 )
