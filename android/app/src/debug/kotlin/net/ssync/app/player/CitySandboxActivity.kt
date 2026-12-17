@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,7 +36,7 @@ class CitySandboxActivity : ComponentActivity() {
             .build()
         setContent {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                val pack by produceState<net.ssync.app.player.city.CityPack?>(null) { value = CityPacks.load(base, client) }
+                val pack by produceState<net.ssync.app.player.city.CityPack?>(null, CityPacks.stale.collectAsState().value) { value = CityPacks.load(base, client) }
                 var drawn by remember { mutableStateOf(false) }
                 pack?.let {
                     CitySaver(base, client, it, marquee, sound, onDrawn = { drawn = true }, onTouch = { finish() }, startAt = startAt)

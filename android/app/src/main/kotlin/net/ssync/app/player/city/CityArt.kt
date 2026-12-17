@@ -19,6 +19,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (its disk cache keeps them, so the next start draws at once) and are
  * decoded off the drawing thread straight into the gpu's own memory
  * (hardware bitmaps): a frame never waits on a decode or an upload.
+ *
+ * every file is asked for with the pack's [version]. when the server serves
+ * another pack now (409), or a file's shape disagrees with its box in
+ * [boxes], the art is of a pack this city wasn't laid out from: nothing of
+ * it is drawn, [onStale] hears the version the server serves (null when it
+ * didn't say) and the city starts over on the new pack
  */
 class CityArt(
     private val client: OkHttpClient,
@@ -26,9 +32,13 @@ class CityArt(
     val scale: String,
     private val version: String,
     private val assets: AssetManager,
+    private val boxes: Map<String, Pair<Double, Double>> = emptyMap(),
+    private val onStale: (String?) -> Unit = {},
 ) {
     private val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "city-art").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     private val closed = AtomicBoolean(false)
+    /** the server serves another pack: nothing more is asked for */
+    private val stale = AtomicBoolean(false)
 
     private val tiles = ConcurrentHashMap<String, Bitmap>()
     private val tilesWanted = ConcurrentHashMap.newKeySet<String>()
@@ -103,7 +113,7 @@ class CityArt(
     }
 
     private fun request(file: String, tile: Boolean) {
-        if (closed.get() || failedRecently(file) || !loading.add(file)) return
+        if (closed.get() || stale.get() || failedRecently(file) || !loading.add(file)) return
         // the pool may be shut down between that check and this (close() on
         // the main thread): never let that throw on the drawing thread
         val queued = SafeExecutor.submit(pool) {
@@ -142,10 +152,26 @@ class CityArt(
 
     private fun fetch(file: String): Bitmap? {
         val req = Request.Builder().url(CityPack.artUrl(serverUrl, scale, file, version)).get().build()
-        return client.newCall(req).execute().use { res ->
+        val bmp = client.newCall(req).execute().use { res ->
+            if (PackFreshness.staleAnswer(res.code)) {
+                staleNow(file, PackFreshness.servedVersion(runCatching { res.body?.string() }.getOrNull()))
+                return null
+            }
             if (!res.isSuccessful) return null
             decode(res.body?.bytes() ?: return null)
-        }
+        } ?: return null
+        val box = boxes[file] ?: return bmp
+        if (PackFreshness.shapeAgrees(bmp.width, bmp.height, box.first, box.second)) return bmp
+        // another pack's image (an older server, a cache): never drawn in this box
+        bmp.recycle()
+        staleNow(file, null)
+        return null
+    }
+
+    private fun staleNow(file: String, served: String?) {
+        Log.i(TAG, "$file isn't pack $version's (the server has ${served ?: "another"}): reading city.json again")
+        if (served != null) stale.set(true)
+        onStale(served)
     }
 
     private fun decode(bytes: ByteArray): Bitmap? {
