@@ -126,8 +126,8 @@ fun padLayoutFor(system: String): PadLayout = when (system.lowercase()) {
         shoulderLeft = listOf("L" to RETRO_L, "Z" to RETRO_L2), shoulderRight = listOf("R" to RETRO_R),
         select = null,
     )
-    "psx", "ps2" -> PadLayout(
-        leftStick = system == "ps2",
+    "psx", "ps2", "ps3" -> PadLayout(
+        leftStick = system != "psx",
         faces = listOf(
             PadButton("△", RETRO_X, 0f, -0.75f, PS_GREEN), PadButton("○", RETRO_A, 0.75f, 0f, PS_RED),
             PadButton("✕", RETRO_B, 0f, 0.75f, PS_BLUE), PadButton("□", RETRO_Y, -0.75f, 0f, PS_PINK),
@@ -151,6 +151,17 @@ fun padLayoutFor(system: String): PadLayout = when (system.lowercase()) {
         ),
         shoulderLeft = listOf("L" to RETRO_L2), shoulderRight = listOf("Z" to RETRO_R, "R" to RETRO_R2),
         select = null,
+    )
+    // rpcs3 / xemu / xenia take the RetroPad by position: A bottom, B right,
+    // X left, Y top, LB / RB the shoulders, LT / RT the triggers
+    "xbox", "xbox360" -> PadLayout(
+        leftStick = true,
+        faces = listOf(
+            PadButton("Y", RETRO_X, 0f, -0.75f, YELLOW), PadButton("B", RETRO_A, 0.75f, 0f, RED),
+            PadButton("A", RETRO_B, 0f, 0.75f, GREEN), PadButton("X", RETRO_Y, -0.75f, 0f, BLUE),
+        ),
+        shoulderLeft = listOf("LB" to RETRO_L, "LT" to RETRO_L2), shoulderRight = listOf("RB" to RETRO_R, "RT" to RETRO_R2),
+        select = "Back",
     )
     // flycast: B = A, A = B, Y = X, X = Y, L2 / R2 = the triggers
     "dc" -> PadLayout(
