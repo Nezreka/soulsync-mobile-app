@@ -406,13 +406,24 @@ object CityLogic {
 
     // ------------------------------------------------------------ the lighthouse beam (beaconSweep)
 
-    data class Beam(val angle: Double, val length: Double, val spread: Double, val alpha: Double)
+    data class Beam(val depth: Double, val dx: Double, val y: Double, val angle: Double, val length: Double, val spread: Double, val alpha: Double)
 
     /**
      * the beam at time t, pivoting at the lamp 545 up the screen: its
      * direction (radians, clockwise from +x as a canvas turns), its length,
      * its spread (the sprite's vertical scale) and its strength
      */
+    data class Encounter(val x: Double, val y: Double, val opacity: Double)
+
+    fun serpent(t: Double, plan: Plan, seed: Int, beam: Beam): Encounter? {
+        val pass = fl((t - 240) / plan.beaconPeriod)
+        if (beam.depth <= 0 || Math.floorMod(pass, 3) != fl(hash(seed + floor(pass / 3.0)) * 3)) return null
+        val bearing = (hash(pass + seed + 91.0) - .5) * 1.3
+        val x = 540 * sin(bearing)
+        val y = 655 + 199 * cos(bearing)
+        return Encounter(x, y, ease(1 - kotlin.math.hypot(beam.dx - x, beam.y - y) / 166))
+    }
+
     fun beam(t: Double, plan: Plan): Beam {
         val turns = (t - 240) / plan.beaconPeriod
         val angle = (mod(turns, 1.0) - 0.5) * 2 * PI
@@ -420,6 +431,7 @@ object CityLogic {
         val dx = 540 * sin(angle)
         val dy = 655 + 199 * depth - 545
         return Beam(
+            depth = depth, dx = dx, y = dy + 545,
             angle = atan2(dy, dx),
             length = sqrt(dx * dx + dy * dy),
             spread = (68 + depth * 31) / 80,
