@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import net.ssync.player.GameSession
 import net.ssync.player.GamesApiClient
 import net.ssync.player.GamesResult
 import org.webrtc.DataChannel
@@ -41,6 +42,16 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /** where a game stream is */
+internal const val ENDED = "Session ended."
+
+/** the server says the session is over (state ended, or gone): it was
+ *  ended, not dropped */
+internal fun endedOnServer(r: GamesResult<GameSession>): Boolean = when (r) {
+    is GamesResult.Ok -> r.data.state == "ended"
+    is GamesResult.Failed -> r.code == 404
+    GamesResult.Revoked -> false
+}
+
 sealed interface StreamState {
     data object Connecting : StreamState
     data object Live : StreamState
@@ -204,6 +215,15 @@ class GameStream(
 
     private fun fail(message: String) {
         if (!closed) _state.value = StreamState.Failed(message)
+    }
+
+    /** a game stopped from Server Activity (or ended anywhere else) drops the
+     *  stream: say it ended, the way the web players do, not that it broke */
+    private fun checkEnded() {
+        if (closed) return
+        scope.launch(Dispatchers.IO) {
+            if (endedOnServer(api.session(sessionId))) fail(ENDED)
+        }
     }
 
     // ── input: out the moment it changes (GameInput.onChange), the same again a
@@ -394,8 +414,14 @@ class GameStream(
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
             when (newState) {
-                PeerConnection.PeerConnectionState.FAILED -> fail("The stream dropped. Check the connection to the server.")
-                PeerConnection.PeerConnectionState.DISCONNECTED -> if (!closed) _state.value = StreamState.Connecting
+                PeerConnection.PeerConnectionState.FAILED -> {
+                    fail("The stream dropped. Check the connection to the server.")
+                    checkEnded()
+                }
+                PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                    if (!closed) _state.value = StreamState.Connecting
+                    checkEnded()
+                }
                 PeerConnection.PeerConnectionState.CONNECTED -> if (videoTrack != null) _state.value = StreamState.Live
                 else -> Unit
             }
