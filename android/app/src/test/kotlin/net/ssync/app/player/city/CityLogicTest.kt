@@ -15,6 +15,49 @@ import org.junit.Test
  * pack index the server serves, and which renderer a saver gets.
  */
 class CityLogicTest {
+    @Test fun pedestriansFaceTheirScreenTravel() {
+        val m = plan.motion
+        for (extent in listOf(112.0,210.0,415.0)) for (pace in listOf(plan.speed+8,plan.speed+18)) {
+            for (phase in listOf(extent/2,extent*1.5)) {
+                val a = m.sidewalk(0.0,phase,extent,pace)
+                val b = m.sidewalk(.1,phase,extent,pace)
+                assertEquals(a.facing, kotlin.math.sign(b.offset-a.offset-plan.speed*.1).toInt())
+            }
+        }
+        for (i in 0..8) {
+            val a = m.parade(1.0,plan.speed,i)
+            val b = m.parade(1.1,plan.speed,i)
+            assertEquals(a.facing, kotlin.math.sign(b.offset-a.offset-plan.speed*.1).toInt())
+        }
+        for (k in 0..200) {
+            val speed = m.streetPace(plan.speed,k,7)
+            assertTrue(speed >= 44 && speed < 54)
+        }
+        assertEquals(-1,m.sidewalk(0.0,112.0,112.0,44.0).facing)
+    }
+
+    @Test fun gullsTurnWhenOvertakenByCamera() {
+        for (n in 0 until 64) {
+            val angle = n * Math.PI / 32
+            fun x(t: Double) = 490 * kotlin.math.sin(angle + t * .14) - t * plan.speed
+            assertEquals(kotlin.math.sign(x(.01)-x(-.01)).toInt(),plan.motion.gullFacing(angle,plan.speed))
+        }
+    }
+
+    @Test fun roomSwitchesStaySpacedAcrossTheLoop() {
+        var last = 0
+        var count = 0
+        for (tick in 1..460) {
+            val frame = plan.motion.roomFrame(tick / 10.0)
+            if (frame != plan.motion.roomFrame((tick-1) / 10.0)) {
+                assertTrue(tick-last in 40..100)
+                assertEquals(++count % 8,frame)
+                last = tick
+            }
+        }
+        assertEquals(8,count)
+    }
+
     private val plan = CityLogic.Plan()
     private val pack: CityPack by lazy {
         val json = javaClass.classLoader!!.getResource("city/city.json")!!.readText()
