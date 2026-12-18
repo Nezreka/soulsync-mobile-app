@@ -212,6 +212,7 @@ fun DownloadsScreen(
     val used = tasks.sumOf { it.diskBytes }
     val byShelf = OfflineStorage.bytesByShelf(tasks)
     val pending = DownloadQueue.pending(tasks).filter { filter == null || it.shelf == filter }
+    var showAllPending by remember { mutableStateOf(false) }
     val done = tasks.filter { it.state == TaskState.DOWNLOADED }
     // what's on the phone, filed by kind (a picked chip shows just that kind)
     val sections = OfflineGrouping.sections(done, view.sort).filter { filter == null || it.shelf == filter }
@@ -353,13 +354,19 @@ fun DownloadsScreen(
                     }
                 }
             }
-            items(pending, key = { "p-" + it.key }) { t ->
+            // the first few, then a fold: a 1500 song playlist listed every waiting
+            // song and pushed what's already on the phone a thousand rows down
+            val shownPending = if (showAllPending) pending else pending.take(PENDING_SHOWN)
+            items(shownPending, key = { "p-" + it.key }) { t ->
                 PendingRow(api, t, live[t.key], onMenu = { menuTask = t }, onAction = {
                     when (t.state) {
                         TaskState.PAUSED, TaskState.FAILED -> OfflineDownloads.resume(context, t.key)
                         else -> OfflineDownloads.pause(t.key)
                     }
                 })
+            }
+            if (pending.size > PENDING_SHOWN) item(key = "p-more") {
+                TextPill(if (showAllPending) "Show fewer" else "Show all ${pending.size} waiting") { showAllPending = !showAllPending }
             }
         }
 
@@ -486,6 +493,9 @@ private fun KindHeader(label: String, sub: String, color: Color, open: Boolean, 
         )
     }
 }
+
+/** how many waiting downloads show before the rest fold away */
+internal const val PENDING_SHOWN = 5
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
