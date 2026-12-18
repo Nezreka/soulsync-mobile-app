@@ -915,7 +915,10 @@ fun GameWatchOverlay(
         onDispose { outliving.launch { games.watchLeave(session.id) } }
     }
     val hls = join?.let { games.absolute(it.hlsUrl ?: session.hlsUrl) }
-    val player = remember(hls) {
+    var attempt by remember(hls) { mutableIntStateOf(0) }
+    var firstFrame by remember(hls, attempt) { mutableStateOf(false) }
+    var failure by remember(hls, attempt) { mutableStateOf<String?>(null) }
+    val player = remember(hls, attempt) {
         if (hls == null) null else {
             val factory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(pinnedClient)
             androidx.media3.exoplayer.ExoPlayer.Builder(context)
@@ -930,12 +933,42 @@ fun GameWatchOverlay(
                             )
                             .build(),
                     )
-                    prepare()
                     playWhenReady = true
                 }
         }
     }
-    DisposableEffect(player) { onDispose { player?.release() } }
+    DisposableEffect(player) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+                failure = null
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failure = "Playback failed (${error.errorCodeName})."
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_ENDED) failure = "The stream stopped."
+            }
+        }
+        player?.addListener(listener)
+        player?.prepare()
+        onDispose {
+            player?.removeListener(listener)
+            player?.release()
+        }
+    }
+    LaunchedEffect(player, firstFrame, failure, error) {
+        if (player == null || error != null) return@LaunchedEffect
+        if (failure != null && attempt < 2) {
+            delay(1000L * (attempt + 1))
+            attempt++
+        } else if (failure == null && !firstFrame) {
+            delay(12000)
+            failure = "No video received."
+        }
+    }
     // the app in the background: the stream pauses, and catches up live on return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player, lifecycle) {
@@ -960,9 +993,9 @@ fun GameWatchOverlay(
                 factory = { ctx ->
                     androidx.media3.ui.PlayerView(ctx).apply {
                         useController = false
-                        this.player = player
                     }
                 },
+                update = { it.player = player },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -991,6 +1024,17 @@ fun GameWatchOverlay(
                             GamesResult.Revoked -> Unit
                         }
                     }
+                }
+            }
+        }
+        if (error == null && (!firstFrame || failure != null)) {
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.75f)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (failure != null && attempt >= 2) {
+                    Text(failure.orEmpty(), color = Color.White)
+                    PillButton("Try again", primary = true) { attempt = 0 }
+                } else {
+                    Text(if (attempt == 0 && failure == null) "Connecting to game…" else "Reconnecting…", color = Color.White)
                 }
             }
         }
