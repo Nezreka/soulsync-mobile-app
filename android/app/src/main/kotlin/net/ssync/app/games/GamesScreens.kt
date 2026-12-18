@@ -538,6 +538,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     // frame was scaled to 16:9 and its edges fell off the screen
     var frameAspect by remember { mutableStateOf(0f) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val playback = remember { context.getSharedPreferences("game_stream", 0) }
+    var hardwareScale by remember { mutableStateOf(!isTv || playback.getBoolean("tv_scaler", false)) }
+    var shortAudio by remember { mutableStateOf(isTv && playback.getBoolean("tv_short_audio", true)) }
     val renderer = remember {
         SurfaceViewRenderer(context).apply {
             init(GameStream.eglBase.eglBaseContext, object : RendererCommon.RendererEvents {
@@ -550,8 +553,11 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 }
             })
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-            setEnableHardwareScaler(true)
         }
+    }
+    LaunchedEffect(hardwareScale) {
+        renderer.setEnableHardwareScaler(hardwareScale)
+        renderer.requestLayout()
     }
     val sess = session
     // the stream follows the app: stopped in the background, back on return
@@ -567,7 +573,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
     DisposableEffect(sess?.id, foreground) {
         if (sess == null || !foreground) return@DisposableEffect onDispose { }
-        val s = GameStream(context, games, sess.id, input, scope).also {
+        val s = GameStream(context, games, sess.id, input, scope, shortAudio).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
             it.start(renderer)
@@ -698,6 +704,16 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 title = title,
                 stats = stats,
                 isTv = isTv,
+                hardwareScale = hardwareScale,
+                shortAudio = shortAudio,
+                toggleScale = {
+                    hardwareScale = !hardwareScale
+                    playback.edit().putBoolean("tv_scaler", hardwareScale).apply()
+                },
+                toggleAudio = {
+                    shortAudio = !shortAudio
+                    playback.edit().putBoolean("tv_short_audio", shortAudio).apply()
+                },
                 isCoop = request is GameRequest.Coop,
                 discCount = session?.discCount ?: 0,
                 discIndex = session?.activeDiscIndex ?: 0,
@@ -741,6 +757,10 @@ private fun GameMenu(
     title: String,
     stats: StreamStats?,
     isTv: Boolean,
+    hardwareScale: Boolean,
+    shortAudio: Boolean,
+    toggleScale: () -> Unit,
+    toggleAudio: () -> Unit,
     isCoop: Boolean,
     discCount: Int,
     discIndex: Int,
@@ -774,6 +794,10 @@ private fun GameMenu(
                 MenuItem("Save state", null, onSave)
                 MenuItem("Load state", null, onLoad)
                 if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
+            }
+            if (isTv) {
+                MenuItem(if (hardwareScale) "Scaling: hardware" else "Scaling: renderer", null, toggleScale)
+                MenuItem(if (shortAudio) "Audio: low latency (next connection)" else "Audio: buffered (next connection)", null, toggleAudio)
             }
             if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
             if (pad != null && touchOn) TouchPadTuning(pad, onTune)
@@ -844,6 +868,8 @@ private fun StreamTimingLine(stats: StreamStats) {
         stats.inputMs?.let { "press to renderer $it ms" },
         stats.audioBufferMs?.let { "sound buffered $it ms" },
         stats.videoBufferMs?.let { "picture $it ms" },
+        stats.decodeMs?.let { "decode %.1f ms".format(it) },
+        stats.concealedPct?.let { "audio concealed %.1f%%".format(it) },
     )
     if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
 }

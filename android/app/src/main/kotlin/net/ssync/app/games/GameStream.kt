@@ -73,6 +73,8 @@ data class StreamStats(
     val inputMs: Int? = null,
     val audioBufferMs: Int? = null,
     val videoBufferMs: Int? = null,
+    val decodeMs: Double? = null,
+    val concealedPct: Double? = null,
 )
 
 /**
@@ -90,6 +92,7 @@ class GameStream(
     private val sessionId: String,
     private val input: GameInput,
     private val scope: CoroutineScope,
+    private val shortAudioBuffer: Boolean,
 ) {
     private val _state = MutableStateFlow<StreamState>(StreamState.Connecting)
     val state: StateFlow<StreamState> = _state
@@ -153,11 +156,8 @@ class GameStream(
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-            // the sound's buffer kept short, and drained quickly when it grows
-            // (a burst after a stall): the picture renders on decode, so every
-            // ms of buffered sound is the sound behind the picture. 25 packets
-            // of 10 ms is the most it can ever hold (WebRTC's default: 2 s)
-            audioJitterBufferMaxPackets = AUDIO_JITTER_MAX_PACKETS
+            // A capacity, not a playout target. NetEq still adapts to packet arrival.
+            audioJitterBufferMaxPackets = if (shortAudioBuffer) 10 else 25
             audioJitterBufferFastAccelerate = true
         }
         val conn = factory.createPeerConnection(rtc, observer) ?: return fail("Couldn't open a stream")
@@ -189,9 +189,7 @@ class GameStream(
         if (closed) return
         // the sound in a stream of its own (no sync group): Android's audio layer
         // tells WebRTC's lip sync a fixed 75 ms guess, so synced it would hold
-        // every frame back ~80-100 ms. the sound instead plays as soon as it can:
-        // its jitter buffer (typically 40-60 ms, never past 250 ms) plus the
-        // low-latency output, a little behind the picture, never by more
+        // every frame back. Keep gameplay responsive and measure each buffer.
         val answer = when (val r = api.offer(sessionId, offer.description, audioSync = false)) {
             is GamesResult.Ok -> r.data
             is GamesResult.Failed -> return fail(r.message)
@@ -291,24 +289,24 @@ class GameStream(
             var rtt = 0
             var fps = 0
             var kbps = 0
-            var loss = 0.0
             var intervalLoss = 0.0
             var audioBuffer: Int? = null
             var videoBuffer: Int? = null
+            var decodeMs: Double? = null
+            var concealedPct: Double? = null
             for (s in report.statsMap.values) {
                 val m = s.members
                 if (s.type == "candidate-pair" && m["state"] == "succeeded") {
                     (m["currentRoundTripTime"] as? Number)?.let { rtt = (it.toDouble() * 1000).toInt() }
                 } else if (s.type == "inbound-rtp" && m["kind"] == "audio") {
                     audioBuffer = StreamReport.bufferMs(prevAudio, m)
+                    concealedPct = StreamReport.intervalRatio(prevAudio, m, "concealedSamples", "totalSamplesReceived")?.times(100)
                     prevAudio = m
                 } else if (s.type == "inbound-rtp" && m["kind"] == "video") {
                     fps = (m["framesPerSecond"] as? Number)?.toInt() ?: 0
-                    val lost = (m["packetsLost"] as? Number)?.toLong() ?: 0
-                    val recv = (m["packetsReceived"] as? Number)?.toLong() ?: 0
-                    if (lost + recv > 0) loss = lost * 100.0 / (lost + recv)
                     intervalLoss = StreamReport.lossPct(prevVideo, m)
                     videoBuffer = StreamReport.bufferMs(prevVideo, m)
+                    decodeMs = StreamReport.intervalRatio(prevVideo, m, "totalDecodeTime", "framesDecoded")?.times(1000)
                     prevVideo = m
                     val bytes = (m["bytesReceived"] as? Number)?.toLong() ?: 0
                     val ts = s.timestampUs / 1000.0
@@ -325,14 +323,16 @@ class GameStream(
             }
             val inputMs = latency.percentile(0.5)
             val inputP90 = latency.percentile(0.9)
-            _stats.value = StreamStats(rtt, fps, kbps, loss, inputMs, audioBuffer, videoBuffer)
+            _stats.value = StreamStats(rtt, fps, kbps, intervalLoss, inputMs, audioBuffer, videoBuffer, decodeMs, concealedPct)
             api.telemetry(
                 sessionId,
                 buildJsonObject {
                     put("rtt_ms", rtt)
                     put("fps", fps)
                     put("bitrate_kbps", kbps)
-                    put("packet_loss_pct", loss)
+                    put("packet_loss_pct", intervalLoss)
+                    decodeMs?.let { put("decode_ms", it) }
+                    concealedPct?.let { put("audio_concealed_pct", it.coerceIn(0.0, 100.0)) }
                     inputMs?.let { put("input_latency_ms", it) }
                     inputP90?.let { put("input_latency_p90_ms", it) }
                     audioBuffer?.let { put("audio_buffer_ms", it) }
@@ -474,8 +474,6 @@ class GameStream(
     companion object {
         private const val TICK_MS = 8L
         private const val HEARTBEAT_NS = 50_000_000L
-        /** the most sound the jitter buffer holds: 25 x 10 ms */
-        const val AUDIO_JITTER_MAX_PACKETS = 25
 
         /** one GL context for every game view (the renderer and the decoder share it) */
         val eglBase: EglBase by lazy { EglBase.create() }
@@ -492,6 +490,10 @@ class GameStream(
                 // AudioTrack buffer, sized down as it runs); the default asked
                 // for the long one, ~100 ms+ of sound behind the picture on a TV
                 val audio = JavaAudioDeviceModule.builder(context.applicationContext)
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_GAME)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build())
                     .setUseLowLatency(true)
                     .setUseStereoOutput(true)
                     .createAudioDeviceModule()
