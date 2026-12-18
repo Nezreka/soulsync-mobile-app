@@ -69,13 +69,14 @@ class GamesApiClient(
      * no host runs). audioSync false: the host puts the sound in a stream of its
      * own, so WebRTC never holds the picture back to line the sound up
      */
-    suspend fun offer(sessionId: String, sdp: String, audioSync: Boolean = true): GamesResult<WebRtcAnswer> =
+    suspend fun offer(sessionId: String, sdp: String, audioSync: Boolean = true, nativeSync: Boolean = false): GamesResult<WebRtcAnswer> =
         post(
             "/api/games/sessions/${seg(sessionId)}/webrtc/offer",
             buildJsonObject {
                 put("sdp", sdp)
                 put("type", "offer")
                 if (!audioSync) put("audio_sync", false)
+                if (nativeSync && audioSync) put("native_sync", true)
             },
             acceptErrorBody = true,
         ) { json.decodeFromString(it) }
@@ -103,8 +104,8 @@ class GamesApiClient(
     suspend fun loadState(sessionId: String, slot: Int = 0): GamesResult<Unit> =
         post("/api/games/sessions/${seg(sessionId)}/load-state", buildJsonObject { put("slot", slot) }) { }
 
-    suspend fun telemetry(sessionId: String, body: JsonObject): GamesResult<Unit> =
-        post("/api/games/sessions/${seg(sessionId)}/telemetry", body) { }
+    suspend fun telemetry(sessionId: String, body: JsonObject): GamesResult<GameTelemetry> =
+        post("/api/games/sessions/${seg(sessionId)}/telemetry", body) { json.decodeFromString(it) }
 
     /** spectate: the session's buffered HLS stream (Roku, and anyone without Games) */
     suspend fun watchJoin(sessionId: String, clientKind: String): GamesResult<WatchJoin> =
@@ -231,6 +232,21 @@ data class ContinueGame(
     @SerialName("boxart_url") val boxartUrl: String? = null,
     @SerialName("has_instant_resume") val hasInstantResume: Boolean = false,
     @SerialName("last_played_at") val lastPlayedAt: String? = null,
+)
+
+@Serializable
+data class GameTelemetry(val telemetry: GameTiming? = null)
+
+@Serializable
+data class GameTiming(val host: GameHostTiming? = null)
+
+@Serializable
+data class GameHostTiming(
+    @SerialName("target_fps") val targetFps: Double? = null,
+    @SerialName("readback_ms") val captureMs: Double? = null,
+    @SerialName("encode_ms") val encodeMs: Double? = null,
+    val encoder: String? = null,
+    @SerialName("bitrate_ceiling_kbps") val ceiling: Int? = null,
 )
 
 @Serializable

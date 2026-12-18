@@ -182,6 +182,10 @@ internal class TimedDecoder(private val inner: VideoDecoder) : VideoDecoder {
 
 /** a receiver's numbers between two getStats() samples (the web player's input-latency.ts twins) */
 object StreamReport {
+    // Follow the stable core clock, never a transient network FPS dip.
+    fun displayRate(target: Double?): Float? =
+        target?.takeIf { it in 20.0..120.0 }?.toFloat()
+
     private fun num(m: Map<String, Any>?, k: String): Double = (m?.get(k) as? Number)?.toDouble() ?: 0.0
 
     /**
