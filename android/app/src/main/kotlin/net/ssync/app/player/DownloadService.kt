@@ -36,6 +36,7 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.OfflineApiClient
 import net.ssync.player.OfflineFormat
 import net.ssync.player.OfflineStorage
+import net.ssync.player.OfflineTrackMeta
 import net.ssync.player.TaskState
 import okhttp3.Request
 import java.io.File
@@ -547,7 +548,8 @@ class DownloadService : Service() {
                     bytesDone = size,
                     totalBytes = size,
                     completedAtMs = System.currentTimeMillis(),
-                    localArtwork = art ?: it.localArtwork,
+                    localArtwork = art?.first ?: it.localArtwork,
+                    localArtFor = art?.second ?: it.localArtFor,
                     error = null,
                     attempts = 0,
                 )
@@ -561,21 +563,17 @@ class DownloadService : Service() {
             OfflineSync.requestReport()
         }
 
-        /** the card's artwork kept beside the file (server paths only: the pinned client can't fetch elsewhere) */
-        private fun saveArtwork(t: DownloadTask, dir: File?): String? {
-            val path = (t.groupArtwork ?: t.artwork)?.takeIf { it.startsWith("/api/") } ?: return null
+        /**
+         * the artwork kept beside the file. a song keeps its own album's cover
+         * (shared by the album's songs), never the playlist's it came in
+         */
+        private fun saveArtwork(t: DownloadTask, dir: File?): Pair<String, String>? {
             val api = lastApi ?: return null
-            val out = File(dir ?: return null, OfflineDownloads.safeName(t) + ".art")
-            return runCatching {
-                val sep = if ('?' in path) "&" else "?"
-                api.http.newCall(Request.Builder().url(api.absolute(path + sep + "w=342")).get().build()).execute().use { r ->
-                    if (!r.isSuccessful) return null
-                    val bytes = r.body?.bytes() ?: return null
-                    if (bytes.isEmpty()) return null
-                    out.writeBytes(bytes)
-                }
-                out.absolutePath
-            }.getOrNull()
+            val d = dir ?: return null
+            val path = (if (t.itemType == "track") OfflineTrackMeta.ownArtwork(t) else t.groupArtwork ?: t.artwork) ?: return null
+            val file = if (t.itemType == "track") OfflineCovers.save(api, path, d)
+            else OfflineCovers.save(api, path, d, OfflineDownloads.safeName(t) + ".art")
+            return file?.let { it.absolutePath to path }
         }
 
         private fun extensionFor(t: DownloadTask, disposition: String?, contentType: String?): String {

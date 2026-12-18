@@ -15,6 +15,7 @@ import net.ssync.player.OfflineMigration
 import net.ssync.player.OfflinePendingOp
 import net.ssync.player.OfflineRule
 import net.ssync.player.OfflineSyncEvent
+import net.ssync.player.OfflineTrackMeta
 import net.ssync.player.TaskState
 import net.ssync.player.offlineKey
 import java.io.File
@@ -57,6 +58,10 @@ data class OfflineRequest(
     val watched: Boolean = false,
     val positionS: Double = 0.0,
     val durationS: Double = 0.0,
+    /** a song's own artist, album and album id: never its playlist's */
+    val artist: String = "",
+    val album: String = "",
+    val albumId: String = "",
 )
 
 /**
@@ -230,6 +235,7 @@ object OfflineDownloads {
                 val key = offlineKey(r.itemType, r.itemId)
                 val existing = have[key]
                 if (existing != null && existing.state != TaskState.FAILED) continue
+                val track = r.itemType.equals("track", ignoreCase = true)
                 have[key] = DownloadTask(
                     key = key,
                     itemType = r.itemType.lowercase(),
@@ -253,6 +259,10 @@ object OfflineDownloads {
                     positionS = r.positionS,
                     durationS = r.durationS,
                     addedAtMs = now,
+                    artist = r.artist,
+                    album = r.album,
+                    // the server's cover path for a song names its album
+                    albumId = r.albumId.ifBlank { if (track) OfflineTrackMeta.albumIdFromArt(r.artwork).orEmpty() else "" },
                 )
                 added++
             }
@@ -261,6 +271,8 @@ object OfflineDownloads {
         if (added > 0) {
             DownloadService.start(context)
             OfflineSync.requestReport()
+            // artist and album names come from the playlist's or album's list, before the songs download
+            OfflineSync.requestTrackInfo()
         }
         return added
     }
@@ -315,7 +327,10 @@ object OfflineDownloads {
         for (t in gone) {
             setLive(t.key, null)
             if (t.localPath.isNotBlank()) runCatching { File(t.localPath).delete() }
-            if (t.localArtwork.isNotBlank()) runCatching { File(t.localArtwork).delete() }
+            // songs of one album share a cover file: it goes with the last of them
+            if (t.localArtwork.isNotBlank() && _tasks.value.none { it.localArtwork == t.localArtwork }) {
+                runCatching { File(t.localArtwork).delete() }
+            }
             partFile(t)?.let { runCatching { it.delete() } }
             if (tellServer && t.reason == "wish") addOp(OfflinePendingOp(op = "wish_remove", type = t.itemType, id = t.itemId, quality = t.quality))
         }

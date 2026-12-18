@@ -69,6 +69,12 @@ data class DownloadTask(
     val completedAtMs: Long = 0L,
     /** set on migrated items that still need their title from the server */
     val needsMeta: Boolean = false,
+    /** a song's own artist, album and album id (a playlist's songs each have theirs) */
+    val artist: String = "",
+    val album: String = "",
+    val albumId: String = "",
+    /** the artwork path [localArtwork] is a copy of, so a wrong copy (the playlist's) is noticed */
+    val localArtFor: String = "",
 ) {
     /** bytes this download takes on disk now (whole or partial) */
     val diskBytes: Long get() = if (state == TaskState.DOWNLOADED) maxOf(totalBytes, bytesDone) else bytesDone

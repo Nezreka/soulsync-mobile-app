@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -77,6 +79,7 @@ import net.ssync.player.OfflineApiClient
 import net.ssync.player.OfflineDevice
 import net.ssync.player.OfflineFormat
 import net.ssync.player.OfflineMigration
+import net.ssync.player.OfflineTrackMeta
 import net.ssync.player.OfflinePendingOp
 import net.ssync.player.OfflinePlan
 import net.ssync.player.OfflineRule
@@ -142,10 +145,25 @@ internal fun rememberNotificationAsk(): () -> Unit {
 /** stored artwork paths are the server's, never a full url with today's address */
 internal fun relativeArt(url: String?): String? = OfflineMigration.relativeArtwork(url)
 
-/** the picture for a download: the saved copy first, so it shows offline */
-internal fun artModel(api: PlayerApiClient, t: DownloadTask): String? =
+private fun localArt(t: DownloadTask): String? =
     t.localArtwork.takeIf { it.isNotBlank() && File(it).exists() }?.let { android.net.Uri.fromFile(File(it)).toString() }
-        ?: api.artwork.resolve(t.groupArtwork ?: t.artwork)
+
+/**
+ * the picture for one download: the saved copy first, so it shows offline.
+ * a song shows its own album's cover, never the playlist's it came in
+ */
+internal fun artModel(api: PlayerApiClient, t: DownloadTask): String? {
+    if (t.itemType != "track") return localArt(t) ?: api.artwork.resolve(t.groupArtwork ?: t.artwork)
+    val own = OfflineTrackMeta.ownArtwork(t)
+    val saved = if (own != null && t.localArtFor == own) localArt(t) else null
+    return saved ?: api.artwork.resolve(own)
+}
+
+/** a card's picture: the album's, playlist's or show's; offline its first song's saved cover */
+internal fun groupArtModel(api: PlayerApiClient, t: DownloadTask, online: Boolean): String? {
+    val group = api.artwork.resolve(t.groupArtwork ?: t.artwork)
+    return if (online) group ?: localArt(t) else localArt(t) ?: group
+}
 
 /**
  * the download button for one movie, episode, track, video, audiobook or
@@ -387,6 +405,9 @@ fun DownloadItemMenu(
     task: DownloadTask,
     onDismiss: () -> Unit,
     onPlay: (() -> Unit)? = null,
+    /** a downloaded song offline: play next / add to queue from its file */
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val tasks by OfflineDownloads.tasks.collectAsState()
@@ -411,6 +432,7 @@ fun DownloadItemMenu(
             if (t.state == TaskState.DOWNLOADED && onPlay != null) {
                 MenuRow(Icons.Default.PlayArrow, "Play", SoulSyncColors.AccentLight) { onDismiss(); onPlay() }
             }
+            DownloadedAudioRows(t, onPlayNext, onAddToQueue, onDismiss)
             if (t.state.isActive) {
                 MenuRow(Icons.Default.Pause, "Pause") { OfflineDownloads.pause(t.key); onDismiss() }
                 MenuRow(Icons.Default.VerticalAlignTop, "Download this next") { OfflineDownloads.moveToTop(t.key); onDismiss() }
@@ -435,6 +457,14 @@ fun DownloadItemMenu(
             }
         }
     }
+}
+
+/** play next and add to queue: they work from the file, so a song keeps them offline */
+@Composable
+private fun DownloadedAudioRows(t: DownloadTask, onPlayNext: (() -> Unit)?, onAddToQueue: (() -> Unit)?, onDismiss: () -> Unit) {
+    if (t.state != TaskState.DOWNLOADED || t.isVideo) return
+    if (onPlayNext != null) MenuRow(Icons.AutoMirrored.Filled.PlaylistPlay, "Play next") { onPlayNext(); onDismiss() }
+    if (onAddToQueue != null) MenuRow(Icons.AutoMirrored.Filled.QueueMusic, "Add to queue") { onAddToQueue(); onDismiss() }
 }
 
 @Composable
@@ -881,7 +911,8 @@ fun DownloadSheet(
                                         itemId = item.itemId,
                                         title = item.title.ifBlank { target.title },
                                         subtitle = item.subtitle.orEmpty(),
-                                        artwork = relativeArt(item.artwork ?: p.artwork ?: target.artwork),
+                                        // a song keeps its own cover: the playlist's would show on every one of them
+                                        artwork = relativeArt(item.artwork ?: if (item.itemType == "track") null else p.artwork ?: target.artwork),
                                         isVideo = item.itemType in OFFLINE_VIDEO_KINDS,
                                         quality = quality,
                                         parentId = target.parentId ?: groupId.ifBlank { null },

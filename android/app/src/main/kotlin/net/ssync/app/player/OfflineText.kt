@@ -53,6 +53,16 @@ internal fun statusLine(t: DownloadTask, live: LiveProgress?): String {
     }
 }
 
+/**
+ * the words under a download in its group's list. a song: "artist · album ·
+ * Original"; anything else: where it is and how big
+ */
+internal fun downloadedRowLine(t: DownloadTask): String {
+    if (t.itemType != "track" || t.state != TaskState.DOWNLOADED) return statusLine(t, null)
+    return listOf(net.ssync.player.OfflineTrackMeta.line(t), OfflineFormat.qualityTag(t.quality))
+        .filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 internal fun groupNoun(type: String, count: Int, video: Boolean): String = when {
     type == "home_album" || type == "home" -> if (count == 1) "video" else "videos"
     type == "season" || type == "show" || (video && type != "movie") -> if (count == 1) "episode" else "episodes"

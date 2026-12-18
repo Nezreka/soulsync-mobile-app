@@ -3,6 +3,7 @@ package net.ssync.app.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,8 @@ import net.ssync.player.OfflineDevice
 import net.ssync.player.OfflineDeviceItem
 import net.ssync.player.OfflineRule
 import net.ssync.player.OfflineFormat
+import net.ssync.player.OfflineTrackMeta
+import net.ssync.player.SongRefPayload
 import net.ssync.player.OfflineGroup
 import net.ssync.player.OfflineGrouping
 import net.ssync.player.OfflineShelf
@@ -133,22 +136,81 @@ private fun kindCount(shelf: OfflineShelf, n: Int): String {
     return "$n $word${if (n == 1) "" else "s"}"
 }
 
+/**
+ * a download as the player plays it: from its file, with its own cover and
+ * words (a playlist's song shows its album's cover and "artist · album")
+ */
+internal fun downloadedPlayable(api: PlayerApiClient, t: DownloadTask) = ActivePlayable(
+    itemType = t.itemType,
+    itemId = t.itemId,
+    title = t.title,
+    subtitle = (if (t.itemType == "track") OfflineTrackMeta.line(t) else t.subtitle).ifBlank { t.groupTitle },
+    artworkUrl = artModel(api, t),
+    streamUrl = android.net.Uri.fromFile(File(t.localPath)).toString(),
+    isVideo = t.isVideo,
+    // a finished one starts over; otherwise it picks up where it stopped
+    resumePositionMs = if (t.watched || t.positionS < 10) 0L else (t.positionS * 1000).toLong(),
+    startIntent = net.ssync.player.StartIntent.SAVED,
+    durationMs = (t.durationS * 1000).toLong(),
+    // a song's parent is its album (go to artist reads it), never its playlist
+    parentId = if (t.itemType == "track") OfflineTrackMeta.albumIdOf(t) ?: t.parentId else t.parentId,
+)
+
+/** a downloaded song in the app's own track menu: the same rows a library song gets */
+internal fun downloadedTrackItem(api: PlayerApiClient, t: DownloadTask, onPlay: () -> Unit) = MediaContextItem(
+    itemType = "track",
+    itemId = t.itemId,
+    title = t.title,
+    subtitle = OfflineTrackMeta.line(t),
+    // the server's address for it: shared and rated covers must work off the phone too
+    artworkUrl = api.artwork.resolve(OfflineTrackMeta.ownArtwork(t)),
+    streamUrl = android.net.Uri.fromFile(File(t.localPath)).toString(),
+    parentId = OfflineTrackMeta.albumIdOf(t),
+    onPlayOverride = onPlay,
+    songRef = t.itemId.toIntOrNull()?.takeIf { t.artist.isNotBlank() }?.let { id ->
+        SongRefPayload(
+            title = t.title,
+            artist = t.artist,
+            album = t.album.ifBlank { null },
+            durationMs = (t.durationS * 1000).toLong().takeIf { it > 0 },
+            lib2TrackId = id,
+        )
+    },
+    groupType = t.groupType,
+    groupId = t.groupId,
+    groupTitle = t.groupTitle,
+)
+
+/** one download in a group's list: its cover, its name, its artist and album, play on tap, the menu on hold */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DownloadedRow(api: PlayerApiClient, t: DownloadTask, onPlay: () -> Unit, onMenu: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).dpadFocusable(RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onPlay, onLongClick = onMenu)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (!t.isVideo) {
+            SoulSyncArtwork(
+                url = artModel(api, t),
+                contentDescription = null,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = if (t.watched) DlColors.Muted else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(downloadedRowLine(t), color = DlColors.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (t.watched) DlTag("Watched")
+        CircleIcon(Icons.Default.MoreHoriz, "More for ${t.title}", onMenu)
+    }
+}
+
 /** play a downloaded item from its file, with the rest of its group after it for audio */
 internal fun playDownloaded(coordinator: PlaybackCoordinator, api: PlayerApiClient, task: DownloadTask, group: List<DownloadTask> = emptyList()) {
-    fun toPlayable(t: DownloadTask) = ActivePlayable(
-        itemType = t.itemType,
-        itemId = t.itemId,
-        title = t.title,
-        subtitle = t.subtitle.ifBlank { t.groupTitle },
-        artworkUrl = artModel(api, t),
-        streamUrl = android.net.Uri.fromFile(File(t.localPath)).toString(),
-        isVideo = t.isVideo,
-        // a finished one starts over; otherwise it picks up where it stopped
-        resumePositionMs = if (t.watched || t.positionS < 10) 0L else (t.positionS * 1000).toLong(),
-        startIntent = net.ssync.player.StartIntent.SAVED,
-        durationMs = (t.durationS * 1000).toLong(),
-        parentId = t.parentId,
-    )
+    fun toPlayable(t: DownloadTask) = downloadedPlayable(api, t)
     val ready = group.filter { it.state == TaskState.DOWNLOADED && File(it.localPath).exists() }
     if (task.isVideo) {
         val after = ready.dropWhile { it.key != task.key }.drop(1).filter { it.isVideo }.map(::toPlayable)
@@ -589,6 +651,7 @@ private fun GroupCard(
 ) {
     val single = group.tasks.size == 1 && (group.groupType == "movie" || group.groupType == group.tasks.first().itemType)
     val first = group.tasks.first()
+    val online by OfflineSync.online.collectAsState()
     val video = first.isVideo
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvArtFocus(RoundedCornerShape(12.dp))
@@ -597,7 +660,7 @@ private fun GroupCard(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SoulSyncArtwork(
-            url = artModel(api, first),
+            url = if (single) artModel(api, first) else groupArtModel(api, first, online),
             contentDescription = group.title,
             modifier = Modifier.width(54.dp).height(if (video) 78.dp else 54.dp).clip(RoundedCornerShape(8.dp)),
         )
@@ -644,14 +707,28 @@ private fun GroupSheet(api: PlayerApiClient, coordinator: PlaybackCoordinator, g
     var confirmAll by remember { mutableStateOf(false) }
     var addRest by remember { mutableStateOf(false) }
     val canSmart = group.groupType in setOf("show", "playlist", "podcast")
+    val online by OfflineSync.online.collectAsState()
+    val openContext = LocalMediaContextMenu.current
+    // a song: the app's own track menu (radio, artist, playlists...) while the server's
+    // there; offline, the downloads menu, which only does what works offline
+    val openMenu: (DownloadTask) -> Unit = { t ->
+        if (online && t.itemType == "track" && t.state == TaskState.DOWNLOADED) {
+            openContext(downloadedTrackItem(api, t) { playDownloaded(coordinator, api, t, group.tasks) })
+        } else {
+            menuTask = t
+        }
+    }
     AdaptiveTvSheet(onDismissRequest = onDismiss, containerColor = DlColors.Raise, panelWidth = 480.dp) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 720.dp).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+        // a playlist can hold 1500 songs: only the rows on screen are built
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 720.dp).navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            item(key = "head") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SoulSyncArtwork(
-                    url = artModel(api, group.tasks.first()),
+                    url = groupArtModel(api, group.tasks.first(), online),
                     contentDescription = group.title,
                     modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
                 )
@@ -673,36 +750,38 @@ private fun GroupSheet(api: PlayerApiClient, coordinator: PlaybackCoordinator, g
                 if (canSmart) PillButton("Smart settings", Icons.Default.AutoAwesome) { smart = true }
                 PillButton("Remove all", Icons.Default.DeleteOutline) { confirmAll = true }
             }
+            } }
             // a show's episodes under their season
             val parts = if (group.groupType == "show") OfflineGrouping.seasons(group) else listOf("" to group.tasks)
             parts.forEach { (season, list) ->
-            if (season.isNotBlank() && parts.size > 1) {
-                Text(
-                    "$season · ${list.size} ${if (list.size == 1) "episode" else "episodes"}",
-                    color = DlColors.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            list.forEach { t ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).dpadFocusable(RoundedCornerShape(10.dp))
-                        .clickable { onDismiss(); playDownloaded(coordinator, api, t, group.tasks) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title, color = if (t.watched) DlColors.Muted else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(statusLine(t, null), color = DlColors.Muted, fontSize = 12.sp, maxLines = 1)
+                if (season.isNotBlank() && parts.size > 1) {
+                    item(key = "season-$season") {
+                        Text(
+                            "$season · ${list.size} ${if (list.size == 1) "episode" else "episodes"}",
+                            color = DlColors.Muted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp),
+                        )
                     }
-                    if (t.watched) DlTag("Watched")
-                    CircleIcon(Icons.Default.MoreHoriz, "More") { menuTask = t }
+                }
+                items(list, key = { it.key }) { t ->
+                    DownloadedRow(
+                        api = api,
+                        t = t,
+                        onPlay = { onDismiss(); playDownloaded(coordinator, api, t, group.tasks) },
+                        onMenu = { openMenu(t) },
+                    )
                 }
             }
-            }
-            Spacer(Modifier.height(8.dp))
+            item { Spacer(Modifier.height(8.dp)) }
         }
     }
-    menuTask?.let { t -> DownloadItemMenu(api = api, task = t, onDismiss = { menuTask = null }, onPlay = { playDownloaded(coordinator, api, t, group.tasks) }) }
+    menuTask?.let { t ->
+        DownloadItemMenu(
+            api = api, task = t, onDismiss = { menuTask = null },
+            onPlay = { playDownloaded(coordinator, api, t, group.tasks) },
+            onPlayNext = { coordinator.playAudioNext(listOf(downloadedPlayable(api, t))) },
+            onAddToQueue = { coordinator.enqueueAudio(downloadedPlayable(api, t)) },
+        )
+    }
     if (addRest) {
         val first = group.tasks.first()
         DownloadSheet(

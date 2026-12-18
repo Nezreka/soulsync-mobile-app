@@ -22,6 +22,9 @@ import net.ssync.player.OfflineMigration
 import net.ssync.player.OfflinePendingOp
 import net.ssync.player.OfflineReconcile
 import net.ssync.player.OfflineSyncEvent
+import net.ssync.player.OfflineTrackMeta
+import net.ssync.player.TrackMeta
+import net.ssync.player.TrackMetaLookup
 import net.ssync.player.PlayerApiClient
 import net.ssync.storage.KeystoreServerVault
 
@@ -260,6 +263,104 @@ object OfflineSync {
         if (report(context)) {
             lastReconcileMs = System.currentTimeMillis()
             _lastSync.value = lastReconcileMs
+        }
+        fillTrackInfo(context)
+    }
+
+    // ── a song's own artist, album and cover ──
+
+    private val infoLock = Mutex()
+    private var infoJob: Job? = null
+
+    /** fill songs' details soon (they were just queued), once however many asks land */
+    fun requestTrackInfo() {
+        val ctx = appContext ?: return
+        infoJob?.cancel()
+        infoJob = scope.launch {
+            delay(2_000L)
+            fillTrackInfo(ctx)
+        }
+    }
+
+    /** at most this many album lists are asked for in one pass; the rest wait for the next */
+    const val ALBUMS_PER_PASS = 60
+
+    /** and at most this many covers saved in one pass */
+    const val COVERS_PER_PASS = 400
+
+    /**
+     * songs saved without their own artist, album or cover (a playlist
+     * download used to keep the playlist's) get them from the server: one
+     * call per playlist, then one per album for what's left. only details
+     * and a small cover each: the audio is never fetched again
+     */
+    suspend fun fillTrackInfo(context: Context) {
+        if (!infoLock.tryLock()) return
+        try {
+            if (!_online.value) return
+            OfflineDownloads.init(context)
+            val offline = client(context) ?: return
+            val api = PlayerApiClient(offline.base, offline.http)
+            fillDetails(api)
+            fillCovers(offline)
+        } finally {
+            infoLock.unlock()
+        }
+    }
+
+    private suspend fun fillDetails(api: PlayerApiClient) {
+        val lookups = OfflineTrackMeta.lookups(OfflineDownloads.tasks.value)
+        if (lookups.isEmpty()) return
+        val asked = mutableSetOf<Int>()
+        var albums = 0
+        for (l in lookups) {
+            when (l) {
+                is TrackMetaLookup.Playlist -> playlistMeta(api, l.key)
+                is TrackMetaLookup.Album -> {
+                    if (albums++ >= ALBUMS_PER_PASS) break
+                    asked += l.albumId
+                    albumMeta(api, l.albumId)
+                }
+            }?.takeIf { it.isNotEmpty() }?.let { found -> OfflineDownloads.update { OfflineTrackMeta.apply(it, found) } }
+        }
+        // a song no longer on its playlist: its album knows it
+        for (l in OfflineTrackMeta.albumFallbacks(OfflineDownloads.tasks.value, asked)) {
+            if (albums++ >= ALBUMS_PER_PASS) break
+            albumMeta(api, l.albumId)?.takeIf { it.isNotEmpty() }?.let { found -> OfflineDownloads.update { OfflineTrackMeta.apply(it, found) } }
+        }
+    }
+
+    private suspend fun playlistMeta(api: PlayerApiClient, key: String): Map<String, TrackMeta>? {
+        val (discover, ref) = OfflineTrackMeta.playlistRef(key) ?: return null
+        val songs = if (discover) {
+            (api.fetchDiscoverPlaylistDetail(ref) as? MusicApiResult.Success)?.data?.songs
+        } else {
+            (api.fetchPlaylistDetail(ref.toInt()) as? MusicApiResult.Success)?.data?.tracks
+        } ?: return null
+        return songs.filter { it.trackId != null }.associate { s ->
+            s.trackId.toString() to TrackMeta(artist = s.artist, album = s.album.orEmpty(), albumId = s.albumId?.toString().orEmpty())
+        }
+    }
+
+    private suspend fun albumMeta(api: PlayerApiClient, albumId: Int): Map<String, TrackMeta>? {
+        val al = (api.fetchAlbumDetail(albumId) as? MusicApiResult.Success)?.data ?: return null
+        val meta = TrackMeta(artist = al.primaryArtist?.name.orEmpty(), album = al.title, albumId = al.id.toString())
+        return al.tracks.mapNotNull { it.id }.associate { it.toString() to meta }
+    }
+
+    private suspend fun fillCovers(api: OfflineApiClient) {
+        val dir = OfflineDownloads.directory() ?: return
+        for (path in OfflineTrackMeta.artNeeded(OfflineDownloads.tasks.value).take(COVERS_PER_PASS)) {
+            if (!_online.value) return
+            val file = kotlinx.coroutines.withContext(Dispatchers.IO) { OfflineCovers.save(api, path, dir) } ?: continue
+            var orphans: List<String> = emptyList()
+            OfflineDownloads.update { list ->
+                val (next, old) = OfflineTrackMeta.withArt(list, path, file.absolutePath)
+                orphans = old
+                next
+            }
+            // the playlist's cover each song once kept a copy of
+            orphans.forEach { runCatching { java.io.File(it).delete() } }
         }
     }
 
