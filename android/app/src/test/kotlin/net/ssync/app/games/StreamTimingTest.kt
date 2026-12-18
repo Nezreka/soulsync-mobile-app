@@ -5,6 +5,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StreamTimingTest {
+    @Test fun intervalMetricsIgnoreMissingAndResetCounters() {
+        val a = mapOf("sum" to 10, "n" to 100)
+        val b = mapOf("sum" to 12, "n" to 110)
+        assertEquals(0.2, StreamReport.intervalRatio(a, b, "sum", "n")!!, 0.0001)
+        assertNull(StreamReport.intervalRatio(a, b, "missing", "n"))
+        assertNull(StreamReport.intervalRatio(b, a, "sum", "n"))
+        assertNull(StreamReport.intervalRatio(a, a, "sum", "n"))
+    }
+
     private fun ms(v: Long) = v * 1_000_000L
 
     @Test fun `press to screen runs from sending a change to the frame that read it being shown`() {

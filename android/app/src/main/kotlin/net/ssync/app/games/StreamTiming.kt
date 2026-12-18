@@ -196,6 +196,18 @@ object StreamReport {
         return if (lost + recv > 0) Math.round(lost * 1000.0 / (lost + recv)) / 10.0 else 0.0
     }
 
+    /** Ratios from the same reporting interval. Missing or reset counters aren't zero latency. */
+    fun intervalRatio(prev: Map<String, Any>?, cur: Map<String, Any>, value: String, count: String): Double? {
+        if (prev == null) return null
+        fun delta(key: String): Double? {
+            val end = (cur[key] as? Number)?.toDouble() ?: return null
+            val start = (prev[key] as? Number)?.toDouble() ?: return null
+            return (end - start).takeIf { it.isFinite() && it >= 0 }
+        }
+        val n = delta(count)?.takeIf { it > 0 } ?: return null
+        return delta(value)?.div(n)
+    }
+
     /** how long a frame or a sound packet waited in the receiver's buffer lately (ms) */
     fun bufferMs(prev: Map<String, Any>?, cur: Map<String, Any>): Int? {
         if (prev == null) return null
