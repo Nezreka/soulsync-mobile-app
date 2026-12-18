@@ -75,6 +75,10 @@ data class StreamStats(
     val videoBufferMs: Int? = null,
     val decodeMs: Double? = null,
     val concealedPct: Double? = null,
+    val host: net.ssync.player.GameHostTiming? = null,
+    val resolution: String? = null,
+    val dropped: Int? = null,
+    val synced: Boolean = false,
 )
 
 /**
@@ -93,6 +97,7 @@ class GameStream(
     private val input: GameInput,
     private val scope: CoroutineScope,
     private val shortAudioBuffer: Boolean,
+    private val syncPlayback: Boolean,
 ) {
     private val _state = MutableStateFlow<StreamState>(StreamState.Connecting)
     val state: StateFlow<StreamState> = _state
@@ -187,10 +192,10 @@ class GameStream(
         if (closed) return
         if (!setLocal(conn, offer)) return fail("Couldn't start the stream")
         if (closed) return
-        // the sound in a stream of its own (no sync group): Android's audio layer
-        // tells WebRTC's lip sync a fixed 75 ms guess, so synced it would hold
-        // every frame back. Keep gameplay responsive and measure each buffer.
-        val answer = when (val r = api.offer(sessionId, offer.description, audioSync = false)) {
+        // Sync mode groups the tracks for WebRTC's ongoing clock correction.
+        // Responsive mode keeps video independent of the Android audio path.
+        val answer = when (val r = api.offer(sessionId, offer.description,
+            audioSync = syncPlayback, nativeSync = syncPlayback)) {
             is GamesResult.Ok -> r.data
             is GamesResult.Failed -> return fail(r.message)
             GamesResult.Revoked -> return fail("This device was signed out")
@@ -290,6 +295,8 @@ class GameStream(
             var fps = 0
             var kbps = 0
             var intervalLoss = 0.0
+            var resolution: String? = null
+            var dropped: Int? = null
             var audioBuffer: Int? = null
             var videoBuffer: Int? = null
             var decodeMs: Double? = null
@@ -307,6 +314,10 @@ class GameStream(
                     intervalLoss = StreamReport.lossPct(prevVideo, m)
                     videoBuffer = StreamReport.bufferMs(prevVideo, m)
                     decodeMs = StreamReport.intervalRatio(prevVideo, m, "totalDecodeTime", "framesDecoded")?.times(1000)
+                    val w = (m["frameWidth"] as? Number)?.toInt()
+                    val h = (m["frameHeight"] as? Number)?.toInt()
+                    if (w != null && h != null) resolution = "${w}×$h"
+                    dropped = (m["framesDropped"] as? Number)?.toInt()
                     prevVideo = m
                     val bytes = (m["bytesReceived"] as? Number)?.toLong() ?: 0
                     val ts = s.timestampUs / 1000.0
@@ -323,8 +334,9 @@ class GameStream(
             }
             val inputMs = latency.percentile(0.5)
             val inputP90 = latency.percentile(0.9)
-            _stats.value = StreamStats(rtt, fps, kbps, intervalLoss, inputMs, audioBuffer, videoBuffer, decodeMs, concealedPct)
-            api.telemetry(
+            _stats.value = StreamStats(rtt, fps, kbps, intervalLoss, inputMs, audioBuffer, videoBuffer, decodeMs, concealedPct,
+                host = _stats.value.host, resolution = resolution, dropped = dropped, synced = syncPlayback)
+            val response = api.telemetry(
                 sessionId,
                 buildJsonObject {
                     put("rtt_ms", rtt)
@@ -337,8 +349,12 @@ class GameStream(
                     inputP90?.let { put("input_latency_p90_ms", it) }
                     audioBuffer?.let { put("audio_buffer_ms", it) }
                     videoBuffer?.let { put("video_buffer_ms", it) }
+                    dropped?.let { put("frames_dropped", it) }
                 },
             )
+            if (response is GamesResult.Ok) {
+                _stats.value = _stats.value.copy(host = response.data.telemetry?.host)
+            }
         }
     }
 

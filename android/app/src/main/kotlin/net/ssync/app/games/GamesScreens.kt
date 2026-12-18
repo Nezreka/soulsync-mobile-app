@@ -541,6 +541,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val playback = remember { context.getSharedPreferences("game_stream", 0) }
     var hardwareScale by remember { mutableStateOf(!isTv || playback.getBoolean("tv_scaler", false)) }
     var shortAudio by remember { mutableStateOf(isTv && playback.getBoolean("tv_short_audio", true)) }
+    var overlay by remember { mutableStateOf(playback.getBoolean("overlay", false)) }
+    var syncPlayback by remember { mutableStateOf(playback.getBoolean("sync_playback", false)) }
     val renderer = remember {
         SurfaceViewRenderer(context).apply {
             init(GameStream.eglBase.eglBaseContext, object : RendererCommon.RendererEvents {
@@ -573,7 +575,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
     DisposableEffect(sess?.id, foreground) {
         if (sess == null || !foreground) return@DisposableEffect onDispose { }
-        val s = GameStream(context, games, sess.id, input, scope, shortAudio).also {
+        val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
             it.start(renderer)
@@ -612,6 +614,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
+    val rate = StreamReport.displayRate(stats?.host?.targetFps)
+    if (android.os.Build.VERSION.SDK_INT >= 30 && rate != null && foreground) {
+        GameDisplayRate(renderer, rate)
+    }
 
     // where the picture, the pad and the menu go in the window this phone has now:
     // portrait, landscape, a fold's cover or inner screen, half open (PadPlan.kt).
@@ -682,6 +688,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 }
             }
         }
+        if (overlay && stats != null && state == StreamState.Live && !menuOpen) {
+            PerformanceOverlay(stats, Modifier.align(Alignment.TopEnd).padding(12.dp))
+        }
         if (state == StreamState.Live && isTv && !hasPad && !menuOpen) {
             Text(
                 "Pair a controller to play: Settings, Remotes & accessories. Back opens the menu.",
@@ -704,6 +713,16 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 title = title,
                 stats = stats,
                 isTv = isTv,
+                overlay = overlay,
+                syncPlayback = syncPlayback,
+                toggleOverlay = {
+                    overlay = !overlay
+                    playback.edit().putBoolean("overlay", overlay).apply()
+                },
+                toggleSync = {
+                    syncPlayback = !syncPlayback
+                    playback.edit().putBoolean("sync_playback", syncPlayback).apply()
+                },
                 hardwareScale = hardwareScale,
                 shortAudio = shortAudio,
                 toggleScale = {
@@ -752,11 +771,57 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
 }
 
+@androidx.annotation.RequiresApi(30)
+@Composable
+private fun GameDisplayRate(renderer: SurfaceViewRenderer, rate: Float) {
+    DisposableEffect(renderer, rate) {
+        val holder = renderer.holder
+        fun hint(value: Float) {
+            val surface = holder.surface
+            if (surface.isValid) runCatching {
+                surface.setFrameRate(value, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
+        }
+        val callback = object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(h: android.view.SurfaceHolder) = hint(rate)
+            override fun surfaceChanged(h: android.view.SurfaceHolder, format: Int, w: Int, height: Int) = hint(rate)
+            override fun surfaceDestroyed(h: android.view.SurfaceHolder) = Unit
+        }
+        holder.addCallback(callback)
+        hint(rate)
+        onDispose {
+            holder.removeCallback(callback)
+            hint(0f)
+        }
+    }
+}
+
+@Composable
+private fun PerformanceOverlay(stats: StreamStats, modifier: Modifier) {
+    val host = stats.host
+    fun ms(n: Number?) = n?.let { "%.1f".format(it.toDouble()) } ?: "–"
+    val text = listOfNotNull(
+        listOfNotNull(stats.resolution, "${stats.fps} fps", host?.encoder).joinToString("  "),
+        "%.1f Mbps  %d ms RTT  %.1f%% loss".format(stats.bitrateKbps / 1000.0, stats.rttMs, stats.lossPct),
+        host?.let { "Capture ${ms(it.captureMs)}  Encode ${ms(it.encodeMs)} ms" },
+        "Decode ${ms(stats.decodeMs)} ms  Dropped ${stats.dropped ?: "–"}",
+        "Buffers   Audio ${ms(stats.audioBufferMs)}  Video ${ms(stats.videoBufferMs)} ms",
+        "Audio concealed ${ms(stats.concealedPct)}%  " + if (stats.synced) "A/V sync" else "Low latency",
+        stats.inputMs?.let { "Input to renderer $it ms" },
+    ).joinToString("\n")
+    Text(text, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp,
+        modifier = modifier.background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp)).padding(10.dp))
+}
+
 @Composable
 private fun GameMenu(
     title: String,
     stats: StreamStats?,
     isTv: Boolean,
+    overlay: Boolean,
+    syncPlayback: Boolean,
+    toggleOverlay: () -> Unit,
+    toggleSync: () -> Unit,
     hardwareScale: Boolean,
     shortAudio: Boolean,
     toggleScale: () -> Unit,
@@ -795,6 +860,8 @@ private fun GameMenu(
                 MenuItem("Load state", null, onLoad)
                 if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
             }
+            MenuItem(if (overlay) "Hide performance overlay" else "Show performance overlay", null, toggleOverlay)
+            MenuItem(if (syncPlayback) "Next connection: sync audio and video" else "Next connection: lowest latency", null, toggleSync)
             if (isTv) {
                 MenuItem(if (hardwareScale) "Scaling: hardware" else "Scaling: renderer", null, toggleScale)
                 MenuItem(if (shortAudio) "Audio: low latency (next connection)" else "Audio: buffered (next connection)", null, toggleAudio)

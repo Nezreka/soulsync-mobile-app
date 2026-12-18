@@ -52,6 +52,15 @@ class GamesApiClientTest {
         assertTrue(!server.takeRequest().body.readUtf8().contains("audio_sync"))
     }
 
+    @Test fun nativeSyncAndHostTimings() = runTest {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"sdp":"v=0","type":"answer"}"""))
+        api.offer("abc", "v=0", nativeSync = true)
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"native_sync\":true"))
+        server.enqueue(MockResponse().setBody("""{"telemetry":{"host":{"target_fps":59.94,"encoder":"nvenc"}}}"""))
+        val reply = api.telemetry("abc", kotlinx.serialization.json.buildJsonObject {}) as GamesResult.Ok
+        assertEquals(59.94, reply.data.telemetry?.host?.targetFps)
+    }
+
     @Test fun `a refusal reads as the server's own words`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"This game exceeds this profile's maximum age rating."}"""))
         val r = api.watchJoin("abc", "android_tv") as GamesResult.Failed

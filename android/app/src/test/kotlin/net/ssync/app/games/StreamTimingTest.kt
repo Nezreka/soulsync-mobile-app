@@ -5,6 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StreamTimingTest {
+    @Test fun displayHintPreservesFractionalCadence() {
+        assertEquals(59.94f, StreamReport.displayRate(59.94))
+        assertEquals(50f, StreamReport.displayRate(50.0))
+        assertNull(StreamReport.displayRate(null))
+        assertNull(StreamReport.displayRate(Double.NaN))
+        assertNull(StreamReport.displayRate(0.0))
+    }
+
     @Test fun intervalMetricsIgnoreMissingAndResetCounters() {
         val a = mapOf("sum" to 10, "n" to 100)
         val b = mapOf("sum" to 12, "n" to 110)
