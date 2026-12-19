@@ -599,14 +599,17 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         onExit()
     }
 
+    // Customize controls (PadEditor.kt) over the game; padVersion moves when a layout is saved
+    var editingPad by remember { mutableStateOf(false) }
+    var padVersion by remember { mutableIntStateOf(0) }
     // the menu has the controller while it's open, and nothing stays held in the game
-    LaunchedEffect(menuOpen) {
+    LaunchedEffect(menuOpen, editingPad) {
         GameInputHook.menuOpen = menuOpen
-        if (menuOpen) input.clear()
+        if (menuOpen || editingPad) input.clear()
     }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
     // a phone's back gesture isn't a key: it opens and closes the menu too
-    androidx.activity.compose.BackHandler { menuOpen = !menuOpen }
+    androidx.activity.compose.BackHandler { if (editingPad) editingPad = false else menuOpen = !menuOpen }
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
@@ -617,7 +620,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val view = LocalView.current
     val density = LocalDensity.current.density
     var frame by remember { mutableStateOf(PadFrame()) }
-    val padLayout = remember(system) { padLayoutFor(system) }
+    val consoleName = (request as? GameRequest.Play)?.game?.systemName ?: system.uppercase()
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -625,7 +628,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             .then(if (isTv) Modifier else Modifier.onGloballyPositioned { frame = PadFrame.of(it, view) }),
     ) {
         val space = padSpace(maxWidth.value, maxHeight.value, frame, fold, density, frameAspect, PadSizes.SCALES[prefs.touchPadSize] ?: 1f)
-        val plan = if (isTv) null else remember(space, padLayout, touchOn) { planPad(space, if (touchOn) padLayout else null) }
+        val setup = if (isTv) null else rememberPadSetup(space, system, touchOn, padVersion)
+        val plan = setup?.plan
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // the largest box of the picture's shape that fits: bars, never a crop
             AndroidView(
@@ -638,10 +642,13 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
 
-        if (plan != null && touchOn && state == StreamState.Live && !menuOpen) {
-            TouchPad(plan, input, opacity = prefs.touchPadOpacity)
+        if (plan != null && touchOn && state == StreamState.Live && !menuOpen && !editingPad) {
+            TouchPad(plan, input, feel = prefs.padFeel(), turbo = setup.custom.turbo)
         }
-        if (plan != null && !menuOpen) {
+        if (setup != null && editingPad && !menuOpen) {
+            PadEditorLayer(setup, consoleName, prefs, onSaved = { padVersion++ }, onDone = { editingPad = false })
+        }
+        if (plan != null && !menuOpen && !editingPad) {
             // the phone's way to the menu (a controller has Back / Home)
             Box(
                 Modifier
@@ -651,7 +658,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     .background(Color.Black.copy(alpha = 0.45f))
                     .clickable { menuOpen = true },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Default.Menu, "Menu", tint = Color.White) }
+            ) { MenuButtonFace(plan.home) }
         }
 
         val status: String? = when {
@@ -724,6 +731,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     menuOpen = false
                 },
                 onToggleTouch = { touchOn = !touchOn; menuOpen = false },
+                onCustomize = { editingPad = true; menuOpen = false },
                 onTune = { t ->
                     net.ssync.app.player.PlayerDevicePrefs.update {
                         it.copy(
@@ -755,6 +763,7 @@ private fun GameMenu(
     onLoad: () -> Unit,
     onNextDisc: () -> Unit,
     onToggleTouch: () -> Unit,
+    onCustomize: () -> Unit,
     onTune: (PadTuning) -> Unit,
     onLeave: () -> Unit,
     onQuit: () -> Unit,
@@ -780,6 +789,7 @@ private fun GameMenu(
                 if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
             }
             if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
+            if (pad != null && touchOn) MenuItem("Customize controls", null, onCustomize)
             if (pad != null && touchOn) TouchPadTuning(pad, onTune)
             if (pad != null) {
                 MenuItem(if (pad.turnFree) "Keep the game sideways" else "Turn the game with the phone", null) { onTune(pad.copy(turnFree = !pad.turnFree)) }
@@ -787,6 +797,19 @@ private fun GameMenu(
             MenuItem(if (isCoop) "Leave co-op" else "Leave (Instant Resume keeps your place)", null, onLeave)
             if (!isCoop) MenuItem("Quit game", null, onQuit)
         }
+    }
+}
+
+/** the menu button: the console's own home button (PS, Guide, Home) when it has one, else the menu icon */
+@Composable
+private fun MenuButtonFace(home: String?) {
+    if (home == null) {
+        Icon(Icons.Default.Menu, "Menu", tint = Color.White)
+    } else {
+        Text(
+            home, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (home.length > 2) 11.sp else 14.sp,
+            modifier = Modifier.semantics { contentDescription = "Menu ($home button)" },
+        )
     }
 }
 

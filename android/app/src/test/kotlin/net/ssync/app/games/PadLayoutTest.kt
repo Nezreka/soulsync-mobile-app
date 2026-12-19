@@ -17,7 +17,7 @@ class PadLayoutTest {
     @Test fun `every console has its own layout and no two buttons share a bit`() {
         for (s in systems) {
             val l = padLayoutFor(s)
-            val bits = l.faces.map { it.bit } + l.shoulderLeft.map { it.second } + l.shoulderRight.map { it.second }
+            val bits = l.faces.map { it.bit } + l.shoulderLeft.map { it.bit } + l.shoulderRight.map { it.bit }
             assertEquals("$s has a duplicate button", bits.size, bits.toSet().size)
             assertTrue("$s has no buttons", l.faces.isNotEmpty())
             assertTrue("$s can't move", l.dpad || l.leftStick)
@@ -93,7 +93,8 @@ class PadLayoutTest {
             val want = l.faces.size + l.shoulderLeft.size + l.shoulderRight.size + listOfNotNull(l.select, l.start).size
             assertEquals("$s on $name lost a button", want, bits.size)
             assertEquals("$s on $name lost its dpad", l.dpad, plan.regions.any { it is Region.Dpad })
-            assertEquals("$s on $name lost its stick", l.leftStick, plan.regions.any { it is Region.Stick })
+            assertEquals("$s on $name lost a stick", listOf(l.leftStick, l.rightStick).count { it }, plan.regions.count { it is Region.Stick })
+            assertEquals("$s on $name has two controls with one name", plan.regions.size, plan.regions.map { it.id }.toSet().size)
             assertEquals("$s on $name lost its C buttons", if (l.cButtons) 4 else 0, plan.regions.count { it is Region.CButton })
         }
     }
@@ -133,7 +134,9 @@ class PadLayoutTest {
         // the inner screen's picture is the biggest it can be with the pad off its middle
         assertTrue(inner.video.width >= 0.95f * 829f)
         // upright, the picture keeps the full width and the pad takes the rest
-        assertEquals(690f, planPad(innerUpright.copy(frameAspect = 4f / 3f), padLayoutFor("ps2")).video.width, 0.5f)
+        assertEquals(690f, planPad(innerUpright.copy(frameAspect = 4f / 3f), padLayoutFor("dc")).video.width, 0.5f)
+        // a DualShock 2 has both sticks: the picture keeps at least 90% of its width for them
+        assertTrue(planPad(innerUpright.copy(frameAspect = 4f / 3f), padLayoutFor("ps2")).video.width >= 690f * 0.9f - 0.5f)
     }
 
     @Test fun `half open on a table, the picture above the hinge, the whole pad below it`() {
