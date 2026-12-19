@@ -33,6 +33,10 @@ data class DeviceDisplayPrefs(
     // the games touch pad on this phone: its size (s, m, l) and how see-through it is
     val touchPadSize: String = "m",
     val touchPadOpacity: Float = 0.55f,
+    // how the touch pad feels: the haptic tick (0 off, 1 light, 2 firm), floating sticks, the dpad's diagonals
+    val touchPadHaptics: Int = 1,
+    val touchPadFloatingSticks: Boolean = false,
+    val touchPadDiagonals: Boolean = true,
     // a game on a phone: "landscape" keeps it sideways, "auto" turns with the phone,
     // "" is this device's default (landscape on a phone, auto on a fold)
     val gameRotation: String = "",
@@ -57,6 +61,9 @@ object PlayerDevicePrefs {
     private const val KEY_EQ_CUSTOM = net.ssync.player.EqCurves.KEY_CUSTOM
     private const val KEY_PAD_SIZE = "touch_pad_size"
     private const val KEY_PAD_OPACITY = "touch_pad_opacity"
+    private const val KEY_PAD_HAPTICS = "touch_pad_haptics"
+    private const val KEY_PAD_FLOATING = "touch_pad_floating_sticks"
+    private const val KEY_PAD_DIAGONALS = "touch_pad_diagonals"
     private const val KEY_GAME_ROTATION = "game_rotation"
 
     val CROSSFADE_OPTIONS: List<Int> = listOf(0, 2, 4, 6, 8, 10, 12)
@@ -160,9 +167,23 @@ object PlayerDevicePrefs {
             eqPreset = sp.getString(KEY_EQ_PRESET, "flat") ?: "flat",
             eqCustom = sp.getString(KEY_EQ_CUSTOM, "0,0,0,0,0") ?: "0,0,0,0,0",
             touchPadSize = sp.getString(KEY_PAD_SIZE, "m")?.takeIf { it in listOf("s", "m", "l") } ?: "m",
-            touchPadOpacity = sp.getFloat(KEY_PAD_OPACITY, 0.55f).coerceIn(0.2f, 1f),
+            touchPadOpacity = sp.getFloat(KEY_PAD_OPACITY, 0.55f).coerceIn(0.15f, 1f),
+            touchPadHaptics = sp.getInt(KEY_PAD_HAPTICS, 1).coerceIn(0, 2),
+            touchPadFloatingSticks = sp.getBoolean(KEY_PAD_FLOATING, false),
+            touchPadDiagonals = sp.getBoolean(KEY_PAD_DIAGONALS, true),
             gameRotation = sp.getString(KEY_GAME_ROTATION, "")?.takeIf { it in listOf("", "auto", "landscape") } ?: "",
         )
+    }
+
+    /** a saved touch pad layout (PadCustom json) under its key, or null */
+    fun padLayout(key: String): String? = prefs?.getString(key, null)
+
+    /** keep a touch pad layout; null forgets it (back to the planner's) */
+    fun setPadLayout(key: String, json: String?) {
+        prefs?.edit()?.apply {
+            if (json == null) remove(key) else putString(key, json)
+            apply()
+        }
     }
 
     fun update(transform: (DeviceDisplayPrefs) -> DeviceDisplayPrefs) {
@@ -186,6 +207,9 @@ object PlayerDevicePrefs {
             putString(KEY_EQ_CUSTOM, next.eqCustom)
             putString(KEY_PAD_SIZE, next.touchPadSize)
             putFloat(KEY_PAD_OPACITY, next.touchPadOpacity)
+            putInt(KEY_PAD_HAPTICS, next.touchPadHaptics)
+            putBoolean(KEY_PAD_FLOATING, next.touchPadFloatingSticks)
+            putBoolean(KEY_PAD_DIAGONALS, next.touchPadDiagonals)
             putString(KEY_GAME_ROTATION, next.gameRotation)
             apply()
         }

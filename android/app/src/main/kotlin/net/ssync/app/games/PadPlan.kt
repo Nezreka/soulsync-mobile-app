@@ -22,12 +22,17 @@ import kotlin.math.sqrt
 
 /** a place a finger can be: a circle, or a pill (a circle stretched sideways to [halfWidth]) */
 internal sealed interface Region {
+    /** a name that stays the same for this control on every window: what a customized layout is saved under */
+    val id: String
     val center: Offset
     val radius: Float
     val halfWidth: Float get() = radius
     val bounds: Rect get() = Rect(center.x - halfWidth, center.y - radius, center.x + halfWidth, center.y + radius)
     fun moved(by: Offset): Region
     fun scaled(k: Float): Region
+
+    /** what a button is on the pad, for how it's drawn */
+    enum class Kind { Face, Bumper, Trigger, System }
 
     data class Button(
         val bit: Int,
@@ -37,20 +42,37 @@ internal sealed interface Region {
         val color: Long,
         val pill: Boolean = false,
         val pillHalfWidth: Float = radius,
+        val kind: Kind = Kind.Face,
+        val shape: FaceShape = FaceShape.Round,
+        val ink: Long? = null,
     ) : Region {
+        override val id: String get() = buttonId(bit)
         override val halfWidth: Float get() = if (pill) pillHalfWidth else radius
         override fun moved(by: Offset) = copy(center = center + by)
         override fun scaled(k: Float) = copy(center = center * k, radius = radius * k, pillHalfWidth = pillHalfWidth * k)
     }
     data class Dpad(override val center: Offset, override val radius: Float) : Region {
+        override val id: String get() = ID_DPAD
         override fun moved(by: Offset) = copy(center = center + by)
         override fun scaled(k: Float) = copy(center = center * k, radius = radius * k)
     }
-    data class Stick(val right: Boolean, override val center: Offset, override val radius: Float) : Region {
+    data class Stick(
+        val right: Boolean,
+        override val center: Offset,
+        override val radius: Float,
+        /** a tap on it presses it down: L3 / R3 */
+        val clicks: Boolean = false,
+        /** an eight sided gate (N64, GameCube) */
+        val octagon: Boolean = false,
+        /** GameCube's yellow C stick */
+        val yellow: Boolean = false,
+    ) : Region {
+        override val id: String get() = if (right) ID_RSTICK else ID_LSTICK
         override fun moved(by: Offset) = copy(center = center + by)
         override fun scaled(k: Float) = copy(center = center * k, radius = radius * k)
     }
     data class CButton(val label: String, val axis: Int, val value: Int, override val center: Offset, override val radius: Float) : Region {
+        override val id: String get() = cButtonId(axis, value)
         override fun moved(by: Offset) = copy(center = center + by)
         override fun scaled(k: Float) = copy(center = center * k, radius = radius * k)
     }
@@ -109,6 +131,9 @@ internal data class PadPlan(
     val safe: Rect,
     /** the hinge and a margin either side: no control goes here */
     val hingeBand: Rect?,
+    /** how the console's buttons look, and its home button's name (the menu button wears it) */
+    val style: PadStyle = PadStyle.Generic,
+    val home: String? = null,
 )
 
 internal object PadSizes {
@@ -146,7 +171,7 @@ private fun List<Region>.placeAt(x: Float, y: Float): List<Region> {
 }
 
 /** the controls of one layout at one size, each group at its own origin */
-private class PadGroups(layout: PadLayout, u: Float) {
+private class PadGroups(layout: PadLayout, u: Float, rightStickBeside: Boolean = false) {
     val left: List<Region>
     val right: List<Region>
     val shoulderLeft: List<Region>
@@ -159,19 +184,21 @@ private class PadGroups(layout: PadLayout, u: Float) {
     init {
         // the left thumb: a dpad, a stick, or both on a diagonal as on the real pad
         // (playstation: the dpad above, the stick below and in; xbox / dreamcast the other way)
-        val dpadR = max(1.4f * u, 58f)
+        val dpadR = if (layout.smallDpad) max(1.1f * u, 52f) else max(1.4f * u, 58f)
         val stickR = max(1.25f * u, 52f)
+        fun stick(right: Boolean, at: Offset, r: Float = stickR) =
+            Region.Stick(right, at, r, clicks = layout.stickClick, octagon = layout.octagonGate, yellow = right && layout.style == PadStyle.GameCube)
         left = when {
             layout.dpad && layout.leftStick -> {
                 val s = dpadR + stickR + 10f
                 val low = Offset(0.5f * s, 0.866f * s)
                 if (layout.stickAbove) {
-                    listOf(Region.Stick(false, Offset.Zero, stickR), Region.Dpad(low, dpadR))
+                    listOf(stick(false, Offset.Zero), Region.Dpad(low, dpadR))
                 } else {
-                    listOf(Region.Dpad(Offset.Zero, dpadR), Region.Stick(false, low, stickR))
+                    listOf(Region.Dpad(Offset.Zero, dpadR), stick(false, low))
                 }
             }
-            layout.leftStick -> listOf(Region.Stick(false, Offset.Zero, stickR))
+            layout.leftStick -> listOf(stick(false, Offset.Zero))
             else -> listOf(Region.Dpad(Offset.Zero, dpadR))
         }
 
@@ -185,7 +212,7 @@ private class PadGroups(layout: PadLayout, u: Float) {
             if (d > 0.01f) step = max(step, (radii[i] + radii[j] + 6f) / d)
         }
         val faces = layout.faces.mapIndexed { i, b ->
-            Region.Button(b.bit, b.label, Offset(b.dx * step, b.dy * step), radii[i], b.color)
+            Region.Button(b.bit, b.label, Offset(b.dx * step, b.dy * step), radii[i], b.color, shape = b.shape, ink = b.ink)
         }
         right = if (layout.cButtons) {
             // N64's yellow C buttons, above and to the right of A and B: each moves the right stick all the way
@@ -200,6 +227,26 @@ private class PadGroups(layout: PadLayout, u: Float) {
                 Region.CButton("C◀", 2, -32767, Offset(c.x - d, c.y), cR),
                 Region.CButton("C▶", 2, 32767, Offset(c.x + d, c.y), cR),
             )
+        } else if (layout.rightStick) {
+            // the right stick below the face buttons and in, as the left one sits by the dpad
+            // (GameCube's small yellow C stick under A)
+            val r = if (layout.style == PadStyle.GameCube) max(1.0f * u, 48f) else stickR
+            val fb = faces.box()
+            // below the buttons and a little in, as on the pad; on a short window beside
+            // them, low and in. either way slid until it clears every one of them
+            val step = if (rightStickBeside) Offset(-1f, 0f) else Offset(0f, 1f)
+            var c = if (rightStickBeside) {
+                Offset(fb.left - r * 0.2f, fb.bottom - r)
+            } else {
+                Offset(fb.center.x - 0.2f * fb.width / 2f, fb.center.y + 0.35f * fb.height)
+            }
+            var st = stick(true, c, r)
+            var guard = 0
+            while (faces.any { gapBetween(it, st) < PadSizes.GAP } && guard++ < 600) {
+                c += step
+                st = stick(true, c, r)
+            }
+            faces + st
         } else {
             faces
         }
@@ -207,20 +254,26 @@ private class PadGroups(layout: PadLayout, u: Float) {
         // shoulders: a row of pills, the first one outermost
         val shR = max(0.4f * u, 22f)
         val shHalf = shR * 1.55f
-        fun row(list: List<Pair<String, Int>>, mirror: Boolean) = list.mapIndexed { i, (label, bit) ->
+        fun row(list: List<PadShoulder>, mirror: Boolean) = list.mapIndexed { i, sh ->
             val x = i * (2f * shHalf + PadSizes.GAP)
-            Region.Button(bit, label, Offset(if (mirror) -x else x, 0f), shR, 0xFFDADAE2, pill = true, pillHalfWidth = shHalf)
+            Region.Button(
+                sh.bit, sh.label, Offset(if (mirror) -x else x, 0f), shR, 0xFFDADAE2, pill = true, pillHalfWidth = shHalf,
+                kind = if (sh.trigger) Region.Kind.Trigger else Region.Kind.Bumper,
+            )
         }
         shoulderLeft = row(layout.shoulderLeft, mirror = false)
         shoulderRight = row(layout.shoulderRight, mirror = true)
 
-        select = layout.select?.let { Region.Button(RETRO_SELECT, it, Offset.Zero, sysR, 0xFFB8B8C4, pill = true, pillHalfWidth = sysHalf) }
-        start = layout.start?.let { Region.Button(RETRO_START, it, Offset.Zero, sysR, 0xFFB8B8C4, pill = true, pillHalfWidth = sysHalf) }
+        select = layout.select?.let { Region.Button(RETRO_SELECT, it, Offset.Zero, sysR, 0xFFB8B8C4, pill = true, pillHalfWidth = sysHalf, kind = Region.Kind.System) }
+        start = layout.start?.let { Region.Button(RETRO_START, it, Offset.Zero, sysR, 0xFFB8B8C4, pill = true, pillHalfWidth = sysHalf, kind = Region.Kind.System) }
     }
 }
 
 /** the plan for [space]: the picture, the menu, and (with a [layout]) every control */
-internal fun planPad(space: PadSpace, layout: PadLayout?): PadPlan {
+internal fun planPad(space: PadSpace, layout: PadLayout?): PadPlan =
+    fitPad(space, layout).copy(style = layout?.style ?: PadStyle.Generic, home = layout?.home)
+
+private fun fitPad(space: PadSpace, layout: PadLayout?): PadPlan {
     val hinge = space.hinge
     val tabletopOnly = hinge != null && hinge.horizontal && hinge.halfOpened
     val base = if (space.width >= space.height) PadMode.Landscape else PadMode.Portrait
@@ -238,15 +291,19 @@ internal fun planPad(space: PadSpace, layout: PadLayout?): PadPlan {
     var bestCount = Int.MAX_VALUE
     // the biggest controls that fit; upright, the picture at its full width first,
     // then a little smaller, then whatever the pad leaves
+    // a right stick tries its place below the buttons first, then beside them
+    val beside = if (layout.rightStick) listOf(false, true) else listOf(false)
     for (mode in modes) for (keep in if (mode == PadMode.Portrait) listOf(1f, 0.9f, 0f) else listOf(0f)) {
         var u = u0
         while (true) {
-            val p = buildPlan(space, mode, u, layout, safe, keep)
-            val n = padProblems(p, space).size
-            if (n == 0) return p
-            if (n < bestCount) {
-                best = p
-                bestCount = n
+            for (b in beside) {
+                val p = buildPlan(space, mode, u, layout, safe, keep, b)
+                val n = padProblems(p, space).size
+                if (n == 0) return p
+                if (n < bestCount) {
+                    best = p
+                    bestCount = n
+                }
             }
             if (u <= 36f) break
             u -= 2f
@@ -256,7 +313,15 @@ internal fun planPad(space: PadSpace, layout: PadLayout?): PadPlan {
 }
 
 /** [keepVideo]: upright, the least share of its full height the picture keeps */
-private fun buildPlan(space: PadSpace, mode: PadMode, u: Float, layout: PadLayout?, safe: Rect, keepVideo: Float = 0f): PadPlan {
+private fun buildPlan(
+    space: PadSpace,
+    mode: PadMode,
+    u: Float,
+    layout: PadLayout?,
+    safe: Rect,
+    keepVideo: Float = 0f,
+    rightStickBeside: Boolean = false,
+): PadPlan {
     val w = space.width
     val h = space.height
     val hinge = space.hinge
@@ -282,7 +347,7 @@ private fun buildPlan(space: PadSpace, mode: PadMode, u: Float, layout: PadLayou
         val area = topHalf ?: Rect(0f, 0f, w, h)
         return PadPlan(mode, area, fitAspect(space.frameAspect, area), menu, emptyList(), u, safe, band)
     }
-    val g = PadGroups(layout, u)
+    val g = PadGroups(layout, u, rightStickBeside)
     val lBox = g.left.box()
     val rBox = g.right.box()
     val shH = max(g.shoulderLeft.box().height, g.shoulderRight.box().height)
