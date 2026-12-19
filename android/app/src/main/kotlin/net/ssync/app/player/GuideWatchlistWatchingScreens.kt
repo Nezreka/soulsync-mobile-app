@@ -161,7 +161,26 @@ fun WatchlistScreen(
     }
 
     fun artOf(w: WatchlistItem): String? =
-        api.artwork.resolve(w.meta?.artwork) ?: api.artwork.forItem(w.itemType, w.itemId, preferBackdrop = false)
+        api.artwork.resolve(w.meta?.artwork)
+            ?: if (w.itemId.startsWith("tmdb:")) null else api.artwork.forItem(w.itemType, w.itemId, preferBackdrop = false)
+
+    // a title you don't own is saved by its tmdb id ("tmdb:603", #2845, a
+    // synced plex watchlist brings them): it opens its not-in-library page
+    fun tmdbOf(w: WatchlistItem): Int? =
+        if (w.itemType == "movie" || w.itemType == "show") w.itemId.removePrefix("tmdb:").takeIf { w.itemId.startsWith("tmdb:") }?.toIntOrNull() else null
+
+    fun subtitleOf(w: WatchlistItem): String =
+        if (tmdbOf(w) != null) "Not in your library" else w.itemType.replaceFirstChar { it.uppercase() }
+
+    fun openItem(w: WatchlistItem) {
+        val tmdb = tmdbOf(w)
+        val idInt = w.itemId.toIntOrNull()
+        when {
+            tmdb != null -> onNavigate(PlayerDestination.UnownedTitle(w.itemType, tmdb, titleOf(w), w.meta?.artwork))
+            w.itemType == "movie" && idInt != null -> onNavigate(PlayerDestination.MovieDetail(idInt))
+            w.itemType == "show" && idInt != null -> onNavigate(PlayerDestination.ShowDetail(idInt))
+        }
+    }
 
     val filtered = remember(items, kindFilter, sortByTitle, catalog) {
         val base = items.filter { kindFilter == "all" || it.itemType == kindFilter }
@@ -230,13 +249,9 @@ fun WatchlistScreen(
                 gridItems(filtered, key = { "${it.itemType}:${it.itemId}" }) { w ->
                     PosterCard(
                         title = titleOf(w),
-                        subtitle = w.itemType.replaceFirstChar { it.uppercase() },
+                        subtitle = subtitleOf(w),
                         artworkUrl = artOf(w),
-                        onClick = {
-                            val idInt = w.itemId.toIntOrNull()
-                            if (w.itemType == "movie" && idInt != null) onNavigate(PlayerDestination.MovieDetail(idInt))
-                            if (w.itemType == "show" && idInt != null) onNavigate(PlayerDestination.ShowDetail(idInt))
-                        },
+                        onClick = { openItem(w) },
                     )
                 }
             }
@@ -249,13 +264,9 @@ fun WatchlistScreen(
                 items(filtered, key = { "${it.itemType}:${it.itemId}" }) { w ->
                     CompactMediaListRow(
                         title = titleOf(w),
-                        subtitle = w.itemType.replaceFirstChar { it.uppercase() },
+                        subtitle = subtitleOf(w),
                         artworkUrl = artOf(w),
-                        onClick = {
-                            val idInt = w.itemId.toIntOrNull()
-                            if (w.itemType == "movie" && idInt != null) onNavigate(PlayerDestination.MovieDetail(idInt))
-                            if (w.itemType == "show" && idInt != null) onNavigate(PlayerDestination.ShowDetail(idInt))
-                        },
+                        onClick = { openItem(w) },
                         trailing = {
                             IconButton(
                                 onClick = {

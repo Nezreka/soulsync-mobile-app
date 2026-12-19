@@ -337,6 +337,9 @@ fun PlayerShell(
     var sidebarCollapsed by remember(isTv) { mutableStateOf(isTv) }
     var tvSidebarHidden by remember(isTv) { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
+    // the drawer's focus as last reported, read a frame later (a loss and a
+    // regain can come together when focus moves inside it)
+    val sidebarFocusNow = remember { booleanArrayOf(false) }
     var tvSidebarForcedOpen by remember { mutableStateOf(false) }
     var sidebarParked by remember { mutableStateOf(false) }
     // when Left was last pressed in the page: the sidebar opens for a Left
@@ -998,7 +1001,13 @@ fun PlayerShell(
                                     parkOnPill = { sidebarParked },
                                     onFocusStateChanged = { hasFocus ->
                                         val now = System.currentTimeMillis()
+                                        sidebarFocusNow[0] = hasFocus
+                                        // only focus ARRIVING is checked: moving inside the open
+                                        // drawer reports focus again, and a press more than 800 ms
+                                        // after the Left that opened it was thrown back to the page
+                                        // (up toward the profile "sometimes" worked)
                                         if (hasFocus &&
+                                            !sidebarHasFocus &&
                                             !tvSidebarForcedOpen &&
                                             (now < suppressSidebarAutoFocusUntilMs || now - lastLeftKeyAt > 800L)
                                         ) {
@@ -1013,9 +1022,21 @@ fun PlayerShell(
                                                     runCatching { contentFocusRequester.requestFocus() }
                                                 }
                                             }
+                                        } else if (hasFocus) {
+                                            sidebarHasFocus = true
                                         } else {
-                                            sidebarHasFocus = hasFocus
-                                            if (!hasFocus) tvSidebarForcedOpen = false
+                                            // moving from the list up to the profile row reports
+                                            // the drawer losing focus and getting it back in the
+                                            // same instant. acting on the loss closed the drawer
+                                            // (the row went with it) and the regain then looked
+                                            // like stray focus: a loss counts only if it lasts a frame
+                                            scope.launch {
+                                                androidx.compose.runtime.withFrameNanos { }
+                                                if (!sidebarFocusNow[0]) {
+                                                    sidebarHasFocus = false
+                                                    tvSidebarForcedOpen = false
+                                                }
+                                            }
                                         }
                                     },
                                     onNavigate = { dest ->
@@ -1663,6 +1684,9 @@ private fun ProfileMenuSheet(
                         radius = 650f,
                     ),
                 )
+                // a household's profiles run past the tv panel's height: the
+                // sheet scrolls, and a focused profile scrolls itself into view
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -2405,11 +2429,21 @@ private fun PlayerSidebar(
 
             Spacer(modifier = Modifier.height(if (isTv) 10.dp else 14.dp))
 
+            // up from Search lands here. left alone, focus search from the
+            // scrolling list picked the page under the open drawer (its top
+            // tabs) as often as this row, and the drawer closed on the way
+            val profileRowFocus = remember { FocusRequester() }
             if (isTv && !collapsed && profileName != null && onProfileClick != null) {
                 var profileFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(profileRowFocus)
+                        // the top of the drawer: up and left stay, never the page under it
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                        }
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (profileFocused) Color.White else Color.White.copy(alpha = 0.05f))
                         .onFocusChanged { profileFocused = it.isFocused || it.hasFocus }
@@ -2458,7 +2492,7 @@ private fun PlayerSidebar(
                     label = "Search",
                     selected = isSearchSel,
                     collapsed = collapsed,
-                    itemModifier = activeMod(isSearchSel),
+                    itemModifier = activeMod(isSearchSel).focusProperties { up = profileRowFocus },
                 ) { onNavigate(PlayerDestination.Search) }
             }
 
