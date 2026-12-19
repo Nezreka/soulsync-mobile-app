@@ -188,6 +188,7 @@ fun PairingScreen(
                     onProfileClick = viewModel::selectProfile,
                     onSubmitCredentials = viewModel::submitProfileCredentials,
                     onDismissCredentials = viewModel::dismissCredentialPrompt,
+                    onSignIn = viewModel::submitSignIn,
                 )
                 is PairingStep.Paired -> {
                     CircularProgressIndicator(color = SoulSyncColors.AccentLight)
@@ -730,7 +731,12 @@ private fun ProfilePickStage(
     onProfileClick: (MusicProfile) -> Unit,
     onSubmitCredentials: (String) -> Unit,
     onDismissCredentials: () -> Unit,
+    onSignIn: (String, String) -> Unit = { _, _ -> },
 ) {
+    if (state.signIn.required) {
+        SignInStage(state, onSignIn, onProfileClick)
+        return
+    }
     val firstProfileFocus = remember { FocusRequester() }
     LaunchedEffect(state.profiles.size) {
         if (state.profiles.isNotEmpty() && state.selectedProfile == null) {
@@ -811,6 +817,149 @@ private fun ProfilePickStage(
             onSubmit = onSubmitCredentials,
             onDismiss = onDismissCredentials,
         )
+    }
+}
+
+/**
+ * login mode (#2846): sign in as your own account. the server never sends a
+ * device its list of people, so there's nothing to pick from but the Guest.
+ */
+@Composable
+private fun SignInStage(
+    state: PairingStep.ProfilePick,
+    onSignIn: (String, String) -> Unit,
+    onProfileClick: (MusicProfile) -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val nameFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { nameFocus.requestFocus() }
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = SoulSyncColors.AccentLight,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+        focusedContainerColor = Color.White.copy(alpha = 0.05f),
+        unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
+        cursorColor = SoulSyncColors.AccentLight,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+    )
+    val guests = state.profiles.filter { it.needs == null }
+    Column(
+        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "Sign in",
+            color = Color.White,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.5).sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (state.signIn.passwordAllowed) {
+                "Use your SoulSync username and password for ${state.answer.serverName}"
+            } else {
+                "This server signs in with single sign-on only. Ask the admin for an invite code made for your account."
+            },
+            color = SoulSyncColors.TextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        if (state.signIn.passwordAllowed) {
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username", color = SoulSyncColors.TextSecondary) },
+                singleLine = true,
+                enabled = !state.isBusy,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { runCatching { passwordFocus.requestFocus() } }),
+                colors = fieldColors,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(nameFocus)
+                    .dpadFocusable(RoundedCornerShape(14.dp)),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password", color = SoulSyncColors.TextSecondary) },
+                singleLine = true,
+                enabled = !state.isBusy,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onSignIn(username, password) }),
+                colors = fieldColors,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(passwordFocus)
+                    .dpadFocusable(RoundedCornerShape(14.dp)),
+            )
+            if (state.errorMessage != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = state.errorMessage,
+                    color = SoulSyncColors.Danger,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = { onSignIn(username, password) },
+                enabled = !state.isBusy && username.isNotBlank() && password.isNotEmpty(),
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFF0A0C14),
+                    disabledContainerColor = Color.White.copy(alpha = 0.12f),
+                    disabledContentColor = Color.White.copy(alpha = 0.38f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
+            ) {
+                if (state.isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color(0xFF0A0C14),
+                        strokeWidth = 2.5.dp,
+                    )
+                } else {
+                    Text("Sign in", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+        for (guest in guests) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { onProfileClick(guest) },
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .dpadFocusable(RoundedCornerShape(999.dp)),
+            ) {
+                Text("Continue as ${guest.name}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

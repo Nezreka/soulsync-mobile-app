@@ -105,7 +105,8 @@ internal fun WhoIsWatching(
         }
         when (r) {
             is MusicApiResult.Success -> {
-                if (r.data.isEmpty()) onSkip() else profiles = r.data
+                // login mode (#2846): whoever signed in is who's watching, straight in
+                if (r.data.isEmpty() || api.signInRequired) onSkip() else profiles = r.data
             }
             else -> onSkip()
         }

@@ -1737,6 +1737,11 @@ private fun ProfileMenuSheet(
                 }
             }
 
+            // login mode (#2846): someone else signs in as themselves
+            if (!loading && api.signInRequired) {
+                AccountSignInSection(api) { onProfileSwitched(it) }
+            }
+
             // Switch profile section
             val others = profiles.filter { it.id.toString() != record.profileId }
             if (others.isNotEmpty()) {
