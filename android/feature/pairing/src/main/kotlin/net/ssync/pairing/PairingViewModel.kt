@@ -21,6 +21,7 @@ import net.ssync.network.AdmitResult
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.network.MusicProfile
+import net.ssync.network.SignInInfo
 import net.ssync.storage.PairedServerRecord
 import net.ssync.storage.ServerVault
 
@@ -48,6 +49,8 @@ sealed interface PairingStep {
         val selectedProfile: MusicProfile? = null,
         val isBusy: Boolean = false,
         val errorMessage: String? = null,
+        /** the server's sign-in rule (#2846): login mode signs in, it never lists people */
+        val signIn: SignInInfo = SignInInfo(),
     ) : PairingStep
 
     data class Paired(val record: PairedServerRecord) : PairingStep
@@ -185,13 +188,14 @@ class PairingViewModel(
                 return@launch
             }
 
-            when (val listResult = admit.fetchProfilePickList(redeem.data.token)) {
+            when (val listResult = admit.fetchPickOptions(redeem.data.token)) {
                 is AdmitResult.Success -> {
                     _step.value = PairingStep.ProfilePick(
                         answer = current.answer,
                         baseUrl = baseUrl,
                         unprofiledToken = redeem.data.token,
-                        profiles = listResult.data,
+                        profiles = listResult.data.profiles,
+                        signIn = listResult.data.signIn,
                     )
                 }
                 AdmitResult.UnprofiledTokenExpired -> resetToCodeEntryExpired()
@@ -227,6 +231,46 @@ class PairingViewModel(
         completeProfilePick(profile = profile, pin = pin, password = password)
     }
 
+    /** login mode (#2846): sign in as your own account, the server's directory never shown */
+    fun submitSignIn(username: String, password: String) {
+        val current = _step.value as? PairingStep.ProfilePick ?: return
+        if (current.isBusy) return
+        if (username.isBlank() || password.isEmpty()) {
+            _step.value = current.copy(errorMessage = "Enter your username and password.")
+            return
+        }
+        _step.value = current.copy(isBusy = true, errorMessage = null, selectedProfile = null)
+        work = viewModelScope.launch {
+            val pinnedClient = CertPinningOkHttp.createPinnedClient(
+                expectedCertFingerprintSha256 = current.answer.certFingerprintSha256,
+            )
+            val admit = AdmitClient(baseUrl = current.baseUrl, pinnedClient = pinnedClient)
+            when (val res = admit.signIn(current.unprofiledToken, username, password)) {
+                is AdmitResult.Success -> savePaired(current, res.data)
+                AdmitResult.UnprofiledTokenExpired -> resetToCodeEntryExpired()
+                AdmitResult.InvalidCredentials ->
+                    _step.value = current.copy(isBusy = false, errorMessage = "Wrong username or password.")
+                is AdmitResult.Failed -> _step.value = current.copy(isBusy = false, errorMessage = res.message)
+            }
+        }
+    }
+
+    private suspend fun savePaired(current: PairingStep.ProfilePick, picked: net.ssync.network.PickProfileResponse) {
+        val record = PairedServerRecord(
+            lookupId = current.answer.lookupId,
+            serverPubkey = current.answer.identity.publicKeyBase64Url,
+            certFingerprintSha256 = current.answer.certFingerprintSha256,
+            candidateAddresses = current.answer.candidateAddresses,
+            lastWorkingBaseUrl = current.baseUrl,
+            deviceToken = picked.deviceToken,
+            serverName = current.answer.serverName,
+            profileId = picked.profileId,
+            profileName = picked.profileName,
+        )
+        vault.save(record)
+        _step.value = PairingStep.Paired(record)
+    }
+
     private fun completeProfilePick(profile: MusicProfile, pin: String?, password: String?) {
         val current = _step.value as? PairingStep.ProfilePick ?: return
         _step.value = current.copy(isBusy = true, errorMessage = null)
@@ -237,21 +281,7 @@ class PairingViewModel(
             )
             val admit = AdmitClient(baseUrl = current.baseUrl, pinnedClient = pinnedClient)
             when (val res = admit.pickProfile(current.unprofiledToken, profile.idInt, pin, password)) {
-                is AdmitResult.Success -> {
-                    val record = PairedServerRecord(
-                        lookupId = current.answer.lookupId,
-                        serverPubkey = current.answer.identity.publicKeyBase64Url,
-                        certFingerprintSha256 = current.answer.certFingerprintSha256,
-                        candidateAddresses = current.answer.candidateAddresses,
-                        lastWorkingBaseUrl = current.baseUrl,
-                        deviceToken = res.data.deviceToken,
-                        serverName = current.answer.serverName,
-                        profileId = res.data.profileId,
-                        profileName = res.data.profileName,
-                    )
-                    vault.save(record)
-                    _step.value = PairingStep.Paired(record)
-                }
+                is AdmitResult.Success -> savePaired(current, res.data)
                 AdmitResult.UnprofiledTokenExpired -> resetToCodeEntryExpired()
                 AdmitResult.InvalidCredentials -> {
                     _step.value = current.copy(

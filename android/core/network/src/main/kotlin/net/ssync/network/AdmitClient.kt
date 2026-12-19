@@ -48,11 +48,30 @@ data class MusicProfile(
     val requiresPassword: Boolean get() = needs == "password"
 }
 
+/**
+ * How a device gets its profile (#2846): in login mode ([required]) it signs in
+ * with a username and password ([methods] has "password"; empty on a single
+ * sign-on only server) and the pick list names nobody but the Guest.
+ */
+@Serializable
+data class SignInInfo(
+    val required: Boolean = false,
+    val methods: List<String> = emptyList(),
+    val guest: Boolean = false,
+) {
+    val passwordAllowed: Boolean get() = "password" in methods
+}
+
 @Serializable
 data class ProfilePickListResponse(
     val success: Boolean = true,
     val profiles: List<MusicProfile> = emptyList(),
+    @SerialName("sign_in")
+    val signIn: SignInInfo? = null,
 )
+
+/** the pick list and how this server wants a device to sign in */
+data class PickOptions(val profiles: List<MusicProfile>, val signIn: SignInInfo)
 
 @Serializable
 data class PickedProfileDto(
@@ -93,6 +112,9 @@ private data class RedeemRequestBody(
     val platform: String = "android",
     val app: String = "player",
 )
+
+@Serializable
+private data class SignInRequestBody(val username: String, val password: String)
 
 @Serializable
 private data class PickProfileRequestBody(
@@ -151,6 +173,75 @@ class AdmitClient(
             json.decodeFromString<ProfilePickListResponse>(body).profiles
         }
     }
+
+    /** the pick list with the server's sign-in rule; an older server answers no rule (pick only) */
+    suspend fun fetchPickOptions(
+        unprofiledToken: String,
+    ): AdmitResult<PickOptions> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/devices/me/profiles")
+            .header("Authorization", "Bearer $unprofiledToken")
+            .get()
+            .build()
+
+        executeAdmitCall(request) { body ->
+            val res = json.decodeFromString<ProfilePickListResponse>(body)
+            PickOptions(res.profiles, res.signIn ?: SignInInfo())
+        }
+    }
+
+    /**
+     * `POST /api/devices/me/sign-in`: sign in as an account (#2846). A wrong
+     * name and a wrong password read the same ([AdmitResult.InvalidCredentials]);
+     * a 401 the device gate gives (the pick window ran out) is an expired token.
+     */
+    suspend fun signIn(
+        unprofiledToken: String,
+        username: String,
+        password: String,
+    ): AdmitResult<PickProfileResponse> = withContext(Dispatchers.IO) {
+        val payload = SignInRequestBody(username = username.trim(), password = password)
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/devices/me/sign-in")
+            .header("Authorization", "Bearer $unprofiledToken")
+            .post(json.encodeToString(SignInRequestBody.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        try {
+            pinnedClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful -> {
+                        val env = json.decodeFromString<PickProfileEnvelope>(body)
+                        AdmitResult.Success(
+                            PickProfileResponse(
+                                deviceToken = unprofiledToken,
+                                profileId = env.profile.id.content,
+                                profileName = env.profile.name,
+                            ),
+                        )
+                    }
+                    response.code == 401 && body.contains("Invalid username or password") ->
+                        AdmitResult.InvalidCredentials
+                    response.code == 401 -> AdmitResult.UnprofiledTokenExpired
+                    response.code == 409 && body.contains("device_pick_expired") -> AdmitResult.UnprofiledTokenExpired
+                    response.code == 429 ->
+                        AdmitResult.Failed("Too many attempts. Wait a moment and try again.", 429)
+                    else -> AdmitResult.Failed(
+                        serverMessage(body) ?: "Sign-in failed (HTTP ${response.code})",
+                        response.code,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            AdmitResult.Failed(e.message ?: "Network error during sign-in")
+        }
+    }
+
+    private fun serverMessage(body: String): String? = runCatching {
+        val obj = json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+        val m = obj?.get("message") as? JsonPrimitive
+        m?.content?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     suspend fun pickProfile(
         unprofiledToken: String,

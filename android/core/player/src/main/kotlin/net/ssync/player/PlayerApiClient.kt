@@ -1952,9 +1952,19 @@ class PlayerApiClient(
             execute(req) { }
         }
 
+    /**
+     * the server signs people in (login mode, #2846): someone else signs in with
+     * their own username and password ([signInAsAccount]), the switch list holds
+     * only this account (and the Guest). read from the last switch list.
+     */
+    @Volatile var signInRequired: Boolean = false
+        private set
+
     suspend fun fetchSwitchProfiles(): MusicApiResult<List<DeviceProfileInfo>> =
         getJson("$base/api/devices/me/switch-profiles") { body ->
             val root = json.parseToJsonElement(body).jsonObject
+            signInRequired = ((root["sign_in"] as? JsonObject)?.get("required") as? kotlinx.serialization.json.JsonPrimitive)
+                ?.content?.toBooleanStrictOrNull() ?: false
             val arr = (root["profiles"] as? kotlinx.serialization.json.JsonArray) ?: return@getJson emptyList()
             arr.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
@@ -1979,6 +1989,50 @@ class PlayerApiClient(
                     active = active,
                     guest = (obj["guest"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
                 )
+            }
+        }
+
+    /** sign this device in as another account, by its own username and password (#2846) */
+    suspend fun signInAsAccount(username: String, password: String): MusicApiResult<DeviceProfileInfo> =
+        withContext(Dispatchers.IO) {
+            val str = kotlinx.serialization.serializer<String>()
+            val payload = """{"username":${json.encodeToString(str, username.trim())},"password":${json.encodeToString(str, password)}}"""
+            val req = Request.Builder()
+                .url("$base/api/devices/me/sign-in")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            try {
+                pinnedAuthenticatedClient.newCall(req).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.code == 401 && net.ssync.network.isRevocation(body)) return@withContext MusicApiResult.DeviceRevoked
+                    val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    val prof = root?.get("profile") as? JsonObject
+                    if (response.isSuccessful && prof != null) {
+                        fun s(k: String) = (prof[k] as? kotlinx.serialization.json.JsonPrimitive)
+                            ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+                        MusicApiResult.Success(
+                            DeviceProfileInfo(
+                                id = s("id")?.toIntOrNull() ?: 0,
+                                name = s("name").orEmpty(),
+                                avatarColor = s("avatar_color"),
+                                avatarUrl = s("avatar_url"),
+                                active = true,
+                                guest = s("guest")?.toBooleanStrictOrNull() ?: false,
+                            ),
+                        )
+                    } else {
+                        val msg = when (response.code) {
+                            401 -> "Wrong username or password."
+                            429 -> "Too many attempts. Wait a moment and try again."
+                            else -> (root?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                                ?: (root?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                                ?: "Could not sign in (HTTP ${response.code})"
+                        }
+                        MusicApiResult.Error(msg)
+                    }
+                }
+            } catch (e: Exception) {
+                MusicApiResult.Error(e.message ?: "Network error")
             }
         }
 
