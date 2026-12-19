@@ -147,7 +147,8 @@ class DownloadedTrackInfoTest {
     @Test
     fun theRowOpensTheAppsTrackMenuOnTapOfMoreAndOnHold() {
         val screen = src("OfflineDownloadsScreen.kt")
-        assertTrue(screen.contains(".combinedClickable(onClick = onPlay, onLongClick = onMenu)"))
+        // tap plays, hold opens the menu (with the tv's ring, not the default highlight)
+        assertTrue(screen.contains("                onClick = onPlay,\n                onLongClick = onMenu,\n            )"))
         assertTrue(screen.contains("CircleIcon(Icons.Default.MoreHoriz, \"More for \${t.title}\", onMenu)"))
         assertTrue(screen.contains("onMenu = { openMenu(t) },"))
         // online: the shared track menu; offline: the downloads menu, which only does what works offline

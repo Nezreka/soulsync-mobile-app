@@ -186,8 +186,14 @@ internal fun downloadedTrackItem(api: PlayerApiClient, t: DownloadTask, onPlay: 
 @Composable
 private fun DownloadedRow(api: PlayerApiClient, t: DownloadTask, onPlay: () -> Unit, onMenu: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).dpadFocusable(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onPlay, onLongClick = onMenu)
+        // a row with a cover: the tv's white ring and lift, never the white fill or the grey highlight
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).tvArtFocus(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = onPlay,
+                onLongClick = onMenu,
+            )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
