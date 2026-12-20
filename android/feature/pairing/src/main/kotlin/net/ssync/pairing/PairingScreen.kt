@@ -122,7 +122,7 @@ fun PairingScreen(
 
     val isProfilePick = step is PairingStep.ProfilePick
     val activeStepIndex = when (step) {
-        is PairingStep.CodeEntry -> 0
+        is PairingStep.CodeEntry, is PairingStep.ShortCode -> 0
         is PairingStep.ConfirmFingerprint -> 1
         is PairingStep.ProfilePick, is PairingStep.Paired -> 2
     }
@@ -186,6 +186,13 @@ fun PairingScreen(
                     state = current,
                     onCodeChanged = viewModel::onCodeChanged,
                     onSubmit = viewModel::submitCode,
+                    onShortCode = viewModel::startShortCode,
+                    compact = sizes.compact,
+                )
+                is PairingStep.ShortCode -> ShortCodeCard(
+                    state = current,
+                    onNewCode = viewModel::startShortCode,
+                    onBack = viewModel::cancelShortCode,
                     compact = sizes.compact,
                 )
                 is PairingStep.ConfirmFingerprint -> FingerprintVerifyCard(
@@ -358,6 +365,7 @@ private fun CodeEntryCard(
     state: PairingStep.CodeEntry,
     onCodeChanged: (String) -> Unit,
     onSubmit: () -> Unit,
+    onShortCode: () -> Unit = {},
     compact: Boolean = false,
 ) {
     val cleanChars = state.codeInput.uppercase().filter { it.isLetterOrDigit() }.take(16)
@@ -552,6 +560,186 @@ private fun CodeEntryCard(
                     Text("Continue", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
+
+            if (state.shortCodeOffered) {
+                Spacer(modifier = Modifier.height(10.dp))
+                // a tv across the room can't type 16 characters: show a short
+                // code here and type it into SoulSync instead (DESIGN-CONNECT 11)
+                OutlinedButton(
+                    onClick = onShortCode,
+                    enabled = !state.isBusy,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 46.dp else 50.dp)
+                        .dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
+                ) {
+                    Text(
+                        "Sign in with a code instead",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sign in with a code (DESIGN-CONNECT 11): a short code big enough to read
+ * from the sofa, where to type it, and how long it lasts. Approval in
+ * SoulSync moves on to the usual fingerprint check by itself.
+ */
+@Composable
+private fun ShortCodeCard(
+    state: PairingStep.ShortCode,
+    onNewCode: () -> Unit,
+    onBack: () -> Unit,
+    compact: Boolean = false,
+) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.expiresAtMillis) {
+        while (state.expiresAtMillis > 0L) {
+            now = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val secondsLeft = ((state.expiresAtMillis - now) / 1000L).coerceAtLeast(0L)
+    val primaryFocus = remember { FocusRequester() }
+    LaunchedEffect(state.stopped) {
+        delay(80L)
+        runCatching { primaryFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xF5141A2B), Color(0xF50B0F1A))))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+            .padding(horizontal = if (compact) 20.dp else 28.dp, vertical = if (compact) 16.dp else 26.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Sign in with a code",
+                color = Color.White,
+                fontSize = if (compact) 22.sp else 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.4).sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "On your phone or computer, open the SoulSync player and type this code:",
+                color = SoulSyncColors.TextSecondary,
+                fontSize = 13.5.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "Player  ›  Settings  ›  Link a device",
+                    color = SoulSyncColors.AccentLight,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(modifier = Modifier.height(if (compact) 14.dp else 24.dp))
+
+            val code = state.code
+            if (code != null && !state.stopped) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.semantics { contentDescription = "Code ${code.toList().joinToString(" ")}" },
+                ) {
+                    code.forEach { ch ->
+                        if (ch == '-') {
+                            Text("–", color = Color.White.copy(alpha = 0.4f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (compact) 40.dp else 50.dp, height = if (compact) 52.dp else 64.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(SoulSyncColors.Accent.copy(alpha = 0.18f))
+                                    .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = ch.toString(),
+                                    color = Color.White,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = if (compact) 26.sp else 32.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = SoulSyncColors.AccentLight,
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = "Waiting for you to approve it · ${secondsLeft / 60}:${(secondsLeft % 60).toString().padStart(2, '0')}",
+                        color = SoulSyncColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+            } else if (!state.stopped) {
+                CircularProgressIndicator(color = SoulSyncColors.AccentLight)
+            }
+
+            if (state.errorMessage != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = state.errorMessage,
+                    color = SoulSyncColors.Danger,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 20.dp))
+            if (state.stopped) {
+                Button(
+                    onClick = onNewCode,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A0C14)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 48.dp else 52.dp)
+                        .focusRequester(primaryFocus)
+                        .dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
+                ) {
+                    Text("Get a new code", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            OutlinedButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 46.dp else 50.dp)
+                    .then(if (state.stopped) Modifier else Modifier.focusRequester(primaryFocus))
+                    .dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
+            ) {
+                Text("Type a pairing code instead", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -656,7 +844,11 @@ private fun FingerprintVerifyCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Check this server fingerprint matches the one SoulSync shows with your pairing code:",
+                text = if (state.linked) {
+                    "Check this server fingerprint matches the one SoulSync shows after you approved this device:"
+                } else {
+                    "Check this server fingerprint matches the one SoulSync shows with your pairing code:"
+                },
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,

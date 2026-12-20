@@ -4,10 +4,15 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.ssync.connect.DeviceCodeClient
+import net.ssync.connect.DeviceCodePoll
+import net.ssync.connect.DeviceCodeSession
+import net.ssync.connect.DeviceCodeStart
 import net.ssync.connect.LocalServer
 import net.ssync.connect.LocalServerFinder
 import net.ssync.connect.LookupOutcome
@@ -32,6 +37,21 @@ sealed interface PairingStep {
         val errorMessage: String? = null,
         /** a SoulSync found on this network: the code is looked up there first */
         val localServer: LocalServer? = null,
+        /** connect.ssync.net hands out short codes: offer "Sign in with a code" */
+        val shortCodeOffered: Boolean = false,
+    ) : PairingStep
+
+    /**
+     * this device shows a short code and waits for someone to type it into
+     * SoulSync's Link a device (DESIGN-CONNECT 11). [code] is null while a
+     * new one is fetched; [expiresAtMillis] counts it down on screen.
+     */
+    data class ShortCode(
+        val code: String? = null,
+        val expiresAtMillis: Long = 0L,
+        val errorMessage: String? = null,
+        /** stopped (ran out more than twice, turned away, or failed): a press fetches another */
+        val stopped: Boolean = false,
     ) : PairingStep
 
     data class ConfirmFingerprint(
@@ -39,6 +59,8 @@ sealed interface PairingStep {
         val answer: VerifiedServerAnswer,
         val isBusy: Boolean = false,
         val errorMessage: String? = null,
+        /** approved from SoulSync's Link a device: the fingerprint is the one shown there */
+        val linked: Boolean = false,
     ) : PairingStep
 
     data class ProfilePick(
@@ -60,6 +82,12 @@ class PairingViewModel(
     private val vault: ServerVault,
     private val rendezvousClient: RendezvousClient = RendezvousClient(),
     private val localFinder: LocalServerFinder = LocalServerFinder(),
+    private val deviceCodes: DeviceCodeClient? = null,
+    /** what the approver sees on Link a device: honest name, app and version (11.1) */
+    private val appName: String = "SoulSync Player",
+    private val appVersion: String = "",
+    private val deviceName: String = defaultDeviceName(),
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _step = MutableStateFlow<PairingStep>(PairingStep.CodeEntry())
@@ -74,7 +102,19 @@ class PairingViewModel(
             localServer = found
             (_step.value as? PairingStep.CodeEntry)?.let { _step.value = it.copy(localServer = found) }
         }
+        // short codes only when the service says it has them (11.8)
+        val codes = deviceCodes
+        if (codes != null) {
+            viewModelScope.launch {
+                if (!codes.available()) return@launch
+                shortCodeOffered = true
+                (_step.value as? PairingStep.CodeEntry)?.let { _step.value = it.copy(shortCodeOffered = true) }
+            }
+        }
     }
+
+    private var shortCodeOffered = false
+    private var session: DeviceCodeSession? = null
 
     // the fingerprint a scanned link named: the relay's answer must match it
     private var linkFingerprint: String? = null
@@ -91,7 +131,7 @@ class PairingViewModel(
     fun startFromLink(link: PairingLink) {
         work?.cancel()
         linkFingerprint = link.fingerprint
-        _step.value = PairingStep.CodeEntry(codeInput = link.codeText)
+        _step.value = codeEntry().copy(codeInput = link.codeText)
         submitCode(keepLinkFingerprint = true)
     }
 
@@ -99,7 +139,7 @@ class PairingViewModel(
     fun showLinkProblem(message: String) {
         work?.cancel()
         linkFingerprint = null
-        _step.value = PairingStep.CodeEntry(errorMessage = message, localServer = localServer)
+        _step.value = codeEntry(message)
     }
 
     fun submitCode() = submitCode(keepLinkFingerprint = false)
@@ -125,8 +165,8 @@ class PairingViewModel(
             when (outcome) {
                 is LookupOutcome.Verified -> {
                     if (expected != null && expected != outcome.answer.fingerprint) {
-                        _step.value = PairingStep.CodeEntry(
-                            errorMessage = "The server that answered isn't the one in the QR code, so pairing stopped. " +
+                        _step.value = codeEntry(
+                            "The server that answered isn't the one in the QR code, so pairing stopped. " +
                                 "Make a new code in SoulSync and try again.",
                         )
                         return@launch
@@ -152,10 +192,109 @@ class PairingViewModel(
         }
     }
 
+    // ── sign in with a code (DESIGN-CONNECT 11) ──────────────────────────
+
+    /** show a short code and wait for SoulSync to approve it */
+    fun startShortCode() {
+        work?.cancel()
+        dropSession()
+        _step.value = PairingStep.ShortCode()
+        work = viewModelScope.launch { runShortCode() }
+    }
+
+    /** back to typing the 16-character code */
+    fun cancelShortCode() {
+        work?.cancel()
+        dropSession()
+        _step.value = codeEntry()
+    }
+
+    private suspend fun runShortCode() {
+        val codes = deviceCodes ?: return
+        var refreshes = 0
+        while (true) {
+            val live = when (val started = codes.start(deviceName, appName, appVersion)) {
+                is DeviceCodeStart.Started -> started.session
+                is DeviceCodeStart.RateLimited -> {
+                    _step.value = PairingStep.ShortCode(
+                        errorMessage = "Too many codes asked for. Try again in ${started.retryAfterSeconds}s.",
+                        stopped = true,
+                    )
+                    return
+                }
+                is DeviceCodeStart.Failed -> {
+                    _step.value = PairingStep.ShortCode(errorMessage = started.userMessage, stopped = true)
+                    return
+                }
+            }
+            session = live
+            val expiresAt = clock() + live.expiresInSeconds * 1000L
+            _step.value = PairingStep.ShortCode(code = live.displayCode, expiresAtMillis = expiresAt)
+            var wait = live.intervalSeconds * 1000L
+            while (true) {
+                delay(wait)
+                wait = live.intervalSeconds * 1000L
+                if (clock() >= expiresAt) break
+                when (val poll = codes.poll(live)) {
+                    DeviceCodePoll.Waiting, DeviceCodePoll.TryAgain -> Unit
+                    is DeviceCodePoll.SlowDown -> wait = maxOf(wait, poll.seconds * 1000L)
+                    DeviceCodePoll.Expired -> break
+                    DeviceCodePoll.Denied -> {
+                        dropSession()
+                        _step.value = PairingStep.ShortCode(
+                            errorMessage = "That was turned away in SoulSync. Get a new code to try again.",
+                            stopped = true,
+                        )
+                        return
+                    }
+                    is DeviceCodePoll.BadAnswer -> {
+                        dropSession()
+                        _step.value = PairingStep.ShortCode(errorMessage = poll.userMessage, stopped = true)
+                        return
+                    }
+                    is DeviceCodePoll.Approved -> {
+                        session = null
+                        // the same Verify step as a typed code (11.1 step 6)
+                        _step.value = PairingStep.ConfirmFingerprint(
+                            code = poll.grant,
+                            answer = poll.answer,
+                            linked = true,
+                        )
+                        return
+                    }
+                }
+            }
+            // ran out: a fresh code on its own, a couple of times, then wait for a press
+            dropSession()
+            refreshes += 1
+            if (refreshes > MAX_REFRESHES) {
+                _step.value = PairingStep.ShortCode(
+                    errorMessage = "The code ran out. Get a new one when you're ready.",
+                    stopped = true,
+                )
+                return
+            }
+        }
+    }
+
+    private fun dropSession() {
+        session?.forget()
+        session = null
+    }
+
+    override fun onCleared() {
+        dropSession()
+        super.onCleared()
+    }
+
+    private fun codeEntry(errorMessage: String? = null) = PairingStep.CodeEntry(
+        errorMessage = errorMessage,
+        localServer = localServer,
+        shortCodeOffered = shortCodeOffered,
+    )
+
     fun rejectFingerprint() {
-        _step.value = PairingStep.CodeEntry(
-            errorMessage = "Pairing cancelled because the server fingerprint did not match.",
-        )
+        _step.value = codeEntry("Pairing cancelled because the server fingerprint did not match.")
     }
 
     fun confirmFingerprintAndRedeem() {
@@ -178,13 +317,30 @@ class PairingViewModel(
             }
 
             val admit = AdmitClient(baseUrl = baseUrl, pinnedClient = pinnedClient)
-            val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }
             val redeem = admit.redeemCode(current.code, deviceName)
             if (redeem !is AdmitResult.Success) {
                 val status = (redeem as? AdmitResult.Failed)?.status ?: -1
-                _step.value = PairingStep.CodeEntry(
-                    errorMessage = PairingMessages.forRedeemStatus(status),
+                _step.value = codeEntry(PairingMessages.forRedeemStatus(status))
+                return@launch
+            }
+
+            // a grant minted for a profile joins as it, nothing to pick (11.5);
+            // anything else picks on this screen as always
+            val joined = redeem.data.joinedProfile
+            if (joined != null) {
+                val record = PairedServerRecord(
+                    lookupId = current.answer.lookupId,
+                    serverPubkey = current.answer.identity.publicKeyBase64Url,
+                    certFingerprintSha256 = current.answer.certFingerprintSha256,
+                    candidateAddresses = current.answer.candidateAddresses,
+                    lastWorkingBaseUrl = baseUrl,
+                    deviceToken = redeem.data.token,
+                    serverName = current.answer.serverName,
+                    profileId = joined.id.content,
+                    profileName = joined.name,
                 )
+                vault.save(record)
+                _step.value = PairingStep.Paired(record)
                 return@launch
             }
 
@@ -297,8 +453,11 @@ class PairingViewModel(
     }
 
     private fun resetToCodeEntryExpired() {
-        _step.value = PairingStep.CodeEntry(
-            errorMessage = "Your pairing session expired. Generate a new code in SoulSync Settings.",
-        )
+        _step.value = codeEntry("Your pairing session expired. Generate a new code in SoulSync Settings.")
     }
 }
+
+private const val MAX_REFRESHES = 2
+
+internal fun defaultDeviceName(): String =
+    "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }

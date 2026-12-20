@@ -185,6 +185,7 @@ class RendezvousAnswerVerifier(
             candidateAddresses = payload.addresses.map { CandidateAddress(url = it) },
             certFingerprintSha256 = certFp,
             serverName = payload.serverName,
+            grant = payload.grant,
         )
     }
 }

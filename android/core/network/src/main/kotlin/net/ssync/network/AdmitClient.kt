@@ -23,7 +23,12 @@ data class RedeemCodeResponse(
     val deviceId: Long = 0L,
     @SerialName("pick_seconds")
     val pickSeconds: Long = 900L,
+    /** set when the code was a grant minted for a profile (DESIGN-CONNECT
+     *  11.5): the token already belongs to it and there's nothing to pick */
+    val profile: PickedProfileDto? = null,
 ) {
+    val joinedProfile: PickedProfileDto? get() = profile?.takeIf { pickSeconds == 0L }
+
     override fun toString(): String =
         "RedeemCodeResponse(deviceId=$deviceId, pickSeconds=$pickSeconds, token=REDACTED)"
 }

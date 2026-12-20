@@ -49,7 +49,15 @@ data class StatusResponse(
     val ok: Boolean,
     val version: String,
     val time: String,
-)
+    /** what this service offers beyond v0: "device_codes" (DESIGN-CONNECT 11.8) */
+    val features: List<String> = emptyList(),
+) {
+    val offersDeviceCodes: Boolean get() = FEATURE_DEVICE_CODES in features
+
+    companion object {
+        const val FEATURE_DEVICE_CODES = "device_codes"
+    }
+}
 
 enum class CandidateScope {
     LAN,
@@ -145,6 +153,9 @@ data class SealedAnswerPayload(
     val addresses: List<String>,
     @SerialName("server_name")
     val serverName: String? = null,
+    /** a device-code answer only (DESIGN-CONNECT 11.4): a raw one-time invite
+     *  code, redeemed at /api/devices/redeem like a typed one */
+    val grant: String? = null,
 ) {
     override fun toString(): String =
         "SealedAnswerPayload(v=$v, fingerprint=${fingerprint ?: lookupId.take(12)}, lookupId=REDACTED, addresses=${addresses.size})"
@@ -159,6 +170,8 @@ data class VerifiedServerAnswer(
     val candidateAddresses: List<CandidateAddress>,
     val certFingerprintSha256: String,
     val serverName: String?,
+    /** the invite code inside a device-code answer; null for a typed code's */
+    val grant: String? = null,
 ) {
     val lookupId: String get() = identity.lookupId
     val dnsId: String get() = identity.dnsId

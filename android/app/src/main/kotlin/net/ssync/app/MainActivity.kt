@@ -36,6 +36,7 @@ import androidx.lifecycle.lifecycleScope
 import net.ssync.app.player.PlayerShell
 import net.ssync.connect.PairingLink
 import net.ssync.connect.PairingLinkDecision
+import net.ssync.connect.DeviceCodeClient
 import net.ssync.connect.RendezvousClient
 import net.ssync.pairing.PairingScreen
 import net.ssync.pairing.PairingViewModel
@@ -255,6 +256,9 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                     PairingViewModel(
                         vault = vault,
                         rendezvousClient = RendezvousClient(baseUrl = BuildConfig.CONNECT_BASE_URL),
+                        // sign in with a code (DESIGN-CONNECT 11), offered when the service has it
+                        deviceCodes = DeviceCodeClient(baseUrl = BuildConfig.CONNECT_BASE_URL),
+                        appVersion = BuildConfig.VERSION_NAME,
                     )
                 }
                 LaunchedEffect(pairingViewModel, linkToPair) {
