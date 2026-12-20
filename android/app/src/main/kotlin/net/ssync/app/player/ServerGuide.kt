@@ -118,6 +118,23 @@ internal object ServerGuide {
         }
     }
 
+    /**
+     * one channel's programs on the server's clock from [fromSec] to [toSec]
+     * (what's airing at [fromSec] included), or null: the server can't say
+     * (an older one, a guide still being built, offline). a guide channel
+     * moves on by this, so every device airs the same thing at the same
+     * minute and a channel never runs out of queue
+     */
+    suspend fun channelPrograms(api: PlayerApiClient, channelId: String, fromSec: Long, toSec: Long): List<EpgProgram>? {
+        if (unsupportedBase == api.baseUrl) return null
+        val answer = (api.fetchGuideSchedule(fromSec * 1000L, toSec * 1000L, 0, 1, listOf(channelId)) as? MusicApiResult.Success)?.data
+            ?: return null
+        if (answer.building) return null
+        val baseS = answer.baseS?.toLongOrNull() ?: return null
+        val ch = answer.channels.firstOrNull { it.id == channelId } ?: return null
+        return toEpg(ch, baseS) { a -> api.artwork.resolve(a) }.programs.sortedBy { it.startEpochSec }
+    }
+
     private fun kindOf(kind: String): ChannelKind = when (kind) {
         "network" -> ChannelKind.NETWORK
         "pick" -> ChannelKind.PICK

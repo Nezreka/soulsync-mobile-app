@@ -294,8 +294,11 @@ class PlayerApiClient(
     /** a page of the guide the server scheduled: [fromMs, toMs) for the
      *  channels from [offset] ([limit] of them). an older server has no such
      *  route: an Error, and the guide is built on this device as before */
-    suspend fun fetchGuideSchedule(fromMs: Long, toMs: Long, offset: Int, limit: Int): MusicApiResult<GuideScheduleAnswer> =
-        getJson("$base/api/player/guide/schedule?from=$fromMs&to=$toMs&offset=$offset&limit=$limit") { body ->
+    suspend fun fetchGuideSchedule(fromMs: Long, toMs: Long, offset: Int, limit: Int, ids: List<String> = emptyList()): MusicApiResult<GuideScheduleAnswer> =
+        getJson(
+            "$base/api/player/guide/schedule?from=$fromMs&to=$toMs&offset=$offset&limit=$limit" +
+                (if (ids.isEmpty()) "" else "&ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8")),
+        ) { body ->
             json.decodeFromString<GuideScheduleAnswer>(body)
         }
 

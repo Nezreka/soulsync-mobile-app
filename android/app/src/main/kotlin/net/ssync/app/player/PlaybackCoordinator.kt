@@ -11,6 +11,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import net.ssync.player.GuideOnAir
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.ResumeRules
@@ -608,11 +609,66 @@ class PlaybackCoordinator(
      * [autoplay]: false for a person's own Next, whose resume ask waits for them
      */
     fun playNextVideo(auto: Boolean = false, autoplay: Boolean = true): Boolean {
+        val finished = activeItem
+        // a guide channel moves on by its clock, not its queue: what's on now,
+        // at its minute (GuideOnAir). the queue it was tuned with is the
+        // fallback when the server can't say
+        if (finished != null && finished.isLiveGuide && finished.isVideo &&
+            finished.itemType != "live_tv" && !finished.channelId.isNullOrBlank()
+        ) {
+            stillWatching = false
+            if (!auto) autoRun = 0
+            if (finished.itemType == "movie") {
+                scope.launch { api.markWatched(itemType = "movie", itemId = finished.itemId) }
+            }
+            val channelId = finished.channelId!!
+            scope.launch {
+                val nowSec = System.currentTimeMillis() / 1000L
+                val programs = ServerGuide.channelPrograms(api, channelId, nowSec - 60L, nowSec + 6L * 3_600L)
+                // closed or moved on while it asked
+                if (activeItem !== finished) return@launch
+                val slots = programs.orEmpty().map { GuideOnAir.Slot(it.startEpochSec, it.endEpochSec, it.itemType, it.itemId) }
+                val pick = GuideOnAir.next(slots, System.currentTimeMillis() / 1000L, finished.itemType, finished.itemId)
+                if (programs == null || pick == null) {
+                    playNextVideoFromQueue(auto, autoplay, markMovie = false)
+                    return@launch
+                }
+                val upcoming = programs.drop(pick.index).take(18).mapIndexed { i, p ->
+                    resolveOffline(
+                        finished.copy(
+                            itemType = p.itemType,
+                            itemId = p.itemId,
+                            title = p.title,
+                            subtitle = if (p.itemType == "commercial") {
+                                "Commercial Break · CH ${finished.channelNumber ?: ""} ${finished.channelName.orEmpty()}".trim()
+                            } else {
+                                "CH ${finished.channelNumber ?: ""} · ${finished.channelName.orEmpty()}"
+                            },
+                            artworkUrl = p.artworkUrl,
+                            streamUrl = api.streamUrl(p.itemType, p.itemId),
+                            resumePositionMs = if (i == 0) pick.offsetSec * 1000L else 0L,
+                            durationMs = ((p.endEpochSec - p.startEpochSec).coerceAtLeast(0L)) * 1000L,
+                            parentId = null,
+                            part = null,
+                            startIntent = StartIntent.AUTO,
+                            resumedFromMs = 0L,
+                        ),
+                    ).copy(isVideo = true)
+                }
+                holds.clear(holdKey(upcoming.first()))
+                advanceTo(upcoming.first(), upcoming)
+            }
+            return true
+        }
+        return playNextVideoFromQueue(auto, autoplay, markMovie = true)
+    }
+
+    private fun playNextVideoFromQueue(auto: Boolean, autoplay: Boolean, markMovie: Boolean): Boolean {
         stillWatching = false
         // a person picked the next one: the count starts over
         if (!auto) autoRun = 0
         val finished = activeItem
-        if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
+        if (markMovie && finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
                 api.markWatched(itemType = "movie", itemId = finished.itemId)
             }
@@ -631,7 +687,7 @@ class PlaybackCoordinator(
                 // closed or moved on while it scheduled
                 if (activeItem !== finished || refilled.isEmpty()) return@launch
                 videoQueue = listOf(finished) + refilled
-                playNextVideo(auto = auto, autoplay = autoplay)
+                playNextVideoFromQueue(auto, autoplay, markMovie = false)
             }
             return true
         }
