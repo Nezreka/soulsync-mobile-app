@@ -519,7 +519,9 @@ internal fun TvCinemaTvHub(
                     } else {
                         api.artwork.showPoster(ep.showId, width = 500)
                     },
-                    backdropUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 1280) else api.artwork.showBackdrop(ep.showId, width = 1280),
+                    // the server's wide pick (the show's banner), else as before on an older server
+                    backdropUrl = ep.landscapeUrl?.let { api.artwork.resolve(it) }
+                        ?: if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 1280) else api.artwork.showBackdrop(ep.showId, width = 1280),
                     badge = tag,
                     detailKind = if (show != null) "show" else null,
                     detailId = show?.id,

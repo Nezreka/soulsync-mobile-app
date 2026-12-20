@@ -45,8 +45,9 @@ data class ProgressRow(
     val updatedAt: String? = null,
     /**
      * the server's pick by card shape (core/player/card_art.py, #2819): a wide
-     * card draws landscapeUrl (the episode's still, else its show's backdrop;
-     * a movie's backdrop), a tall one posterUrl. null on an older server, or
+     * card draws landscapeUrl (an episode's show banner, its logo on a clean
+     * backdrop, else its still; a movie's backdrop), a tall one posterUrl.
+     * null on an older server, or
      * when there is none
      */
     @SerialName("landscape_url")
@@ -224,7 +225,7 @@ data class CatalogRecentEpisode(
     @SerialName("duration_seconds")
     val durationSeconds: Int? = null,
     val watched: Boolean = false,
-    /** the server's pick by card shape (#2819): still, else the show's backdrop; season, else show poster */
+    /** the server's pick by card shape (#2819): the show's banner (its logo on a clean backdrop), else the still; season, else show poster */
     @SerialName("landscape_url")
     val landscapeUrl: String? = null,
     @SerialName("poster_url")
