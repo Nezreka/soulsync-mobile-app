@@ -31,6 +31,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -255,7 +265,10 @@ private fun OnboardingStepIndicator(activeIndex: Int, stacked: Boolean = false) 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                // stacked, every pill takes the widest one's width so the
+                // numbers line up in one column (app#4)
                 modifier = Modifier
+                    .then(if (stacked) Modifier.fillMaxWidth() else Modifier)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         when {
@@ -296,11 +309,22 @@ private fun OnboardingStepIndicator(activeIndex: Int, stacked: Boolean = false) 
                             modifier = Modifier.size(11.dp),
                         )
                     } else {
+                        // no font padding and a trimmed line box: the default
+                        // padding sat the digit low in its circle (app#4)
                         Text(
                             text = "${idx + 1}",
                             color = if (isCurrent) Color.White else SoulSyncColors.TextSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                lineHeight = 10.sp,
+                                lineHeightStyle = LineHeightStyle(
+                                    alignment = LineHeightStyle.Alignment.Center,
+                                    trim = LineHeightStyle.Trim.Both,
+                                ),
+                            ),
                         )
                     }
                 }
@@ -317,6 +341,7 @@ private fun OnboardingStepIndicator(activeIndex: Int, stacked: Boolean = false) 
     }
     if (stacked) {
         Column(
+            modifier = Modifier.width(IntrinsicSize.Max),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) { pills() }
@@ -394,66 +419,18 @@ private fun CodeEntryCard(
 
             Spacer(modifier = Modifier.height(if (compact) 12.dp else 22.dp))
 
-            // Live 4-segment cinema pairing code preview tiles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                groups.forEachIndexed { idx, grp ->
-                    val isCurrent = idx == activeGroup && cleanChars.length < 16
-                    val isFilled = grp.length == 4
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(if (compact) 44.dp else 52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                when {
-                                    isFilled -> SoulSyncColors.Accent.copy(alpha = 0.18f)
-                                    isCurrent -> Color.White.copy(alpha = 0.09f)
-                                    else -> Color.White.copy(alpha = 0.04f)
-                                },
-                            )
-                            .border(
-                                width = if (isCurrent) 1.5.dp else 1.dp,
-                                color = when {
-                                    isCurrent -> SoulSyncColors.AccentLight
-                                    isFilled -> SoulSyncColors.Accent.copy(alpha = 0.55f)
-                                    else -> Color.White.copy(alpha = 0.12f)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = grp.padEnd(4, '•'),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            letterSpacing = 2.sp,
-                            color = if (grp.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.25f),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
-
-            OutlinedTextField(
+            // the four boxes ARE the field (app#5): they looked focused but only
+            // the plain field under them took input. a tap anywhere on them
+            // types, a paste with or without dashes fills them, and the lit box
+            // follows real focus only
+            val codeInteraction = remember { MutableInteractionSource() }
+            val codeFocused by codeInteraction.collectIsFocusedAsState()
+            BasicTextField(
                 value = state.codeInput,
                 onValueChange = onCodeChanged,
-                label = { Text("Pairing code", color = SoulSyncColors.TextSecondary) },
-                placeholder = { Text("XXXX-XXXX-XXXX-XXXX", color = Color.White.copy(alpha = 0.28f)) },
                 singleLine = true,
                 enabled = !state.isBusy,
-                textStyle = TextStyle(
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.5.sp,
-                ),
+                interactionSource = codeInteraction,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
                     imeAction = ImeAction.Done,
@@ -463,22 +440,74 @@ private fun CodeEntryCard(
                         if (!state.isBusy && state.codeInput.isNotBlank()) onSubmit()
                     },
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SoulSyncColors.AccentLight,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                    focusedContainerColor = Color.White.copy(alpha = 0.05f),
-                    unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
-                    cursorColor = SoulSyncColors.AccentLight,
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().dpadFocusable(RoundedCornerShape(14.dp)),
+                textStyle = TextStyle(color = Color.Transparent),
+                cursorBrush = SolidColor(Color.Transparent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Pairing code, 16 characters" }
+                    .dpadFocusable(RoundedCornerShape(14.dp), drawRim = false),   // the lit box is the focus
+                decorationBox = { innerTextField ->
+                    Box {
+                        // still there for the keyboard and accessibility, drawn by the boxes
+                        Box(modifier = Modifier.matchParentSize().alpha(0f)) { innerTextField() }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            groups.forEachIndexed { idx, grp ->
+                                val isCurrent = codeFocused && idx == activeGroup && cleanChars.length < 16
+                                val isFilled = grp.length == 4
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(if (compact) 44.dp else 52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            when {
+                                                isFilled -> SoulSyncColors.Accent.copy(alpha = 0.18f)
+                                                isCurrent -> Color.White.copy(alpha = 0.09f)
+                                                else -> Color.White.copy(alpha = 0.04f)
+                                            },
+                                        )
+                                        .border(
+                                            width = if (isCurrent) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isCurrent -> SoulSyncColors.AccentLight
+                                                isFilled -> SoulSyncColors.Accent.copy(alpha = 0.55f)
+                                                else -> Color.White.copy(alpha = 0.12f)
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = grp.padEnd(4, '\u2022'),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp,
+                                        letterSpacing = 2.sp,
+                                        color = if (grp.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.25f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (codeFocused || cleanChars.isNotEmpty()) "${cleanChars.length} of 16" else "Tap the boxes to type or paste the code",
+                color = SoulSyncColors.TextSecondary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
             )
 
             if (state.localServer != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 // found on this network: the code is looked up there, no internet needed
                 Text(
-                    text = "Found SoulSync on this network · ${state.localServer.fingerprint}",
+                    text = "Found SoulSync on this network · ${state.localServer.fingerprint.uppercase().chunked(4).joinToString("-")}",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -627,7 +656,7 @@ private fun FingerprintVerifyCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Confirm this security code matches the fingerprint shown in SoulSync Settings:",
+                text = "Server fingerprint. Check it matches the one SoulSync shows under your pairing code, and only continue if it does:",
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,
