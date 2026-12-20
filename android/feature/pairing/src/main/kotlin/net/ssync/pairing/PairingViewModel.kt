@@ -37,8 +37,6 @@ sealed interface PairingStep {
         val errorMessage: String? = null,
         /** a SoulSync found on this network: the code is looked up there first */
         val localServer: LocalServer? = null,
-        /** connect.ssync.net hands out short codes: offer "Sign in with a code" */
-        val shortCodeOffered: Boolean = false,
     ) : PairingStep
 
     /**
@@ -96,6 +94,13 @@ class PairingViewModel(
     // a server found on this network; looked for once as the screen opens
     private var localServer: LocalServer? = null
 
+    // its own flow, not a field of the step: a lookup finishing as the status
+    // check lands would copy an older step over it
+    private val _shortCodeOffered = MutableStateFlow(false)
+
+    /** connect.ssync.net hands out short codes: offer "Sign in with a code" */
+    val shortCodeOffered: StateFlow<Boolean> = _shortCodeOffered.asStateFlow()
+
     init {
         viewModelScope.launch {
             val found = runCatching { localFinder.find() }.getOrDefault(emptyList()).firstOrNull() ?: return@launch
@@ -107,13 +112,11 @@ class PairingViewModel(
         if (codes != null) {
             viewModelScope.launch {
                 if (!codes.available()) return@launch
-                shortCodeOffered = true
-                (_step.value as? PairingStep.CodeEntry)?.let { _step.value = it.copy(shortCodeOffered = true) }
+                _shortCodeOffered.value = true
             }
         }
     }
 
-    private var shortCodeOffered = false
     private var session: DeviceCodeSession? = null
 
     // the fingerprint a scanned link named: the relay's answer must match it
@@ -290,7 +293,6 @@ class PairingViewModel(
     private fun codeEntry(errorMessage: String? = null) = PairingStep.CodeEntry(
         errorMessage = errorMessage,
         localServer = localServer,
-        shortCodeOffered = shortCodeOffered,
     )
 
     fun rejectFingerprint() {

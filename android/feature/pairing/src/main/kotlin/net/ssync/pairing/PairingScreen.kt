@@ -66,15 +66,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -112,6 +116,7 @@ fun PairingScreen(
     noticeBanner: String? = null,
 ) {
     val step by viewModel.step.collectAsStateWithLifecycle()
+    val shortCodeOffered by viewModel.shortCodeOffered.collectAsStateWithLifecycle()
 
     LaunchedEffect(step) {
         val paired = step as? PairingStep.Paired
@@ -187,6 +192,7 @@ fun PairingScreen(
                     onCodeChanged = viewModel::onCodeChanged,
                     onSubmit = viewModel::submitCode,
                     onShortCode = viewModel::startShortCode,
+                    shortCodeOffered = shortCodeOffered,
                     compact = sizes.compact,
                 )
                 is PairingStep.ShortCode -> ShortCodeCard(
@@ -366,6 +372,7 @@ private fun CodeEntryCard(
     onCodeChanged: (String) -> Unit,
     onSubmit: () -> Unit,
     onShortCode: () -> Unit = {},
+    shortCodeOffered: Boolean = false,
     compact: Boolean = false,
 ) {
     val cleanChars = state.codeInput.uppercase().filter { it.isLetterOrDigit() }.take(16)
@@ -433,6 +440,7 @@ private fun CodeEntryCard(
             // follows real focus only
             val codeInteraction = remember { MutableInteractionSource() }
             val codeFocused by codeInteraction.collectIsFocusedAsState()
+            val codeFocusManager = LocalFocusManager.current
             BasicTextField(
                 value = state.codeInput,
                 onValueChange = onCodeChanged,
@@ -453,6 +461,16 @@ private fun CodeEntryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = "Pairing code, 16 characters" }
+                    // a single-line field eats up and down as cursor moves, so a
+                    // remote could never reach Continue or "Sign in with a code"
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionDown -> codeFocusManager.moveFocus(FocusDirection.Down)
+                            Key.DirectionUp -> codeFocusManager.moveFocus(FocusDirection.Up)
+                            else -> false
+                        }
+                    }
                     .dpadFocusable(RoundedCornerShape(14.dp), drawRim = false),   // the lit box is the focus
                 decorationBox = { innerTextField ->
                     Box {
@@ -561,7 +579,7 @@ private fun CodeEntryCard(
                 }
             }
 
-            if (state.shortCodeOffered) {
+            if (shortCodeOffered) {
                 Spacer(modifier = Modifier.height(10.dp))
                 // a tv across the room can't type 16 characters: show a short
                 // code here and type it into SoulSync instead (DESIGN-CONNECT 11)
