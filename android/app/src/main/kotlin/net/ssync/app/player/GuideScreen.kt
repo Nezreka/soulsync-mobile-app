@@ -233,7 +233,35 @@ internal data class EpgChannel(
     val programs: List<EpgProgram>,
     val musicPool: List<PoolItem> = emptyList(),
     val liveTvChannelId: String? = null,
+    /** a live station's lineup groups: a kids group puts it on the Kids tab */
+    val groups: List<String> = emptyList(),
 )
+
+/** networks made for kids, as the web guide (channels.ts isKidsChannel) and
+ *  the roku have them. Nick at Nite is Nickelodeon's grown-up night block */
+private val KIDS_NETWORK = Regex(
+    "\\b(nick(elodeon)?( jr\\.?)?|nicktoons|teennick|disney( channel| junior| jr\\.?| xd)|cartoon ?network|" +
+        "cartoonito|boomerang|pbs kids|universal kids|sprout|discovery family|baby ?tv|babyfirst|duck ?tv|" +
+        "cbeebies|cbbc|treehouse|ytv|teletoon|nat ?geo kids|kidz|kids)\\b",
+    RegexOption.IGNORE_CASE,
+)
+private val NOT_KIDS = Regex("\\bnick at nite\\b|\\badult ?swim\\b", RegexOption.IGNORE_CASE)
+/** not "family": that's Hallmark and Freeform as often as cartoons */
+private val KIDS_GROUP = Regex("\\b(kids?|children'?s?|cartoons?|preschool|animation)\\b", RegexOption.IGNORE_CASE)
+
+/** a channel for the Kids tab: the kids channels, a kids-only rule, TMDB's
+ *  Kids genre, and live stations and networks made for kids */
+internal fun isKidsChannel(ch: EpgChannel): Boolean = when (ch.kind) {
+    ChannelKind.KIDS -> true
+    ChannelKind.RULE -> ch.blurb.contains("kids", ignoreCase = true)
+    ChannelKind.GENRE -> ch.name.trim().equals("kids", ignoreCase = true)
+    ChannelKind.LIVE_TV, ChannelKind.NETWORK ->
+        !NOT_KIDS.containsMatchIn(ch.name) && (
+            KIDS_NETWORK.containsMatchIn(ch.name) ||
+                (ch.kind == ChannelKind.LIVE_TV && ch.groups.any { KIDS_GROUP.containsMatchIn(it) })
+            )
+    else -> false
+}
 
 private data class ChannelGroupSection(
     val key: String,
@@ -1921,6 +1949,7 @@ internal object GuidePreload {
                 mosaicArt = listOfNotNull(logo),
                 programs = progs,
                 liveTvChannelId = lt.id,
+                groups = lt.groups.ifEmpty { listOfNotNull(lt.groupTitle) },
             )
         }
     }
@@ -2264,7 +2293,7 @@ fun GuideScreen(
             GuideFilter.FAVORITES -> ch.id in favorites
             GuideFilter.VIDEO -> !ch.isMusic
             GuideFilter.MUSIC -> ch.isMusic
-            GuideFilter.KIDS -> ch.kind == ChannelKind.KIDS || (ch.kind == ChannelKind.RULE && ch.blurb.contains("kids", ignoreCase = true))
+            GuideFilter.KIDS -> isKidsChannel(ch)
         }
 
         val shown = allChannels.filter { matchesFilter(it) && matchesQuery(it) }

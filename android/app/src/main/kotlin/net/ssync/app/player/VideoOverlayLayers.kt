@@ -1,6 +1,10 @@
 package net.ssync.app.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import net.ssync.pairing.ui.LocalIsTv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +101,7 @@ internal fun BoxScope.VideoBufferingStatus(streamUrl: String, usingTranscode: Bo
 
 /** it couldn't play: retry, the server's converter (when it isn't on already), close */
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun BoxScope.VideoPlaybackErrorCard(
     message: String,
     showTranscode: Boolean,
@@ -104,9 +109,23 @@ internal fun BoxScope.VideoPlaybackErrorCard(
     onTranscode: () -> Unit,
     onClose: () -> Unit,
 ) {
+    // a choice to make: it sits over everything, a tv's focus starts on Retry
+    // and can't wander off it, and Back is Close (VideoPlayerOverlay keeps the
+    // controls away while it's up)
+    val isTv = LocalIsTv.current
+    val retryFocus = remember { FocusRequester() }
+    if (isTv) {
+        LaunchedEffect(message) {
+            delay(80L)
+            runCatching { retryFocus.requestFocus() }
+        }
+    }
+    BackHandler(onBack = onClose)
     Column(
         modifier = Modifier
             .align(Alignment.Center)
+            .focusGroup()
+            .focusProperties { exit = { FocusRequester.Cancel } }
             .padding(horizontal = 28.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black.copy(alpha = 0.86f))
@@ -127,7 +146,7 @@ internal fun BoxScope.VideoPlaybackErrorCard(
             fontSize = 13.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CinemaPill(icon = Icons.Default.PlayArrow, label = "Retry", onClick = onRetry)
+            CinemaPill(icon = Icons.Default.PlayArrow, label = "Retry", onClick = onRetry, focusRequester = retryFocus)
             if (showTranscode) {
                 CinemaPill(icon = Icons.Default.Speed, label = "Transcode", onClick = onTranscode)
             }

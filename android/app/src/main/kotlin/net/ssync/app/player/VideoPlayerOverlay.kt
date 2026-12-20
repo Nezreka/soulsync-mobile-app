@@ -1184,6 +1184,8 @@ fun VideoPlayerOverlay(
     // 3) If HUD is hidden -> close video cleanly & return to previous screen (never trap TV user in a minimized bar)
     BackHandler(enabled = isTv && !minimized) {
         when {
+            // the error card's own Back (Close) normally gets it first
+            playbackError != null -> onClose(effectivePositionMs(), effectiveDurationMs())
             showTracksSheet -> showTracksSheet = false
             showHud -> showHud = false
             else -> onClose(effectivePositionMs(), effectiveDurationMs())
@@ -1247,8 +1249,9 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet) @DontMemoize {
-        if (isTv && !showTracksSheet && !showSyncSheet) {
+    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet, playbackError) @DontMemoize {
+        // an error card holds the focus while it's up
+        if (isTv && !showTracksSheet && !showSyncSheet && playbackError == null) {
             if (showHud) {
                 delay(60L)
                 runCatching { playPauseFocus.requestFocus() }
@@ -1374,6 +1377,8 @@ fun VideoPlayerOverlay(
                 onActivity?.invoke()
                 // "still watching?" is up: its buttons get the keys, nothing seeks or rates under it
                 if (stillWatching) return@onPreviewKeyEvent false
+                // nor under an error card: its buttons are the only way on
+                if (playbackError != null) return@onPreviewKeyEvent false
                 // Keep HUD alive while user is actively navigating with D-pad
                 if (showHud && code in setOf(
                         android.view.KeyEvent.KEYCODE_DPAD_UP,
@@ -1587,7 +1592,7 @@ fun VideoPlayerOverlay(
                         rootHasFocus = rootHasFocus,
                         rootSelfFocused = rootSelfFocused,
                         hudHasFocus = hudHasFocus,
-                        layerOpen = leaving || stillWatching || showTracksSheet || showSyncSheet || showMorePanel || reactOpen ||
+                        layerOpen = playbackError != null || leaving || stillWatching || showTracksSheet || showSyncSheet || showMorePanel || reactOpen ||
                             tvParty.open || showChapters || showTvInfo || showTvReportDialog || shareMomentAt != null ||
                             net.ssync.app.games.GameHost.request != null,
                     )
@@ -1666,7 +1671,8 @@ fun VideoPlayerOverlay(
 
         // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
         AnimatedVisibility(
-            visible = showHud,
+            // an error card is a choice to make: the controls stay away until it's made
+            visible = showHud && playbackError == null,
             enter = if (isTv) fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 7 } else fadeIn(tween(180)),
             exit = if (isTv) fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 7 } else fadeOut(tween(160)),
             modifier = Modifier.fillMaxSize(),
