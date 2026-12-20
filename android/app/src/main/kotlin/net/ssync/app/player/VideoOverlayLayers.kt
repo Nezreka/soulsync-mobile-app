@@ -124,8 +124,9 @@ internal fun BoxScope.VideoPlaybackErrorCard(
     Column(
         modifier = Modifier
             .align(Alignment.Center)
-            .focusGroup()
+            // the rule first: focusProperties shapes the focus group after it
             .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
             .padding(horizontal = 28.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black.copy(alpha = 0.86f))
