@@ -656,7 +656,7 @@ private fun FingerprintVerifyCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Server fingerprint. Check it matches the one SoulSync shows under your pairing code, and only continue if it does:",
+                text = "Check this server fingerprint matches the one SoulSync shows with your pairing code:",
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,
