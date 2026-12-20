@@ -81,7 +81,8 @@ class ResumeWiringTest {
     @Test
     fun `autoplay resumes a partly watched next one, and its ask never stalls`() {
         val coord = src("PlaybackCoordinator.kt")
-        val next = body(coord, "fun playNextVideo(")
+        // the queue path (a guide channel moves on by its clock first, then falls back here)
+        val next = body(coord, "private fun playNextVideoFromQueue(")
         assertTrue("autoplay lost the lookup", next.contains("val savedMs = ResumeRules.savedPointOrZero {"))
         assertTrue(next.contains("val plan = ResumeRules.plan(StartIntent.SAVED, savedMs, askResume)"))
         assertTrue(next.contains("resumedFromMs = plan.chipFromMs"))
