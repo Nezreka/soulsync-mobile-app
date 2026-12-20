@@ -143,7 +143,11 @@ internal fun VideoForYouRows(
                             ownedById[p.itemId.toIntOrNull() ?: -1]?.let { Triple(it, it.subtitle, frac) to (null as String?) }
                         } else if (!isMovie && p.itemType == "episode") {
                             val show = ownedById[p.meta?.parentId?.toIntOrNull() ?: -1] ?: return@mapNotNull null
-                            val still = p.itemId.toIntOrNull()?.let { api.artwork.episodeStill(it) }
+                            // the server's wide pick: the show's banner (its logo on a
+                            // clean backdrop), as the web's continue watching; an older
+                            // server sends none, and the episode's still stands in
+                            val still = p.landscapeUrl?.let { api.artwork.resolve(it) }
+                                ?: p.itemId.toIntOrNull()?.let { api.artwork.episodeStill(it) }
                             Triple(show, p.meta?.title ?: p.meta?.subtitle, frac) to still
                         } else null
                     }.distinctBy { it.first.first.id }
@@ -171,7 +175,8 @@ internal fun VideoForYouRows(
                             WideMediaCard(
                                 title = ep.showTitle,
                                 subtitle = "S${ep.seasonNumber} E${ep.episodeNumber}" + (ep.title?.let { " · $it" } ?: ""),
-                                artworkUrl = if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
+                                artworkUrl = ep.landscapeUrl?.let { api.artwork.resolve(it) }
+                                    ?: if (ep.hasStill) api.artwork.episodeStill(ep.id) else api.artwork.showBackdrop(ep.showId),
                                 fallbackArtworkUrl = api.artwork.showBackdrop(ep.showId),
                                 width = if (row.style == "large") 280.dp else 228.dp,
                                 onClick = { onOpen(ep.showId) },
