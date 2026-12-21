@@ -50,6 +50,23 @@ class CertPinningOkHttpTest {
         }
     }
 
+    /** a signed address is its own credential: the server refuses one that names the device too */
+    @Test
+    fun aSignedStreamGoesWithoutTheDeviceToken() {
+        val client = CertPinningOkHttp.createPinnedClient(
+            expectedCertFingerprintSha256 = CryptoUtils.sha256Hex(serverCert.certificate.encoded),
+            deviceTokenProvider = { "ssdt_x" },
+        )
+        fun sent(path: String): String? {
+            server.enqueue(MockResponse().setBody("ok"))
+            client.newCall(Request.Builder().url(server.url(path)).build()).execute().close()
+            return server.takeRequest().getHeader("Authorization")
+        }
+        assertEquals(null, sent("/api/player/token-transcode/movie/5/seg/3.ts?q=720p&ct=a.b"))
+        assertEquals(null, sent("/api/player/token-stream/movie/5?ct=a.b"))
+        assertEquals("Bearer ssdt_x", sent("/api/player/playable/movie/5?x=/api/player/token-stream/"))
+    }
+
     @Test
     fun rejectsMismatchedLeafCertFingerprint() {
         server.enqueue(MockResponse().setResponseCode(200).setBody("mitm"))

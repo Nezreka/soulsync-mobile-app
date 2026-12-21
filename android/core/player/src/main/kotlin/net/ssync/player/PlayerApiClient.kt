@@ -90,6 +90,7 @@ class PlayerApiClient(
             durationMs = durationSec?.let { (it * 1000.0).toLong() } ?: 0L,
             fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
             quality = parsePlayQuality(root),
+            converterUrl = converterUrl(root),
         )
     }
 
@@ -147,9 +148,16 @@ class PlayerApiClient(
                 auto = auto,
                 needsChoice = question,
                 quality = parsePlayQuality(root),
+                converterUrl = converterUrl(root),
             )
         }
     }
+
+    private fun converterUrl(root: JsonObject): String? = ConverterHls.from(
+        (root["stream_transcode_url"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull,
+        (root["token_transcode_hls"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull == "true",
+        base,
+    )
 
     /** times 2 mb of random bytes from the server: its upload and this download */
     private suspend fun measureSpeed(): Int? = withContext(Dispatchers.IO) {

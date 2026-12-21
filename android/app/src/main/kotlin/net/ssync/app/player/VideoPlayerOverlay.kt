@@ -309,6 +309,10 @@ fun VideoPlayerOverlay(
     // the playable answer's quality badges (QualityBadgeRow)
     var playQuality by remember(item.streamUrl) { mutableStateOf<net.ssync.player.PlayQuality?>(null) }
     var activeHlsSessionId by remember(item.streamUrl) { mutableStateOf<String?>(null) }
+    // the converter's signed address, and whether its playlist is what plays now:
+    // the whole item in one stream, so it seeks like a file (ConverterHls)
+    var converterUrl by remember(item.streamUrl) { mutableStateOf<String?>(null) }
+    var playingConverterHls by remember(item.streamUrl) { mutableStateOf(false) }
     var hlsQualities by remember(api.baseUrl) { mutableStateOf<List<HlsQualityOption>>(emptyList()) }
     var trickplayManifest by remember(item.streamUrl, item.itemType, item.itemId) { mutableStateOf<TrickplayManifest?>(null) }
     val trickplayBitmaps = remember(item.streamUrl, item.itemType, item.itemId) {
@@ -411,6 +415,7 @@ fun VideoPlayerOverlay(
             if (durationMs > 0L) it.coerceAtMost((durationMs - 1000L).coerceAtLeast(0L)) else it
         }
         usingTranscode = true
+        playingConverterHls = false
         transcodeOffsetMs = clamped
         positionMs = clamped
         playbackError = null
@@ -488,6 +493,7 @@ fun VideoPlayerOverlay(
             if (res is MusicApiResult.Success) {
                 val decision = res.data
                 playQuality = decision.quality
+                converterUrl = decision.converterUrl
                 val pick = decision.auto
                 // auto picked another copy that plays as it is (a 1080p one before the 4k)
                 if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
@@ -615,6 +621,8 @@ fun VideoPlayerOverlay(
             if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
             selectedQuality = "direct"
             usingTranscode = false
+            playingConverterHls = false
+            transcodeStartJob?.cancel()
             directAudioPending = audioIndex > 0
             transcodeOffsetMs = 0L
             playbackError = null
@@ -631,6 +639,29 @@ fun VideoPlayerOverlay(
         }
         selectedQuality = quality
         usingTranscode = true
+        val signed = converterUrl
+        if (signed != null) {
+            // the playlist is the whole item: the player's clock is the item's own
+            transcodeStartJob?.cancel()
+            playingConverterHls = true
+            transcodeOffsetMs = 0L
+            positionMs = clamped
+            playbackError = null
+            isBuffering = true
+            exoPlayer.stop()
+            exoPlayer.setMediaItem(
+                MediaItem.Builder()
+                    .setUri(net.ssync.player.ConverterHls.playlist(signed, quality, audioIndex))
+                    .setMimeType(MimeTypes.APPLICATION_M3U8)
+                    .build(),
+                clamped,
+            )
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            return
+        }
+        // an older server: its hls sessions, restarted at every seek
+        playingConverterHls = false
         transcodeOffsetMs = clamped
         positionMs = clamped
         playbackError = null
@@ -684,12 +715,28 @@ fun VideoPlayerOverlay(
         }
     }
 
+    /** try the picked quality again on a fresh address: the signed one is good for six hours */
+    fun retryConverterHls() {
+        val at = effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs
+        playbackError = null
+        isBuffering = true
+        scope.launch {
+            val fresh = api.fetchPlayable(
+                item.itemType, item.itemId, part = playingFileId ?: item.part,
+                caps = net.ssync.player.DeviceCaps.of(context),
+            )
+            (fresh as? MusicApiResult.Success)?.data?.converterUrl?.let { converterUrl = it }
+            startHlsQualityAt(selectedQuality, at)
+        }
+    }
+
     fun seekOrTranscode(targetMs: Long) {
         autoStepper.settle(android.os.SystemClock.elapsedRealtime()) // a skip is not a stall
         val clamped = targetMs.coerceAtLeast(0L).let {
             if (durationMs > 0L) it.coerceAtMost(durationMs) else it
         }
         when {
+            playingConverterHls -> exoPlayer.seekTo(clamped)
             activeHlsSessionId != null && selectedQuality != "direct" -> startHlsQualityAt(selectedQuality, clamped)
             usingTranscode -> startTranscodeAt(clamped)
             // a file the player can't jump into (an mkv whose index sits only at
@@ -736,7 +783,11 @@ fun VideoPlayerOverlay(
         if (index == audioIndex) return
         audioIndex = index
         val at = effectivePositionMs()
-        if (activeHlsSessionId != null && selectedQuality != "direct") startHlsQualityAt(selectedQuality, at) else startTranscodeAt(at)
+        if ((playingConverterHls || activeHlsSessionId != null) && selectedQuality != "direct") {
+            startHlsQualityAt(selectedQuality, at)
+        } else {
+            startTranscodeAt(at)
+        }
     }
     val onPickServerAudioRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { pickServerAudio(it) }
     val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { applyAudioDelay(it) }
@@ -761,7 +812,9 @@ fun VideoPlayerOverlay(
     }
     val latestReloadStream = androidx.compose.runtime.rememberUpdatedState<() -> Unit> {
         val resumeAt = effectivePositionMs()
-        if (usingTranscode) {
+        if (playingConverterHls) {
+            startHlsQualityAt(selectedQuality, resumeAt)
+        } else if (usingTranscode) {
             startTranscodeAt(resumeAt)
         } else {
             exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
@@ -1554,7 +1607,9 @@ fun VideoPlayerOverlay(
                 message = playbackError.orEmpty(),
                 showTranscode = !usingTranscode && canTranscode,
                 onRetry = {
-                    if (usingTranscode) {
+                    if (playingConverterHls) {
+                        retryConverterHls()
+                    } else if (usingTranscode) {
                         startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
                     } else {
                         playbackError = null

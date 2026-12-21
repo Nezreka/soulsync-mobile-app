@@ -80,7 +80,31 @@ data class PlayableDecision(
     val needsChoice: FourKQuestion? = null,
     /** the quality badges the hud shows (null: the server sent none) */
     val quality: PlayQuality? = null,
+    /** the converter's signed address, for the quality menu (null: a server without it) */
+    val converterUrl: String? = null,
 )
+
+/**
+ * the converter as VOD HLS (/index.m3u8 on its signed address): the whole item
+ * in one playlist, so the player seeks inside it. a quality is ?q=, an audio
+ * track ?audio=. the older /api/player/hls sessions were restarted by the
+ * server on every seek.
+ */
+object ConverterHls {
+    /** the signed converter address in a playable answer, when it answers as hls too */
+    fun from(streamTranscodeUrl: String?, tokenTranscodeHls: Boolean, base: String): String? {
+        val u = streamTranscodeUrl?.takeIf { tokenTranscodeHls && "/api/player/token-transcode/" in it && "ct=" in it } ?: return null
+        return if (u.startsWith("/")) base.trimEnd('/') + u else u
+    }
+
+    fun playlist(converterUrl: String, quality: String, audioIndex: Int): String {
+        val path = converterUrl.substringBefore('?').removeSuffix("/start")
+        val kept = converterUrl.substringAfter('?', "").split('&')
+            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio") }
+        val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList())
+        return "$path/index.m3u8?" + (picks + kept).joinToString("&")
+    }
+}
 
 // ── Video Catalog (Movies, TV, Recent Episodes, YouTube) ─────────────────────
 

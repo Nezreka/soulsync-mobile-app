@@ -106,13 +106,19 @@ private class LeafCertPinTrustManager(
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
+/** /api/player/token-stream/... and /api/player/token-transcode/...: played by the ?ct= in the url */
+internal fun isSignedStream(path: String): Boolean =
+    path.contains("/api/player/token-stream/") || path.contains("/api/player/token-transcode/")
+
 private class BearerTokenInterceptor(
     private val tokenProvider: () -> String?,
     private val onUnauthorized: (() -> Unit)?,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        val token = tokenProvider()
+        // a signed address carries its own credential (?ct=), and the server
+        // refuses one that names the device too (403 device_not_allowed)
+        val token = if (isSignedStream(original.url.encodedPath)) null else tokenProvider()
         val request = if (!token.isNullOrBlank() && original.header("Authorization") == null) {
             original.newBuilder()
                 .header("Authorization", "Bearer $token")
