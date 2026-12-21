@@ -80,4 +80,37 @@ class GamesApiClientTest {
         assertEquals(server.url("/").toString().trimEnd('/') + "/api/games/art/a", api.absolute("/api/games/art/a"))
         assertEquals(null, api.absolute(""))
     }
+
+    @Test fun remotePlayListsStartsAndEnds() = runTest {
+        server.enqueue(MockResponse().setBody("""{"hosts":[{"id":"h1","kind":"chiaki","name":"PS5-672","model":"PS5","can_play":true}]}"""))
+        val host = (api.remoteHosts() as GamesResult.Ok).data.single()
+        assertTrue(host.isPlayStation && host.canPlay)
+        assertEquals("/api/games/remote/player", server.takeRequest().path)
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"session":{"session_id":"remote-1","native_bridge":true}}"""))
+        val s = (api.remoteStart("h1", RemoteApp("7", "Steam"), "1234") as GamesResult.Ok).data
+        assertEquals(null, s.refusal)
+        val start = server.takeRequest()
+        assertEquals("/api/games/remote/hosts/h1/sessions", start.path)
+        assertEquals("""{"wake":true,"app_id":"7","app_title":"Steam","login_pin":"1234"}""", start.body.readUtf8())
+        // its signaling has routes of its own; a library game's keep theirs
+        server.enqueue(MockResponse().setBody("""{"native_host":true}"""))
+        api.iceConfig(s.id)
+        assertEquals("/api/games/remote/sessions/remote-1/webrtc/ice-config", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody("""{"native_host":true}"""))
+        api.iceConfig("abc")
+        assertEquals("/api/games/sessions/abc/webrtc/ice-config", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody("{}"))
+        api.remoteEnd(s.id, quitApp = true)
+        val end = server.takeRequest()
+        assertEquals("/api/games/remote/sessions/remote-1/end", end.path)
+        assertEquals("""{"quit_app":true}""", end.body.readUtf8())
+    }
+
+    @Test fun aConsolesOwnReasonsAreRead() {
+        assertEquals(false, RemoteSession("remote-1", quitCode = "login_pin_required").passcodeWrong)
+        assertEquals(true, RemoteSession("remote-1", quitCode = "login_pin_incorrect").passcodeWrong)
+        assertEquals("In use", RemoteSession("remote-1", quitReason = "In use").refusal)
+        assertEquals("In use", RemoteSession("remote-1", nativeBridge = true, quitReason = "In use", upstreamConnected = false).stopped)
+        assertEquals(null, RemoteSession("remote-1", nativeBridge = true, quitReason = "old", upstreamConnected = true).stopped)
+    }
 }

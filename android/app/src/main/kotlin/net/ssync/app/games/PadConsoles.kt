@@ -209,6 +209,12 @@ fun fullPadLayout(system: String): PadLayout = when (system.lowercase()) {
         faces = PS_FACES, shoulderLeft = PS_SHOULDERS_L, shoulderRight = PS_SHOULDERS_R,
         home = "PS", style = PadStyle.PlayStation,
     )
+    // remote play: the console's own pad (its touchpad is Select's other job, see GameInput.selectSends)
+    "ps4", "ps5" -> PadLayout(
+        leftStick = true, rightStick = true, stickClick = true,
+        faces = PS_FACES, shoulderLeft = PS_SHOULDERS_L, shoulderRight = PS_SHOULDERS_R,
+        select = "Touchpad", start = "Options", home = "PS", style = PadStyle.PlayStation,
+    )
     "psp" -> PadLayout(
         leftStick = true,
         faces = PS_FACES,
@@ -229,7 +235,7 @@ fun fullPadLayout(system: String): PadLayout = when (system.lowercase()) {
         select = null, style = PadStyle.GameCube,
     )
     // rpcs3 / xemu / xenia take the RetroPad by position: A bottom, B right, X left, Y top
-    "xbox", "xbox360" -> PadLayout(
+    "xbox", "xbox360", "pc" -> PadLayout(
         leftStick = true, rightStick = true, stickClick = true,
         faces = listOf(
             PadButton("Y", RETRO_X, 0f, -0.75f, CHARCOAL, ink = YELLOW), PadButton("B", RETRO_A, 0.75f, 0f, CHARCOAL, ink = RED),

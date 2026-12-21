@@ -78,6 +78,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.player.LocalSoulSyncImageLoader
@@ -97,6 +98,8 @@ sealed interface GameRequest {
     data class Play(val game: PlayerGame, val resume: Boolean = true) : GameRequest
     data class Coop(val session: GameSession, val slot: Int) : GameRequest
     data class Watch(val session: GameSession) : GameRequest
+    /** a paired PS5 or PC; [app] what to start on a PC (null: whatever it's on) */
+    data class Remote(val host: net.ssync.player.RemoteHost, val app: net.ssync.player.RemoteApp? = null) : GameRequest
 }
 
 /** the app's one game overlay, and whether this profile has Games at all */
@@ -122,6 +125,7 @@ object GameHost {
         catalog = null
         available = null
         request = null
+        RemoteHosts.last = emptyList()
     }
 
     /** fetch the catalog: it says whether this profile has Games, and fills the pages */
@@ -203,6 +207,7 @@ fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
                 }
             }
         }
+        item(key = "remote-play") { RemotePlayRow(games, pad) }
         if (cat.games.isEmpty()) {
             item {
                 Text(
@@ -425,6 +430,17 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
     }
 }
 
+/** waking a PS5 takes half a minute: backing out meanwhile still ends the stream it was starting */
+private suspend fun startRemote(games: GamesApiClient, request: GameRequest.Remote, passcode: String?): GamesResult<net.ssync.player.RemoteSession> {
+    val ask = outliving.async { games.remoteStart(request.host.id, request.app, passcode) }
+    try {
+        return ask.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        outliving.launch { (ask.await() as? GamesResult.Ok)?.let { games.remoteEnd(it.data.id) } }
+        throw e
+    }
+}
+
 private fun controllerHint(isTv: Boolean): String {
     val pads = GameInput.connectedControllers()
     return when {
@@ -459,12 +475,19 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         is GameRequest.Play -> request.game.name
         is GameRequest.Coop -> request.session.gameName
         is GameRequest.Watch -> request.session.gameName
+        is GameRequest.Remote -> request.app?.title?.takeIf { it.isNotBlank() } ?: request.host.name
     }
     val system = when (request) {
         is GameRequest.Play -> request.game.system
         is GameRequest.Coop -> request.session.systemCode
         is GameRequest.Watch -> request.session.systemCode
+        is GameRequest.Remote -> if (request.host.isPlayStation) request.host.model.lowercase().ifBlank { "ps5" } else "pc"
     }
+    val remoteHost = (request as? GameRequest.Remote)?.host
+    // the PS5 user's passcode: asked for (its last try wrong or not), then sent with the next start
+    var passcodeWrong by remember { mutableStateOf<Boolean?>(null) }
+    var passcode by remember { mutableStateOf<String?>(null) }
+    var startTry by remember { mutableIntStateOf(0) }
 
     // the touch pad's size and see-through, and whether a game turns with the phone (this device's prefs)
     remember { net.ssync.app.player.PlayerDevicePrefs.init(context) }
@@ -483,6 +506,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         val insets = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insets?.hide(WindowInsetsCompat.Type.systemBars())
+        // most controllers have no touchpad to press, and few PS5 games ask for Create: the menu has that
+        if (remoteHost?.isPlayStation == true) input.selectSends = GameInput.PAD_TOUCHPAD
         GameInputHook.active = input
         GameInputHook.onMenu = { menuOpen = !menuOpen }
         onDispose {
@@ -520,7 +545,21 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
 
     // the session: start (or Instant Resume) the game, or the co-op slot we joined
-    LaunchedEffect(request) {
+    LaunchedEffect(request, startTry) {
+        if (request is GameRequest.Remote) {
+            when (val r = startRemote(games, request, passcode)) {
+                is GamesResult.Ok -> when {
+                    r.data.passcodeWrong != null -> {
+                        outliving.launch { games.remoteEnd(r.data.id) }
+                        passcodeWrong = r.data.passcodeWrong
+                    }
+                    r.data.refusal != null -> startError = r.data.refusal
+                    else -> session = GameSession(id = r.data.id, gameName = title, systemCode = system)
+                }
+                is GamesResult.Failed -> startError = r.message
+                GamesResult.Revoked -> startError = "This device was signed out."
+            }
+        }
         if (request is GameRequest.Play) {
             when (val r = games.start(request.game.id, GameStream.clientKind(isTv), instantResume = request.resume)) {
                 is GamesResult.Ok -> {
@@ -594,6 +633,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         outliving.launch {
             if (id != null) {
                 when {
+                    request is GameRequest.Remote -> games.remoteEnd(id, quitApp = quit)
                     request is GameRequest.Coop -> games.coopLeave(id, slot)
                     quit -> games.end(id)
                     else -> games.park(id)
@@ -607,8 +647,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     var editingPad by remember { mutableStateOf(false) }
     var padVersion by remember { mutableIntStateOf(0) }
     // the menu has the controller while it's open, and nothing stays held in the game
-    LaunchedEffect(menuOpen, editingPad) {
-        GameInputHook.menuOpen = menuOpen
+    LaunchedEffect(menuOpen, editingPad, passcodeWrong) {
+        GameInputHook.menuOpen = menuOpen || passcodeWrong != null
         if (menuOpen || editingPad) input.clear()
     }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
@@ -617,7 +657,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
-    val rate = StreamReport.displayRate(stats?.host?.targetFps)
+    val rate = if (remoteHost != null) 60f else StreamReport.displayRate(stats?.host?.targetFps)
     if (android.os.Build.VERSION.SDK_INT >= 30 && rate != null && foreground) {
         GameDisplayRate(renderer, rate)
     }
@@ -676,7 +716,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             state == StreamState.Connecting -> null
             else -> null
         }
-        if (state != StreamState.Live && !menuOpen) {
+        // a console's stream is up before its first picture is: say so, not a black screen
+        val waiting = remoteHost != null && frameAspect == 0f
+        if ((state != StreamState.Live || waiting) && !menuOpen && passcodeWrong == null) {
             // over the picture's space (above the hinge, half open), else the middle
             val statusAt = plan?.let { Modifier.align(Alignment.TopStart).placedAt(it.videoArea) } ?: Modifier.fillMaxSize()
             Box(statusAt, contentAlignment = Alignment.Center) {
@@ -686,7 +728,14 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     if (status == null) {
                         CircularProgressIndicator(color = SoulSyncColors.Accent)
                         Spacer(Modifier.height(10.dp))
-                        Text(if (session == null) "Starting the game…" else "Connecting…", color = SoulSyncColors.TextSecondary)
+                        Text(
+                            when {
+                                session != null -> "Connecting…"
+                                remoteHost != null -> "Waking ${remoteHost.name}. This can take half a minute."
+                                else -> "Starting the game…"
+                            },
+                            color = SoulSyncColors.TextSecondary,
+                        )
                     } else {
                         Text(status, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
                         Spacer(Modifier.height(16.dp))
@@ -715,8 +764,24 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
 
+        passcodeWrong?.let { wrong ->
+            RemotePasscode(
+                model = remoteHost?.model?.ifBlank { null } ?: "PS5",
+                wrong = wrong,
+                onPlay = { passcode = it; passcodeWrong = null; startTry++ },
+                onCancel = { leave(quit = false) },
+            )
+        }
+
         AnimatedVisibility(menuOpen, enter = fadeIn(), exit = fadeOut()) {
             GameMenu(
+                remote = remoteHost?.let { h ->
+                    RemoteMenu(h.isPlayStation, h.model) { bit ->
+                        menuOpen = false
+                        // after the menu let the controller go: a press the console sees whole
+                        scope.launch { delay(250); input.hold(bit, true); delay(120); input.hold(bit, false) }
+                    }
+                },
                 title = title,
                 stats = stats,
                 isTv = isTv,
@@ -823,6 +888,7 @@ private fun PerformanceOverlay(stats: StreamStats, modifier: Modifier) {
 
 @Composable
 private fun GameMenu(
+    remote: RemoteMenu?,
     title: String,
     stats: StreamStats?,
     isTv: Boolean,
@@ -864,7 +930,8 @@ private fun GameMenu(
                 StreamTimingLine(stats)
             }
             MenuItem("Resume", first, onResume)
-            if (!isCoop) {
+            if (remote != null) RemoteMenuItems(remote)
+            if (!isCoop && remote == null) {
                 MenuItem("Save state", null, onSave)
                 MenuItem("Load state", null, onLoad)
                 if (discCount > 1) MenuItem("Next disc (disc ${discIndex + 1} of $discCount in)", null, onNextDisc)
@@ -881,8 +948,16 @@ private fun GameMenu(
             if (pad != null) {
                 MenuItem(if (pad.turnFree) "Keep the game sideways" else "Turn the game with the phone", null) { onTune(pad.copy(turnFree = !pad.turnFree)) }
             }
-            MenuItem(if (isCoop) "Leave co-op" else "Leave (Instant Resume keeps your place)", null, onLeave)
-            if (!isCoop) MenuItem("Quit game", null, onQuit)
+            MenuItem(
+                when {
+                    remote?.playStation == true -> "Disconnect (the ${remote.model} stays on)"
+                    remote != null -> "Leave (your game keeps running on the PC)"
+                    isCoop -> "Leave co-op"
+                    else -> "Leave (Instant Resume keeps your place)"
+                },
+                null, onLeave,
+            )
+            if (!isCoop && remote?.playStation != true) MenuItem(if (remote != null) "Quit the game on the PC" else "Quit game", null, onQuit)
         }
     }
 }
@@ -965,7 +1040,7 @@ private fun StreamTimingLine(stats: StreamStats) {
 }
 
 @Composable
-private fun MenuItem(label: String, focus: FocusRequester?, onClick: () -> Unit) {
+internal fun MenuItem(label: String, focus: FocusRequester?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Text(
         label,

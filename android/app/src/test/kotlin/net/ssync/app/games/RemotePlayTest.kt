@@ -1,0 +1,60 @@
+package net.ssync.app.games
+
+import net.ssync.player.RemoteHost
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemotePlayTest {
+    /** byte for byte what the web player's encodeBinaryInputPacketV2 sends, which the bridge reads */
+    @Test fun theInputPacketIsTheBridges() {
+        val b = RemoteInput.packet(1, (1 shl GameInput.PAD_HOME) or 1, intArrayOf(32767, -32767, 0, 256), 258, 1, intArrayOf(128, 255))
+        val bytes = ByteArray(b.remaining()).also { b.get(it) }
+        assertArrayEquals(
+            intArrayOf(0x53, 2, 1, 0, 1, 0, 1, 0, 0xFF, 0x7F, 0x01, 0x80, 0, 0, 0, 1, 2, 1, 0, 0, 1, 0, 0, 0, 128, 255),
+            bytes.map { it.toInt() and 0xFF }.toIntArray(),
+        )
+    }
+
+    @Test fun aTriggerIsItsWholePullElseAllOrNothing() {
+        assertEquals(0, GameInput.pullOf(0.01f))
+        assertEquals(128, GameInput.pullOf(0.5f))
+        assertEquals(255, GameInput.pullOf(1.2f))
+        val input = GameInput()
+        input.touchMask.set(1 shl GameInput.RETRO_R2)
+        assertArrayEquals(intArrayOf(0, 255), input.triggers())
+    }
+
+    @Test fun selectPressesTheTouchpadAndTheMenuStillReachesCreate() {
+        val input = GameInput()
+        input.touchMask.set((1 shl GameInput.RETRO_SELECT) or 1)
+        assertEquals((1 shl GameInput.RETRO_SELECT) or 1, input.mask()) // a retro game's Select is Select
+        input.selectSends = GameInput.PAD_TOUCHPAD
+        assertEquals((1 shl GameInput.PAD_TOUCHPAD) or 1, input.mask())
+        input.touchMask.set(0)
+        input.hold(GameInput.RETRO_SELECT, true)
+        assertEquals(1 shl GameInput.RETRO_SELECT, input.mask())
+        input.hold(GameInput.RETRO_SELECT, false)
+        assertEquals(0, input.mask())
+    }
+
+    @Test fun nothingStaysHeldWhenTheMenuTakesOver() {
+        val input = GameInput()
+        input.hold(GameInput.PAD_HOME, true)
+        input.clear()
+        assertEquals(0, input.mask())
+    }
+
+    @Test fun aPasscodeIsFourToEightDigits() {
+        assertFalse(passcodeReady("123"))
+        assertTrue(passcodeReady("1234"))
+        assertTrue(passcodeReady("12345678"))
+        assertFalse(passcodeReady("123456789"))
+    }
+
+    @Test fun aConsoleTheBridgeCantPlaySaysWhatToDo() {
+        assertTrue("bridge" in remoteLine(RemoteHost("a", "chiaki", "PS5", "PS5", canPlay = false)))
+    }
+}

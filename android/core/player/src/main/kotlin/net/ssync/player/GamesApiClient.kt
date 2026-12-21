@@ -47,6 +47,47 @@ class GamesApiClient(
     suspend fun session(sessionId: String): GamesResult<GameSession> =
         get("/api/games/sessions/${seg(sessionId)}") { json.decodeFromString<SessionEnvelope>(it).session!! }
 
+    // ── remote play: the admin's paired PS5 / PS4 and PC ──────────────────
+    /** the paired consoles this device may play: empty for anyone but an admin
+     *  whose server lets the apps (and for a server without it) */
+    suspend fun remoteHosts(): GamesResult<List<RemoteHost>> =
+        get("/api/games/remote/player") { json.decodeFromString<RemoteHostList>(it).hosts }
+
+    /** a PC's apps (Desktop, Steam Big Picture, whatever Sunshine lists) */
+    suspend fun remoteApps(hostId: String): GamesResult<List<RemoteApp>> =
+        get("/api/games/remote/hosts/${seg(hostId)}/apps") { json.decodeFromString<RemoteAppList>(it).apps }
+
+    /** wakes it if it sleeps (a PS5 takes up to 35 s) and starts the stream.
+     *  [loginPin]: the console user's passcode, kept by the server with the pairing */
+    suspend fun remoteStart(hostId: String, app: RemoteApp? = null, loginPin: String? = null): GamesResult<RemoteSession> =
+        post(
+            "/api/games/remote/hosts/${seg(hostId)}/sessions",
+            buildJsonObject {
+                put("wake", true)
+                app?.let { put("app_id", it.id); put("app_title", it.title) }
+                loginPin?.let { put("login_pin", it) }
+            },
+            with = waking,
+        ) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
+
+    suspend fun remoteSession(sessionId: String): GamesResult<RemoteSession> =
+        get(at(sessionId)) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
+
+    /** [quitApp]: close the game on the PC too, not only the stream */
+    suspend fun remoteEnd(sessionId: String, quitApp: Boolean = false): GamesResult<Unit> =
+        post("${at(sessionId)}/end", buildJsonObject { put("quit_app", quitApp) }) { }
+
+    private val waking by lazy {
+        client.newBuilder()
+            .readTimeout(100, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(110, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** where a session's routes live: a remote play one has its own */
+    private fun at(sessionId: String) =
+        "/api/games/${if (isRemotePlay(sessionId)) "remote/" else ""}sessions/${seg(sessionId)}"
+
     suspend fun setFavorite(gameId: Int, on: Boolean): GamesResult<Unit> =
         post("/api/games/favorites/$gameId", buildJsonObject { put("on", on) }) { }
 
@@ -62,7 +103,7 @@ class GamesApiClient(
         ) { json.decodeFromString(it) }
 
     suspend fun iceConfig(sessionId: String): GamesResult<IceConfig> =
-        get("/api/games/sessions/${seg(sessionId)}/webrtc/ice-config") { json.decodeFromString(it) }
+        get("${at(sessionId)}/webrtc/ice-config") { json.decodeFromString(it) }
 
     /**
      * the offer goes up, the host's answer comes back (503 with simulated when
@@ -71,7 +112,7 @@ class GamesApiClient(
      */
     suspend fun offer(sessionId: String, sdp: String, audioSync: Boolean = true, nativeSync: Boolean = false): GamesResult<WebRtcAnswer> =
         post(
-            "/api/games/sessions/${seg(sessionId)}/webrtc/offer",
+            "${at(sessionId)}/webrtc/offer",
             buildJsonObject {
                 put("sdp", sdp)
                 put("type", "offer")
@@ -83,7 +124,7 @@ class GamesApiClient(
 
     suspend fun ice(sessionId: String, candidate: String, sdpMid: String): GamesResult<Unit> =
         post(
-            "/api/games/sessions/${seg(sessionId)}/webrtc/ice",
+            "${at(sessionId)}/webrtc/ice",
             buildJsonObject {
                 put("candidate", candidate)
                 put("sdpMid", sdpMid)
@@ -138,17 +179,19 @@ class GamesApiClient(
         path: String,
         body: JsonObject = JsonObject(emptyMap()),
         acceptErrorBody: Boolean = false,
+        with: OkHttpClient = client,
         parse: (String) -> T,
     ): GamesResult<T> = call(
         Request.Builder().url(base + path).post(body.toString().toRequestBody(JSON_TYPE)).build(),
         acceptErrorBody,
         parse,
+        with,
     )
 
-    private suspend fun <T> call(req: Request, acceptErrorBody: Boolean, parse: (String) -> T): GamesResult<T> =
+    private suspend fun <T> call(req: Request, acceptErrorBody: Boolean, parse: (String) -> T, with: OkHttpClient = client): GamesResult<T> =
         withContext(Dispatchers.IO) {
             try {
-                client.newCall(req).execute().use { res ->
+                with.newCall(req).execute().use { res ->
                     val text = res.body?.string().orEmpty()
                     when {
                         res.isSuccessful || (acceptErrorBody && text.startsWith("{")) ->
@@ -173,6 +216,8 @@ class GamesApiClient(
 
     companion object {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun isRemotePlay(sessionId: String) = sessionId.startsWith("remote-")
     }
 }
 
@@ -327,3 +372,56 @@ data class WatchJoin(
 
 @Serializable
 data class CoopJoin(val slot: Int = 2, val session: GameSession? = null)
+
+/** a paired PS5 / PS4 (chiaki) or PC (moonlight). [canPlay]: the server's bridge can stream it */
+@Serializable
+data class RemoteHost(
+    val id: String,
+    val kind: String = "",
+    val name: String = "",
+    val model: String = "",
+    @SerialName("can_play") val canPlay: Boolean = false,
+) {
+    val isPlayStation: Boolean get() = kind == "chiaki"
+}
+
+@Serializable
+private data class RemoteHostList(val hosts: List<RemoteHost> = emptyList())
+
+@Serializable
+data class RemoteApp(val id: String, val title: String = "")
+
+@Serializable
+private data class RemoteAppList(val apps: List<RemoteApp> = emptyList())
+
+@Serializable
+data class RemoteSession(
+    @SerialName("session_id") val id: String,
+    val kind: String = "",
+    @SerialName("host_name") val hostName: String = "",
+    @SerialName("app_title") val appTitle: String = "",
+    @SerialName("native_bridge") val nativeBridge: Boolean = false,
+    @SerialName("unavailable_reason") val unavailableReason: String? = null,
+    @SerialName("quit_reason") val quitReason: String? = null,
+    @SerialName("quit_reason_code") val quitCode: String? = null,
+    @SerialName("upstream_connected") val upstreamConnected: Boolean? = null,
+) {
+    /** the console wants its user's passcode (null: it doesn't); true: the one sent was wrong */
+    val passcodeWrong: Boolean?
+        get() = when (quitCode) {
+            "login_pin_required" -> false
+            "login_pin_incorrect" -> true
+            else -> null
+        }
+
+    /** why it can't play, in the console's or the server's words */
+    val refusal: String?
+        get() = if (nativeBridge) null else quitReason ?: unavailableReason ?: "Couldn't start $hostName."
+
+    /** the console ended the stream, and said why */
+    val stopped: String?
+        get() = quitReason?.takeIf { upstreamConnected != true }
+}
+
+@Serializable
+private data class RemoteSessionEnvelope(val session: RemoteSession? = null)

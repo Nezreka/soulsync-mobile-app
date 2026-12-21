@@ -1,0 +1,39 @@
+package net.ssync.app.games
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+
+/**
+ * What a remote play bridge (services/remote_bridge) hears and says beyond a
+ * game host: the whole pull of a trigger, and a rumble that holds.
+ */
+internal object RemoteInput {
+    /**
+     * the 26-byte v2 input snapshot, little-endian, as the web player packs it
+     * (use-games-webrtc.ts encodeBinaryInputPacketV2): 'S', 2, slot, 0,
+     * buttons, four sticks, seq, epoch, L2, R2
+     */
+    fun packet(slot: Int, buttons: Int, axes: IntArray, seq: Long, epoch: Int, triggers: IntArray): ByteBuffer =
+        ByteBuffer.allocateDirect(26).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put(0x53)
+            put(0x02)
+            put(slot.coerceIn(1, 4).toByte())
+            put(0)
+            putInt(buttons)
+            for (i in 0 until 4) putShort((axes.getOrNull(i) ?: 0).coerceIn(-32767, 32767).toShort())
+            putInt(seq.toInt())
+            putInt(epoch)
+            put(triggers[0].coerceIn(0, 255).toByte())
+            put(triggers[1].coerceIn(0, 255).toByte())
+            flip()
+        }
+
+    /** a console's rumble strength (0..1) as a vibrator's amplitude; 0 is off */
+    fun amplitude(v: Double): Int = if (v <= 0.0) 0 else (v.coerceAtMost(1.0) * 255).roundToInt().coerceIn(1, 255)
+
+    /** a rumble plays this long, again this often while it's held, and never longer than [HOLD_MAX_MS] */
+    const val PLAY_MS = 250L
+    const val AGAIN_MS = 150L
+    const val HOLD_MAX_MS = 3_000L
+}

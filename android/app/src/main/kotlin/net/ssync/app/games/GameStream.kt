@@ -109,6 +109,9 @@ class GameStream(
     @Volatile var epoch = 1
     @Volatile var rumbleEnabled = true
 
+    /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
+    private val remote = GamesApiClient.isRemotePlay(sessionId)
+
     // set on the IO thread in connect(), read and torn down by close() on another
     @Volatile private var pc: PeerConnection? = null
     @Volatile private var dc: DataChannel? = null
@@ -214,6 +217,27 @@ class GameStream(
         if (closed) return
         jobs += scope.launch(Dispatchers.Default) { inputLoop() }
         jobs += scope.launch(Dispatchers.IO) { statsLoop() }
+        if (remote) jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
+    }
+
+    /** a console says why it stopped (its passcode, someone else playing) to
+     *  the server, not on the stream: ask, and say it in its own words */
+    private suspend fun remoteLoop() {
+        var sawPicture = false
+        var waited = 0L
+        while (scope.isActive && !closed) {
+            delay(REMOTE_ASK_MS)
+            sawPicture = sawPicture || _stats.value.fps > 0
+            when (val r = api.remoteSession(sessionId)) {
+                is GamesResult.Ok -> r.data.stopped?.let { return fail(it) }
+                is GamesResult.Failed -> if (r.code == 404) return fail(ENDED)
+                GamesResult.Revoked -> return
+            }
+            waited += REMOTE_ASK_MS
+            if (!sawPicture && waited >= NO_PICTURE_MS) {
+                return fail("Connected, but no picture came. Check that it's awake and nobody else is playing on it, then try again.")
+            }
+        }
     }
 
     private fun fail(message: String) {
@@ -225,7 +249,13 @@ class GameStream(
     private fun checkEnded() {
         if (closed) return
         scope.launch(Dispatchers.IO) {
-            if (endedOnServer(api.session(sessionId))) fail(ENDED)
+            if (remote) {
+                val r = api.remoteSession(sessionId)
+                if (r is GamesResult.Failed && r.code == 404) fail(ENDED)
+                (r as? GamesResult.Ok)?.data?.stopped?.let { fail(it) }
+            } else if (endedOnServer(api.session(sessionId))) {
+                fail(ENDED)
+            }
         }
     }
 
@@ -250,7 +280,11 @@ class GameStream(
         if (channel.state() != DataChannel.State.OPEN) return
         synchronized(sendLock) {
             val mask = input.mask()
-            val key = input.axes().joinToString(",")
+            val axes = input.axes()
+            val pull = if (remote) input.triggers() else null
+            val sticks = axes.joinToString(",")
+            // a trigger's pull is a change of its own on a console that reads it
+            val key = if (pull == null) sticks else "$sticks,${pull[0]},${pull[1]}"
             val now = System.nanoTime()
             val changed = mask != lastMask || key != lastAxes
             when {
@@ -267,7 +301,11 @@ class GameStream(
                 else -> return
             }
             lastSentNs = now
-            val frame = "{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[$key],\"seq\":$seq,\"epoch\":$epoch}"
+            if (pull != null) {
+                runCatching { channel.send(DataChannel.Buffer(RemoteInput.packet(slot, mask, axes, seq, epoch, pull), true)) }
+                return
+            }
+            val frame = "{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[$sticks],\"seq\":$seq,\"epoch\":$epoch}"
             runCatching {
                 channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame.toByteArray(Charsets.UTF_8)), false))
             }
@@ -336,6 +374,7 @@ class GameStream(
             val inputP90 = latency.percentile(0.9)
             _stats.value = StreamStats(rtt, fps, kbps, intervalLoss, inputMs, audioBuffer, videoBuffer, decodeMs, concealedPct,
                 host = _stats.value.host, resolution = resolution, dropped = dropped, synced = syncPlayback)
+            if (remote) continue // no game host of ours to report on
             val response = api.telemetry(
                 sessionId,
                 buildJsonObject {
@@ -380,10 +419,49 @@ class GameStream(
         }
     }
 
+    /** the console's rumble being held: it says "this strong until I say otherwise" once */
+    private var holding: Job? = null
+
+    private fun remoteRumble(strong: Double, weak: Double, haptics: Boolean) {
+        holding?.cancel()
+        buzz(strong, weak)
+        // haptics turned into rumble stream in on their own; a held one is played on
+        if (haptics || (strong <= 0.0 && weak <= 0.0)) return
+        holding = scope.launch(Dispatchers.Default) {
+            var held = 0L
+            while (held < RemoteInput.HOLD_MAX_MS) {
+                delay(RemoteInput.AGAIN_MS)
+                held += RemoteInput.AGAIN_MS
+                buzz(strong, weak)
+            }
+            buzz(0.0, 0.0)
+        }
+    }
+
+    /** both motors of the controller, each its own strength, when it has two; else the stronger on the one there is */
+    private fun buzz(strong: Double, weak: Double) {
+        val s = RemoteInput.amplitude(strong)
+        val w = RemoteInput.amplitude(weak)
+        val pad = GameInput.connectedControllers().firstOrNull()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pad != null && pad.vibratorManager.vibratorIds.size >= 2) {
+                val vm = pad.vibratorManager
+                if (s == 0 && w == 0) return vm.cancel()
+                val both = android.os.CombinedVibration.startParallel()
+                if (s > 0) both.addVibrator(vm.vibratorIds[0], VibrationEffect.createOneShot(RemoteInput.PLAY_MS, s))
+                if (w > 0) both.addVibrator(vm.vibratorIds[1], VibrationEffect.createOneShot(RemoteInput.PLAY_MS, w))
+                return vm.vibrate(both.combine())
+            }
+            val v = (if (pad == null) null else @Suppress("DEPRECATION") pad.vibrator.takeIf { it.hasVibrator() }) ?: phoneVibrator() ?: return
+            if (s == 0 && w == 0) v.cancel() else v.vibrate(VibrationEffect.createOneShot(RemoteInput.PLAY_MS, maxOf(s, w)))
+        }
+    }
+
     private fun rumble(msg: JsonObject) {
         if (!rumbleEnabled) return
         val strong = (msg["strong"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
         val weak = (msg["weak"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+        if (remote) return remoteRumble(strong, weak, (msg["source"] as? JsonPrimitive)?.content == "haptics")
         val amp = (maxOf(strong, weak).coerceIn(0.0, 1.0) * 255).toInt()
         if (amp <= 0) return
         val effect = VibrationEffect.createOneShot(120, amp.coerceIn(1, 255))
@@ -450,6 +528,11 @@ class GameStream(
             closed = true
         }
         jobs.forEach { it.cancel() }
+        // a held rumble never outlives the stream
+        if (holding != null) {
+            holding?.cancel()
+            buzz(0.0, 0.0)
+        }
         // only ours: a newer stream may already have taken the input
         if (input.onChange === onInputChange) input.onChange = null
         sendExecutor.shutdown()
@@ -490,6 +573,8 @@ class GameStream(
     companion object {
         private const val TICK_MS = 8L
         private const val HEARTBEAT_NS = 50_000_000L
+        private const val REMOTE_ASK_MS = 3_000L
+        private const val NO_PICTURE_MS = 30_000L
 
         /** one GL context for every game view (the renderer and the decoder share it) */
         val eglBase: EglBase by lazy { EglBase.create() }

@@ -11,7 +11,7 @@ import org.junit.Test
 class PadLayoutTest {
     private val systems = listOf(
         "nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis", "gg", "pce", "atari2600",
-        "psx", "ps2", "ps3", "gc", "dc", "saturn", "segacd", "psp", "xbox", "xbox360",
+        "psx", "ps2", "ps3", "ps4", "ps5", "pc", "gc", "dc", "saturn", "segacd", "psp", "xbox", "xbox360",
     )
 
     @Test fun `every console has its own layout and no two buttons share a bit`() {

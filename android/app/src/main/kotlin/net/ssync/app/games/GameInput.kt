@@ -50,7 +50,35 @@ class GameInput {
     @Volatile var padAt = 0L
         private set
 
-    fun mask(): Int = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
+    /** a button the pad on hand doesn't have (PS, the touchpad's click), pressed from the menu */
+    private val pulseMask = AtomicInteger(0)
+
+    /** how far the controller's own triggers are pulled, 0-255 (a PS5 or PC game reads every step) */
+    @Volatile private var pull = intArrayOf(0, 0)
+
+    /** what Select sends: itself, or a PlayStation's touchpad click, which most pads have no button for */
+    @Volatile var selectSends = RETRO_SELECT
+
+    fun mask(): Int {
+        val m = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
+        val sel = 1 shl RETRO_SELECT
+        return (if (selectSends != RETRO_SELECT && m and sel != 0) (m and sel.inv()) or (1 shl selectSends) else m) or pulseMask.get()
+    }
+
+    /** L2 and R2, 0-255: the pull when the controller has one, else all or nothing */
+    fun triggers(): IntArray {
+        val m = mask()
+        val p = pull
+        return intArrayOf(
+            if (p[0] > 0) p[0] else if (m and (1 shl RETRO_L2) != 0) 255 else 0,
+            if (p[1] > 0) p[1] else if (m and (1 shl RETRO_R2) != 0) 255 else 0,
+        )
+    }
+
+    fun hold(bit: Int, down: Boolean) {
+        pulseMask.updateAndGet { if (down) it or (1 shl bit) else it and (1 shl bit).inv() }
+        onChange?.invoke()
+    }
 
     fun axes(): IntArray = touchAxes ?: padAxes
 
@@ -62,11 +90,13 @@ class GameInput {
     fun padGone() {
         padSeen = false
         padMask.set(0); hatMask.set(0); triggerMask.set(0)
+        pull = intArrayOf(0, 0)
         padAxes = intArrayOf(0, 0, 0, 0)
     }
 
     fun clear() {
-        padMask.set(0); hatMask.set(0); triggerMask.set(0); touchMask.set(0)
+        padMask.set(0); hatMask.set(0); triggerMask.set(0); touchMask.set(0); pulseMask.set(0)
+        pull = intArrayOf(0, 0)
         padAxes = intArrayOf(0, 0, 0, 0)
         touchAxes = null
     }
@@ -95,6 +125,7 @@ class GameInput {
         val dev = event.device
         val before = mask()
         val axesBefore = padAxes
+        val pullBefore = pull
         fun axis(a: Int): Float {
             val range = dev?.getMotionRange(a, event.source)
             val v = event.getAxisValue(a)
@@ -121,7 +152,8 @@ class GameInput {
         if (lt > 0.5f) trig = trig or (1 shl RETRO_L2)
         if (rt > 0.5f) trig = trig or (1 shl RETRO_R2)
         triggerMask.set(trig)
-        if (mask() != before || !padAxes.contentEquals(axesBefore)) onChange?.invoke()
+        pull = intArrayOf(pullOf(lt), pullOf(rt))
+        if (mask() != before || !padAxes.contentEquals(axesBefore) || !pull.contentEquals(pullBefore)) onChange?.invoke()
         return true
     }
 
@@ -142,6 +174,12 @@ class GameInput {
         const val RETRO_R2 = 13
         const val RETRO_L3 = 14
         const val RETRO_R3 = 15
+        /** remote play only: a PlayStation's PS button (a PC's Guide) and its touchpad's click */
+        const val PAD_HOME = 16
+        const val PAD_TOUCHPAD = 17
+
+        /** a trigger's 0..1 as 0-255; a resting trigger's noise is nothing */
+        fun pullOf(v: Float): Int = if (v < 0.03f) 0 else (v.coerceIn(0f, 1f) * 255f).roundToInt()
 
         /** android's gamepad keys -> RetroPad bits, by position as the web maps a gamepad */
         val KEY_TO_RETRO_BIT: Map<Int, Int> = mapOf(
