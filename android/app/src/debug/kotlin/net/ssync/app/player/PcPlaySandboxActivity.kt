@@ -44,7 +44,7 @@ import java.io.ByteArrayOutputStream
  * debug only: remote play's cards, and a PC's mouse mode and keyboard, against
  * a pretend server. nothing is woken or streamed; what a PC would be sent is
  * listed on screen.
- * `am start -n <app id>/net.ssync.app.player.PcPlaySandboxActivity --es screen cards|keyboard|mouse --ez tv true`
+ * `am start -n <app id>/net.ssync.app.player.PcPlaySandboxActivity --es screen cards|keyboard|mouse|stopped --ez tv true`
  */
 class PcPlaySandboxActivity : ComponentActivity() {
     private val input = GameInput()
@@ -67,7 +67,10 @@ class PcPlaySandboxActivity : ComponentActivity() {
                 .body(body.toResponseBody((if (art) "image/png" else "application/json").toMediaType())).build()
         }.build()
         val sent = mutableStateListOf<String>()
-        if (screen != "cards") {
+        if (screen == "stopped") {
+            GameInputHook.active = input
+            GameInputHook.onMenu = { sent.add(0, "back") }
+        } else if (screen != "cards") {
             val controls = PcControls(input, lifecycleScope)
             controls.send = { m -> runOnUiThread { sent.add(0, m); while (sent.size > 14) sent.removeAt(sent.lastIndex) } }
             controls.setMouse(true)
@@ -85,7 +88,15 @@ class PcPlaySandboxActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF16202B))) {
                         val controls = pc
-                        if (controls == null) {
+                        if (screen == "stopped") {
+                            Text(sent.joinToString("\n"), color = Color.White, modifier = Modifier.padding(24.dp))
+                            androidx.compose.foundation.layout.Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                net.ssync.app.games.GameStopped(
+                                    "PC stream disconnected unexpectedly.", onShown = { GameInputHook.menuOpen = it },
+                                    onRetry = { sent.add(0, "try again") }, onBack = { sent.add(0, "back button") },
+                                )
+                            }
+                        } else if (controls == null) {
                             Box(Modifier.padding(top = 40.dp)) { RemotePlayRow(remember { net.ssync.app.games.GameHost.client(net.ssync.player.PlayerApiClient("http://sandbox.invalid", http)) }, 40.dp) }
                         } else {
                             Text(sent.joinToString("\n"), color = Color.White, modifier = Modifier.padding(24.dp))
@@ -106,6 +117,7 @@ class PcPlaySandboxActivity : ComponentActivity() {
         GameInputHook.active = null
         GameInputHook.pc = null
         GameInputHook.onMenu = null
+        GameInputHook.menuOpen = false
         super.onDestroy()
     }
 

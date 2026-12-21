@@ -468,6 +468,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     var startError by remember { mutableStateOf<String?>(null) }
     var stream by remember { mutableStateOf<GameStream?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    // the game stopped and says why: the controller is the buttons', and Back leaves
+    var stoppedShown by remember { mutableStateOf(false) }
+    val leaveStopped = remember { mutableStateOf<(() -> Unit)?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var hasPad by remember { mutableStateOf(GameInput.connectedControllers().isNotEmpty()) }
     var touchOn by remember { mutableStateOf(!isTv && !hasPad) }
@@ -514,7 +517,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         GameInputHook.active = input
         GameInputHook.pc = pc
         // Back closes the PC's keyboard first
-        GameInputHook.onMenu = { if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen }
+        GameInputHook.onMenu = {
+            val out = leaveStopped.value
+            if (out != null && !menuOpen) out() else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
+        }
         onDispose {
             GameInputHook.active = null
             GameInputHook.onMenu = null
@@ -707,16 +713,17 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     var editingPad by remember { mutableStateOf(false) }
     var padVersion by remember { mutableIntStateOf(0) }
     // the menu has the controller while it's open, and nothing stays held in the game
-    LaunchedEffect(menuOpen, editingPad, passcodeWrong) {
-        GameInputHook.menuOpen = menuOpen || passcodeWrong != null
-        if (menuOpen || editingPad) input.clear()
-        pc?.paused = menuOpen
+    LaunchedEffect(menuOpen, editingPad, passcodeWrong, stoppedShown) {
+        GameInputHook.menuOpen = menuOpen || passcodeWrong != null || stoppedShown
+        if (menuOpen || editingPad || stoppedShown) input.clear()
+        pc?.paused = menuOpen || stoppedShown
     }
     if (pc != null) PcSession(pc, menuOpen, isTv, hasPad, startWithMouse = (request as? GameRequest.Remote)?.app?.title.equals("Desktop", ignoreCase = true)) { notice = it }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
     // a phone's back gesture isn't a key: it opens and closes the menu too
     androidx.activity.compose.BackHandler {
-        if (editingPad) editingPad = false else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
+        val out = leaveStopped.value
+        if (out != null && !menuOpen) out() else if (editingPad) editingPad = false else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
     }
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
@@ -777,13 +784,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             ) { MenuButtonFace(plan.home) }
         }
 
-        val status: String? = when {
-            startError != null -> startError
-            state is StreamState.Unavailable -> state.message
-            state is StreamState.Failed -> state.message
-            state == StreamState.Connecting -> null
-            else -> null
-        }
+        val status = stoppedWords(startError, state)
         // a console's stream is up before its first picture is: say so, not a black screen
         val waiting = remoteHost != null && frameAspect == 0f
         if ((state != StreamState.Live || waiting) && !menuOpen && passcodeWrong == null) {
@@ -805,9 +806,25 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                             color = SoulSyncColors.TextSecondary,
                         )
                     } else {
-                        Text(status, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
-                        Spacer(Modifier.height(16.dp))
-                        PillButton("Back") { leave(quit = false) }
+                        GameStopped(
+                            words = status,
+                            onShown = { shown ->
+                                stoppedShown = shown
+                                leaveStopped.value = if (shown) ({ leave(quit = false) }) else null
+                            },
+                            onRetry = if (request !is GameRequest.Remote) null else ({
+                                // the old session goes first: a console takes one at a time
+                                val old = session?.id
+                                scope.launch {
+                                    session = null
+                                    frameAspect = 0f
+                                    startError = null
+                                    if (old != null) outliving.async { games.remoteEnd(old) }.await()
+                                    startTry++
+                                }
+                            }),
+                            onBack = { leave(quit = false) },
+                        )
                     }
                 }
             }
@@ -918,6 +935,32 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
     }
+}
+
+/** why there's no game on the screen any more, null while one is up or on its way */
+internal fun stoppedWords(startError: String?, state: StreamState): String? =
+    startError ?: (state as? StreamState.Unavailable)?.message ?: (state as? StreamState.Failed)?.message
+
+/**
+ * The game stopped, or never started: why, and the buttons. The controller
+ * leaves the game for them. Not in the first moment: whoever was mid-fight
+ * is still pressing A, and would pick a button without having read a word.
+ */
+@Composable
+internal fun GameStopped(words: String, onShown: (Boolean) -> Unit, onRetry: (() -> Unit)?, onBack: () -> Unit) {
+    val first = remember { FocusRequester() }
+    Text(words, color = SoulSyncColors.TextSoft, modifier = Modifier.widthIn(max = 520.dp))
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onRetry != null) PillButton("Try again", primary = true, focusRequester = first, onClick = onRetry)
+        PillButton("Back", focusRequester = if (onRetry == null) first else null, onClick = onBack)
+    }
+    LaunchedEffect(Unit) {
+        delay(700)
+        onShown(true)
+        runCatching { first.requestFocus() }
+    }
+    DisposableEffect(Unit) { onDispose { onShown(false) } }
 }
 
 @androidx.annotation.RequiresApi(30)
