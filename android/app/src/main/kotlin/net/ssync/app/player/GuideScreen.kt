@@ -1336,6 +1336,27 @@ private fun buildSpecPool(
         return episodesByShow[spec.show].orEmpty()
     }
     val out = mutableListOf<PoolItem>()
+    // hand-picked first (soulsync 3.7.5 picks). only a fallback: the server
+    // schedules picks properly (turns, weights, every episode of a season);
+    // this airs the catalog's sample of what was picked
+    for (p in spec.picks.orEmpty()) {
+        when (p.type) {
+            "show" -> {
+                val sid = p.id.content.toIntOrNull() ?: continue
+                val eps = episodesByShow[sid].orEmpty()
+                val seasons = p.seasons
+                out += if (seasons.isNullOrEmpty()) eps else {
+                    val keep = catalog.shows.firstOrNull { it.id == sid }
+                        ?.let { show -> parseShowEpisodes(show).filter { it.season in seasons }.map { "episode:${it.id}" }.toSet() }
+                        .orEmpty()
+                    eps.filter { it.key in keep }
+                }
+            }
+            "movie" -> catalog.movies.firstOrNull { it.id == p.id.content.toIntOrNull() }?.let { out += moviePoolItem(it, api) }
+            "youtube" -> out += catalog.youtube.filter { it.channelId == p.id.content }.map { youtubePoolItem(it, api) }
+        }
+    }
+    if (spec.kinds.isEmpty()) return withoutExcluded(out.distinctBy { it.key }, spec, catalog)
     val addedCutoff = spec.addedDays?.let { nowMs - it.toLong() * 86_400_000L }
     val minScore = spec.minScore
 
@@ -1368,7 +1389,21 @@ private fun buildSpecPool(
             sameWord(spec.youtubeChannels, y.channelTitle) || sameWord(spec.youtubeChannels, y.channelId)
         }.map { youtubePoolItem(it, api) }
     }
-    return out
+    return withoutExcluded(out.distinctBy { it.key }, spec, catalog)
+}
+
+/** what a channel keeps off: a show's episodes, a film, a youtube channel's videos */
+private fun withoutExcluded(pool: List<PoolItem>, spec: GuideChannelSpec, catalog: VideoCatalog): List<PoolItem> {
+    val ex = spec.exclude.orEmpty()
+    if (ex.isEmpty()) return pool
+    val shows = ex.filter { it.type == "show" }.mapNotNull { it.id.content.toIntOrNull() }.toSet()
+    val movies = ex.filter { it.type == "movie" }.map { "movie:${it.id.content}" }.toSet()
+    val channels = ex.filter { it.type == "youtube" }.map { it.id.content }.toSet()
+    val videos = if (channels.isEmpty()) emptySet()
+    else catalog.youtube.filter { it.channelId in channels }.map { "youtube:${it.id}" }.toSet()
+    return pool.filterNot { item ->
+        (item.itemType == "episode" && item.detailId in shows) || item.key in movies || item.key in videos
+    }
 }
 
 private fun buildSpecBlurb(spec: GuideChannelSpec, showTitle: String?): String {
@@ -3230,264 +3265,34 @@ fun GuideScreen(
         }
 
         if (showMakeChannelDialog) {
-            MakeGuideChannelDialog(
-                catalog = catalog,
-                api = api,
-                onDismiss = { showMakeChannelDialog = false },
-                onCreated = { created ->
-                    showMakeChannelDialog = false
-                    val updatedSaved = savedChannels + created
-                    savedChannels = updatedSaved
-                    scope.launch {
-                        // the live tv channels stay on top, and the cache keeps the new one
-                        val merged = liveTvEpgChannels + buildFor(windowStartSec, windowEndSec)
-                        allChannels = merged
-                        builtWindow = windowStartSec
-                        saveGuideWarmCache(merged)
-                        GuideWarmCache.savedChannels = updatedSaved
-                    }
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun MakeGuideChannelDialog(
-    catalog: VideoCatalog,
-    api: PlayerApiClient,
-    onDismiss: () -> Unit,
-    onCreated: (SavedGuideChannel) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var kinds by remember { mutableStateOf(listOf("movies", "tv")) }
-    var selectedGenres by remember { mutableStateOf<List<String>>(emptyList()) }
-    var selectedDecades by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var selectedYoutubeChannels by remember { mutableStateOf<List<String>>(emptyList()) }
-    var kidsOnly by remember { mutableStateOf(false) }
-    var order by remember { mutableStateOf("shuffle") }
-    var saving by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    val availableGenres = remember(catalog) {
-        (catalog.movies.flatMap { it.genres } + catalog.shows.flatMap { it.genres })
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(18)
-    }
-    val availableYoutubeChannels = remember(catalog) {
-        catalog.youtube.mapNotNull { it.channelTitle?.takeIf { s -> s.isNotBlank() } }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(20)
-    }
-    val decades = remember { listOf(1960, 1970, 1980, 1990, 2000, 2010, 2020) }
-
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = SoulSyncColors.BgPrimary),
-            border = BorderStroke(1.dp, SoulSyncColors.Line),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 24.dp),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Make a Channel", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                    IconButton(onClick = onDismiss, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.CircleShape),) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = { Text("Channel name (e.g. Saturday Matinee)", fontSize = 13.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Text("SOURCES", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("movies" to "Movies", "tv" to "TV", "youtube" to "YouTube").forEach { (key, label) ->
-                        val on = key in kinds
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                                .border(1.dp, if (on) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                                .clickable {
-                                    kinds = if (on) kinds - key else kinds + key
-                                }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        ) {
-                            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                if ("youtube" in kinds && availableYoutubeChannels.isNotEmpty()) {
-                    Text("YOUTUBE CHANNELS (OPTIONAL)", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(availableYoutubeChannels, key = { "yt-$it" }) { chName ->
-                            val on = chName in selectedYoutubeChannels
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                                    .border(1.dp, if (on) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                                    .clickable {
-                                        selectedYoutubeChannels = if (on) selectedYoutubeChannels - chName else selectedYoutubeChannels + chName
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(chName, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-
-                if (("movies" in kinds || "tv" in kinds) && availableGenres.isNotEmpty()) {
-                    Text("GENRES (OPTIONAL)", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(availableGenres, key = { "g-$it" }) { g ->
-                            val on = g in selectedGenres
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                                    .border(1.dp, if (on) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                                    .clickable {
-                                        selectedGenres = if (on) selectedGenres - g else selectedGenres + g
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(g, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    Text("DECADES (OPTIONAL)", color = SoulSyncColors.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(decades, key = { "d-$it" }) { d ->
-                            val on = d in selectedDecades
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                                    .border(1.dp, if (on) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                                    .clickable {
-                                        selectedDecades = if (on) selectedDecades - d else selectedDecades + d
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text("${d}s", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (order == "in_order") SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, if (order == "in_order") SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                            .clickable { order = if (order == "shuffle") "in_order" else "shuffle" }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (order == "shuffle") "Order: Shuffled" else "Order: In Order",
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (kidsOnly) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, if (kidsOnly) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                            .clickable { kidsOnly = !kidsOnly }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (kidsOnly) "✓ Kids Only" else "Kids Only",
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                if (!errorMsg.isNullOrBlank()) {
-                    Text(errorMsg.orEmpty(), color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
-                TvAwareButton(
-                    onClick = {
-                        if (name.trim().isEmpty()) {
-                            errorMsg = "Give the channel a name."
-                            return@TvAwareButton
-                        }
-                        if (kinds.isEmpty()) {
-                            errorMsg = "Pick Movies, TV, YouTube, or any combination."
-                            return@TvAwareButton
-                        }
-                        saving = true
-                        errorMsg = null
-                        val spec = GuideChannelSpec(
-                            name = name.trim(),
-                            kinds = kinds,
-                            genres = selectedGenres,
-                            decades = selectedDecades,
-                            youtubeChannels = selectedYoutubeChannels,
-                            kids = kidsOnly,
-                            order = order,
-                        )
-                        scope.launch {
-                            when (val r = api.createSavedGuideChannel("mine", spec)) {
-                                is MusicApiResult.Success -> {
-                                    saving = false
-                                    onCreated(r.data)
-                                }
-                                is MusicApiResult.Error -> {
-                                    saving = false
-                                    errorMsg = r.message
-                                }
-                                MusicApiResult.DeviceRevoked -> {
-                                    saving = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = !saving,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = SoulSyncColors.Accent, contentColor = SoulSyncColors.OnAccent),
-                    modifier = Modifier.fillMaxWidth().height(44.dp).dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                ) {
-                    Text(if (saving) "Saving…" else "Make Channel", fontWeight = FontWeight.Bold)
+            // a channel made, changed or deleted: the server builds the guide again
+            fun rebuildWith(updatedSaved: List<SavedGuideChannel>) {
+                savedChannels = updatedSaved
+                scope.launch {
+                    ServerGuide.forget()
+                    ServerGuide.load(api, refresh = true)
+                    // the live tv channels stay on top, and the cache keeps the change
+                    val merged = liveTvEpgChannels + buildFor(windowStartSec, windowEndSec)
+                    allChannels = merged
+                    builtWindow = windowStartSec
+                    saveGuideWarmCache(merged)
+                    GuideWarmCache.savedChannels = updatedSaved
                 }
             }
+            ChannelMakerDialog(
+                catalog = catalog,
+                api = api,
+                mine = savedChannels.filter { it.scope == "mine" },
+                onDismiss = { showMakeChannelDialog = false },
+                onSaved = { saved, replaced ->
+                    showMakeChannelDialog = false
+                    rebuildWith(savedChannels.filterNot { it.id == replaced || it.id == saved.id } + saved)
+                },
+                onDeleted = { id ->
+                    showMakeChannelDialog = false
+                    rebuildWith(savedChannels.filterNot { it.id == id })
+                },
+            )
         }
     }
 }

@@ -1675,6 +1675,62 @@ data class GuideChannelSpec(
     val show: Int? = null,
     val people: List<ChannelSpecPerson> = emptyList(),
     val order: String = "shuffle",
+    /** exactly what goes on it, any mix (soulsync 3.7.5); an older server ignores it */
+    val picks: List<ChannelPick>? = null,
+    /** kept off whatever the rules or picks add */
+    val exclude: List<ChannelPick>? = null,
+    /** how it airs; null airs by the guide's shared options, as channels always did */
+    val air: ChannelAir? = null,
+)
+
+/**
+ * a hand-picked show, film or youtube channel. [id] is the show or movie id
+ * (a number) or the youtube channel id (words), as the server keeps it.
+ * [weight]: 1 less, 2 normal, 3 more. [seasons] (shows) keeps it to those
+ */
+@Serializable
+data class ChannelPick(
+    val type: String,
+    val id: kotlinx.serialization.json.JsonPrimitive,
+    val seasons: List<Int>? = null,
+    val weight: Int? = null,
+) {
+    val key: String get() = "$type:${id.content}"
+
+    companion object {
+        fun show(id: Int, weight: Int = 2) =
+            ChannelPick("show", kotlinx.serialization.json.JsonPrimitive(id), weight = weight)
+        fun movie(id: Int, weight: Int = 2) =
+            ChannelPick("movie", kotlinx.serialization.json.JsonPrimitive(id), weight = weight)
+        fun youtube(channelId: String, weight: Int = 2) =
+            ChannelPick("youtube", kotlinx.serialization.json.JsonPrimitive(channelId), weight = weight)
+    }
+}
+
+/** rotate: everything takes turns; blocks: a show's episodes back to back (1-4); daypart: films only in the evening */
+@Serializable
+data class ChannelAir(
+    val rotate: Boolean = true,
+    val blocks: Int = 1,
+    val daypart: Boolean = false,
+)
+
+/** one program a channel being made would air: start and end in epoch seconds */
+data class ChannelPreviewProgram(
+    val startSec: Long,
+    val endSec: Long,
+    val type: String,
+    val title: String,
+    val subtitle: String?,
+    val art: String?,
+)
+
+/** POST /api/player/guide/channels/preview: what an unsaved spec would air, the next six hours */
+data class ChannelPreview(
+    val count: Int,
+    val hours: Double,
+    val blurb: String,
+    val programs: List<ChannelPreviewProgram>,
 )
 
 @Serializable

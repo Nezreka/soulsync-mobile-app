@@ -68,7 +68,12 @@ internal object ServerGuide {
     }
 
     /** fetch (or keep) the server's schedule around now; false: build here */
-    suspend fun load(api: PlayerApiClient, nowSec: Long = System.currentTimeMillis() / 1000L): Boolean {
+    suspend fun load(
+        api: PlayerApiClient,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+        /** a channel was just saved: the first page asks the server to build the guide again */
+        refresh: Boolean = false,
+    ): Boolean {
         val base = api.baseUrl
         if (unsupportedBase == base) return false
         val gen = generation
@@ -86,7 +91,9 @@ internal object ServerGuide {
             var waits = 0
             var busy = 0
             while (true) {
-                val answer = when (val r = api.fetchGuideSchedule(fromSec * 1000L, toSec * 1000L, offset, PAGE)) {
+                val answer = when (val r = api.fetchGuideSchedule(
+                    fromSec * 1000L, toSec * 1000L, offset, PAGE, refresh = refresh && offset == 0,
+                )) {
                     is MusicApiResult.Success -> r.data
                     is MusicApiResult.Error -> {
                         if (r.message.contains("HTTP 503") && busy < 3) {

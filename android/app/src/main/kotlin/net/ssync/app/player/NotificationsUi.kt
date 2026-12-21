@@ -1,5 +1,10 @@
 package net.ssync.app.player
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -331,12 +336,23 @@ private fun NotificationRow(
 ) {
     val isTv = LocalIsTv.current
     val shape = RoundedCornerShape(14.dp)
+    // a row spans the page: left from it found nothing and never reached the sidebar
+    var rowFocused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (n.read) Color.White.copy(alpha = 0.03f) else SoulSyncColors.Accent.copy(alpha = 0.10f))
             .border(1.dp, if (n.read) SoulSyncColors.Line else SoulSyncColors.Accent.copy(alpha = 0.35f), shape)
+            .onFocusChanged { rowFocused = it.isFocused }
+            .onPreviewKeyEvent { ev ->
+                if (isTv && rowFocused && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                    TvSidebarDoor.open?.invoke()
+                    true
+                } else {
+                    false
+                }
+            }
             .tvArtFocus(shape)
             .clickable(onClick = onOpen)
             .padding(10.dp),

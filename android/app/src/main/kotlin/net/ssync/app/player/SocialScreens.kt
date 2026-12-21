@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -170,35 +171,30 @@ fun ShareDetailScreen(
                 Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), SoulSyncColors.BgPrimary.copy(alpha = 0.92f), SoulSyncColors.BgPrimary)),
             ),
         )
-        Box(
-            Modifier
-                .statusBarsPadding()
-                .padding(12.dp)
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.4f))
-                .dpadFocusable(CircleShape)
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
+        // a tv has the shell's back and the remote's: a second arrow only crowds it
+        if (!isTv) {
+            Box(
+                Modifier
+                    .statusBarsPadding()
+                    .padding(12.dp)
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .dpadFocusable(CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
+        }
 
         when {
             failed != null -> Text(failed!!, color = SoulSyncColors.TextSoft, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
             s == null -> CircularProgressIndicator(color = SoulSyncColors.AccentLight, modifier = Modifier.align(Alignment.Center))
             else -> {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .widthIn(max = if (isTv) 980.dp else 560.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 64.dp)
-                        .graphicsLayer {
-                            alpha = entrance.value
-                            translationY = (1f - entrance.value) * 40.dp.toPx()
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                val entranceMod = Modifier.graphicsLayer {
+                    alpha = entrance.value
+                    translationY = (1f - entrance.value) * 40.dp.toPx()
+                }
+                val whoBlock: @Composable () -> Unit = {
                     // who sent it
                     val who = if (mine) s.to else s.from
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +208,8 @@ fun ShareDetailScreen(
                             Text(ageOf(s.createdAt), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
+                }
+                val pictureBlock: @Composable () -> Unit = {
                     // the picture, big, with the sender's reaction on its corner
                     Box {
                         Box(
@@ -250,8 +247,13 @@ fun ShareDetailScreen(
                             AnimatedEmoji(it, 72.dp, play = true, modifier = Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-22).dp))
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Text(s.title, color = Color.White, fontSize = if (isTv) 34.sp else 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                val infoBlock: @Composable ColumnScope.() -> Unit = {
+                    Text(
+                        s.title, color = Color.White, fontSize = if (isTv) 34.sp else 26.sp,
+                        lineHeight = if (isTv) 40.sp else 31.sp,
+                        fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                     s.subtitle?.takeIf { it.isNotBlank() }?.let {
                         Text(it, color = SoulSyncColors.TextSoft, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -341,6 +343,45 @@ fun ShareDetailScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Take it off my list", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
                         }
+                    }
+                }
+                if (isTv) {
+                    // a tv: the picture beside the words, all of it on one screen
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .padding(start = 96.dp, end = 64.dp, top = 40.dp, bottom = 40.dp)
+                            .then(entranceMod),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    ) {
+                        Box(Modifier.weight(0.46f), contentAlignment = Alignment.Center) { pictureBlock() }
+                        Column(
+                            modifier = Modifier.weight(0.54f).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            whoBlock()
+                            Spacer(Modifier.height(14.dp))
+                            infoBlock()
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 64.dp)
+                            .then(entranceMod),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        whoBlock()
+                        Spacer(Modifier.height(18.dp))
+                        pictureBlock()
+                        Spacer(Modifier.height(18.dp))
+                        infoBlock()
                     }
                 }
             }

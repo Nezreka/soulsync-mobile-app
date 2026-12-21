@@ -93,6 +93,18 @@ data class DeviceCaps(
             return Triple(video, audio.distinct(), CONTAINERS)
         }
 
+        /**
+         * dolby vision is said ("dv" in codecs) only when the screen shows it
+         * and a decoder plays it: the server copies a profile 5 file (no
+         * hdr10 base layer) only to a device that says so, and converts it
+         * for everyone else, where it would show purple and green
+         */
+        fun dolbyVision(displayHdrTypes: Collection<Int>, decoderMimes: Set<String>): Boolean =
+            DOLBY_VISION_HDR_TYPE in displayHdrTypes && decoderMimes.any { it.equals("video/dolby-vision", true) }
+
+        /** Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION */
+        const val DOLBY_VISION_HDR_TYPE = 1
+
         private fun passthrough(context: Context): Set<String> = runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val enc = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).flatMap { it.encodings.toList() }.toSet()
@@ -130,18 +142,21 @@ data class DeviceCaps(
             }.getOrNull()
             val mode = display?.mode
             val maxH = if (mode != null) minOf(mode.physicalWidth, mode.physicalHeight) else 1080
-            val hdr = runCatching {
+            val hdrTypes: List<Int> = runCatching {
                 when {
-                    Build.VERSION.SDK_INT >= 34 -> mode?.supportedHdrTypes?.isNotEmpty() == true
+                    Build.VERSION.SDK_INT >= 34 -> mode?.supportedHdrTypes?.toList().orEmpty()
                     Build.VERSION.SDK_INT >= 26 ->
                         @Suppress("DEPRECATION")
-                        (display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true)
-                    else -> false
+                        display?.hdrCapabilities?.supportedHdrTypes?.toList().orEmpty()
+                    else -> emptyList()
                 }
-            }.getOrDefault(false)
-            val hwVideo = if ("h264" in codecs) codecs else listOf("h264") + codecs
+            }.getOrDefault(emptyList())
+            val hdr = hdrTypes.isNotEmpty()
+            val allMimes = infos.flatMap { it.supportedTypes.toList() }.toSet()
+            val hwVideo = (if ("h264" in codecs) codecs else listOf("h264") + codecs) +
+                (if (dolbyVision(hdrTypes, allMimes)) listOf("dv") else emptyList())
             val (vcodecs, acodecs, containers) = declare(
-                infos.flatMap { it.supportedTypes.toList() }.toSet(), hwVideo, passthrough(context),
+                allMimes, hwVideo.filter { it != "dv" }, passthrough(context),
             )
             return DeviceCaps(
                 maxHeight = maxH,

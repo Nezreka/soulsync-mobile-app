@@ -294,10 +294,19 @@ class PlayerApiClient(
     /** a page of the guide the server scheduled: [fromMs, toMs) for the
      *  channels from [offset] ([limit] of them). an older server has no such
      *  route: an Error, and the guide is built on this device as before */
-    suspend fun fetchGuideSchedule(fromMs: Long, toMs: Long, offset: Int, limit: Int, ids: List<String> = emptyList()): MusicApiResult<GuideScheduleAnswer> =
+    suspend fun fetchGuideSchedule(
+        fromMs: Long,
+        toMs: Long,
+        offset: Int,
+        limit: Int,
+        ids: List<String> = emptyList(),
+        /** a channel was just saved: the server builds the guide again before answering */
+        refresh: Boolean = false,
+    ): MusicApiResult<GuideScheduleAnswer> =
         getJson(
             "$base/api/player/guide/schedule?from=$fromMs&to=$toMs&offset=$offset&limit=$limit" +
-                (if (ids.isEmpty()) "" else "&ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8")),
+                (if (ids.isEmpty()) "" else "&ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8")) +
+                (if (refresh) "&refresh=1" else ""),
         ) { body ->
             json.decodeFromString<GuideScheduleAnswer>(body)
         }
@@ -796,6 +805,47 @@ class PlayerApiClient(
             val sp = chObj["spec"]?.let { json.decodeFromJsonElement(GuideChannelSpec.serializer(), it) } ?: spec
             SavedGuideChannel(id = id, scope = sc, spec = sp)
         }
+    }
+
+    /** PUT /api/player/guide/channels/<id> {spec}: change one of yours (or, for an admin, a server one) */
+    suspend fun updateSavedGuideChannel(
+        channelId: String,
+        spec: GuideChannelSpec,
+    ): MusicApiResult<SavedGuideChannel> = withContext(Dispatchers.IO) {
+        val bodyObj = kotlinx.serialization.json.buildJsonObject {
+            put("spec", json.encodeToJsonElement(GuideChannelSpec.serializer(), spec))
+        }
+        val req = Request.Builder()
+            .url("$base/api/player/guide/channels/${encodeSeg(channelId)}")
+            .put(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { body ->
+            val root = json.parseToJsonElement(body).jsonObject
+            val chObj = root["channel"] as? JsonObject
+            val sc = chObj?.get("scope")?.jsonPrimitive?.contentOrNull ?: "mine"
+            val sp = chObj?.get("spec")?.let { json.decodeFromJsonElement(GuideChannelSpec.serializer(), it) } ?: spec
+            SavedGuideChannel(id = channelId, scope = sc, spec = sp)
+        }
+    }
+
+    /**
+     * POST /api/player/guide/channels/preview: what [spec] would air, scheduled
+     * the way the guide will. [channelId] (a saved channel's id) keeps one being
+     * changed on its own schedule. an older server answers 404: no preview
+     */
+    suspend fun previewGuideChannel(
+        spec: GuideChannelSpec,
+        channelId: String? = null,
+    ): MusicApiResult<ChannelPreview> = withContext(Dispatchers.IO) {
+        val bodyObj = kotlinx.serialization.json.buildJsonObject {
+            put("spec", json.encodeToJsonElement(GuideChannelSpec.serializer(), spec))
+            if (channelId != null) put("channel_id", kotlinx.serialization.json.JsonPrimitive("made-$channelId"))
+        }
+        val req = Request.Builder()
+            .url("$base/api/player/guide/channels/preview")
+            .post(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        execute(req) { body -> parseChannelPreview(json.parseToJsonElement(body).jsonObject) }
     }
 
     suspend fun deleteSavedGuideChannel(channelId: String): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
@@ -2902,3 +2952,37 @@ const val UNTITLED_ALBUM = "Untitled album"
 /** the answers an older server gives for /api/links (no route there yet) */
 internal fun linksMissing(message: String): Boolean =
     "HTTP 404" in message || "HTTP 405" in message || message.contains("Paired devices can't use this", ignoreCase = true)
+
+/**
+ * a channel preview's answer: programs are rows in the order `fields` names
+ * them (the /guide/schedule shape), start and end in seconds after `base_s`
+ */
+internal fun parseChannelPreview(root: JsonObject): ChannelPreview {
+    fun prim(e: JsonElement?) = e as? kotlinx.serialization.json.JsonPrimitive
+    val base = prim(root["base_s"])?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+    val fields = (root["fields"] as? JsonArray)?.mapNotNull { prim(it)?.contentOrNull }
+        ?: listOf("start", "end", "type", "id", "detail_id", "title", "subtitle", "art", "premiere")
+    fun at(name: String) = fields.indexOf(name)
+    val iStart = at("start"); val iEnd = at("end"); val iType = at("type")
+    val iTitle = at("title"); val iSub = at("subtitle"); val iArt = at("art")
+    val programs = (root["programs"] as? JsonArray).orEmpty().mapNotNull { el ->
+        val row = el as? JsonArray ?: return@mapNotNull null
+        fun cell(i: Int) = if (i in row.indices) prim(row[i])?.contentOrNull else null
+        val start = cell(iStart)?.toDoubleOrNull() ?: return@mapNotNull null
+        val end = cell(iEnd)?.toDoubleOrNull() ?: return@mapNotNull null
+        ChannelPreviewProgram(
+            startSec = base + start.toLong(),
+            endSec = base + end.toLong(),
+            type = cell(iType).orEmpty(),
+            title = cell(iTitle).orEmpty(),
+            subtitle = cell(iSub)?.takeIf { it.isNotBlank() },
+            art = cell(iArt)?.takeIf { it.isNotBlank() },
+        )
+    }
+    return ChannelPreview(
+        count = prim(root["count"])?.contentOrNull?.toIntOrNull() ?: 0,
+        hours = prim(root["hours"])?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        blurb = prim(root["blurb"])?.contentOrNull.orEmpty(),
+        programs = programs,
+    )
+}
