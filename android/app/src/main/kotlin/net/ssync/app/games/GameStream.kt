@@ -218,10 +218,29 @@ class GameStream(
         jobs += scope.launch(Dispatchers.Default) { inputLoop() }
         jobs += scope.launch(Dispatchers.IO) { statsLoop() }
         if (remote) jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
+        if (remote) jobs += scope.launch(Dispatchers.IO) { padLoop() }
     }
 
     /** a bridge has no say in audio_sync: the answer is split here when low latency is on */
     private fun answerFor(sdp: String) = if (remote && !syncPlayback) RemoteInput.soundApart(sdp) else sdp
+
+    /** a DualSense on a cable: its motion to the console, ~60 a second, and a rumble nobody renewed stops */
+    private suspend fun padLoop() {
+        var lastSent = 0L
+        while (scope.isActive && !closed) {
+            delay(8)
+            if (!DualSenseUsb.ready) continue
+            DualSenseUsb.tick()
+            val m = DualSenseUsb.motion() ?: continue
+            val now = System.nanoTime()
+            if (now - lastSent < 16_000_000L) continue
+            lastSent = now
+            val channel = dc?.takeIf { it.state() == DataChannel.State.OPEN } ?: continue
+            fun arr(f: FloatArray) = f.joinToString(",") { "%.5f".format(java.util.Locale.US, it) }
+            val msg = "{\"type\":\"motion\",\"gyro\":[${arr(m.first)}],\"accel\":[${arr(m.second)}],\"orient\":[${arr(m.third)}]}"
+            runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(msg.toByteArray(Charsets.UTF_8)), false)) }
+        }
+    }
 
     /** a console says why it stopped (its passcode, someone else playing) to
      *  the server, not on the stream: ask, and say it in its own words */
@@ -411,6 +430,14 @@ class GameStream(
             }.getOrNull() ?: return
             when ((msg["type"] as? JsonPrimitive)?.content) {
                 "rumble" -> rumble(msg)
+                // the PS5's adaptive triggers, for a DualSense on a cable
+                "trigger_effects" -> if (remote && rumbleEnabled) {
+                    fun ints(k: String) = (msg[k] as? kotlinx.serialization.json.JsonArray)
+                        ?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: 0 }?.toIntArray() ?: IntArray(10)
+                    fun one(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0x05
+                    DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
+                }
+                "motion_reset" -> DualSenseUsb.resetOrientation()
                 // the frame that read our input seq, by its RTP timestamp: press to screen
                 "frame" -> {
                     val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
@@ -445,6 +472,7 @@ class GameStream(
     private fun buzz(strong: Double, weak: Double) {
         val s = RemoteInput.amplitude(strong)
         val w = RemoteInput.amplitude(weak)
+        if (DualSenseUsb.ready) return DualSenseUsb.setRumble(s, w)
         val pad = GameInput.connectedControllers().firstOrNull()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pad != null && pad.vibratorManager.vibratorIds.size >= 2) {

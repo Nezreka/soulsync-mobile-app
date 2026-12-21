@@ -544,6 +544,30 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         }
     }
 
+    // a PS5: what this device can't give it, said once at the start
+    LaunchedEffect(remoteHost) {
+        if (remoteHost?.isPlayStation != true) return@LaunchedEffect
+        val usb = DualSenseUsb.attach(context) || DualSenseUsb.plugged(context) != null
+        val sony = GameInput.connectedControllers().any { it.vendorId == 0x054c }
+        val fast = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GameAudio.fastPath() }
+        android.util.Log.i("GameAudio", "fast sound path ${fast}, 44.1 kHz ${GameAudio.fastPath(44100)}")
+        delay(12_000) // after the console's picture is up
+        notice = when {
+            fast == false -> "Sound may lag the picture: this device won't give games its fast sound path. On a Shield, turn off Dolby audio processing in its sound settings."
+            sony && !usb -> "Plug the DualSense in with a USB cable for rumble, adaptive triggers and motion."
+            else -> notice
+        }
+    }
+    // a cable plugged in mid-game: open it (and the system asks once)
+    LaunchedEffect(remoteHost) {
+        if (remoteHost?.isPlayStation != true) return@LaunchedEffect
+        while (true) {
+            delay(2000)
+            if (!DualSenseUsb.ready && DualSenseUsb.attach(context)) notice = "DualSense on the cable: rumble, adaptive triggers and motion on"
+        }
+    }
+    DisposableEffect(Unit) { onDispose { DualSenseUsb.close() } }
+
     // the session: start (or Instant Resume) the game, or the co-op slot we joined
     LaunchedEffect(request, startTry) {
         if (request is GameRequest.Remote) {
@@ -782,7 +806,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
         notice?.let { n ->
-            LaunchedEffect(n) { delay(3500); notice = null }
+            LaunchedEffect(n) { delay(if (n.length > 60) 9000 else 3500); notice = null }
             Text(
                 n,
                 color = Color.White,
