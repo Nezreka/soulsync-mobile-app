@@ -83,7 +83,7 @@ class GamesApiClientTest {
 
     @Test fun remotePlayListsStartsAndEnds() = runTest {
         server.enqueue(MockResponse().setBody("""{"hosts":[{"id":"h1","kind":"chiaki","name":"PS5-672","model":"PS5","can_play":true}]}"""))
-        val host = (api.remoteHosts() as GamesResult.Ok).data.single()
+        val host = (api.remoteHosts() as GamesResult.Ok).data.hosts.single()
         assertTrue(host.isPlayStation && host.canPlay)
         assertEquals("/api/games/remote/player", server.takeRequest().path)
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"session":{"session_id":"remote-1","native_bridge":true}}"""))

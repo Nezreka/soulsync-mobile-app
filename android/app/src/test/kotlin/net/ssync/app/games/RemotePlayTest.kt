@@ -1,6 +1,8 @@
 package net.ssync.app.games
 
 import net.ssync.player.RemoteHost
+import net.ssync.player.RemotePlaying
+import net.ssync.player.RemoteState
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,7 +64,12 @@ class RemotePlayTest {
         assertFalse(passcodeReady("123456789"))
     }
 
-    @Test fun aConsoleTheBridgeCantPlaySaysWhatToDo() {
-        assertTrue("bridge" in remoteLine(RemoteHost("a", "chiaki", "PS5", "PS5", canPlay = false)))
+    @Test fun aCardSaysWhatItsDoing() {
+        val ps5 = RemoteHost("a", "chiaki", "PS5", "PS5", canPlay = true)
+        assertTrue("bridge" in remoteLine(ps5.copy(canPlay = false), null))
+        assertEquals("", remoteLine(ps5, null)) // not asked yet: nothing is claimed
+        assertEquals("On · Astro", remoteLine(ps5, RemoteState("awake", "Astro")))
+        assertTrue("wakes" in remoteLine(ps5, RemoteState("standby")))
+        assertEquals("Ada is playing", remoteLine(ps5.copy(playing = RemotePlaying("Ada")), RemoteState("awake")))
     }
 }

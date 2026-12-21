@@ -47,25 +47,36 @@ class GamesApiClient(
     suspend fun session(sessionId: String): GamesResult<GameSession> =
         get("/api/games/sessions/${seg(sessionId)}") { json.decodeFromString<SessionEnvelope>(it).session!! }
 
-    // ── remote play: the admin's paired PS5 / PS4 and PC ──────────────────
-    /** the paired consoles this device may play: empty for anyone but an admin
-     *  whose server lets the apps (and for a server without it) */
-    suspend fun remoteHosts(): GamesResult<List<RemoteHost>> =
-        get("/api/games/remote/player") { json.decodeFromString<RemoteHostList>(it).hosts }
+    // ── remote play: the paired PS5s, PS4s and PCs ───────────────────────
+    /** the ones this profile may play: an admin's, and any shared with it.
+     *  empty when the server keeps the apps out (and for one without it) */
+    suspend fun remoteHosts(): GamesResult<RemoteHostList> =
+        get("/api/games/remote/player") { json.decodeFromString<RemoteHostList>(it) }
+
+    /** awake, in rest mode or off, and what's running, by host. it asks the consoles, so it takes a second */
+    suspend fun remoteStates(): GamesResult<Map<String, RemoteState>> =
+        get("/api/games/remote/player/state") { json.decodeFromString<RemoteStates>(it).states }
+
+    /** a PC game's own cover, as the PC keeps it */
+    fun remoteArt(hostId: String, appId: String) = "/api/games/remote/hosts/${seg(hostId)}/apps/${seg(appId)}/art"
 
     /** a PC's apps (Desktop, Steam Big Picture, whatever Sunshine lists) */
     suspend fun remoteApps(hostId: String): GamesResult<List<RemoteApp>> =
         get("/api/games/remote/hosts/${seg(hostId)}/apps") { json.decodeFromString<RemoteAppList>(it).apps }
 
     /** wakes it if it sleeps (a PS5 takes up to 35 s) and starts the stream.
-     *  [loginPin]: the console user's passcode, kept by the server with the pairing */
-    suspend fun remoteStart(hostId: String, app: RemoteApp? = null, loginPin: String? = null): GamesResult<RemoteSession> =
+     *  [loginPin]: the console user's passcode, kept by the server with the pairing.
+     *  [takeOver]: an admin's, ends whoever is playing on it */
+    suspend fun remoteStart(
+        hostId: String, app: RemoteApp? = null, loginPin: String? = null, takeOver: Boolean = false,
+    ): GamesResult<RemoteSession> =
         post(
             "/api/games/remote/hosts/${seg(hostId)}/sessions",
             buildJsonObject {
                 put("wake", true)
                 app?.let { put("app_id", it.id); put("app_title", it.title) }
                 loginPin?.let { put("login_pin", it) }
+                if (takeOver) put("take_over", true)
             },
             with = waking,
         ) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
@@ -381,12 +392,26 @@ data class RemoteHost(
     val name: String = "",
     val model: String = "",
     @SerialName("can_play") val canPlay: Boolean = false,
+    /** who they sign in as, when it's paired for more than one person */
+    val account: String? = null,
+    val playing: RemotePlaying? = null,
 ) {
     val isPlayStation: Boolean get() = kind == "chiaki"
 }
 
+/** who's on it now. [sessionId] for them, and for admins (who may stop it) */
 @Serializable
-private data class RemoteHostList(val hosts: List<RemoteHost> = emptyList())
+data class RemotePlaying(val by: String = "", val me: Boolean = false, @SerialName("session_id") val sessionId: String? = null)
+
+@Serializable
+data class RemoteHostList(val hosts: List<RemoteHost> = emptyList(), @SerialName("can_manage") val canManage: Boolean = false)
+
+/** awake | standby | off */
+@Serializable
+data class RemoteState(val state: String = "", val running: String = "")
+
+@Serializable
+private data class RemoteStates(val states: Map<String, RemoteState> = emptyMap())
 
 @Serializable
 data class RemoteApp(val id: String, val title: String = "")

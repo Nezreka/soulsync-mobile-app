@@ -69,8 +69,12 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         net.ssync.app.player.Screensaver.noteActivity()
-        return super.dispatchTouchEvent(ev)
+        return net.ssync.app.games.GameInputHook.dispatchTouch(ev) || super.dispatchTouchEvent(ev)
     }
+
+    // a captured mouse (a PC being played) comes in here
+    override fun dispatchTrackballEvent(ev: android.view.MotionEvent): Boolean =
+        net.ssync.app.games.GameInputHook.dispatchMotion(ev) || super.dispatchTrackballEvent(ev)
 
     private fun takeLink(intent: Intent?) {
         // a tapped notification: the shell opens its screen

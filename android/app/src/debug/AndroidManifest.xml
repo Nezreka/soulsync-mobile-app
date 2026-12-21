@@ -38,5 +38,10 @@
             android:name="net.ssync.app.games.PadSandboxActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name="net.ssync.app.player.PcPlaySandboxActivity"
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>

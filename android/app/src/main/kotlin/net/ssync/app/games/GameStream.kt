@@ -290,6 +290,16 @@ class GameStream(
     private val onInputChange: () -> Unit = {
         runCatching { sendExecutor.execute { sendInput(change = true) } }
     }
+    /** a line of its own to a PC's bridge: the mouse and the keyboard (PcControls), in the order they're given */
+    fun message(json: String) {
+        runCatching {
+            sendExecutor.execute {
+                val channel = dc?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@execute
+                runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(json.toByteArray(Charsets.UTF_8)), false)) }
+            }
+        }
+    }
+
     private var seq = 0L
     private var lastMask = -1
     private var lastAxes = ""

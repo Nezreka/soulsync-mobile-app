@@ -99,7 +99,7 @@ sealed interface GameRequest {
     data class Coop(val session: GameSession, val slot: Int) : GameRequest
     data class Watch(val session: GameSession) : GameRequest
     /** a paired PS5 or PC; [app] what to start on a PC (null: whatever it's on) */
-    data class Remote(val host: net.ssync.player.RemoteHost, val app: net.ssync.player.RemoteApp? = null) : GameRequest
+    data class Remote(val host: net.ssync.player.RemoteHost, val app: net.ssync.player.RemoteApp? = null, val takeOver: Boolean = false) : GameRequest
 }
 
 /** the app's one game overlay, and whether this profile has Games at all */
@@ -125,7 +125,8 @@ object GameHost {
         catalog = null
         available = null
         request = null
-        RemoteHosts.last = emptyList()
+        RemoteHosts.last = net.ssync.player.RemoteHostList()
+        RemoteHosts.states = emptyMap()
     }
 
     /** fetch the catalog: it says whether this profile has Games, and fills the pages */
@@ -432,7 +433,7 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
 
 /** waking a PS5 takes half a minute: backing out meanwhile still ends the stream it was starting */
 private suspend fun startRemote(games: GamesApiClient, request: GameRequest.Remote, passcode: String?): GamesResult<net.ssync.player.RemoteSession> {
-    val ask = outliving.async { games.remoteStart(request.host.id, request.app, passcode) }
+    val ask = outliving.async { games.remoteStart(request.host.id, request.app, passcode, request.takeOver) }
     try {
         return ask.await()
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -484,6 +485,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         is GameRequest.Remote -> if (request.host.isPlayStation) request.host.model.lowercase().ifBlank { "ps5" } else "pc"
     }
     val remoteHost = (request as? GameRequest.Remote)?.host
+    // a PC takes a mouse and a keyboard too. its desktop is no use without one
+    val pc = remember { if (remoteHost != null && !remoteHost.isPlayStation) PcControls(input, scope) else null }
     // the PS5 user's passcode: asked for (its last try wrong or not), then sent with the next start
     var passcodeWrong by remember { mutableStateOf<Boolean?>(null) }
     var passcode by remember { mutableStateOf<String?>(null) }
@@ -509,10 +512,15 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         // most controllers have no touchpad to press, and few PS5 games ask for Create: the menu has that
         if (remoteHost?.isPlayStation == true) input.selectSends = GameInput.PAD_TOUCHPAD
         GameInputHook.active = input
-        GameInputHook.onMenu = { menuOpen = !menuOpen }
+        GameInputHook.pc = pc
+        // Back closes the PC's keyboard first
+        GameInputHook.onMenu = { if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen }
         onDispose {
             GameInputHook.active = null
             GameInputHook.onMenu = null
+            GameInputHook.pc = null
+            pc?.close()
+            releaseMouse(window)
             insets?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (!isTv && oldOrientation != null) activity.requestedOrientation = oldOrientation
@@ -669,7 +677,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s
+        pc?.send = s::message
         onDispose {
+            pc?.letGo()
+            pc?.send = null
             s.close()
             input.clear()
             if (stream === s) stream = null
@@ -699,10 +710,14 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     LaunchedEffect(menuOpen, editingPad, passcodeWrong) {
         GameInputHook.menuOpen = menuOpen || passcodeWrong != null
         if (menuOpen || editingPad) input.clear()
+        pc?.paused = menuOpen
     }
+    if (pc != null) PcSession(pc, menuOpen, isTv, hasPad, startWithMouse = (request as? GameRequest.Remote)?.app?.title.equals("Desktop", ignoreCase = true)) { notice = it }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
     // a phone's back gesture isn't a key: it opens and closes the menu too
-    androidx.activity.compose.BackHandler { if (editingPad) editingPad = false else menuOpen = !menuOpen }
+    androidx.activity.compose.BackHandler {
+        if (editingPad) editingPad = false else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
+    }
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
@@ -732,15 +747,18 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             // the largest box of the picture's shape that fits: bars, never a crop
             AndroidView(
                 factory = { directView ?: renderer },
-                modifier = when {
+                modifier = (if (pc == null) Modifier else Modifier.onGloballyPositioned { pc.sees(it) }).then(when {
                     plan != null -> Modifier.align(Alignment.TopStart).placedAt(plan.video)
                     frameAspect > 0f -> Modifier.aspectRatio(frameAspect)
                     else -> Modifier.fillMaxSize()
-                },
+                }),
             )
         }
 
-        if (plan != null && touchOn && state == StreamState.Live && !menuOpen && !editingPad) {
+        // in mouse mode a phone's screen is the trackpad, under everything else it shows
+        val trackpad = pc != null && !isTv && pc.mouseMode && !menuOpen && !editingPad
+        if (trackpad) pc?.let { PcTrackpad(it) }
+        if (plan != null && touchOn && !trackpad && pc?.keyboardOpen != true && state == StreamState.Live && !menuOpen && !editingPad) {
             TouchPad(plan, input, feel = prefs.padFeel(), turbo = setup.custom.turbo)
         }
         if (setup != null && editingPad && !menuOpen) {
@@ -797,7 +815,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         if (overlay && stats != null && state == StreamState.Live && !menuOpen) {
             PerformanceOverlay(stats, Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
-        if (state == StreamState.Live && isTv && !hasPad && !menuOpen) {
+        if (state == StreamState.Live && isTv && !hasPad && !menuOpen && pc == null) {
             Text(
                 "Pair a controller to play: Settings, Remotes & accessories. Back opens the menu.",
                 color = Color.White,
@@ -823,8 +841,16 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
 
+        if (pc != null) {
+            AnimatedVisibility(
+                pc.keyboardOpen && !menuOpen, enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(if (pc.keyboard.atTop) Alignment.TopCenter else Alignment.BottomCenter),
+            ) { PcKeyboardPanel(pc, hasPad) }
+        }
+
         AnimatedVisibility(menuOpen, enter = fadeIn(), exit = fadeOut()) {
             GameMenu(
+                pc = pc,
                 remote = remoteHost?.let { h ->
                     RemoteMenu(h.isPlayStation, h.model) { bit ->
                         menuOpen = false
@@ -938,6 +964,7 @@ private fun PerformanceOverlay(stats: StreamStats, modifier: Modifier) {
 
 @Composable
 private fun GameMenu(
+    pc: PcControls?,
     remote: RemoteMenu?,
     title: String,
     stats: StreamStats?,
@@ -980,6 +1007,7 @@ private fun GameMenu(
                 StreamTimingLine(stats)
             }
             MenuItem("Resume", first, onResume)
+            if (pc != null) PcMenuItems(pc, onResume)
             if (remote != null) RemoteMenuItems(remote)
             if (!isCoop && remote == null) {
                 MenuItem("Save state", null, onSave)

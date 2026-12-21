@@ -59,7 +59,14 @@ class GameInput {
     /** what Select sends: itself, or a PlayStation's touchpad click, which most pads have no button for */
     @Volatile var selectSends = RETRO_SELECT
 
+    /** the controller is standing in for a PC's mouse, or typing: the game sees nothing of it (PcControls) */
+    @Volatile var muted = false
+
+    fun rawMask(): Int = padMask.get() or hatMask.get() or triggerMask.get()
+    fun rawAxes(): IntArray = padAxes
+
     fun mask(): Int {
+        if (muted) return pulseMask.get()
         val m = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
         val sel = 1 shl RETRO_SELECT
         return (if (selectSends != RETRO_SELECT && m and sel != 0) (m and sel.inv()) or (1 shl selectSends) else m) or pulseMask.get()
@@ -68,7 +75,7 @@ class GameInput {
     /** L2 and R2, 0-255: the pull when the controller has one, else all or nothing */
     fun triggers(): IntArray {
         val m = mask()
-        val p = pull
+        val p = if (muted) STILL else pull
         return intArrayOf(
             if (p[0] > 0) p[0] else if (m and (1 shl RETRO_L2) != 0) 255 else 0,
             if (p[1] > 0) p[1] else if (m and (1 shl RETRO_R2) != 0) 255 else 0,
@@ -80,7 +87,7 @@ class GameInput {
         onChange?.invoke()
     }
 
-    fun axes(): IntArray = touchAxes ?: padAxes
+    fun axes(): IntArray = if (muted) STILL else touchAxes ?: padAxes
 
     /**
      * the controller went away: forget it was seen (so a phone's touch pad
@@ -158,6 +165,7 @@ class GameInput {
     }
 
     companion object {
+        private val STILL = intArrayOf(0, 0, 0, 0)
         const val RETRO_B = 0
         const val RETRO_Y = 1
         const val RETRO_SELECT = 2
@@ -228,9 +236,14 @@ object GameInputHook {
     /** the menu is open: the controller drives it (dpad moves, A picks, B closes), not the game */
     @Volatile var menuOpen = false
 
+    /** a PC is being played: its keyboard and mouse (PcControls) */
+    @Volatile internal var pc: PcControls? = null
+
     /** [forward] hands an event on to the app's own handling */
     fun dispatchKey(event: KeyEvent, forward: (KeyEvent) -> Boolean): Boolean {
         val input = active ?: return false
+        // a mouse's back button comes as Back too: it's the PC's
+        if (pc != null && event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
         val menuKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_BACK ||
             (menuOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_B)
         if (menuKey) {
@@ -244,8 +257,13 @@ object GameInputHook {
             }
             return false
         }
-        return input.onKey(event)
+        return input.onKey(event) || pc?.onKey(event) == true
     }
 
-    fun dispatchMotion(event: MotionEvent): Boolean = if (menuOpen) false else active?.onMotion(event) ?: false
+    fun dispatchMotion(event: MotionEvent): Boolean =
+        if (menuOpen) false else active?.onMotion(event) == true || pc?.onMouse(event) == true
+
+    /** a mouse's presses come as touches when it isn't captured. a finger's are the app's */
+    fun dispatchTouch(event: MotionEvent): Boolean =
+        !menuOpen && active != null && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE && pc?.onMouse(event) == true
 }
