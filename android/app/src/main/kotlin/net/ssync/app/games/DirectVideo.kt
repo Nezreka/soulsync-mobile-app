@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * line, an old one under it. The display's own path waits for the chip.
  */
 object DirectVideo {
-    /** where the next H.264 decoder draws; null: WebRTC's own way */
+    /** where the next decoder draws; null: WebRTC's own way */
     @Volatile var surface: Surface? = null
 
     /** the last picture's size ("1920×1080"), for the overlay: WebRTC only sees stand-ins */
@@ -33,9 +33,24 @@ object DirectVideo {
 
     /** the picture's size, once the decoder knows it */
     @Volatile var onSize: ((Int, Int) -> Unit)? = null
+
+    /** the chip wouldn't take it: nothing will be drawn here, use WebRTC's own way */
+    @Volatile var onFail: (() -> Unit)? = null
+
+    /** what the chip calls a stream's format; null: not one it's asked to draw itself */
+    internal fun mimeOf(codec: String): String? = when (codec.uppercase()) {
+        "H264" -> MediaFormat.MIMETYPE_VIDEO_AVC
+        "H265", "HEVC" -> MediaFormat.MIMETYPE_VIDEO_HEVC
+        else -> null
+    }
+
+    /** does a picture of this size need the decoder started again? a game changes its
+     *  picture mid-stream (a PS1's menu and its race), and only a key frame says so */
+    internal fun resized(key: Boolean, width: Int, height: Int, now: Pair<Int, Int>): Boolean =
+        key && width > 16 && height > 16 && now.first > 16 && (width != now.first || height != now.second)
 }
 
-internal class DirectDecoder(private val surface: Surface) : VideoDecoder {
+internal class DirectDecoder(private val surface: Surface, private val mime: String) : VideoDecoder {
     private class Sent(val captureNs: Long, val atNs: Long)
 
     private var codec: MediaCodec? = null
@@ -44,20 +59,27 @@ internal class DirectDecoder(private val surface: Surface) : VideoDecoder {
     private val free = LinkedBlockingDeque<Int>()
     private val sent = java.util.concurrent.ConcurrentHashMap<Long, Sent>()
     @Volatile private var broken = false
+    private var fits = 0 to 0
 
     /** WebRTC counts frames it's given; the picture itself is already on its way to the screen */
     private val stub = JavaI420Buffer.allocate(16, 16)
 
-    override fun initDecode(settings: VideoDecoder.Settings?, callback: VideoDecoder.Callback?): VideoCodecStatus = try {
+    override fun initDecode(settings: VideoDecoder.Settings?, callback: VideoDecoder.Callback?): VideoCodecStatus {
         this.callback = callback
-        val c = MediaCodec.createDecoderByType(MIME)
+        return begin(settings?.width ?: 0, settings?.height ?: 0)
+    }
+
+    private fun begin(width: Int, height: Int): VideoCodecStatus = try {
+        broken = false
+        fits = width to height
+        val c = MediaCodec.createDecoderByType(mime)
         val t = HandlerThread("game-video", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
         c.setCallback(events, Handler(t.looper))
-        val f = MediaFormat.createVideoFormat(MIME, (settings?.width ?: 0).takeIf { it > 16 } ?: 1920, (settings?.height ?: 0).takeIf { it > 16 } ?: 1080)
+        val f = MediaFormat.createVideoFormat(mime, width.takeIf { it > 16 } ?: 1920, height.takeIf { it > 16 } ?: 1080)
         f.setInteger(MediaFormat.KEY_PRIORITY, 0)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
         if (Build.VERSION.SDK_INT >= 30 && runCatching {
-                c.codecInfo.getCapabilitiesForType(MIME).isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+                c.codecInfo.getCapabilitiesForType(mime).isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
             }.getOrDefault(false)
         ) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         c.configure(f, surface, null, 0)
@@ -69,13 +91,25 @@ internal class DirectDecoder(private val surface: Surface) : VideoDecoder {
     } catch (e: Exception) {
         android.util.Log.w(TAG, "couldn't start", e)
         shut()
+        DirectVideo.onFail?.invoke()
         VideoCodecStatus.FALLBACK_SOFTWARE
     }
 
     override fun decode(frame: EncodedImage?, info: VideoDecoder.DecodeInfo?): VideoCodecStatus {
-        val c = codec
-        if (c == null || broken) return VideoCodecStatus.FALLBACK_SOFTWARE
+        if (codec == null || broken) {
+            DirectVideo.onFail?.invoke()
+            return VideoCodecStatus.FALLBACK_SOFTWARE
+        }
         val data = frame?.buffer ?: return VideoCodecStatus.ERR_PARAMETER
+        val key = frame.frameType == EncodedImage.FrameType.VideoFrameKey
+        if (DirectVideo.resized(key, frame.encodedWidth, frame.encodedHeight, fits)) {
+            shut()
+            val again = begin(frame.encodedWidth, frame.encodedHeight)
+            if (again != VideoCodecStatus.OK) return again
+        } else if (key && fits.first <= 16) {
+            fits = frame.encodedWidth to frame.encodedHeight
+        }
+        val c = codec ?: return VideoCodecStatus.ERROR
         // a decoder this far behind has lost the picture: ask for a fresh one
         val index = free.poll(100, TimeUnit.MILLISECONDS) ?: return VideoCodecStatus.ERROR
         return try {
@@ -154,6 +188,5 @@ internal class DirectDecoder(private val surface: Surface) : VideoDecoder {
         const val TAG = "DirectVideo"
         /** pictures in the chip at once: the one just finished, and one being drawn */
         const val BEHIND = 2
-        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -634,10 +635,12 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         }
     }
-    // a console's stream draws straight onto a surface of its own (DirectVideo)
-    val straight = remoteHost != null
+    // a console's stream, and any game on a TV, draws straight onto a surface of
+    // its own (DirectVideo): through WebRTC's copy a Shield shows pictures half drawn.
+    // a chip that won't have it gets WebRTC's way after all
+    var straight by remember { mutableStateOf(remoteHost != null || isTv) }
     var surfaceUp by remember { mutableStateOf(false) }
-    val directView = remember {
+    val directView = remember(straight) {
         if (!straight) null else android.view.SurfaceView(context).apply {
             holder.addCallback(object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(h: android.view.SurfaceHolder) {
@@ -652,11 +655,17 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             })
         }
     }
-    DisposableEffect(Unit) {
-        if (straight) DirectVideo.onSize = { w, h -> mainHandler.post { frameAspect = w.toFloat() / h } }
+    DisposableEffect(straight) {
+        DirectVideo.size = null
+        if (straight) {
+            DirectVideo.onSize = { w, h -> mainHandler.post { frameAspect = w.toFloat() / h } }
+            DirectVideo.onFail = { mainHandler.post { straight = false } }
+        }
         onDispose {
             DirectVideo.onSize = null
+            DirectVideo.onFail = null
             DirectVideo.surface = null
+            DirectVideo.size = null
         }
     }
     LaunchedEffect(hardwareScale) {
@@ -675,7 +684,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    DisposableEffect(sess?.id, foreground, surfaceUp) {
+    DisposableEffect(sess?.id, foreground, surfaceUp, straight) {
         if (sess == null || !foreground || (straight && !surfaceUp)) return@DisposableEffect onDispose { }
         val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
             it.slot = slot
@@ -752,14 +761,14 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         val plan = setup?.plan
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // the largest box of the picture's shape that fits: bars, never a crop
-            AndroidView(
+            key(straight) { AndroidView(
                 factory = { directView ?: renderer },
                 modifier = (if (pc == null) Modifier else Modifier.onGloballyPositioned { pc.sees(it) }).then(when {
                     plan != null -> Modifier.align(Alignment.TopStart).placedAt(plan.video)
                     frameAspect > 0f -> Modifier.aspectRatio(frameAspect)
                     else -> Modifier.fillMaxSize()
                 }),
-            )
+            ) }
         }
 
         // in mouse mode a phone's screen is the trackpad, under everything else it shows
@@ -786,7 +795,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
         val status = stoppedWords(startError, state)
         // a console's stream is up before its first picture is: say so, not a black screen
-        val waiting = remoteHost != null && frameAspect == 0f
+        val waiting = straight && frameAspect == 0f
         if ((state != StreamState.Live || waiting) && !menuOpen && passcodeWrong == null) {
             // over the picture's space (above the hinge, half open), else the middle
             val statusAt = plan?.let { Modifier.align(Alignment.TopStart).placedAt(it.videoArea) } ?: Modifier.fillMaxSize()
@@ -888,7 +897,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     syncPlayback = !syncPlayback
                     playback.edit().putBoolean("sync_playback", syncPlayback).apply()
                 },
-                hardwareScale = hardwareScale,
+                // the chip scales what it draws itself: there's nothing to pick
+                hardwareScale = if (straight) null else hardwareScale,
                 shortAudio = shortAudio,
                 toggleScale = {
                     hardwareScale = !hardwareScale
@@ -1016,7 +1026,7 @@ private fun GameMenu(
     syncPlayback: Boolean,
     toggleOverlay: () -> Unit,
     toggleSync: () -> Unit,
-    hardwareScale: Boolean,
+    hardwareScale: Boolean?,
     shortAudio: Boolean,
     toggleScale: () -> Unit,
     toggleAudio: () -> Unit,
@@ -1060,7 +1070,7 @@ private fun GameMenu(
             MenuItem(if (overlay) "Hide performance overlay" else "Show performance overlay", null, toggleOverlay)
             MenuItem(if (syncPlayback) "Next connection: sync audio and video" else "Next connection: lowest latency", null, toggleSync)
             if (isTv) {
-                MenuItem(if (hardwareScale) "Scaling: hardware" else "Scaling: renderer", null, toggleScale)
+                if (hardwareScale != null) MenuItem(if (hardwareScale) "Scaling: hardware" else "Scaling: renderer", null, toggleScale)
                 MenuItem(if (shortAudio) "Audio: low latency (next connection)" else "Audio: buffered (next connection)", null, toggleAudio)
             }
             if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)

@@ -140,8 +140,11 @@ class TimedDecoderFactory(egl: EglBase.Context?) : VideoDecoderFactory {
 
     override fun createDecoder(info: VideoCodecInfo): VideoDecoder? {
         val straight = DirectVideo.surface
-        if (straight != null && straight.isValid && info.name.equals("H264", ignoreCase = true)) {
-            return TimedDecoder(DirectDecoder(straight))
+        if (straight != null && straight.isValid) {
+            val mime = DirectVideo.mimeOf(info.name)
+            if (mime != null) return TimedDecoder(DirectDecoder(straight, mime))
+            // nothing would reach the screen: it's drawn WebRTC's way instead
+            DirectVideo.onFail?.invoke()
         }
         val sw = software.createDecoder(info) ?: platformSoftware.createDecoder(info)
         val hw = hardware.createDecoder(info)?.let { TimedDecoder(it) }
