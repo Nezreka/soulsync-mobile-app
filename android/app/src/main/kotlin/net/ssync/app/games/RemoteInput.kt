@@ -29,6 +29,22 @@ internal object RemoteInput {
             flip()
         }
 
+    /**
+     * the answer with the sound in a stream of its own. a bridge sends picture
+     * and sound as one stream, so WebRTC held the picture ~110 ms to line them
+     * up; apart, each plays as it comes (what audio_sync false does on a game host)
+     */
+    fun soundApart(sdp: String): String {
+        var audio = false
+        return sdp.split("\n").joinToString("\n") { line ->
+            if (line.startsWith("m=")) audio = line.startsWith("m=audio")
+            if (audio) line.replace(MSID, "$1$2-audio") else line
+        }
+    }
+
+    /** a=msid:STREAM track, and a=ssrc:N msid:STREAM track */
+    private val MSID = Regex("^(a=(?:ssrc:\\d+ )?msid:)([^\\s-][^\\s]*)")
+
     /** a console's rumble strength (0..1) as a vibrator's amplitude; 0 is off */
     fun amplitude(v: Double): Int = if (v <= 0.0) 0 else (v.coerceAtMost(1.0) * 255).roundToInt().coerceIn(1, 255)
 

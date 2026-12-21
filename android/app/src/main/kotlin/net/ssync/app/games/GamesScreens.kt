@@ -188,7 +188,7 @@ fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
     val byId = cat.games.associateBy { it.id }
     val continueGames = cat.continuePlaying.mapNotNull { byId[it.gameId] }
     val favorites = cat.favorites.mapNotNull { byId[it] }
-    val pad = if (isTv) 48.dp else 16.dp
+    val pad = if (isTv) 78.dp else 16.dp // clear of the side menu, where every other page starts
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = if (isTv) 32.dp else 16.dp, bottom = 48.dp),

@@ -47,6 +47,14 @@ class RemotePlayTest {
         assertEquals(0, input.mask())
     }
 
+    @Test fun theSoundIsAStreamOfItsOwnAndTheRestIsUntouched() {
+        val sdp = "v=0\r\nm=video 9 X\r\na=msid:soulsync video\r\na=ssrc:1 cname:c\r\na=ssrc:1 msid:soulsync video\r\n" +
+            "m=audio 9 X\r\na=msid:soulsync audio\r\na=ssrc:2 cname:c\r\na=ssrc:2 msid:soulsync audio\r\nm=application 9 X\r\na=mid:2\r\n"
+        val out = RemoteInput.soundApart(sdp)
+        assertEquals(sdp.replace("a=msid:soulsync audio", "a=msid:soulsync-audio audio").replace("a=ssrc:2 msid:soulsync audio", "a=ssrc:2 msid:soulsync-audio audio"), out)
+        assertTrue("a=msid:soulsync video" in out)
+    }
+
     @Test fun aPasscodeIsFourToEightDigits() {
         assertFalse(passcodeReady("123"))
         assertTrue(passcodeReady("1234"))

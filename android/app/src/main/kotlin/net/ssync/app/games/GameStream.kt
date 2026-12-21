@@ -211,7 +211,7 @@ class GameStream(
             return fail(answer.error ?: "The game host didn't answer")
         }
         if (closed) return
-        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp.orEmpty()))) {
+        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answerFor(answer.sdp.orEmpty())))) {
             return fail("The game host's answer didn't fit")
         }
         if (closed) return
@@ -219,6 +219,9 @@ class GameStream(
         jobs += scope.launch(Dispatchers.IO) { statsLoop() }
         if (remote) jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
     }
+
+    /** a bridge has no say in audio_sync: the answer is split here when low latency is on */
+    private fun answerFor(sdp: String) = if (remote && !syncPlayback) RemoteInput.soundApart(sdp) else sdp
 
     /** a console says why it stopped (its passcode, someone else playing) to
      *  the server, not on the stream: ask, and say it in its own words */
