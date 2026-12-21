@@ -449,6 +449,15 @@ class SubtitleApiClient(
 ) {
     val base: String = baseUrl.trimEnd('/')
 
+    // a subtitle's first ask waits while the server reads the whole file for it:
+    // 14 s for an episode on a nas, minutes for a big movie (kept there after that)
+    private val slowHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .readTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(190, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     private fun seg(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun subUrl(path: String, itemType: String, itemId: String, part: String?, sub: String?): String {
@@ -478,6 +487,7 @@ class SubtitleApiClient(
         call(
             Request.Builder().url(subUrl("subtitle", itemType, itemId, part, sub))
                 .header("Cache-Control", "no-cache").get().build(),
+            slowHttp,
         ) { it }
 
     suspend fun saveDelay(itemType: String, itemId: String, sub: String, delayMs: Int, part: String? = null): MusicApiResult<Int> {
@@ -510,9 +520,13 @@ class SubtitleApiClient(
                 .post("{}".toRequestBody(JSON_TYPE)).build(),
         ) { }
 
-    private suspend fun <T> call(request: Request, parse: (String) -> T): MusicApiResult<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T> call(
+        request: Request,
+        client: OkHttpClient = http,
+        parse: (String) -> T,
+    ): MusicApiResult<T> = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request).execute().use { r ->
+            client.newCall(request).execute().use { r ->
                 val body = r.body?.string().orEmpty()
                 when {
                     r.isSuccessful -> MusicApiResult.Success(parse(body))

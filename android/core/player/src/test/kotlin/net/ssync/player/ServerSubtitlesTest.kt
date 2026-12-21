@@ -61,6 +61,18 @@ class ServerSubtitlesTest {
         assertFalse(SubtitleLanguages.same("en", "fr"))
     }
 
+    /** the server reads the whole file for a subtitle's first ask: that ask alone outwaits the client's timeout */
+    @Test
+    fun aSlowSubtitleOutwaitsTheUsualTimeout() = runTest {
+        val short = OkHttpClient.Builder().readTimeout(300, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        val quick = SubtitleApiClient(server.url("/").toString().trimEnd('/'), short)
+        fun slow(body: String) = MockResponse().setBody(body).setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+        server.enqueue(slow("WEBVTT"))
+        assertEquals("WEBVTT", (quick.webVtt("movie", "12", "s0") as MusicApiResult.Success).data)
+        server.enqueue(slow("{}"))
+        assertTrue(quick.tracks("movie", "12") is MusicApiResult.Error)
+    }
+
     @Test
     fun readsJobsAndPicksTheLanguage() = runTest {
         server.enqueue(
