@@ -12,8 +12,8 @@ android {
         applicationId = "net.ssync.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 67
-        versionName = "1.0.11"
+        versionCode = 68
+        versionName = "1.0.12"
     }
 
     // releases are signed with one key so an installed app updates in place.
