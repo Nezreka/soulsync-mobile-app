@@ -357,7 +357,7 @@ class GameStream(
                     decodeMs = StreamReport.intervalRatio(prevVideo, m, "totalDecodeTime", "framesDecoded")?.times(1000)
                     val w = (m["frameWidth"] as? Number)?.toInt()
                     val h = (m["frameHeight"] as? Number)?.toInt()
-                    if (w != null && h != null) resolution = "${w}×$h"
+                    if (w != null && h != null) resolution = if (remote) DirectVideo.size ?: "${w}×$h" else "${w}×$h"
                     dropped = (m["framesDropped"] as? Number)?.toInt()
                     prevVideo = m
                     val bytes = (m["bytesReceived"] as? Number)?.toLong() ?: 0

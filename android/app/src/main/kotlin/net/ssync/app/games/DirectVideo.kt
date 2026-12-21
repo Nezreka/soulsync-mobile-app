@@ -1,0 +1,159 @@
+package net.ssync.app.games
+
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import org.webrtc.EncodedImage
+import org.webrtc.JavaI420Buffer
+import org.webrtc.VideoCodecStatus
+import org.webrtc.VideoDecoder
+import org.webrtc.VideoFrame
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.TimeUnit
+
+/**
+ * A stream decoded straight onto its own surface: the video chip draws into
+ * what the display shows, with no GL copy between.
+ *
+ * WebRTC's way copies each picture through a texture. A Shield's decoder hands
+ * a picture over before it has finished drawing it (a 54 KB 1080p frame "done"
+ * in 2 ms), so the copy caught busy ones half drawn: the new picture down to a
+ * line, an old one under it. The display's own path waits for the chip.
+ */
+object DirectVideo {
+    /** where the next H.264 decoder draws; null: WebRTC's own way */
+    @Volatile var surface: Surface? = null
+
+    /** the last picture's size ("1920×1080"), for the overlay: WebRTC only sees stand-ins */
+    @Volatile var size: String? = null
+
+    /** the picture's size, once the decoder knows it */
+    @Volatile var onSize: ((Int, Int) -> Unit)? = null
+}
+
+internal class DirectDecoder(private val surface: Surface) : VideoDecoder {
+    private class Sent(val captureNs: Long, val atNs: Long)
+
+    private var codec: MediaCodec? = null
+    private var thread: HandlerThread? = null
+    private var callback: VideoDecoder.Callback? = null
+    private val free = LinkedBlockingDeque<Int>()
+    private val sent = java.util.concurrent.ConcurrentHashMap<Long, Sent>()
+    @Volatile private var broken = false
+
+    /** WebRTC counts frames it's given; the picture itself is already on its way to the screen */
+    private val stub = JavaI420Buffer.allocate(16, 16)
+
+    override fun initDecode(settings: VideoDecoder.Settings?, callback: VideoDecoder.Callback?): VideoCodecStatus = try {
+        this.callback = callback
+        val c = MediaCodec.createDecoderByType(MIME)
+        val t = HandlerThread("game-video", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+        c.setCallback(events, Handler(t.looper))
+        val f = MediaFormat.createVideoFormat(MIME, (settings?.width ?: 0).takeIf { it > 16 } ?: 1920, (settings?.height ?: 0).takeIf { it > 16 } ?: 1080)
+        f.setInteger(MediaFormat.KEY_PRIORITY, 0)
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+        if (Build.VERSION.SDK_INT >= 30 && runCatching {
+                c.codecInfo.getCapabilitiesForType(MIME).isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+            }.getOrDefault(false)
+        ) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        c.configure(f, surface, null, 0)
+        c.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+        c.start()
+        codec = c
+        thread = t
+        VideoCodecStatus.OK
+    } catch (e: Exception) {
+        android.util.Log.w(TAG, "couldn't start", e)
+        shut()
+        VideoCodecStatus.FALLBACK_SOFTWARE
+    }
+
+    override fun decode(frame: EncodedImage?, info: VideoDecoder.DecodeInfo?): VideoCodecStatus {
+        val c = codec
+        if (c == null || broken) return VideoCodecStatus.FALLBACK_SOFTWARE
+        val data = frame?.buffer ?: return VideoCodecStatus.ERR_PARAMETER
+        // a decoder this far behind has lost the picture: ask for a fresh one
+        val index = free.poll(100, TimeUnit.MILLISECONDS) ?: return VideoCodecStatus.ERROR
+        return try {
+            val into = c.getInputBuffer(index) ?: return VideoCodecStatus.ERROR
+            val size = data.remaining()
+            into.clear()
+            into.put(data.duplicate())
+            val us = frame.captureTimeNs / 1000
+            sent[us] = Sent(frame.captureTimeNs, System.nanoTime())
+            if (sent.size > 120) sent.keys.minOrNull()?.let { sent.remove(it) }
+            c.queueInputBuffer(index, 0, size, us, 0)
+            VideoCodecStatus.OK
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "decode", e)
+            broken = true
+            VideoCodecStatus.ERROR
+        }
+    }
+
+    private val events = object : MediaCodec.Callback() {
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            free.offer(index)
+        }
+
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            val now = System.nanoTime()
+            // shown the moment it's done, unless pictures are piling up behind it
+            // (the TV changing its refresh rate holds them back a moment): the chip
+            // has few spare buffers, so a pile only drains by letting stale ones go
+            // unshown. waited out one a refresh, eleven stood in line for good
+            val stale = sent.size > BEHIND
+            runCatching { if (stale) codec.releaseOutputBuffer(index, false) else codec.releaseOutputBuffer(index, now) }
+            val s = sent.remove(info.presentationTimeUs) ?: return
+            val f = VideoFrame(stub.also { it.retain() }, 0, s.captureNs)
+            runCatching { callback?.onDecodedFrame(f, ((now - s.atNs) / 1_000_000).toInt(), null) }
+            f.release()
+        }
+
+        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+            android.util.Log.w(TAG, "codec", e)
+            broken = true
+        }
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            fun n(k: String) = if (format.containsKey(k)) format.getInteger(k) else null
+            val right = n("crop-right")
+            val w = if (right != null) right - (n("crop-left") ?: 0) + 1 else format.getInteger(MediaFormat.KEY_WIDTH)
+            val bottom = n("crop-bottom")
+            val h = if (bottom != null) bottom - (n("crop-top") ?: 0) + 1 else format.getInteger(MediaFormat.KEY_HEIGHT)
+            if (w > 0 && h > 0) {
+                DirectVideo.size = "${w}×$h"
+                DirectVideo.onSize?.invoke(w, h)
+            }
+        }
+    }
+
+    private fun shut() {
+        val c = codec
+        codec = null
+        runCatching { c?.stop() }
+        runCatching { c?.release() }
+        thread?.quitSafely()
+        thread = null
+        free.clear()
+        sent.clear()
+    }
+
+    override fun release(): VideoCodecStatus {
+        shut()
+        return VideoCodecStatus.OK
+    }
+
+    override fun getImplementationName() = "Direct (${runCatching { codec?.name }.getOrNull() ?: "MediaCodec"})"
+
+    private companion object {
+        const val TAG = "DirectVideo"
+        /** pictures in the chip at once: the one just finished, and one being drawn */
+        const val BEHIND = 2
+        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+    }
+}

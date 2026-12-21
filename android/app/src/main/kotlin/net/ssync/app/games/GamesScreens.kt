@@ -596,6 +596,31 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         }
     }
+    // a console's stream draws straight onto a surface of its own (DirectVideo)
+    val straight = remoteHost != null
+    var surfaceUp by remember { mutableStateOf(false) }
+    val directView = remember {
+        if (!straight) null else android.view.SurfaceView(context).apply {
+            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                    DirectVideo.surface = h.surface
+                    surfaceUp = true
+                }
+                override fun surfaceChanged(h: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(h: android.view.SurfaceHolder) {
+                    DirectVideo.surface = null
+                    surfaceUp = false
+                }
+            })
+        }
+    }
+    DisposableEffect(Unit) {
+        if (straight) DirectVideo.onSize = { w, h -> mainHandler.post { frameAspect = w.toFloat() / h } }
+        onDispose {
+            DirectVideo.onSize = null
+            DirectVideo.surface = null
+        }
+    }
     LaunchedEffect(hardwareScale) {
         renderer.setEnableHardwareScaler(hardwareScale)
         renderer.requestLayout()
@@ -612,12 +637,12 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    DisposableEffect(sess?.id, foreground) {
-        if (sess == null || !foreground) return@DisposableEffect onDispose { }
+    DisposableEffect(sess?.id, foreground, surfaceUp) {
+        if (sess == null || !foreground || (straight && !surfaceUp)) return@DisposableEffect onDispose { }
         val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
-            it.start(renderer)
+            it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s
         onDispose {
@@ -657,9 +682,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
-    val rate = if (remoteHost != null) 60f else StreamReport.displayRate(stats?.host?.targetFps)
+    // a PS5 (and a PC's stream of one) runs at the TV's 59.94, not 60: a frame would be shown twice every 17 s
+    val rate = if (remoteHost?.isPlayStation == true) 59.94f else if (remoteHost != null) 60f else StreamReport.displayRate(stats?.host?.targetFps)
     if (android.os.Build.VERSION.SDK_INT >= 30 && rate != null && foreground) {
-        GameDisplayRate(renderer, rate)
+        GameDisplayRate(directView ?: renderer, rate)
     }
 
     // where the picture, the pad and the menu go in the window this phone has now:
@@ -681,7 +707,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // the largest box of the picture's shape that fits: bars, never a crop
             AndroidView(
-                factory = { renderer },
+                factory = { directView ?: renderer },
                 modifier = when {
                     plan != null -> Modifier.align(Alignment.TopStart).placedAt(plan.video)
                     frameAspect > 0f -> Modifier.aspectRatio(frameAspect)
@@ -846,7 +872,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
 @androidx.annotation.RequiresApi(30)
 @Composable
-private fun GameDisplayRate(renderer: SurfaceViewRenderer, rate: Float) {
+private fun GameDisplayRate(renderer: android.view.SurfaceView, rate: Float) {
     DisposableEffect(renderer, rate) {
         val holder = renderer.holder
         fun hint(value: Float) {

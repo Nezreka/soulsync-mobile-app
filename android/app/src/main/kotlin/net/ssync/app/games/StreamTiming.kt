@@ -139,6 +139,10 @@ class TimedDecoderFactory(egl: EglBase.Context?) : VideoDecoderFactory {
     private val platformSoftware = PlatformSoftwareVideoDecoderFactory(egl)
 
     override fun createDecoder(info: VideoCodecInfo): VideoDecoder? {
+        val straight = DirectVideo.surface
+        if (straight != null && straight.isValid && info.name.equals("H264", ignoreCase = true)) {
+            return TimedDecoder(DirectDecoder(straight))
+        }
         val sw = software.createDecoder(info) ?: platformSoftware.createDecoder(info)
         val hw = hardware.createDecoder(info)?.let { TimedDecoder(it) }
         return when {
