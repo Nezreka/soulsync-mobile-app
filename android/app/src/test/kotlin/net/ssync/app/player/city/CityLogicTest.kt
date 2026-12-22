@@ -15,6 +15,22 @@ import org.junit.Test
  * pack index the server serves, and which renderer a saver gets.
  */
 class CityLogicTest {
+    @Test fun villageActorsKeepTheirLocalPath() {
+        val elf = CityPack.Visitor("elf",6360.0,924.0,8400.0,46.0,0.0,-1,.5)
+        assertEquals(6314.0,elf.position(1.0),1e-6)
+        assertEquals(924.0,elf.height(1.0),1e-6)
+        assertEquals(6360.0,elf.copy(span=0.0).position(700.0),1e-6)
+    }
+
+    @Test fun christmasSnowContinuesAcrossBothApproaches() {
+        val m = CityMotion()
+        assertEquals(.43,m.winterSnow(-12000.0,1920.0),1e-6)
+        assertEquals(1.0,m.winterSnow(0.0,1920.0),1e-6)
+        val middle = m.winterSnow(4100.0,1920.0)
+        assertTrue(middle > .43 && middle < 1.0)
+        assertEquals(middle,m.winterSnow(-4100.0,1920.0),1e-6)
+    }
+
     @Test fun pedestriansFaceTheirScreenTravel() {
         val m = plan.motion
         for (extent in listOf(112.0,210.0,415.0)) for (pace in listOf(plan.speed+8,plan.speed+18)) {

@@ -29,7 +29,20 @@ data class CityPack(
     val audio: String?,
     val season: String? = null,
     val vents: List<Vent> = emptyList(),
+    val visitors: List<Visitor> = emptyList(),
 ) {
+    data class Visitor(
+        val actor: String, val x: Double, val y: Double, val span: Double,
+        val speed: Double, val phase: Double, val facing: Int, val period: Double,
+    ) {
+        fun position(t: Double) = if (span <= 0) x else x + facing * CityLogic.mod(t * speed + phase, span)
+        fun height(t: Double) = y + when (actor) {
+            "ghost" -> 42.0
+            "balloon", "sleigh" -> 24.0
+            else -> 0.0
+        } * kotlin.math.sin(t * 2 * kotlin.math.PI / period + phase)
+    }
+
     data class Vent(val x: Double, val y: Double, val scale: Double)
     data class Entry(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
     data class Sprite(val file: String, val w: Double, val h: Double, val ax: Double = 0.0, val ay: Double = 0.0, val top: Double = 0.0)
@@ -174,9 +187,20 @@ data class CityPack(
                         layers["water-$light-$original"]?.let { put("water-$light-$i", it) }
                 }
             }
+            val guests = season?.let { o.optJSONObject("visitors")?.optJSONArray(it) }
+            val visitors = buildList {
+                if (guests != null) for (i in 0 until guests.length()) {
+                    val v = guests.optJSONObject(i) ?: continue
+                    val actor = v.optString("actor")
+                    val period = v.optDouble("period",0.0)
+                    if (period <= 0 || (0..7).any { "$actor-$it" !in sprites }) continue
+                    add(Visitor(actor,v.getDouble("x"),v.getDouble("y"),v.getDouble("span"),
+                        v.getDouble("speed"),v.getDouble("phase"),v.getInt("facing"),period))
+                }
+            }
             CityPack(version, tile, if (season == null) tiles else tiles + count,
                 o.optInt("seed", 7), selected, entries, sprites, herd,
-                o.optString("audio").takeIf { it.startsWith("audio/") && !it.contains("..") }, season, vents)
+                o.optString("audio").takeIf { it.startsWith("audio/") && !it.contains("..") }, season, vents, visitors)
         }.getOrNull()
     }
 }
