@@ -16,6 +16,10 @@
          town level only; a tv never asks -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- a game's rumble on the phone itself when no controller has motors
+         (games/GameStream.kt): without it android refuses and nothing buzzes -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- fire tv: alexa's play, pause, skip and seek reach the media session.
          every other device ignores a permission it doesn't know -->
     <uses-permission android:name="com.amazon.permission.media.session.voicecommandcontrol" />
