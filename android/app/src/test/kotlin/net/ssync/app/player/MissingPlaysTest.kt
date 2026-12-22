@@ -1,6 +1,7 @@
 package net.ssync.app.player
 
 import kotlinx.coroutines.runBlocking
+import net.ssync.player.MissingSongs
 import net.ssync.player.PlayerSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +16,11 @@ class MissingPlaysTest {
     fun theProfileWantsItAndTheServerLetsThisDevice() = runBlocking {
         MissingPlays.learn(FakeServer { null }.api, wanted)
         assertTrue(MissingPlays.on)
+        // this profile gets none after all, until the settings are read again
+        MissingSongs.closed = true
+        assertFalse(MissingPlays.here())
+        MissingPlays.learn(FakeServer { null }.api, wanted)
+        assertFalse(MissingSongs.closed)
         // closed to devices: no row plays, so none looks as if it could
         MissingPlays.forget()
         assertFalse(MissingPlays.on)

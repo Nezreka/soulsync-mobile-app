@@ -23,6 +23,7 @@ internal object MissingPlays {
 
     /** read again with the settings: a server that starts letting devices in is noticed */
     suspend fun learn(api: PlayerApiClient, settings: PlayerSettings) {
+        MissingSongs.closed = false
         on = settings.playMissingSongs == true &&
             withContext(Dispatchers.IO) { MissingSongFinder.allowed(api.baseUrl, api.pinnedAuthenticatedClient) }
     }
@@ -36,7 +37,7 @@ internal object MissingPlays {
     var casting by mutableStateOf(false)
 
     /** never in a friend's place, nor from the downloads of a phone that's offline */
-    fun here(): Boolean = on && !casting && Visiting.place == null && OfflineSync.online.value
+    fun here(): Boolean = on && !MissingSongs.closed && !casting && Visiting.place == null && OfflineSync.online.value
 
     const val NOT_HERE = "Not in your library"
     const val CLIP = "30 s clip"

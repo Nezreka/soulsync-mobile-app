@@ -32,7 +32,7 @@ internal class MissingSongResolver(private val finder: MissingSongFinder) : Reso
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val (base, song) = MissingSong.read(dataSpec.uri.toString()) ?: return dataSpec
         val reply = finder.find(base, song, again = dataSpec.position > 0)
-        val found = reply.orNull() ?: throw NobodyHasIt(song, sure = reply is Reply.Refused)
+        val found = reply.orNull() ?: throw NobodyHasIt(song, sure = reply.isNo)
         return dataSpec.buildUpon().setUri(found.url).setKey("missing:${found.key}").build()
     }
 }
@@ -65,7 +65,7 @@ internal class MissingSongAhead(
         lookingFor = uri
         looking = scope.launch {
             val reply = withContext(Dispatchers.IO) { finder.find(base, song) }
-            if (reply !is Reply.Refused) return@launch
+            if (!reply.isNo) return@launch
             val at = player.nextMediaItemIndex
             if (at !in 0 until player.mediaItemCount || at == player.currentMediaItemIndex) return@launch
             // done with this one, so the look for the one after it isn't taken for it

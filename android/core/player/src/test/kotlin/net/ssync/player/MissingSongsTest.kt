@@ -21,7 +21,10 @@ class MissingSongsTest {
     private fun found(clip: Boolean = false) =
         MockResponse().setBody("""{"success": true, "key": "s7", "url": "/api/player/music/missing/s7", "clip": $clip, "seconds": 30}""")
 
-    @After fun stop() = server.shutdown()
+    @After fun stop() {
+        MissingSongs.closed = false
+        server.shutdown()
+    }
 
     @Test
     fun itsAddressCarriesTheSongAndTheServer() {
@@ -75,8 +78,25 @@ class MissingSongsTest {
         val other = MissingSong("Geyser", "Mitski")
         server.enqueue(MockResponse().setResponseCode(503))
         server.enqueue(found())
-        assertTrue(finder.find(base, other) is Reply.Refused)
+        // in trouble, so the song isn't taken out of the queue for it
+        assertFalse(finder.find(base, other).isNo)
         assertTrue(finder.find(base, other) is Reply.Ok)
+        assertTrue(Reply.Refused(404).isNo)
+        assertFalse(Reply.Unreachable.isNo)
+    }
+
+    @Test
+    fun aProfileThatGetsNoneIsToldOnce() {
+        for (code in listOf(403, 409)) {
+            val before = server.requestCount
+            server.enqueue(MockResponse().setResponseCode(code).setBody("""{"error": "not_allowed"}"""))
+            val finder = MissingSongFinder(http)
+            assertTrue(finder.find(base, song).isNo)
+            assertTrue(MissingSongs.closed)
+            assertTrue(finder.find(base, MissingSong("Geyser", "Mitski")).isNo)
+            assertEquals(before + 1, server.requestCount)
+            MissingSongs.closed = false
+        }
     }
 
     @Test

@@ -62,6 +62,9 @@ data class MissingSong(
     }
 }
 
+/** nobody has it, or this profile may not have it. a server in trouble says neither */
+internal val Reply<*>.isNo: Boolean get() = this is Reply.Refused && code < 500
+
 /** how a missing song can be heard. [clip]: only 30 seconds of it */
 data class FoundSong(val key: String, val url: String, val clip: Boolean)
 
@@ -80,6 +83,7 @@ class MissingSongFinder(private val http: Call.Factory, private val now: () -> L
 
     /** [again]: it's already playing (a seek), so the address it plays from does, however old */
     fun find(base: String, song: MissingSong, again: Boolean = false): Reply<FoundSong> {
+        if (MissingSongs.closed) return Reply.Refused(403)
         val key = "$base ${song.id}"
         val task = synchronized(this) {
             answers[key]?.takeIf { again || now() - it.at < KEPT_MS }?.let { return it.reply }
@@ -94,6 +98,8 @@ class MissingSongFinder(private val http: Call.Factory, private val now: () -> L
             if (reply is Reply.Ok || (reply is Reply.Refused && reply.code == 404)) answers[key] = Answer(now(), reply)
         }
         if (reply is Reply.Ok) MissingSongs.learn(song.id, reply.data.clip)
+        // 403: a profile that may not search music, 409: switched off from another screen
+        if (reply is Reply.Refused && (reply.code == 403 || reply.code == 409)) MissingSongs.closed = true
         return reply
     }
 
@@ -146,6 +152,10 @@ object MissingSongs {
 
     /** songs looked up so far, by id; true: only a clip of it was found */
     val clips: StateFlow<Map<String, Boolean>> = known.asStateFlow()
+
+    /** the server said this profile gets none: one song is asked for, not a whole playlist of them.
+     *  open again with the next settings */
+    @Volatile var closed = false
 
     internal fun learn(id: String, clip: Boolean) = known.update { if (it[id] == clip) it else it + (id to clip) }
 }
