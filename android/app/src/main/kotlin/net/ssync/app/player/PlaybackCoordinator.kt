@@ -454,7 +454,7 @@ class PlaybackCoordinator(
             isPlaying = true
         }
 
-        if (item.itemType == "track") {
+        if (item.itemType == "track" && item.inLibrary) {
             scope.launch {
                 val res = apiFor(item).fetchTrackLyrics(item.itemId)
                 if (res is MusicApiResult.Success) {
@@ -1191,7 +1191,7 @@ class PlaybackCoordinator(
         if (prevItemId != resolved.itemId) {
             activeItem = resolved
             lyricsText = null
-            if (resolved.itemType == "track") {
+            if (resolved.itemType == "track" && resolved.inLibrary) {
                 scope.launch {
                     val res = apiFor(resolved).fetchTrackLyrics(resolved.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == resolved.itemId) {
@@ -1251,7 +1251,7 @@ class PlaybackCoordinator(
             item = next
             lyricsText = null
             notePlayStart(next)
-            if (next.itemType == "track") {
+            if (next.itemType == "track" && next.inLibrary) {
                 scope.launch {
                     val res = apiFor(next).fetchTrackLyrics(next.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == next.itemId) lyricsText = res.data
@@ -1310,8 +1310,8 @@ class PlaybackCoordinator(
         overridePositionMs: Long? = null,
         overrideDurationMs: Long? = null,
     ) {
-        // a friend's title isn't one of this server's: nobody here could open it
-        if (item.itemType == "trailer" || isFriends(item)) return
+        // a friend's title isn't one of this server's: nobody here could open it. nor is a song that isn't in the library
+        if (item.itemType == "trailer" || isFriends(item) || !item.inLibrary) return
         val posMs = (overridePositionMs ?: positionMs.takeIf { it > 0L } ?: item.resumePositionMs).coerceAtLeast(0L)
         val durMs = (overrideDurationMs ?: durationMs.takeIf { it > 0L } ?: item.durationMs).coerceAtLeast(0L)
         val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->

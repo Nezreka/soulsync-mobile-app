@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.DiscoverPlaylistDetail
+import net.ssync.player.MissingSongs
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlaylistDetail
@@ -75,12 +77,13 @@ internal class PlaylistPage(
     val problem: SourceProblem? = null,
 ) {
     /** what its Play plays: each song that plays, and where it sits on the page */
-    fun queue(api: PlayerApiClient): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
-        song.playable(api)?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
+    fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
+        val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, song, api) }
+        plays?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
     }
 
     /** every song that plays, for a Play without the page */
-    fun songsToPlay(api: PlayerApiClient): List<ActivePlayable> = queue(api).map { it.second }
+    fun songsToPlay(api: PlayerApiClient): List<ActivePlayable> = queue(api, MissingPlays.here()).map { it.second }
 
     /** the queue from the row at [row] on, and the song it starts with */
     fun from(row: Int, queue: List<Pair<Int, ActivePlayable>>): List<ActivePlayable> =
@@ -172,7 +175,11 @@ fun DiscoverPlaylistDetailScreen(
 @Composable
 private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
     val likedState = rememberLikedTracksState(api)
-    val queue = remember(page, api) { page.queue(api) }
+    val missing = MissingPlays.here()
+    val queue = remember(page, api, missing) { page.queue(api, missing) }
+    val songs = remember(queue) { queue.map { it.second } }
+    // the ones in this library: what can be downloaded, or start a radio
+    val here = remember(songs) { songs.count { it.inLibrary } }
     val playingId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
     // a tv opens the playlist on play, not the sidebar; a key press stops it pulling focus
     val playFocus = remember { FocusRequester() }
@@ -195,24 +202,24 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
     ) {
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                PlaylistTitle(page, queue.size)
+                PlaylistTitle(page, here)
                 Spacer(modifier = Modifier.height(14.dp))
                 PlaylistButtons(
                     page = page,
-                    songs = queue.map { it.second },
+                    songs = songs,
                     api = api,
                     coordinator = coordinator,
                     playModifier = Modifier
                         .focusRequester(playFocus)
                         .onFocusChanged { playFocused = it.isFocused || it.hasFocus },
                 )
-                PlaylistQueueRow(queue.map { it.second }, coordinator)
-                PlaylistDownload(page, queue.size, api)
+                PlaylistQueueRow(songs, coordinator)
+                PlaylistDownload(page, here, api)
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
         itemsIndexed(page.songs) { idx, song ->
-            PlaylistSongRow(song, api, likedState, playing = playingId, last = idx == page.songs.lastIndex, onPlay = { playFrom(idx) })
+            PlaylistSongRow(song, api, likedState, playing = playingId, last = idx == page.songs.lastIndex, missing = missing, onPlay = { playFrom(idx) })
         }
     }
 }
@@ -229,7 +236,7 @@ private fun PlaylistTitle(page: PlaylistPage, plays: Int) {
         Text(text = page.about, color = SoulSyncColors.TextSecondary, fontSize = 13.5.sp)
     }
     Spacer(modifier = Modifier.height(4.dp))
-    Text(text = PlaylistText.count(page.songs.size, plays), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+    Text(text = PlaylistText.count(page.songs, plays), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
     // a friend's playlist: theirs to sort out
     if (page.problem != null && !LocalVisiting.current) SourceProblemNote(page.problem)
 }
@@ -273,10 +280,26 @@ internal object PlaylistText {
         else -> service(pl.source)?.let { "Mirrored from $it" }
     }
 
-    /** "24 songs · 3 not in your library" */
-    fun count(songs: Int, plays: Int): String = listOfNotNull(
-        AudioQueueEdit.songCount(songs),
-        (songs - plays).takeIf { it > 0 }?.let { "$it not in your library" },
+    /** "24 songs · 3 not in your library · 1 explicit, hidden for this profile" */
+    fun count(songs: List<PlaylistTrackItem>, here: Int): String {
+        val hidden = songs.count { it.unplayable == "explicit" }
+        return listOfNotNull(
+            AudioQueueEdit.songCount(songs.size),
+            (songs.size - here - hidden).takeIf { it > 0 }?.let { "$it not in your library" },
+            hidden.takeIf { it > 0 }?.let { "$it explicit, hidden for this profile" },
+        ).joinToString(" · ")
+    }
+
+    /** a row's second line, with why it can't be played as it is; [clip] once that's known */
+    fun line(song: PlaylistTrackItem, clip: Boolean): String = listOfNotNull(
+        song.artist.ifBlank { null },
+        song.album?.ifBlank { null },
+        when {
+            song.trackId != null -> null
+            song.unplayable == "explicit" -> "Explicit, hidden for this profile"
+            clip -> MissingPlays.CLIP
+            else -> MissingPlays.NOT_HERE
+        },
     ).joinToString(" · ")
 }
 
@@ -319,7 +342,7 @@ private fun PlaylistButtons(
                 if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
             },
         )
-        if (page.radioFrom != null && songs.isNotEmpty() && !LocalVisiting.current) {
+        if (page.radioFrom != null && songs.any { it.inLibrary } && !LocalVisiting.current) {
             PlaylistRadioButton(page.radioFrom, page.name, api, coordinator, Modifier.weight(1f))
         }
     }
@@ -393,9 +416,12 @@ private fun PlaylistSongRow(
     likedState: LikedTracksState,
     playing: String?,
     last: Boolean,
+    missing: Boolean,
     onPlay: () -> Unit,
 ) {
     val playable = song.playable(api)
+    val clips by MissingSongs.clips.collectAsState()
+    val lookedFor = song.missing?.id?.takeIf { missing }
     val ref = SongRefPayload(
         title = song.title,
         artist = song.artist,
@@ -405,12 +431,12 @@ private fun PlaylistSongRow(
     )
     MusicTrackRow(
         title = song.title,
-        subtitle = listOfNotNull(song.artist, song.album).joinToString(" · "),
-        artworkUrl = api.artwork.albumArtwork(song.albumId),
+        subtitle = PlaylistText.line(song, clip = clips[lookedFor] == true),
+        artworkUrl = api.artwork.albumArtwork(song.albumId) ?: api.artwork.resolve(song.imageUrl),
         duration = formatTrackDuration(song.durationMs),
-        isActive = playable != null && playing == playable.itemId,
+        isActive = playing != null && playing == (playable?.itemId ?: lookedFor),
         showDivider = !last,
-        playable = playable != null,
+        playable = playable != null || lookedFor != null,
         contextItem = playable?.toContextItem(ref),
         trailingActions = playable?.let { p -> { TrackRowActionIcons(song = ref, playable = p, likedState = likedState) } },
         onClick = onPlay,

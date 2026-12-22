@@ -301,9 +301,9 @@ fun PlayerShell(
             scope = scope,
             controllerProvider = { latestMediaController },
             castHandler = { item, upcoming ->
-                // a cast device can't reach a friend's place: it plays here
-                if (castController.isConnected && net.ssync.network.VisitPaths.friendId(item.streamUrl) == null) {
-                    val ok = castController.castItem(latestApi, latestBaseUrl, item, item.resumePositionMs, upcoming)
+                // a cast device can't reach a friend's place, or look for a song that isn't in the library: it plays here
+                if (castController.isConnected && item.inLibrary && net.ssync.network.VisitPaths.friendId(item.streamUrl) == null) {
+                    val ok = castController.castItem(latestApi, latestBaseUrl, item, item.resumePositionMs, upcoming.filter { it.inLibrary })
                     if (ok && !castController.isCastingMedia) showCastSheet = true
                     ok
                 } else {
@@ -324,6 +324,7 @@ fun PlayerShell(
     SideEffect {
         coordinator.api = api
         coordinator.homeApi = homeApi
+        MissingPlays.casting = castController.isConnected
     }
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
@@ -665,6 +666,7 @@ fun PlayerShell(
             if (s is MusicApiResult.Success) {
                 playerSettings = s.data
                 tellPlaybackService(context, s.data)
+                MissingPlays.learn(api, s.data)
                 PlayerNavPrefs.order.value = s.data.effectiveSidebarOrder
                 PlayerNavPrefs.hidden.value = s.data.effectiveSidebarHidden
                 if (s.data.server.name.isNotBlank()) PlayerNavPrefs.serverName.value = s.data.server.name
@@ -712,6 +714,7 @@ fun PlayerShell(
                 ShareLinksHub.forget()
                 ShareInbox.forget()
                 RatingsHub.forget()
+                MissingPlays.forget()
                 net.ssync.app.games.GameHost.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1
@@ -962,6 +965,7 @@ fun PlayerShell(
                                                 onSettingsChanged = {
                                                     playerSettings = it
                                                     tellPlaybackService(context, it)
+                                                    scope.launch { MissingPlays.learn(homeApi, it) }
                                                     PlayerNavPrefs.order.value = it.sidebarOrder.ifEmpty { PlayerNavPrefs.order.value }
                                                 },
                                             )

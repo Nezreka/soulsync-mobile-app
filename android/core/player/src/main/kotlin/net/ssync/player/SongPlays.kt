@@ -53,10 +53,20 @@ class SongListen {
 
 /** the two calls behind it. [base] is where the song streams from: a friend's song is logged through the visit */
 class SongPlaysClient(private val http: Call.Factory) {
-    /** the play's number, or null when it wasn't kept (a private session, the guest, no connection) */
-    fun log(base: String, id: String, title: String, artist: String, durationMs: Long, playlistId: Int?): Long? = runCatching {
-        val track = JSONObject().put("id", id).put("title", title).put("artist", artist)
-        id.toLongOrNull()?.let { track.put("lib2_track_id", it) }
+    /** the play's number, or null when it wasn't kept (a private session, the guest, no connection).
+     *  [id] null: a song that isn't in the library, known by its name and [album] */
+    fun log(
+        base: String,
+        id: String?,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        playlistId: Int?,
+        album: String? = null,
+    ): Long? = runCatching {
+        val track = JSONObject().put("id", id ?: JSONObject.NULL).put("title", title).put("artist", artist)
+        id?.toLongOrNull()?.let { track.put("lib2_track_id", it) }
+        album?.let { track.put("album", it) }
         val body = JSONObject().put("track", track).put("duration_ms", durationMs.coerceAtLeast(0L))
         // a playlist set to "don't count plays" is the server's to honour, once it knows
         if (playlistId != null) body.put("context", JSONObject().put("type", "playlist").put("id", playlistId))

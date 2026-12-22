@@ -18,6 +18,16 @@ internal fun MusicSettingRows(settings: PlayerSettings, enabled: Boolean, onChan
         )
         SettingsDivider()
     }
+    settings.playMissingSongs?.let { on ->
+        SettingsToggleRow(
+            label = "Play songs you don't have",
+            help = "Songs in a playlist or mix that aren't in your library are found online and played. Some are only a 30 second clip.",
+            checked = on,
+            enabled = enabled,
+            onCheckedChange = { onChange(settings.copy(playMissingSongs = it)) },
+        )
+        SettingsDivider()
+    }
 }
 
 /** the profile's music switches, for the playback service: it runs without the app's pages */

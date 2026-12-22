@@ -125,7 +125,7 @@ internal fun TvMusicNowPlaying(
     // album, year, genre and quality: the same rows the info sheet shows
     var facts by remember(item.itemType, item.itemId) { mutableStateOf(NowPlayingFacts()) }
     LaunchedEffect(item.itemType, item.itemId) {
-        if (!isTrack) return@LaunchedEffect
+        if (!isTrack || !item.inLibrary) return@LaunchedEffect
         val client = ItemInfoApiClient(api.baseUrl, api.pinnedAuthenticatedClient)
         (client.fetch("track", item.itemId) as? MusicApiResult.Success)?.let { facts = NowPlayingFacts.from(it.data) }
     }
@@ -215,7 +215,7 @@ internal fun TvMusicNowPlaying(
                 Spacer(Modifier.height(6.dp))
                 val artist = item.subtitle.substringBefore(" · ").ifBlank { item.subtitle }
                 // a single's album is its own title: say it once
-                val album = (facts.album ?: item.subtitle.substringAfter(" · ", "").ifBlank { null })
+                val album = (facts.album ?: MissingPlays.line(item).substringAfter(" · ", "").ifBlank { null })
                     ?.takeUnless { it.equals(item.title, ignoreCase = true) }
                 Text(
                     listOfNotNull(artist.ifBlank { null }, album).joinToString("  ·  "),
@@ -259,7 +259,7 @@ internal fun TvMusicNowPlaying(
                                     positionMs = positionMs,
                                     isTv = true,
                                     onSeek = { coordinator.seekTo(it) },
-                                    trackId = item.itemId.takeIf { isTrack },
+                                    trackId = item.itemId.takeIf { isTrack && item.inLibrary },
                                     api = api,
                                     playing = coordinator.isPlaying,
                                 )
@@ -284,7 +284,7 @@ internal fun TvMusicNowPlaying(
                     onSeekFraction = { f -> coordinator.seekTo((f * durationMs).toLong()) },
                     onSeekDeltaMs = { d -> coordinator.seekTo((positionMs + d).coerceIn(0L, durationMs)) },
                     onTogglePlayPause = { coordinator.togglePlayPause() },
-                    trackId = item.itemId.takeIf { isTrack },
+                    trackId = item.itemId.takeIf { isTrack && item.inLibrary },
                     api = api,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -405,7 +405,7 @@ internal fun tvMusicMoreActions(
     speedLabel: String,
     eqOn: Boolean,
     onAddToPlaylist: () -> Unit,
-    onRadio: () -> Unit,
+    onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
     onEq: () -> Unit,
     onToggleVisualizer: () -> Unit,
@@ -414,12 +414,12 @@ internal fun tvMusicMoreActions(
     onSpeed: () -> Unit,
     onStartOver: () -> Unit,
     onInfo: (() -> Unit)?,
-    onReport: () -> Unit,
+    onReport: (() -> Unit)?,
     onStop: () -> Unit,
 ): List<TvPlayerAction> = buildList {
     if (isTrack) {
         add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", onClick = onAddToPlaylist))
-        add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = onRadio))
+        onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
     }
     add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", if (eqOn) "On" else "Off", onClick = onEq))
@@ -436,7 +436,7 @@ internal fun tvMusicMoreActions(
     add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = onSpeed))
     add(TvPlayerAction(Icons.Default.Replay, "Play from the start", onClick = onStartOver))
     onInfo?.let { add(TvPlayerAction(Icons.Default.Info, "Song info", "File, quality and tags", onClick = it)) }
-    add(TvPlayerAction(Icons.Default.Flag, "Report a problem", onClick = onReport))
+    onReport?.let { add(TvPlayerAction(Icons.Default.Flag, "Report a problem", onClick = it)) }
     add(TvPlayerAction(Icons.Default.Stop, "Stop playing", onClick = onStop))
 }
 

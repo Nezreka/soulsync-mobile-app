@@ -221,6 +221,8 @@ fun AudioNowPlayingSheet(
     }
 
     val isTrack = item.itemType == "track"
+    // one that isn't has no radio, lyrics, waveform, info or download to ask for
+    val inLibrary = item.inLibrary
     val songRef = remember(item) {
         SongRefPayload(
             lib2TrackId = item.itemId.toIntOrNull(),
@@ -335,7 +337,7 @@ fun AudioNowPlayingSheet(
                     speedLabel = speedLabel,
                     eqOn = prefs.eqEnabled,
                     onAddToPlaylist = { addPlaylistTarget = songRef },
-                    onRadio = startRadioHere,
+                    onRadio = startRadioHere.takeIf { inLibrary },
                     onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
                     onEq = { showEq = true },
                     onToggleVisualizer = { showVisualizer = !showVisualizer },
@@ -343,8 +345,8 @@ fun AudioNowPlayingSheet(
                     onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
                     onSpeed = { coordinator.cycleSpeed() },
                     onStartOver = { if (isTrack) coordinator.seekTo(0L) else coordinator.startOverAudio() },
-                    onInfo = if (ItemInfoTypes.supports(item.itemType)) ({ showInfo = true }) else null,
-                    onReport = { showReportIssue = true },
+                    onInfo = if (inLibrary && ItemInfoTypes.supports(item.itemType)) ({ showInfo = true }) else null,
+                    onReport = if (inLibrary) ({ showReportIssue = true }) else null,
                     onStop = {
                         coordinator.stopPlayback()
                         onDismiss()
@@ -396,7 +398,7 @@ fun AudioNowPlayingSheet(
                             )
                             if (item.subtitle.isNotBlank()) {
                                 Text(
-                                    text = item.subtitle,
+                                    text = MissingPlays.line(item),
                                     color = Color.White.copy(alpha = 0.78f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -406,7 +408,7 @@ fun AudioNowPlayingSheet(
                             }
                         }
 
-                        if (ItemInfoTypes.supports(item.itemType)) {
+                        if (inLibrary && ItemInfoTypes.supports(item.itemType)) {
                             ItemInfoIconButton(
                                 api = api,
                                 itemType = item.itemType,
@@ -420,7 +422,7 @@ fun AudioNowPlayingSheet(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
-                        if (!theirs) IconButton(
+                        if (!theirs && inLibrary) IconButton(
                             onClick = { showReportIssue = true },
                             modifier = Modifier
                                 .size(38.dp)
@@ -485,7 +487,7 @@ fun AudioNowPlayingSheet(
                                             positionMs = pos,
                                             isTv = false,
                                             onSeek = { coordinator.seekTo(it) },
-                                            trackId = item.itemId.takeIf { item.itemType == "track" },
+                                            trackId = item.itemId.takeIf { isTrack && inLibrary },
                                             api = api,
                                             playing = coordinator.isPlaying,
                                         )
@@ -593,7 +595,7 @@ fun AudioNowPlayingSheet(
                             )
                             if (item.subtitle.isNotBlank()) {
                                 Text(
-                                    text = item.subtitle,
+                                    text = MissingPlays.line(item),
                                     color = SoulSyncColors.TextSoft,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
@@ -625,7 +627,7 @@ fun AudioNowPlayingSheet(
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
-                            IconButton(
+                            if (inLibrary) IconButton(
                                 onClick = { startRadioHere() },
                                 modifier = Modifier.size(38.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
                             ) {
@@ -637,7 +639,7 @@ fun AudioNowPlayingSheet(
                                 )
                             }
                         }
-                        OfflineDownloadButton(
+                        if (inLibrary) OfflineDownloadButton(
                             api = api,
                             itemType = item.itemType,
                             itemId = item.itemId,
@@ -664,7 +666,7 @@ fun AudioNowPlayingSheet(
                     onSeekFraction = { frac -> coordinator.seekTo((frac * dur).toLong()) },
                     onSeekDeltaMs = { delta -> coordinator.seekTo((pos + delta).coerceIn(0L, dur)) },
                     onTogglePlayPause = { coordinator.togglePlayPause() },
-                    trackId = item.itemId.takeIf { item.itemType == "track" },
+                    trackId = item.itemId.takeIf { isTrack && inLibrary },
                     api = api,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1327,6 +1329,7 @@ internal fun UpNextQueueList(
         return
     }
     val moreFrom = QueueText.moreFrom(queue)
+    val clips by net.ssync.player.MissingSongs.clips.collectAsState()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
@@ -1366,7 +1369,7 @@ internal fun UpNextQueueList(
                     )
                     if (qItem.subtitle.isNotBlank()) {
                         Text(
-                            text = qItem.subtitle,
+                            text = MissingPlays.line(qItem, clips),
                             color = SoulSyncColors.TextSecondary,
                             fontSize = if (compact) 11.sp else 12.sp,
                             lineHeight = if (compact) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,

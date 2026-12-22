@@ -23,6 +23,10 @@ object SkipOnError {
         PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
     )
 
-    fun decide(errorCode: Int, hasNext: Boolean, skippedInARow: Int): Boolean =
-        hasNext && errorCode in SKIPPABLE && skippedInARow < MAX_IN_A_ROW
+    /** [late]: a song that isn't in the library, and no answer in time about it */
+    fun decide(errorCode: Int, hasNext: Boolean, skippedInARow: Int, late: Boolean = false): Boolean =
+        hasNext && (late || errorCode in SKIPPABLE) && skippedInARow < MAX_IN_A_ROW
+
+    /** a song nobody has is passed over, however many in a row: until every song of the queue was */
+    fun passesOver(hasNext: Boolean, passedInARow: Int, songs: Int): Boolean = hasNext && passedInARow < songs
 }

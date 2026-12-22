@@ -18,7 +18,7 @@ class PlaylistPageTest {
     @Test
     fun aRowPlaysFromItselfOnAlsoWhenTheSongIsInThePlaylistTwice() {
         val p = page(kyoto, gone, icu, kyoto)
-        val q = p.queue(api)
+        val q = p.queue(api, missing = false)
         assertEquals(listOf(0, 2, 3), q.map { it.first })
         assertEquals(listOf("9", "10", "9"), p.from(0, q).map { it.itemId })
         // the second time round, not from the first
@@ -30,8 +30,32 @@ class PlaylistPageTest {
 
     @Test
     fun itSaysHowManySongsAndHowManyArentThere() {
-        assertEquals("24 songs", PlaylistText.count(24, 24))
-        assertEquals("24 songs · 3 not in your library", PlaylistText.count(24, 21))
-        assertEquals("1 song", PlaylistText.count(1, 1))
+        assertEquals("1 song", PlaylistText.count(listOf(kyoto), 1))
+        assertEquals("2 songs · 1 not in your library", PlaylistText.count(listOf(kyoto, gone), 1))
+        val hidden = gone.copy(unplayable = "explicit")
+        assertEquals("3 songs · 1 not in your library · 1 explicit, hidden for this profile", PlaylistText.count(listOf(kyoto, gone, hidden), 1))
+    }
+
+    @Test
+    fun aSongThatIsntHereStandsInItsPlaceWhenItCanBeFound() {
+        val hidden = icu.copy(trackId = null, unplayable = "explicit")
+        val q = page(kyoto, gone, hidden, icu).queue(api, missing = true)
+        assertEquals(listOf("9", "missing:mitski|geyser", "10"), q.map { it.second.itemId })
+        val song = q[1].second
+        assertEquals("Mitski · Not in your library", song.subtitle)
+        assertEquals("https://box" to gone.missing, net.ssync.player.MissingSong.read(song.streamUrl))
+        assertEquals(3, song.playlistId)
+        assertEquals(false, song.inLibrary)
+        // once only a clip was found, it says so
+        assertEquals("Mitski · 30 s clip", MissingPlays.line(song, mapOf(song.itemId to true)))
+        assertEquals("Mitski · Not in your library", MissingPlays.line(song, mapOf(song.itemId to false)))
+    }
+
+    @Test
+    fun aRowSaysWhyItCantPlay() {
+        assertEquals("Phoebe Bridgers", PlaylistText.line(kyoto, clip = false))
+        assertEquals("Mitski · Not in your library", PlaylistText.line(gone, clip = false))
+        assertEquals("Mitski · 30 s clip", PlaylistText.line(gone, clip = true))
+        assertEquals("Mitski · Explicit, hidden for this profile", PlaylistText.line(gone.copy(unplayable = "explicit"), clip = false))
     }
 }

@@ -906,7 +906,17 @@ data class PlaylistTrackItem(
     val albumId: Int? = null,
     @SerialName("duration_ms")
     val durationMs: Long? = null,
-)
+    /** why it has no [trackId]: "missing", or "explicit" when this profile hides those */
+    val unplayable: String? = null,
+    /** its cover from where the playlist is from, when it isn't in the library */
+    @SerialName("image_url")
+    val imageUrl: String? = null,
+) {
+    /** looked for and played when its turn comes. never one the profile hides */
+    val missing: MissingSong?
+        get() = if (trackId != null || unplayable == "explicit" || title.isBlank() || artist.isBlank()) null
+        else MissingSong(title, artist, album?.takeIf { it.isNotBlank() }, durationMs ?: 0L)
+}
 
 @Serializable
 data class PlaylistDetail(
@@ -1857,6 +1867,10 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("keep_music_going") val keepMusicGoing: Boolean? = null,
+    /** a playlist's songs that aren't in the library are found and played; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("play_missing_songs") val playMissingSongs: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
