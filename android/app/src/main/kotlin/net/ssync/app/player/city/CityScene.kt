@@ -239,6 +239,7 @@ class CityScene(
         val scroll = t * plan.speed
         if (t - skyAt >= 5) updateSky(t)
         drawSky(canvas)
+        accents(canvas, "sky", t, scroll)
         hills(canvas, t)
         cirrus(canvas, t)
         ridges(canvas, t)
@@ -248,11 +249,13 @@ class CityScene(
         towers(canvas, scroll, t)
         tiles(canvas, scroll, "water", sky.variant, t)
         waterLife(canvas, t, scroll)
+        accents(canvas, "water", t, scroll)
         landmarks(canvas, t, scroll)
         signs(canvas, scroll, false)
         tiles(canvas, scroll, "world", "night", t)
         // city()'s road in daylight: a grey wash over the street
         if (sky.daylight > 0) rect(canvas, 0.0, 947.0, w, 133.0, 0xB0B6BF, sky.daylight * 0.27)
+        accents(canvas, "street", t, scroll)
         glass(canvas,t,scroll)
         signs(canvas, scroll, true)
         lamps(canvas, t, scroll)
@@ -297,6 +300,31 @@ class CityScene(
     private fun fxNum(name: String, field: String, def: Double): Double = fx.optJSONObject(name)?.optDouble(field, def) ?: def
 
     // ------------------------------------------------------------ the sky
+
+    private val paths = pack.accents.groupBy { it.plane }
+
+    private fun accents(canvas: Canvas, plane: String, t: Double, scroll: Double) {
+        val tracks = paths[plane] ?: return
+        val fixed = plane == "sky"
+        val from = if (fixed) 0 else CityLogic.fl(scroll / plan.spacing) - 1
+        val last = if (fixed) 0 else CityLogic.fl((scroll + w) / plan.spacing)
+        val clouds = report?.cloudCover?.coerceIn(0, 100)?.div(100.0) ?: .28
+        val night = if (sky.day) 0.0 else 1 - clouds * .85
+        for (i in from..last) {
+            val zone = if (fixed) "sky" else CityLogic.district(plan, i)
+            for (track in tracks) {
+                if (track.zone != "all" && track.zone != zone || track.night && night == 0.0) continue
+                val x = if (fixed) track.x * w / 1920 else i * plan.spacing - scroll + track.x
+                if (x < -track.width - 240 || x > w + track.width + 240) continue
+                val time = track.position(t)
+                val alpha = track.sample(time, 2) * (if (track.night) night else 1.0)
+                if (alpha < .003) continue
+                val bitmap = art.sprite(pack.sprites.getValue(track.sprite).file) ?: continue
+                put(canvas, bitmap, x + track.sample(time, 0) - track.width / 2,
+                    track.y + track.sample(time, 1) - track.height / 2, track.width, track.height, alpha)
+            }
+        }
+    }
 
     private fun drawSky(canvas: Canvas) {
         // the engine's two-colour gradient: the bottom colour under a white fade tinted with the top one

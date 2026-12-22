@@ -30,7 +30,22 @@ data class CityPack(
     val season: String? = null,
     val vents: List<Vent> = emptyList(),
     val visitors: List<Visitor> = emptyList(),
+    val accents: List<Accent> = emptyList(),
 ) {
+    /** Sample the web artwork's path without allocating a pose for every frame. */
+    class Accent(
+        val plane: String, val zone: String, val sprite: String, val night: Boolean,
+        val x: Double, val y: Double, val width: Double, val height: Double,
+        private val period: Double, private val phase: Double, private val frames: DoubleArray,
+    ) {
+        fun position(t: Double) = CityLogic.mod(t / period + phase, 1.0) * 24
+        fun sample(position: Double, channel: Int): Double {
+            val i = CityLogic.fl(position).coerceIn(0, 23)
+            val index = i * 3 + channel
+            return frames[index] + (position - i) * (frames[index + 3] - frames[index])
+        }
+    }
+
     data class Visitor(
         val actor: String, val x: Double, val y: Double, val span: Double,
         val speed: Double, val phase: Double, val facing: Int, val period: Double,
@@ -198,9 +213,23 @@ data class CityPack(
                         v.getDouble("speed"),v.getDouble("phase"),v.getInt("facing"),period))
                 }
             }
+            val paths = o.optJSONArray("motion")
+            val accents = buildList {
+                if (paths != null) for (i in 0 until paths.length()) {
+                    val path = paths.optJSONObject(i) ?: continue
+                    if (path.optBoolean("winter") && season != "christmas") continue
+                    val sprite = "emit-motion-" + path.optString("ink")
+                    val frames = path.optJSONArray("frames") ?: continue
+                    if (sprite !in sprites || frames.length() != 25 || path.optDouble("period",0.0) <= 0) continue
+                    add(Accent(path.getString("plane"),path.getString("zone"),sprite,path.optBoolean("night"),
+                        path.getDouble("x"),path.getDouble("y"),path.getDouble("width"),path.getDouble("height"),
+                        path.getDouble("period"),path.getDouble("phase"),
+                        DoubleArray(75) { j -> frames.getJSONArray(j / 3).getDouble(j % 3) }))
+                }
+            }
             CityPack(version, tile, if (season == null) tiles else tiles + count,
                 o.optInt("seed", 7), selected, entries, sprites, herd,
-                o.optString("audio").takeIf { it.startsWith("audio/") && !it.contains("..") }, season, vents, visitors)
+                o.optString("audio").takeIf { it.startsWith("audio/") && !it.contains("..") }, season, vents, visitors, accents)
         }.getOrNull()
     }
 }
