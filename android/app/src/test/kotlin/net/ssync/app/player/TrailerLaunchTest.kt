@@ -33,4 +33,11 @@ class TrailerLaunchTest {
             TrailerLaunch.targets(isTv = true),
         )
     }
+
+    @Test
+    fun fireTvTriesItsOwnYoutubeAppFirst() {
+        assertEquals(TrailerLaunch.YOUTUBE_FIRE_TV_APP, TrailerLaunch.targets(isTv = true, isFireTv = true).first())
+        // and still falls back to what any tv would try
+        assertEquals(TrailerLaunch.targets(isTv = true), TrailerLaunch.targets(isTv = true, isFireTv = true).drop(1))
+    }
 }

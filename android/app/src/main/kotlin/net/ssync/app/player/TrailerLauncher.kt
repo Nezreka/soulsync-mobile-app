@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.staticCompositionLocalOf
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.pairing.ui.isFireTv
 
 /**
  * In-app trailer player hook provided by [PlayerShell]. Plays trailers through
@@ -24,6 +25,7 @@ val LocalTrailerPlayer = staticCompositionLocalOf<((key: String, title: String?)
 object TrailerLaunch {
     const val YOUTUBE_APP = "com.google.android.youtube"
     const val YOUTUBE_TV_APP = "com.google.android.youtube.tv"
+    const val YOUTUBE_FIRE_TV_APP = "com.amazon.firetv.youtube"
 
     private val KEY_SHAPE = Regex("^[A-Za-z0-9_-]+$")
 
@@ -35,15 +37,18 @@ object TrailerLaunch {
     }
 
     /** the apps to try in order; null means whatever opens the link (the browser) */
-    fun targets(isTv: Boolean): List<String?> =
-        if (isTv) listOf(YOUTUBE_TV_APP, YOUTUBE_APP, null) else listOf(YOUTUBE_APP, null)
+    fun targets(isTv: Boolean, isFireTv: Boolean = false): List<String?> = when {
+        isFireTv -> listOf(YOUTUBE_FIRE_TV_APP, YOUTUBE_TV_APP, YOUTUBE_APP, null)
+        isTv -> listOf(YOUTUBE_TV_APP, YOUTUBE_APP, null)
+        else -> listOf(YOUTUBE_APP, null)
+    }
 }
 
 /** opens the trailer; false (with a message) when nothing on the device can play it */
 fun openTrailer(context: Context, key: String?, isTv: Boolean): Boolean {
     val url = TrailerLaunch.watchUrl(key)
     if (url != null) {
-        for (pkg in TrailerLaunch.targets(isTv)) {
+        for (pkg in TrailerLaunch.targets(isTv, context.isFireTv())) {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 if (pkg != null) setPackage(pkg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

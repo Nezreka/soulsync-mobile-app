@@ -45,6 +45,7 @@ import net.ssync.pairing.theme.SoulSyncTheme
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.TvFocusIndication
 import net.ssync.pairing.ui.isAndroidTv
+import net.ssync.pairing.ui.isFireTv
 import net.ssync.player.SoulSyncPlaybackService
 import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
@@ -59,8 +60,12 @@ class MainActivity : ComponentActivity() {
         // a key while the screensaver is up only wakes the app
         if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
         net.ssync.app.player.Screensaver.noteActivity()
-        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event)
+        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event) ||
+            (fireTv && FireTvMenu.handle(event, window.decorView) { super.dispatchKeyEvent(it) })
     }
+
+    // the one remote here with a Menu button
+    private val fireTv by lazy { isFireTv() }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
         net.ssync.app.player.Screensaver.noteActivity()
