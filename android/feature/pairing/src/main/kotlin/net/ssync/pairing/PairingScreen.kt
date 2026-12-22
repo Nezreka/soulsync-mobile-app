@@ -1,5 +1,6 @@
 package net.ssync.pairing
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +73,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -88,6 +91,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -208,6 +212,7 @@ fun PairingScreen(
                 )
                 is PairingStep.ProfilePick -> ProfilePickStage(
                     state = current,
+                    pictures = viewModel.pictures.collectAsStateWithLifecycle().value,
                     onProfileClick = viewModel::selectProfile,
                     onSubmitCredentials = viewModel::submitProfileCredentials,
                     onDismissCredentials = viewModel::dismissCredentialPrompt,
@@ -965,8 +970,9 @@ private fun FingerprintVerifyCard(
 }
 
 @Composable
-private fun ProfilePickStage(
+internal fun ProfilePickStage(
     state: PairingStep.ProfilePick,
+    pictures: Map<String, Bitmap>,
     onProfileClick: (MusicProfile) -> Unit,
     onSubmitCredentials: (String) -> Unit,
     onDismissCredentials: () -> Unit,
@@ -1026,6 +1032,7 @@ private fun ProfilePickStage(
                 val gradient = PROFILE_GRADIENTS[index % PROFILE_GRADIENTS.size]
                 ProfileBubbleCard(
                     profile = profile,
+                    picture = pictures[profile.idString],
                     gradientColors = gradient,
                     enabled = !state.isBusy,
                     modifier = if (index == 0) Modifier.focusRequester(firstProfileFocus) else Modifier,
@@ -1050,6 +1057,7 @@ private fun ProfilePickStage(
         val gradient = PROFILE_GRADIENTS[idx % PROFILE_GRADIENTS.size]
         ProfileCredentialDialog(
             profile = promptProfile,
+            picture = pictures[promptProfile.idString],
             gradientColors = gradient,
             isBusy = state.isBusy,
             errorMessage = state.errorMessage,
@@ -1202,9 +1210,31 @@ private fun SignInStage(
     }
 }
 
+/** a profile's own picture, or its first letter until there is one */
+@Composable
+private fun ProfileFace(profile: MusicProfile, picture: Bitmap?, letterSize: TextUnit) {
+    val image = remember(picture) { picture?.asImageBitmap() }
+    if (image != null) {
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        Text(
+            text = profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S",
+            color = Color.White,
+            fontSize = letterSize,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
 @Composable
 private fun ProfileBubbleCard(
     profile: MusicProfile,
+    picture: Bitmap?,
     gradientColors: List<Color>,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -1216,7 +1246,6 @@ private fun ProfileBubbleCard(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "profileBubbleScale",
     )
-    val initial = profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S"
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1249,12 +1278,7 @@ private fun ProfileBubbleCard(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = initial,
-                    color = Color.White,
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+                ProfileFace(profile, picture, 40.sp)
             }
 
             if (profile.requiresPin || profile.requiresPassword) {
@@ -1294,6 +1318,7 @@ private fun ProfileBubbleCard(
 @Composable
 private fun ProfileCredentialDialog(
     profile: MusicProfile,
+    picture: Bitmap?,
     gradientColors: List<Color>,
     isBusy: Boolean,
     errorMessage: String?,
@@ -1377,12 +1402,7 @@ private fun ProfileCredentialDialog(
                         .border(2.dp, Color.White.copy(alpha = 0.28f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = profile.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S",
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    ProfileFace(profile, picture, 26.sp)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

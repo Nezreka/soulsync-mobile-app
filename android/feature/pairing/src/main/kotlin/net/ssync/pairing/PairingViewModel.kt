@@ -1,14 +1,19 @@
 package net.ssync.pairing
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ssync.connect.DeviceCodeClient
 import net.ssync.connect.DeviceCodePoll
 import net.ssync.connect.DeviceCodeSession
@@ -113,6 +118,26 @@ class PairingViewModel(
             viewModelScope.launch {
                 if (!codes.available()) return@launch
                 _shortCodeOffered.value = true
+            }
+        }
+    }
+
+    // its own flow too: a picture landing as someone picks must not put an
+    // older step back
+    private val _pictures = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+
+    /** the pick list's pictures by profile id, as they arrive */
+    val pictures: StateFlow<Map<String, Bitmap>> = _pictures.asStateFlow()
+    private var pictureWork: Job? = null
+
+    private fun loadPictures(admit: AdmitClient, unprofiledToken: String, profiles: List<MusicProfile>) {
+        pictureWork?.cancel()
+        _pictures.value = emptyMap()
+        pictureWork = viewModelScope.launch {
+            for (profile in profiles) launch {
+                val bytes = admit.fetchPicture(unprofiledToken, profile.avatarUrl) ?: return@launch
+                val picture = withContext(Dispatchers.Default) { decodePicture(bytes) } ?: return@launch
+                _pictures.update { it + (profile.idString to picture) }
             }
         }
     }
@@ -355,6 +380,7 @@ class PairingViewModel(
                         profiles = listResult.data.profiles,
                         signIn = listResult.data.signIn,
                     )
+                    loadPictures(admit, redeem.data.token, listResult.data.profiles)
                 }
                 AdmitResult.UnprofiledTokenExpired -> resetToCodeEntryExpired()
                 AdmitResult.InvalidCredentials,
@@ -463,3 +489,12 @@ private const val MAX_REFRESHES = 2
 
 internal fun defaultDeviceName(): String =
     "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }
+
+/** a tile's picture is 108 dp across: never held bigger than it's drawn on a 4K screen */
+internal fun decodePicture(bytes: ByteArray): Bitmap? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+    var sample = 1
+    while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= 432) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}

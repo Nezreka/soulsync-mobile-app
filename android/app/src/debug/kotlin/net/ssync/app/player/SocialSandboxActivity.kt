@@ -37,8 +37,9 @@ import okhttp3.OkHttpClient
 
 /**
  * debug only. `adb shell am start -n net.ssync.app/.player.SocialSandboxActivity
- * --es mode tray|sheet|link|share|home|comments [--ez tv true]` against
- * scrap/emu/stub_server.py on this computer (10.0.2.2:8765 from the emulator).
+ * --es mode tray|sheet|link|share|home|comments|pick [--ez tv true]` against
+ * scrap/emu/stub_server.py on this computer (10.0.2.2:8765 from the emulator;
+ * --es base http://<this computer>:<port> from a TV, for pick).
  */
 class SocialSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +59,10 @@ class SocialSandboxActivity : ComponentActivity() {
                             "share" -> ShareDetailScreen(api, 1, onPlay = { _, _ -> }, onNavigate = {}, onBack = {})
                             "home" -> Column(Modifier.padding(top = 60.dp)) { SentToYouRow(api, onOpen = {}) }
                             "comments" -> Comments(api)
+                            // pairing's "pick a profile" step, pictures and all
+                            "pick" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                net.ssync.pairing.PairingPickPreview(intent.getStringExtra("base") ?: "http://10.0.2.2:8765")
+                            }
                             else -> Player(api)
                         }
                     }
