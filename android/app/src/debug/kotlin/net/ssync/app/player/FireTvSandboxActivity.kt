@@ -55,8 +55,9 @@ import okio.source
  * debug only: what a fire tv does differently, against a pretend server that
  * plays a file pushed to the app's own folder. nothing is recorded. every
  * request and step is logged under FireTvBox.
- * `adb push t.mp4 /sdcard/Android/data/<package>/files/t.mp4`
- * `adb shell am start -n <package>/net.ssync.app.player.FireTvSandboxActivity --es screen film|converted|live|menu|away|says`
+ * `adb push t.mp4 /sdcard/Android/data/<package>/files/t.mp4`, or on a real fire tv
+ * `adb push t.mp4 /data/local/tmp/` then `adb shell run-as <package> cp /data/local/tmp/t.mp4 files/t.mp4`
+ * `adb shell am start -n <package>/net.ssync.app.player.FireTvSandboxActivity --es screen film|converted|live|menu|away|says [--es file t.mp4]`
  */
 class FireTvSandboxActivity : ComponentActivity() {
     private fun say(what: String) {
@@ -71,7 +72,9 @@ class FireTvSandboxActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val screen = intent.getStringExtra("screen") ?: "film"
         say("fire tv ${isFireTv()}, tv ${isAndroidTv()}, name ${pairingDeviceName(this)}")
-        val file = File(getExternalFilesDir(null), "t.mp4")
+        val name = intent.getStringExtra("file") ?: "t.mp4"
+        // fire os lets nobody but the app into its folder on the sdcard, so its own storage counts too
+        val file = File(filesDir, name).takeIf { it.exists() } ?: File(getExternalFilesDir(null), name)
         val http = OkHttpClient.Builder().addInterceptor { chain -> answer(chain.request(), file, screen) }.build()
         val api = PlayerApiClient("http://sandbox.invalid", http)
         setContent {
