@@ -131,10 +131,7 @@ internal fun TvMusicNowPlaying(
     }
 
     // what fills the middle: lyrics if any, else what's next, else the song's facts
-    val upcoming = coordinator.queue.let { q ->
-        val at = q.indexOfFirst { it.itemId == item.itemId && it.itemType == item.itemType }
-        if (at >= 0) q.drop(at + 1) else q
-    }
+    val upcoming = QueueText.after(coordinator.queue, item)
     var showQueue by remember(item.itemId) { mutableStateOf(false) }
     val middle = when {
         lyrics.isNotEmpty() && !showQueue -> Middle.LYRICS
@@ -240,7 +237,7 @@ internal fun TvMusicNowPlaying(
                             Segment("Lyrics", Icons.Default.Lyrics, selected = middle == Middle.LYRICS) { showQueue = false }
                         }
                         if (upcoming.isNotEmpty()) {
-                            Segment("Up next · ${upcoming.size}", Icons.AutoMirrored.Filled.QueueMusic, selected = middle == Middle.QUEUE) { showQueue = true }
+                            Segment(QueueText.upNext(upcoming), Icons.AutoMirrored.Filled.QueueMusic, selected = middle == Middle.QUEUE) { showQueue = true }
                         }
                         if (middle == Middle.ABOUT) {
                             Text("About this song", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.Bold)

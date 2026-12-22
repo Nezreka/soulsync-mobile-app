@@ -386,7 +386,7 @@ fun AudioNowPlayingSheet(
                             Text(
                                 text = when (pagerState.currentPage) {
                                     0 -> "LIVE LYRICS"
-                                    2 -> "UP NEXT · ${coordinator.queue.size}"
+                                    2 -> QueueText.upNext(QueueText.after(coordinator.queue, item)).uppercase()
                                     else -> if (showVisualizer) "VISUALIZER · ${visualizerTheme.label.uppercase()}" else if (isOfflineLocal) "PLAYING OFFLINE" else "NOW PLAYING"
                                 },
                                 color = SoulSyncColors.AccentLight,
@@ -1326,6 +1326,7 @@ internal fun UpNextQueueList(
         }
         return
     }
+    val moreFrom = QueueText.moreFrom(queue)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
@@ -1333,6 +1334,7 @@ internal fun UpNextQueueList(
     ) {
         itemsIndexed(queue, key = { idx, q -> "${idx}_${q.itemType}_${q.itemId}" }) { idx, qItem ->
             val isCurrent = qItem.itemId == currentItem.itemId && qItem.itemType == currentItem.itemType
+            if (idx == moreFrom) MoreLikeThisLabel()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

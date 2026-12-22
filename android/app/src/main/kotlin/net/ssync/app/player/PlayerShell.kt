@@ -664,6 +664,7 @@ fun PlayerShell(
             val s = api.fetchSettings()
             if (s is MusicApiResult.Success) {
                 playerSettings = s.data
+                tellPlaybackService(context, s.data)
                 PlayerNavPrefs.order.value = s.data.effectiveSidebarOrder
                 PlayerNavPrefs.hidden.value = s.data.effectiveSidebarHidden
                 if (s.data.server.name.isNotBlank()) PlayerNavPrefs.serverName.value = s.data.server.name
@@ -960,6 +961,7 @@ fun PlayerShell(
                                                 isAdmin = isAdminUser,
                                                 onSettingsChanged = {
                                                     playerSettings = it
+                                                    tellPlaybackService(context, it)
                                                     PlayerNavPrefs.order.value = it.sidebarOrder.ifEmpty { PlayerNavPrefs.order.value }
                                                 },
                                             )
