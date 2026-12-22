@@ -34,7 +34,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -126,6 +137,7 @@ object GameHost {
         catalog = null
         available = null
         request = null
+        TvGamesKept.forget()
         RemoteHosts.last = net.ssync.player.RemoteHostList()
         RemoteHosts.states = emptyMap()
     }
@@ -157,7 +169,7 @@ private val outliving = kotlinx.coroutines.CoroutineScope(
 internal fun gamesPollOn(): Boolean =
     net.ssync.player.ServerSides.pollsGames(net.ssync.app.player.ServerSidesHub.off.value)
 
-private fun playedText(seconds: Long): String? = when {
+internal fun playedText(seconds: Long): String? = when {
     seconds < 60 -> null
     seconds < 3600 -> "${seconds / 60} min played"
     else -> "${seconds / 3600} h ${(seconds % 3600) / 60} min played"
@@ -165,7 +177,12 @@ private fun playedText(seconds: Long): String? = when {
 
 // ── the Games page ─────────────────────────────────────────────────────
 @Composable
-fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
+fun GamesHomeScreen(
+    api: PlayerApiClient,
+    coordinator: net.ssync.app.player.PlaybackCoordinator,
+    onOpenSystem: (String) -> Unit,
+    onOpenGame: (PlayerGame) -> Unit,
+) {
     val isTv = LocalIsTv.current
     var catalog by remember { mutableStateOf(GameHost.catalog) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -187,18 +204,22 @@ fun GamesHomeScreen(api: PlayerApiClient, onOpenGame: (PlayerGame) -> Unit) {
         }
         return
     }
+    if (isTv) {
+        TvGamesHome(games, cat, live, coordinator, onOpenGame, onOpenSystem)
+        return
+    }
     val byId = cat.games.associateBy { it.id }
     val continueGames = cat.continuePlaying.mapNotNull { byId[it.gameId] }
     val favorites = cat.favorites.mapNotNull { byId[it] }
-    val pad = if (isTv) 78.dp else 16.dp // clear of the side menu, where every other page starts
+    val pad = 16.dp
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = if (isTv) 32.dp else 16.dp, bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isTv) 28.dp else 20.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
             Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
-                Text("Games", color = Color.White, fontSize = if (isTv) 34.sp else 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Games", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.weight(1f))
                 if (cat.games.isNotEmpty()) {
                     // a game not played yet (else the least played), picked fresh each time
@@ -247,7 +268,7 @@ private fun GameRow(title: String, games: List<PlayerGame>, pad: androidx.compos
         LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(games, key = { "$title-${it.id}" }) { g ->
                 GameCard(
-                    title = g.name,
+                    title = net.ssync.player.GameNames.shown(g.name),
                     subtitle = if (wide) listOfNotNull(g.systemName, if (g.hasInstantResume) "Instant Resume" else null).joinToString(" · ") else g.systemName,
                     art = GameHost.art(if (wide) g.backdropUrl ?: g.boxartUrl else g.boxartUrl),
                     wide = wide,
@@ -265,7 +286,7 @@ private fun LiveRow(live: List<GameSession>, pad: androidx.compose.ui.unit.Dp) {
         LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(live, key = { it.id }) { s ->
                 GameCard(
-                    title = s.gameName,
+                    title = net.ssync.player.GameNames.shown(s.gameName),
                     subtitle = "Watch live · ${s.viewerCount} watching",
                     art = GameHost.art(s.boxartUrl),
                     wide = true,
@@ -352,8 +373,26 @@ fun PillButton(label: String, primary: Boolean = false, focusRequester: FocusReq
 }
 
 // ── a game's page ──────────────────────────────────────────────────────
+/** one console's games, all of them */
 @Composable
-fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
+fun GameSystemScreen(api: PlayerApiClient, code: String, coordinator: net.ssync.app.player.PlaybackCoordinator, onOpenGame: (PlayerGame) -> Unit) {
+    var catalog by remember { mutableStateOf(GameHost.catalog) }
+    LaunchedEffect(Unit) { if (catalog == null) catalog = GameHost.refresh(api) }
+    val cat = catalog
+    if (cat == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SoulSyncColors.Accent) }
+        return
+    }
+    TvGameSystem(cat, code, coordinator, onOpenGame)
+}
+
+@Composable
+fun GameDetailScreen(
+    api: PlayerApiClient,
+    gameId: Int,
+    coordinator: net.ssync.app.player.PlaybackCoordinator,
+    onOpenGame: (PlayerGame) -> Unit,
+) {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf(GameHost.catalog) }
@@ -364,8 +403,16 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
         return
     }
     var favorite by remember(game.id) { mutableStateOf(game.favorite) }
-    val playFocus = remember { FocusRequester() }
-    LaunchedEffect(game.id) { if (isTv) runCatching { playFocus.requestFocus() } }
+    val flipFavorite = {
+        val next = !favorite
+        favorite = next
+        scope.launch { GameHost.client(api).setFavorite(game.id, next) }
+        Unit
+    }
+    if (isTv) {
+        TvGamePage(game, catalog!!, favorite, flipFavorite, controllerHint(true), coordinator, onOpenGame)
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         val back = GameHost.art(game.backdropUrl ?: game.boxartUrl)
         if (back != null) {
@@ -379,7 +426,7 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
             )
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF20B0D14), Color(0x990B0D14), Color.Transparent))))
-        LazyColumn(contentPadding = PaddingValues(if (isTv) 56.dp else 20.dp)) {
+        LazyColumn(contentPadding = PaddingValues(20.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     if (game.boxartUrl != null) {
@@ -388,12 +435,12 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
                             imageLoader = LocalSoulSyncImageLoader.current,
                             contentDescription = game.name,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(if (isTv) 200.dp else 120.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(12.dp)),
+                            modifier = Modifier.width(120.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(12.dp)),
                         )
                     }
                     Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(game.systemName, color = SoulSyncColors.AccentLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(game.name, color = Color.White, fontSize = if (isTv) 34.sp else 24.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(net.ssync.player.GameNames.shown(game.name), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                         val meta = listOfNotNull(
                             game.year?.toString(),
                             game.developer,
@@ -404,23 +451,21 @@ fun GameDetailScreen(api: PlayerApiClient, gameId: Int) {
                         if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
                         if (game.genres.isNotEmpty()) Text(game.genres.take(4).joinToString(" · "), color = SoulSyncColors.TextSoft, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
-                            PillButton(if (game.hasInstantResume) "Resume" else "Play", primary = true, focusRequester = playFocus) {
+                            PillButton(if (game.hasInstantResume) "Resume" else "Play", primary = true) {
                                 GameHost.request = GameRequest.Play(game, resume = true)
                             }
                             if (game.hasInstantResume) {
                                 PillButton("Start fresh") { GameHost.request = GameRequest.Play(game, resume = false) }
                             }
                             PillButton(if (favorite) "★ Favorite" else "☆ Favorite") {
-                                val next = !favorite
-                                favorite = next
-                                scope.launch { GameHost.client(api).setFavorite(game.id, next) }
+                                flipFavorite()
                             }
                         }
                         if (!game.summary.isNullOrBlank()) {
                             Text(game.summary!!, color = SoulSyncColors.TextSoft, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
                         }
                         Text(
-                            controllerHint(isTv),
+                            controllerHint(false),
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 10.dp),
@@ -884,7 +929,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                         scope.launch { delay(250); input.hold(bit, true); delay(120); input.hold(bit, false) }
                     }
                 },
-                title = title,
+                title = net.ssync.player.GameNames.shown(title),
+                where = remoteHost?.let { if (it.name == title) it.model.ifBlank { "PC" } else it.name } ?: consoleName,
+                art = GameHost.art((request as? GameRequest.Play)?.game?.boxartUrl ?: session?.boxartUrl),
                 stats = stats,
                 isTv = isTv,
                 overlay = overlay,
@@ -1020,6 +1067,8 @@ private fun GameMenu(
     pc: PcControls?,
     remote: RemoteMenu?,
     title: String,
+    where: String,
+    art: String?,
     stats: StreamStats?,
     isTv: Boolean,
     overlay: Boolean,
@@ -1045,6 +1094,49 @@ private fun GameMenu(
     onLeave: () -> Unit,
     onQuit: () -> Unit,
 ) {
+    if (isTv) {
+        // a list each: the tv's menu is drawn from them (TvGameMenu.kt)
+        val actions = listOfNotNull(
+            HudAction("Resume", Icons.Default.PlayArrow, "Back to the game.", run = onResume),
+            pc?.let { HudAction("Keyboard", Icons.Default.Keyboard, "Type on the PC. It stays up until you press Back.") { it.setKeyboard(true); onResume() } },
+            pc?.let {
+                HudAction("Mouse", Icons.Default.Mouse, mouseHelp(GameInput.connectedControllers().isNotEmpty()), on = it.mouseMode) {
+                    it.setMouse(!it.mouseMode)
+                    onResume()
+                }
+            },
+            remote?.let {
+                if (it.playStation) HudAction("PS button", Icons.Default.Home, "Presses the PS button: the console's own menu.") { it.press(GameInput.PAD_HOME) }
+                else HudAction("Guide", Icons.Default.SportsEsports, "Presses the Guide button: Steam's overlay, or Xbox Game Bar.") { it.press(GameInput.PAD_HOME) }
+            },
+            remote?.takeIf { it.playStation }?.let { HudAction("Create", Icons.Default.PhotoCamera, "Presses Create. Your controller's Select presses the touchpad.") { it.press(GameInput.RETRO_SELECT) } },
+            if (!isCoop && remote == null) HudAction("Save", Icons.Default.Save, "Saves this exact spot. It replaces your last save here.", run = onSave) else null,
+            if (!isCoop && remote == null) HudAction("Load", Icons.Default.Restore, "Goes back to your saved spot. Anything since then is lost.", twice = "Press OK again to go back to your save.", run = onLoad) else null,
+            if (!isCoop && remote == null && discCount > 1) HudAction("Next disc", Icons.Default.Album, "Disc ${discIndex + 1} of $discCount is in.", run = onNextDisc) else null,
+            HudAction(
+                if (remote?.playStation == true) "Disconnect" else "Leave", Icons.AutoMirrored.Filled.Logout,
+                when {
+                    remote?.playStation == true -> "Stops streaming. The ${remote.model} stays on."
+                    remote != null -> "Stops streaming. Your game keeps running on the PC."
+                    isCoop -> "Leaves co-op. The game goes on without you."
+                    else -> "Instant Resume keeps your place."
+                },
+                run = onLeave,
+            ),
+            if (!isCoop && remote?.playStation != true) HudAction(
+                "Quit", Icons.Default.PowerSettingsNew, if (remote != null) "Closes the game on the PC." else "Ends the game without keeping your place.",
+                twice = "Press OK again to quit. Anything the game hasn't saved is lost.", run = onQuit,
+            ) else null,
+        )
+        val settings = listOfNotNull(
+            HudSetting("Performance numbers", if (overlay) "On" else "Off", "Frame rate, delay and decoding, in the corner while you play.", toggleOverlay),
+            HudSetting("Timing", if (syncPlayback) "Sound and picture in step" else "Lowest delay", "How the picture is timed. Changes the next time you connect.", toggleSync),
+            hardwareScale?.let { HudSetting("Scaling", if (it) "TV box" else "App", "What makes the picture fill your TV. Try both and keep the one that looks better.", toggleScale) },
+            HudSetting("Sound", if (shortAudio) "Lowest delay" else "Buffered", "Buffered is steadier on a busy network. Changes the next time you connect.", toggleAudio),
+        )
+        TvGameMenu(title, where, art, stats, actions, settings)
+        return
+    }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onResume).padding(12.dp), contentAlignment = Alignment.Center) {
@@ -1069,11 +1161,7 @@ private fun GameMenu(
             }
             MenuItem(if (overlay) "Hide performance overlay" else "Show performance overlay", null, toggleOverlay)
             MenuItem(if (syncPlayback) "Next connection: sync audio and video" else "Next connection: lowest latency", null, toggleSync)
-            if (isTv) {
-                if (hardwareScale != null) MenuItem(if (hardwareScale) "Scaling: hardware" else "Scaling: renderer", null, toggleScale)
-                MenuItem(if (shortAudio) "Audio: low latency (next connection)" else "Audio: buffered (next connection)", null, toggleAudio)
-            }
-            if (!isTv) MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
+            MenuItem(if (touchOn) "Hide touch controls" else "Show touch controls", null, onToggleTouch)
             if (pad != null && touchOn) MenuItem("Customize controls", null, onCustomize)
             if (pad != null && touchOn) TouchPadTuning(pad, onTune)
             if (pad != null) {

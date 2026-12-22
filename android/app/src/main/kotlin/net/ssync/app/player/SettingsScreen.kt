@@ -319,6 +319,11 @@ fun SettingsScreen(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
+                        Text(
+                            text = "Version $APP_VERSION",
+                            color = SoulSyncColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                        )
                     }
                     AnimatedVisibility(visible = showSavedBadge, enter = fadeIn(), exit = fadeOut()) {
                         Row(
@@ -378,6 +383,11 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = SoulSyncColors.TextSecondary,
                         lineHeight = 18.sp,
+                    )
+                    Text(
+                        text = "Version $APP_VERSION",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SoulSyncColors.TextSecondary,
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -858,6 +868,7 @@ fun SettingsScreen(
         // 1. Playback & Profile (Synced across all screens)
         }
         if (activeCategory == SettingsCategory.PLAYBACK) {
+        item { SignInSettingsCard(record = record, api = api, onSaved = { flashSaved() }) }
         item {
             SettingsCard(
                 icon = Icons.Default.PlayArrow,
@@ -1665,22 +1676,8 @@ fun SettingsScreen(
                     ServerMetaRow("Server", record.serverName ?: "SoulSync")
                     ServerMetaRow("Profile", record.profileName)
                     ServerMetaRow("Fingerprint", record.formattedFingerprint, accent = true)
+                    ServerMetaRow("App version", APP_VERSION)
                 }
-                SettingsDivider()
-                // plex's auto sign-in: this install opens straight into the profile
-                // instead of asking "Who's watching?" (a PIN is asked there)
-                var autoSignIn by remember(record.lookupId, record.profileId) {
-                    mutableStateOf(PlayerDevicePrefs.autoSignInProfile(context, record.lookupId) == record.profileId)
-                }
-                SettingsToggleRow(
-                    label = "Sign in automatically as ${record.profileName}",
-                    help = "Opens straight into this profile instead of asking who's watching. Off, the app shows every profile when it starts and asks for the PIN on one that has it.",
-                    checked = autoSignIn,
-                    onCheckedChange = { on ->
-                        autoSignIn = on
-                        PlayerDevicePrefs.setAutoSignInProfile(context, record.lookupId, if (on) record.profileId else null)
-                    },
-                )
                 SettingsDivider()
                 Box(modifier = Modifier.padding(16.dp)) {
                     TvAwareButton(

@@ -120,4 +120,38 @@ class PcControlsTest {
         val slow = StickPointer(1000f)
         assertEquals(-1, (1..100).sumOf { slow.move(-3500, 0, 0.0014f).first }.coerceIn(-1, 0))
     }
+
+    @Test fun aRemotesArrowNudgesOnATapAndCarriesOnAHold() {
+        val p = RemotePointer()
+        val right = 1 to 0
+        fun run(ms: Int): Int = (0 until ms / 8).sumOf { p.step(0.008f).first }
+        assertEquals(0, run(100))
+        p.hold(right, true)
+        val tap = run(80)
+        assertTrue("a tap moved $tap", tap in 5..40)
+        val hold = run(1000)
+        assertTrue("a second's hold moved $hold", hold in 500..1200)
+        p.hold(right, false)
+        assertEquals(0, run(100))
+        // slow again from the start, and two arrows go diagonally
+        p.hold(right, true)
+        p.hold(0 to -1, true)
+        val (x, y) = p.step(0.05f)
+        assertTrue(x > 0 && y == -x)
+        p.letGo()
+        assertEquals(0 to 0, p.step(0.05f))
+        // pressed and let go between two steps: it still moved
+        p.hold(right, true)
+        p.hold(right, false)
+        assertEquals(RemotePointer.NUDGE.toInt() to 0, p.step(0.008f))
+        assertEquals(0 to 0, p.step(0.008f))
+    }
+
+    @Test fun theMenusNumbersKnowAThirtyFpsGame() {
+        assertEquals(HudHealth.GOOD, HudStats.fps(30, 30.0))
+        assertEquals(HudHealth.POOR, HudStats.fps(30, null))
+        assertEquals(HudHealth.FAIR, HudStats.fps(50, 60.0))
+        assertEquals(HudHealth.GOOD, HudStats.delay(8))
+        assertEquals(HudHealth.POOR, HudStats.loss(3.0))
+    }
 }

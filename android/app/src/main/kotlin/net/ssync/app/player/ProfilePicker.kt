@@ -68,6 +68,38 @@ import net.ssync.player.PlayerApiClient
 /** asked once a launch (a profile switch from the menu is its own question) */
 internal object ProfileGate {
     @Volatile var pickedThisLaunch: Boolean = false
+
+    enum class Launch {
+        /** no question: home, as the profile this device is on */
+        STRAIGHT_IN,
+
+        /** sign in as the last profile; its PIN is asked for if it has one */
+        LAST_PROFILE,
+
+        /** "Who's watching?" */
+        ASK,
+    }
+
+    /**
+     * how a launch begins. [auto]: Settings, "Sign in automatically".
+     * [last]: the profile this device is on. [pinSkippedFor]: the profile that
+     * chose not to be asked for its PIN here. [open]: the last profile, if it
+     * had no PIN when it was picked.
+     */
+    fun launch(picked: Boolean, auto: Boolean, last: String, pinSkippedFor: String?, open: String?): Launch = when {
+        picked -> Launch.STRAIGHT_IN
+        !auto -> Launch.ASK
+        last == pinSkippedFor || last == open -> Launch.STRAIGHT_IN
+        else -> Launch.LAST_PROFILE
+    }
+
+    fun launch(context: android.content.Context, record: net.ssync.storage.PairedServerRecord): Launch = launch(
+        picked = pickedThisLaunch,
+        auto = PlayerDevicePrefs.autoSignIn(context, record.lookupId),
+        last = record.profileId,
+        pinSkippedFor = PlayerDevicePrefs.pinSkippedFor(context, record.lookupId),
+        open = PlayerDevicePrefs.openProfile(context, record.lookupId),
+    )
 }
 
 /**
@@ -78,10 +110,15 @@ internal object ProfileGate {
  *
  * [onPicked] gets the profile signed in to; [onSkip] when the list can't be
  * read (no server): the app opens as it was rather than locking you out.
+ *
+ * [last]: sign in as this profile right away (Settings, "Sign in
+ * automatically"), its PIN pad first when it has one; Back from there is the
+ * list of everyone.
  */
 @Composable
 internal fun WhoIsWatching(
     api: PlayerApiClient,
+    last: String? = null,
     onPicked: (DeviceProfileInfo) -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -91,6 +128,8 @@ internal fun WhoIsWatching(
     var pin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // the last profile, being signed in without a question
+    var entering by remember { mutableStateOf(false) }
 
     LaunchedEffect(api) {
         // right after the phone unlocks the network can take a moment: a
@@ -106,7 +145,13 @@ internal fun WhoIsWatching(
         when (r) {
             is MusicApiResult.Success -> {
                 // login mode (#2846): whoever signed in is who's watching, straight in
-                if (r.data.isEmpty() || api.signInRequired) onSkip() else profiles = r.data
+                if (r.data.isEmpty() || api.signInRequired) onSkip() else {
+                    val back = r.data.firstOrNull { it.id.toString() == last }
+                    if (back != null) {
+                        if (asksFor(back)) asking = back else entering = true
+                    }
+                    profiles = r.data
+                }
             }
             else -> onSkip()
         }
@@ -130,12 +175,18 @@ internal fun WhoIsWatching(
                 MusicApiResult.DeviceRevoked -> onSkip()
             }
             busy = false
+            entering = false
         }
+    }
+
+    // (after signIn is there to call)
+    LaunchedEffect(entering) {
+        if (entering) profiles?.firstOrNull { it.id.toString() == last }?.let { signIn(it, null) }
     }
 
     fun choose(p: DeviceProfileInfo) {
         error = null
-        if (p.needs == "pin" || p.needs == "password" || p.isAdmin) {
+        if (asksFor(p)) {
             pin = ""
             asking = p
         } else {
@@ -153,7 +204,7 @@ internal fun WhoIsWatching(
         val list = profiles
         val who = asking
         when {
-            list == null -> CircularProgressIndicator(color = SoulSyncColors.AccentLight)
+            list == null || entering -> CircularProgressIndicator(color = SoulSyncColors.AccentLight)
             who != null && who.needs == "password" -> PasswordEntry(
                 profile = who,
                 busy = busy,
@@ -247,6 +298,9 @@ internal fun WhoIsWatching(
         }
     }
 }
+
+/** a PIN or a password first (an admin always has one) */
+private fun asksFor(p: DeviceProfileInfo) = p.needs == "pin" || p.needs == "password" || p.isAdmin
 
 /** this device is the Guest: hide what a guest can't do (core/guest.py on the server) */
 internal val LocalIsGuest = androidx.compose.runtime.compositionLocalOf { false }

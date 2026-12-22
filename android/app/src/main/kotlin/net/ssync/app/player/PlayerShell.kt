@@ -174,13 +174,9 @@ fun PlayerShell(
     var currentRecord by remember(record) { mutableStateOf(record) }
     var profileEpoch by remember { mutableIntStateOf(0) }
     // plex's "Who's watching?" once a launch, unless this install signs in on
-    // its own (Settings, "Sign in automatically") as the profile it's on
-    var showWhoIsWatching by remember(record) {
-        mutableStateOf(
-            !ProfileGate.pickedThisLaunch &&
-                PlayerDevicePrefs.autoSignInProfile(context, record.lookupId) != record.profileId,
-        )
-    }
+    // its own (Settings, "Sign in automatically") as the last profile
+    val launch = remember(record) { ProfileGate.launch(context, record) }
+    var showWhoIsWatching by remember(record) { mutableStateOf(launch != ProfileGate.Launch.STRAIGHT_IN) }
 
     val pinnedClient = remember(currentRecord.certFingerprintSha256, currentRecord.deviceToken) {
         CertPinningOkHttp.createPinnedClient(
@@ -365,6 +361,8 @@ fun PlayerShell(
     // the collapsed pill's own: sidebarFocusRequester is on a drawer item too
     val sidebarPillFocus = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
+    // the page has the focus already: it put it on the card it wants
+    val contentFocusNow = remember { booleanArrayOf(false) }
     var headerScrolled by remember { mutableStateOf(false) }
     var homeHasHero by remember { mutableStateOf(false) }
     var watchingOthersCount by remember { mutableIntStateOf(0) }
@@ -699,6 +697,7 @@ fun PlayerShell(
                 net.ssync.player.WatchedMarks.moveTo(null)
             }
             currentRecord = updated
+            PlayerDevicePrefs.setOpenProfile(context, record.lookupId, if (chosen.needs == null) updated.profileId else null)
             activeAvatarUrl = api.artwork.resolve(chosen.avatarUrl)
                 ?: api.artwork.profileAvatar(chosen.id.toString())
             KeystoreServerVault(context.applicationContext).save(updated)
@@ -755,6 +754,7 @@ fun PlayerShell(
         if (showWhoIsWatching) {
             WhoIsWatching(
                 api = homeApi,
+                last = record.profileId.takeIf { launch == ProfileGate.Launch.LAST_PROFILE },
                 onPicked = { chosen ->
                     ProfileGate.pickedThisLaunch = true
                     showWhoIsWatching = false
@@ -798,6 +798,7 @@ fun PlayerShell(
                     current is PlayerDestination.Audiobooks ||
                     current is PlayerDestination.Games ||
                     current is PlayerDestination.GameDetail ||
+                    current is PlayerDestination.GameSystem ||
                     // a book's and a show's page open on their own hero, like a movie's
                     current is PlayerDestination.AudiobookDetail ||
                     current is PlayerDestination.PodcastDetail ||
@@ -845,6 +846,7 @@ fun PlayerShell(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .padding(start = tvContentStartPadding)
+                                    .onFocusChanged { contentFocusNow[0] = it.hasFocus }
                                     .focusRequester(contentFocusRequester)
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
@@ -977,6 +979,9 @@ fun PlayerShell(
                                         current is PlayerDestination.ShowDetail ||
                                         current is PlayerDestination.EpisodeDetail ||
                                         current is PlayerDestination.YouTubeChannel ||
+                                        current is PlayerDestination.Games ||
+                                        current is PlayerDestination.GameDetail ||
+                                        current is PlayerDestination.GameSystem ||
                                         current is PlayerDestination.UnownedTitle
                                     if (isTv && tvIsSpotlightHome && !drawsItsOwn && tvAudio != null &&
                                         !castController.isCastingMedia
@@ -1109,9 +1114,9 @@ fun PlayerShell(
                                         navigateTo(dest, clearToRoot = true)
                                         scope.launch {
                                             delay(90L)
-                                            runCatching { contentFocusRequester.requestFocus() }
+                                            if (!contentFocusNow[0]) runCatching { contentFocusRequester.requestFocus() }
                                             delay(200L)
-                                            if (!sidebarHasFocus) {
+                                            if (!sidebarHasFocus && !contentFocusNow[0]) {
                                                 runCatching { contentFocusRequester.requestFocus() }
                                             }
                                         }
@@ -2703,7 +2708,7 @@ private fun PlayerSidebar(
             }
             // games: only for a profile that has them (the catalog answered)
             if (net.ssync.app.games.GameHost.available == true && "/player/games" !in navHidden) {
-                val isGamesSel = current is PlayerDestination.Games || current is PlayerDestination.GameDetail
+                val isGamesSel = current is PlayerDestination.Games || current is PlayerDestination.GameDetail || current is PlayerDestination.GameSystem
                 SidebarSectionBreak("PLAY", collapsed)
                 SidebarItem(Icons.Default.SportsEsports, "Games", isGamesSel, collapsed, itemModifier = activeMod(isGamesSel)) {
                     onNavigate(PlayerDestination.Games)
@@ -3049,8 +3054,9 @@ private fun PlayerContent(
         PlayerDestination.Audiobooks -> AudiobooksScreen(api, coordinator, { onNavigate(PlayerDestination.AudiobookDetail(it)) }, onDeviceRevoked)
         is PlayerDestination.AudiobookDetail -> AudiobookDetailScreen(current.book, api, coordinator) { onNavigate(PlayerDestination.AudiobookDetail(it)) }
         PlayerDestination.Watchlist -> WatchlistScreen(api, onNavigate, onDeviceRevoked)
-        PlayerDestination.Games -> net.ssync.app.games.GamesHomeScreen(api) { onNavigate(PlayerDestination.GameDetail(it.id)) }
-        is PlayerDestination.GameDetail -> net.ssync.app.games.GameDetailScreen(api, current.gameId)
+        PlayerDestination.Games -> net.ssync.app.games.GamesHomeScreen(api, coordinator, onOpenSystem = { onNavigate(PlayerDestination.GameSystem(it)) }) { onNavigate(PlayerDestination.GameDetail(it.id)) }
+        is PlayerDestination.GameSystem -> net.ssync.app.games.GameSystemScreen(api, current.code, coordinator) { onNavigate(PlayerDestination.GameDetail(it.id)) }
+        is PlayerDestination.GameDetail -> net.ssync.app.games.GameDetailScreen(api, current.gameId, coordinator) { onNavigate(PlayerDestination.GameDetail(it.id)) }
         PlayerDestination.YourRatings -> YourRatingsScreen(api, onNavigate, onDeviceRevoked)
         PlayerDestination.WatchingNow -> WatchingNowScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.StartWatchParty -> WatchingNowScreen(

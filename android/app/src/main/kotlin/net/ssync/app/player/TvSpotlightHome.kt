@@ -1930,13 +1930,17 @@ internal class TvShelfInputs(private val same: List<Any?>, private val equal: Li
 }
 
 /** (row, card) of the card you left, wherever it is now; its old place when it's gone, else the first */
-internal fun tvReturnSpot(shelves: List<TvSpotlightShelf>, left: TvFocusAnchor?): Pair<Int, Int> {
+internal fun tvReturnSpot(shelves: List<TvSpotlightShelf>, left: TvFocusAnchor?): Pair<Int, Int> =
+    if (left == null) 0 to 0 else tvReturnSpotIn(shelves.map { s -> s.items.map { it.key } }, left)
+
+/** the same, for a page with rows of its own kind: each row's card keys */
+internal fun tvReturnSpotIn(rows: List<List<String>>, left: TvFocusAnchor?): Pair<Int, Int> {
     if (left == null) return 0 to 0
-    val there = shelves.getOrNull(left.shelfIdx)?.items
-    if (there?.getOrNull(left.cardIdx)?.key == left.cardKey) return left.shelfIdx to left.cardIdx
+    val there = rows.getOrNull(left.shelfIdx)
+    if (there?.getOrNull(left.cardIdx) == left.cardKey) return left.shelfIdx to left.cardIdx
     // a row above came or went, or its row was put in another order
-    shelves.forEachIndexed { row, shelf ->
-        val at = shelf.items.indexOfFirst { it.key == left.cardKey }
+    rows.forEachIndexed { row, keys ->
+        val at = keys.indexOf(left.cardKey)
         if (at >= 0) return row to at
     }
     if (there.isNullOrEmpty()) return 0 to 0

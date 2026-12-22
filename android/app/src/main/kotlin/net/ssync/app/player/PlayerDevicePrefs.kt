@@ -100,19 +100,43 @@ object PlayerDevicePrefs {
         "off" to "Off",
     )
 
-    /**
-     * the profile this install signs in as without asking (Settings, "Sign in
-     * automatically"), per paired server. unset, the app opens on "Who's
-     * watching?" like plex: every profile, a PIN where one is set.
-     */
-    fun autoSignInProfile(context: Context, serverKey: String): String? =
+    private fun signInPrefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("auto_sign_in_$serverKey", null)
 
-    fun setAutoSignInProfile(context: Context, serverKey: String, profileId: String?) {
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        if (profileId == null) sp.remove("auto_sign_in_$serverKey") else sp.putString("auto_sign_in_$serverKey", profileId)
-        sp.apply()
+    /**
+     * Settings, "Sign in automatically", per paired server: the app opens as
+     * the last profile used here. off, it opens on "Who's watching?".
+     * (the switch used to belong to one profile, [pinSkippedFor]: having set
+     * that one counts as on.)
+     */
+    fun autoSignIn(context: Context, serverKey: String): Boolean = signInPrefs(context).let {
+        it.getBoolean("auto_last_$serverKey", it.getString("auto_sign_in_$serverKey", null) != null)
+    }
+
+    fun setAutoSignIn(context: Context, serverKey: String, on: Boolean) {
+        val edit = signInPrefs(context).edit().putBoolean("auto_last_$serverKey", on)
+        if (!on) edit.remove("auto_sign_in_$serverKey")
+        edit.apply()
+    }
+
+    /** the one profile whose PIN this install doesn't ask for: turned on from inside that profile */
+    fun pinSkippedFor(context: Context, serverKey: String): String? =
+        signInPrefs(context).getString("auto_sign_in_$serverKey", null)
+
+    fun setPinSkippedFor(context: Context, serverKey: String, profileId: String?) {
+        val edit = signInPrefs(context).edit()
+        if (profileId == null) edit.remove("auto_sign_in_$serverKey") else edit.putString("auto_sign_in_$serverKey", profileId)
+        edit.apply()
+    }
+
+    /** the last profile here, when it has no PIN or password: it opens without asking the server first */
+    fun openProfile(context: Context, serverKey: String): String? =
+        signInPrefs(context).getString("open_profile_$serverKey", null)
+
+    fun setOpenProfile(context: Context, serverKey: String, profileId: String?) {
+        val edit = signInPrefs(context).edit()
+        if (profileId == null) edit.remove("open_profile_$serverKey") else edit.putString("open_profile_$serverKey", profileId)
+        edit.apply()
     }
 
     private const val KEY_LAYOUT_DEVICE = "layout_device_id"

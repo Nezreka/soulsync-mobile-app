@@ -49,9 +49,14 @@ internal fun PcMenuItems(pc: PcControls, close: () -> Unit) {
 /** said once when mouse mode comes on */
 internal fun mouseHint(isTv: Boolean, hasPad: Boolean): String = when {
     hasPad -> "Mouse mode: left stick moves, right trigger clicks, left trigger right-clicks, right stick scrolls, Y opens the keyboard. Turn it off in the menu for games."
-    isTv -> "Mouse mode needs a controller or a mouse."
+    isTv -> "Mouse mode: the arrows move, OK clicks, hold OK to right-click, rewind and fast forward scroll. The keyboard is in the menu."
     else -> "Mouse mode: drag to move, tap to click, two fingers to scroll or right-click, hold to drag."
 }
+
+/** the same, short, for the menu's line */
+internal fun mouseHelp(hasPad: Boolean): String =
+    if (hasPad) "Left stick moves, right trigger clicks, right stick scrolls. Turn it off for games."
+    else "The remote's arrows move the pointer, OK clicks, hold OK to right-click."
 
 /** the PC's keyboard over the picture, driven by a controller, a remote or a finger */
 @Composable
