@@ -193,13 +193,16 @@ private fun AdventurePicker(planner: AdventurePlanner, api: PlayerApiClient) {
         songs = (api.quickSearchMusic(q, artists = 0, albums = 0, songs = 25) as? MusicApiResult.Success)
             ?.data?.songs.orEmpty().filter { it.id != planner.fromId }
     }
+    // "Another song" went away with the page it was on: a tv goes on from here
+    val fieldFocus = remember { FocusRequester() }
+    if (LocalIsTv.current) LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
         placeholder = { Text("Find the song to end on", fontSize = 14.sp) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
     )
     AdventureNote(planner.note ?: "No songs by that name".takeIf { songs?.isEmpty() == true })
     LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

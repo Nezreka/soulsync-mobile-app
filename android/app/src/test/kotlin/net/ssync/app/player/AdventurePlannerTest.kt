@@ -79,4 +79,15 @@ class AdventurePlannerTest {
         assertEquals(12, q.songs)
         assertEquals("Couldn't plan that journey", q.note)
     }
+
+    @Test
+    fun aTvKeepsItsFocusWhenThePageChanges() {
+        // each half takes the focus of the half it replaces
+        val ui = java.io.File("src/main/kotlin/net/ssync/app/player/SonicAdventureUi.kt").readText()
+        for ((page, holder) in listOf("AdventurePicker(" to "fieldFocus", "AdventureWay(" to "playFocus")) {
+            val body = ui.substringAfter("private fun $page").substringBefore("\n@")
+            assertTrue(page, "if (LocalIsTv.current) LaunchedEffect(Unit) { runCatching { $holder.requestFocus() } }" in body)
+            assertTrue(page, ".focusRequester($holder)" in body)
+        }
+    }
 }
