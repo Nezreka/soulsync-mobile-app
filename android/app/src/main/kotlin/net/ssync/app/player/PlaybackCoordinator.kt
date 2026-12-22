@@ -17,6 +17,7 @@ import net.ssync.player.PlayerApiClient
 import net.ssync.player.QueueMarks
 import net.ssync.player.ResumeRules
 import net.ssync.player.ShuffleSpot
+import net.ssync.player.SongPlaysClient
 import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
@@ -1326,13 +1327,16 @@ class PlaybackCoordinator(
                 itemType = item.itemType,
                 itemId = item.itemId,
                 title = item.title,
-                subtitle = item.subtitle.ifBlank { null },
+                // the server tells last.fm who a song is by from this
+                subtitle = item.subtitle.let { if (item.itemType == "track") SongPlaysClient.artistOf(it) else it }.ifBlank { null },
                 artwork = toRelativeArtwork(item.artworkUrl, item),
                 positionSeconds = posMs / 1000.0,
                 durationSeconds = durMs.takeIf { it > 0L }?.let { it / 1000.0 },
                 paused = paused,
                 live = item.isLiveGuide,
                 channel = channelRef,
+                playlistId = item.playlistId,
+                mixKey = item.mixKey,
             )
         }
     }

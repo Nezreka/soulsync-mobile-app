@@ -1148,6 +1148,8 @@ class PlayerApiClient(
         paused: Boolean = false,
         live: Boolean = false,
         channel: PresenceChannelRef? = null,
+        playlistId: Int? = null,
+        mixKey: String? = null,
     ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val payload = PresenceHeartbeatRequest(
             session = presenceSessionId,
@@ -1165,6 +1167,7 @@ class PlayerApiClient(
                 backdrop = artwork?.takeIf { it.isNotBlank() },
             ),
             buffering = StallSignal.consume(),
+            context = SongPlaysClient.contextOf(playlistId, mixKey),
         )
         val req = Request.Builder()
             .url("$base/api/player/presence")

@@ -2867,6 +2867,9 @@ internal data class PresenceHeartbeatRequest(
     val meta: ProgressMeta? = null,
     /** a real stall since the last beat: heavy background work steps aside */
     val buffering: Boolean = false,
+    /** where a song was started from, as the play log has it: a playlist that doesn't count
+     *  plays isn't shown to last.fm as playing either */
+    val context: JsonObject? = null,
 )
 
 @Serializable
