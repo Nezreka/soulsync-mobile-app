@@ -715,6 +715,7 @@ fun PlayerShell(
                 ShareInbox.forget()
                 RatingsHub.forget()
                 MissingPlays.forget()
+                TasteHub.forget()
                 net.ssync.app.games.GameHost.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
                 profileEpoch += 1

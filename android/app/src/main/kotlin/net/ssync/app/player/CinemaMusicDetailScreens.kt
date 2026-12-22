@@ -102,6 +102,7 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.RadioSet
+import net.ssync.player.TasteThing
 import net.ssync.player.SongRefPayload
 
 private fun fmtMusicBytes(bytes: Long): String? {
@@ -638,6 +639,7 @@ fun CinemaArtistDetailScreen(
                                         onClick = { playArtistTracks(shuffle = true) },
                                     )
                                     RadioPill(RadioSet.ARTIST, artistId, a.name, api, coordinator, label = "Artist Radio", older = olderArtistRadio)
+                                    TastePill(TasteThing("artist", a.name), api)
                                 }
                             }
                         }
@@ -707,6 +709,7 @@ fun CinemaArtistDetailScreen(
                                     onClick = { playArtistTracks(shuffle = true) },
                                 )
                                 RadioPill(RadioSet.ARTIST, artistId, a.name, api, coordinator, older = olderArtistRadio)
+                                TastePill(TasteThing("artist", a.name), api)
                             }
                         }
                     }

@@ -624,9 +624,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         val title = meta.title?.toString().orEmpty()
                         val artist = SongPlaysClient.artistOf(meta.artist?.toString())
                         val playlist = meta.extras?.getInt("playlistId", 0)?.takeIf { it > 0 }
+                        val mix = meta.extras?.getString(QueueMarks.MIX)?.takeIf { it.isNotBlank() }
                         launch(Dispatchers.IO) {
                             val base = missing?.first ?: SongPlaysClient.baseOf(uri.toString()) ?: homeBase() ?: return@launch
-                            val id = client.log(base, item.mediaId.takeIf { missing == null }, title, artist, durationMs, playlist, missing?.second?.album)
+                            val id = client.log(base, item.mediaId.takeIf { missing == null }, title, artist, durationMs, playlist, missing?.second?.album, mix)
                             launch(Dispatchers.Main) { if (run == mine) playId = id }
                         }
                     }

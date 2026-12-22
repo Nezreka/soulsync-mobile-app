@@ -63,13 +63,16 @@ class SongPlaysClient(private val http: Call.Factory) {
         durationMs: Long,
         playlistId: Int?,
         album: String? = null,
+        mixKey: String? = null,
     ): Long? = runCatching {
         val track = JSONObject().put("id", id ?: JSONObject.NULL).put("title", title).put("artist", artist)
         id?.toLongOrNull()?.let { track.put("lib2_track_id", it) }
         album?.let { track.put("album", it) }
         val body = JSONObject().put("track", track).put("duration_ms", durationMs.coerceAtLeast(0L))
         // a playlist set to "don't count plays" is the server's to honour, once it knows
+        // and so is one, or a mix, that recommendations aren't learned from
         if (playlistId != null) body.put("context", JSONObject().put("type", "playlist").put("id", playlistId))
+        else if (mixKey != null) body.put("context", JSONObject().put("type", "mix").put("id", mixKey))
         post("$base/api/library/log-play", body)?.optLong("play_id", 0L)?.takeIf { it > 0L }
     }.getOrNull()
 

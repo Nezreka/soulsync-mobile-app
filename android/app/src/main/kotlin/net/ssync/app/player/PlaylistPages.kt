@@ -61,6 +61,7 @@ import net.ssync.player.PlaylistTrackItem
 import net.ssync.player.RadioSet
 import net.ssync.player.SongRefPayload
 import net.ssync.player.SourceProblem
+import net.ssync.player.TasteThing
 
 /** a playlist's page, whoever made it: yours, a mirrored one, a daily mix */
 internal class PlaylistPage(
@@ -80,6 +81,12 @@ internal class PlaylistPage(
     fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
         val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, song, api) }
         plays?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
+    }
+
+    val taste: TasteThing? = when {
+        playlistId != null -> TasteThing("playlist", name, key = "$playlistId")
+        mixKey != null -> TasteThing("mix", name, key = mixKey)
+        else -> null
     }
 
     /** every song that plays, for a Play without the page */
@@ -132,6 +139,18 @@ fun PlaylistDetailScreen(
     PlaylistBody(page, "playlist:$playlistId", api, coordinator)
 }
 
+internal fun mixPage(pl: DiscoverPlaylistDetail, key: String, title: String): PlaylistPage {
+    val name = pl.name.ifBlank { title }
+    return PlaylistPage(
+        name = name,
+        about = pl.blurb,
+        songs = pl.songs,
+        // the same key the web player sends: discover:<key>
+        download = DownloadTarget(type = "playlist", id = "discover:$key", title = name, groupTitle = name),
+        mixKey = key,
+    )
+}
+
 /**
  * one of soulsync's own playlists (a daily mix, a mood, fresh tape, flow,
  * listenbrainz)
@@ -158,17 +177,7 @@ fun DiscoverPlaylistDetailScreen(
     val pl = playlist
     if (isLoading) return LoadingBox()
     if (pl == null) return EmptyBox("Playlist not found.")
-    val page = remember(pl) {
-        val name = pl.name.ifBlank { title }
-        PlaylistPage(
-            name = name,
-            about = pl.blurb,
-            songs = pl.songs,
-            // the same key the web player sends: discover:<key>
-            download = DownloadTarget(type = "playlist", id = "discover:$key", title = name, groupTitle = name),
-            mixKey = key,
-        )
-    }
+    val page = remember(pl) { mixPage(pl, key, title) }
     PlaylistBody(page, "mix:$key", api, coordinator)
 }
 
@@ -215,6 +224,7 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
                 )
                 PlaylistQueueRow(songs, coordinator)
                 PlaylistDownload(page, here, api)
+                PlaylistTaste(page, api)
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -407,6 +417,13 @@ private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClien
         // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
         GroupDownloadButton(api = api, target = page.download.copy(subtitle = "$plays songs"))
     }
+}
+
+@Composable
+private fun PlaylistTaste(page: PlaylistPage, api: PlayerApiClient) {
+    val taste = rememberTasteSwitch(remember(page) { page.taste }, api) ?: return
+    Spacer(modifier = Modifier.height(10.dp))
+    PlaylistButton(icon = tasteIcon(taste), label = taste.label, modifier = Modifier, onClick = taste.toggle)
 }
 
 @Composable

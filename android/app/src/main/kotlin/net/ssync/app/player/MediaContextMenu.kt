@@ -248,6 +248,7 @@ fun MediaContextMenuSheet(
         "album" -> "Album"
         "artist" -> "Artist"
         "playlist" -> "Playlist"
+        "mix" -> "Mix"
         "track" -> "Track"
         "audiobook" -> "Audiobook"
         "podcast" -> "Podcast"
@@ -560,6 +561,9 @@ fun MediaContextMenuSheet(
                     },
                 )
             }
+
+            // 5a. a song, artist or playlist the recommendations aren't learned from
+            TasteMenuRow(item, api)
 
             // 5b. Watched or not (a guest keeps no watch state)
             if (!guest) WatchedMenuRow(item, onDismiss)

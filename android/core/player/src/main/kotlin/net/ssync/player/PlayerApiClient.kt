@@ -55,6 +55,9 @@ class PlayerApiClient(
     /** pinned playlists and the person's own order of them */
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
+    /** what the recommendations aren't learned from */
+    val taste: TasteClient by lazy { TasteClient(base, pinnedAuthenticatedClient) }
+
     val next: MusicNextClient by lazy { MusicNextClient(base, pinnedAuthenticatedClient) }
 
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null

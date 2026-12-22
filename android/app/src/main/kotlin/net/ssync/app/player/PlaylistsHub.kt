@@ -198,6 +198,7 @@ internal class PlaylistShelfActions(
 private class PlaylistCards(
     val api: PlayerApiClient,
     val menu: (MusicPlaylist) -> MediaContextItem?,
+    val mixMenu: (DiscoverPlaylistSummary) -> MediaContextItem?,
     val open: (MusicPlaylist) -> Unit,
     val openMix: (DiscoverPlaylistSummary) -> Unit,
 )
@@ -253,6 +254,16 @@ private fun rememberPlaylistCards(
                     downloadId = (if (p.kind == "yours") "user:" else "mirror:") + p.idString,
                 )
             },
+            mixMenu = { d ->
+                MediaContextItem(
+                    itemType = "mix",
+                    itemId = d.key,
+                    title = d.title,
+                    subtitle = PlaylistCardText.under(d),
+                    artworkUrl = api.artwork.resolve(d.coverUrl ?: d.coverTiles.firstOrNull()),
+                    onPlayOverride = { scope.launch { playMix(d, api, coordinator, context) } },
+                )
+            },
             open = { p -> p.idString.toIntOrNull()?.let { go(PlayerDestination.PlaylistDetail(it)) } },
             openMix = { d -> go(PlayerDestination.DiscoverPlaylistDetail(d.key, d.title)) },
         )
@@ -262,9 +273,15 @@ private fun rememberPlaylistCards(
 /** Play now in a playlist's menu: what the Play on its page plays */
 private suspend fun playPlaylist(p: MusicPlaylist, api: PlayerApiClient, coordinator: PlaybackCoordinator, context: Context) {
     val id = p.idString.toIntOrNull() ?: return
-    val songs = (api.fetchPlaylistDetail(id) as? MusicApiResult.Success)?.data?.let { playlistPage(it).songsToPlay(api) }
+    play(p.name, (api.fetchPlaylistDetail(id) as? MusicApiResult.Success)?.data?.let { playlistPage(it).songsToPlay(api) }, coordinator, context)
+}
+
+private suspend fun playMix(d: DiscoverPlaylistSummary, api: PlayerApiClient, coordinator: PlaybackCoordinator, context: Context) =
+    play(d.title, (api.fetchDiscoverPlaylistDetail(d.key) as? MusicApiResult.Success)?.data?.let { mixPage(it, d.key, d.title).songsToPlay(api) }, coordinator, context)
+
+private fun play(name: String, songs: List<ActivePlayable>?, coordinator: PlaybackCoordinator, context: Context) {
     when {
-        songs == null -> Toast.makeText(context, "Couldn't load ${p.name}. Try again.", Toast.LENGTH_SHORT).show()
+        songs == null -> Toast.makeText(context, "Couldn't load $name. Try again.", Toast.LENGTH_SHORT).show()
         songs.isEmpty() -> Toast.makeText(context, "None of these songs are in your library yet", Toast.LENGTH_SHORT).show()
         else -> coordinator.playAudio(songs.first(), songs.drop(1))
     }
@@ -371,6 +388,7 @@ private fun MixCard(p: DiscoverPlaylistSummary, cards: PlaylistCards, modifier: 
         tracksPresent = 0,
         trackCount = 0,
         modifier = modifier,
+        contextItem = remember(p, cards) { cards.mixMenu(p) },
         onClick = { cards.openMix(p) },
     )
 }
