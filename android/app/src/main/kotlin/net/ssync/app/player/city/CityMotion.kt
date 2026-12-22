@@ -49,6 +49,12 @@ data class CityMotion(
         kotlin.math.round(it * 1_000_000) / 1_000_000
     }.toDoubleArray()
     private val loop = deadlines.last()
+    /** Position within the current hold. A guest moves only after the light comes on. */
+    fun guestProgress(t: Double, frame: Int): Double {
+        val start = if (frame == 0) 0.0 else deadlines[frame - 1]
+        return ((CityLogic.mod(t, loop) - start - .45) / 3.0).coerceIn(0.0, 1.0)
+    }
+
     fun roomFrame(t: Double): Int {
         val elapsed = CityLogic.mod(t, loop)
         for (i in deadlines.indices) if (elapsed < deadlines[i]) return i
