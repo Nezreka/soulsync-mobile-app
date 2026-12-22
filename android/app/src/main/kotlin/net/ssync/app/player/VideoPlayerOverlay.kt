@@ -410,7 +410,7 @@ fun VideoPlayerOverlay(
     // the last start still asking the server where it lands: a newer seek replaces it
     var transcodeStartJob by remember(item.streamUrl) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    fun startTranscodeAt(targetMs: Long) {
+    fun startTranscodeAt(targetMs: Long, play: Boolean = true) {
         val clamped = targetMs.coerceAtLeast(0L).let {
             if (durationMs > 0L) it.coerceAtMost((durationMs - 1000L).coerceAtLeast(0L)) else it
         }
@@ -458,7 +458,7 @@ fun VideoPlayerOverlay(
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = play
         }
     }
 
@@ -574,7 +574,8 @@ fun VideoPlayerOverlay(
         if (item.itemType != "live_tv" || item.itemId.isBlank()) return@LaunchedEffect
         while (true) {
             delay(15_000L)
-            api.heartbeatLiveTvChannel(item.itemId)
+            // home pressed on a fire tv: nobody is watching, so the tuner is let go
+            if (!FireTvAway.away) api.heartbeatLiveTvChannel(item.itemId)
         }
     }
     DisposableEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
@@ -603,7 +604,7 @@ fun VideoPlayerOverlay(
         if (playing >= 0) audioIndex = playing
     }
 
-    fun startHlsQualityAt(quality: String, targetMs: Long) {
+    fun startHlsQualityAt(quality: String, targetMs: Long, play: Boolean = true) {
         val idInt = item.itemId.toIntOrNull()
         keepDirectAudioTrack()
         if (audioDelayMs != 0) {
@@ -612,7 +613,7 @@ fun VideoPlayerOverlay(
             activeHlsSessionId = null
             if (prevSid != null) scope.launch { api.stopHlsVod(prevSid) }
             selectedQuality = quality
-            startTranscodeAt(targetMs)
+            startTranscodeAt(targetMs, play)
             return
         }
         if (quality == "direct" || idInt == null) {
@@ -631,7 +632,7 @@ fun VideoPlayerOverlay(
             exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
             if (targetMs > 0L) exoPlayer.seekTo(targetMs)
             exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = play
             return
         }
         val clamped = targetMs.coerceAtLeast(0L).let {
@@ -657,7 +658,7 @@ fun VideoPlayerOverlay(
                 clamped,
             )
             exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = play
             return
         }
         // an older server: its hls sessions, restarted at every seek
@@ -704,7 +705,7 @@ fun VideoPlayerOverlay(
                             .build(),
                     )
                     exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
+                    exoPlayer.playWhenReady = play
                 }
                 is MusicApiResult.Error -> {
                     playbackError = res.message
@@ -714,6 +715,23 @@ fun VideoPlayerOverlay(
             }
         }
     }
+
+    // a fire tv wants its video decoder back the moment home is pressed (FireTvAway).
+    // a film waits where it was; a live channel has moved on, so it closes
+    val livesOn = item.isLiveGuide || item.itemType == "live_tv" || item.itemType == "trailer"
+    FreeDecoderWhenAway(
+        player = exoPlayer,
+        onLeave = { if (livesOn) latestOnClose(effectivePositionMs(), effectiveDurationMs()) },
+        onReturn = { wasPlaying ->
+            when {
+                livesOn -> Unit
+                activeHlsSessionId != null -> startHlsQualityAt(selectedQuality, effectivePositionMs(), play = wasPlaying)
+                // the converter's stream starts where it was asked to: ask for this spot
+                usingTranscode && !playingConverterHls -> startTranscodeAt(effectivePositionMs(), play = wasPlaying)
+                else -> exoPlayer.prepare()
+            }
+        },
+    )
 
     /** try the picked quality again on a fresh address: the signed one is good for six hours */
     fun retryConverterHls() {
@@ -1117,7 +1135,7 @@ fun VideoPlayerOverlay(
                     durationMs = exoDur
                 }
                 val now = System.currentTimeMillis()
-                if (item.itemType != "trailer" && now - lastPresenceBeatMs >= 8_000L) {
+                if (item.itemType != "trailer" && !FireTvAway.away && now - lastPresenceBeatMs >= 8_000L) {
                     lastPresenceBeatMs = now
                     val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
                         net.ssync.player.PresenceChannelRef(
@@ -2902,6 +2920,8 @@ private fun WatchPartyFullscreenReactions(
 
     fun applyPartySync(p: net.ssync.player.WatchParty) {
         party = p
+        // off screen on a fire tv the video is stopped: the first look after the return catches up
+        if (FireTvAway.away) return
         if (p.serverNow > 0.0) {
             serverOffsetSec = p.serverNow - (System.currentTimeMillis() / 1000.0)
         }

@@ -46,6 +46,7 @@ import net.ssync.player.SceneColor
 import net.ssync.player.SceneConditions
 import net.ssync.player.SceneJoin
 import net.ssync.player.SceneSprite
+import net.ssync.network.isFireTv
 import net.ssync.player.SidebarWeather
 import net.ssync.player.WeatherSceneEngine
 import net.ssync.player.createHolidaySky
@@ -104,7 +105,12 @@ internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
 /** seconds between frames on mobile/tv: matches LITE_FRAME_GAP in sidebar-weather.ts */
 private const val LITE_FRAME_GAP = 1.0 / 31.0
 
-internal fun isReducedMotion(context: Context): Boolean = runCatching {
+/**
+ * the sky and the holiday props stand still: animations are off in the system
+ * settings, or it's a fire tv. redrawing them is all a shield can do with the
+ * sidebar open, and a stick has far less to spare
+ */
+internal fun isReducedMotion(context: Context): Boolean = context.isFireTv() || runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 }.getOrDefault(false)
 

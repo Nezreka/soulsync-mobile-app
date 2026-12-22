@@ -9,6 +9,12 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.Display
 import android.hardware.display.DisplayManager
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import net.ssync.network.isFireTv
 
 /**
  * auto quality (the server's core/player/auto_quality.py): what this device
@@ -47,6 +53,7 @@ data class DeviceCaps(
             append("&acodecs=").append(acodecs.joinToString(","))
         }
 
+    @OptIn(UnstableApi::class)
     companion object {
         @Volatile private var cached: DeviceCaps? = null
 
@@ -57,7 +64,50 @@ data class DeviceCaps(
             "vp9" to "video/x-vnd.on2.vp9",
         )
 
-        fun of(context: Context): DeviceCaps = cached ?: probe(context).also { cached = it }
+        fun of(context: Context): DeviceCaps {
+            val caps = cached ?: probe(context).also { cached = it }
+            return if (context.isFireTv()) caps.withFireTvSound(context) else caps
+        }
+
+        /**
+         * a fire tv's sound output, asked the way exoplayer asks before it
+         * plays (its hdmi list on fire os 7, direct playback after, and
+         * amazon's own surround setting). the device list [passthrough] reads
+         * can say more or less than that, and then the server sent dts nothing
+         * would play, or converted dolby a soundbar takes. asked again each
+         * time: people move between a soundbar and bluetooth headphones
+         */
+        private fun DeviceCaps.withFireTvSound(context: Context): DeviceCaps = runCatching {
+            val out = AudioCapabilities.getCapabilities(context, MOVIE_SOUND, null)
+            val takes = SURROUND.filter { (_, encoding) -> out.supportsEncoding(encoding) }.keys
+            copy(acodecs = fireTvSound(acodecs, decodedHere, takes))
+        }.getOrDefault(this)
+
+        private val MOVIE_SOUND = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        private val SURROUND = linkedMapOf(
+            "ac3" to C.ENCODING_AC3,
+            "eac3" to C.ENCODING_E_AC3,
+            "dts" to C.ENCODING_DTS,
+            "truehd" to C.ENCODING_DOLBY_TRUEHD,
+        )
+
+        /** [known] with its surround formats settled: one the box decodes itself, or the output [takes] as it is */
+        internal fun fireTvSound(known: List<String>, decoded: Set<String>, takes: Set<String>): List<String> =
+            known.filter { it !in SURROUND } + SURROUND.keys.filter { it in decoded || it in takes }
+
+        /** the surround formats with a decoder on this device */
+        private val decodedHere: Set<String> by lazy {
+            val mimes = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }
+                .getOrDefault(emptyList())
+                .filter { !it.isEncoder }
+                .flatMap { it.supportedTypes.toList() }
+                .map { it.lowercase() }
+            AUDIO.filter { (name, mime) -> name in SURROUND && mime in mimes }.map { it.first }.toSet()
+        }
 
         /** media3's extractors: what it opens without help */
         val CONTAINERS = listOf("mp4", "m4v", "mov", "mkv", "webm", "ts")

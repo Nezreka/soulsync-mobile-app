@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.ssync.network.isFireTv
 import net.ssync.connect.DeviceCodeClient
 import net.ssync.connect.DeviceCodePoll
 import net.ssync.connect.DeviceCodeSession
@@ -460,6 +461,23 @@ class PairingViewModel(
 }
 
 private const val MAX_REFRESHES = 2
+
+/** the name this device is listed under: the one its owner gave a fire tv, not "Amazon AFTKA" */
+fun pairingDeviceName(context: android.content.Context): String = fireTvName(
+    isFireTv = context.isFireTv(),
+    given = runCatching {
+        android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+    }.getOrNull(),
+    model = Build.MODEL.orEmpty(),
+) ?: defaultDeviceName()
+
+/** null on anything but a fire tv */
+fun fireTvName(isFireTv: Boolean, given: String?, model: String): String? = when {
+    !isFireTv -> null
+    !given.isNullOrBlank() && !given.trim().equals(model, ignoreCase = true) -> given.trim().take(60)
+    model.isBlank() -> "Fire TV"
+    else -> "Fire TV ($model)"
+}
 
 internal fun defaultDeviceName(): String =
     "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }

@@ -6,8 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.staticCompositionLocalOf
+import net.ssync.network.isFireTv
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.isFireTv
 
 /**
  * In-app trailer player hook provided by [PlayerShell]. Plays trailers through

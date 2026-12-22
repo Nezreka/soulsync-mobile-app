@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import net.ssync.network.isFireTv
 import net.ssync.pairing.theme.SoulSyncColors
 
 /**
@@ -85,12 +86,6 @@ fun Context.isAndroidTv(): Boolean {
     val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     return isTvMode || hasLeanback || isFireTv() || debugForcedTv()
 }
-
-/** what amazon says to look for: every fire tv stick, cube and set has it, a fire tablet doesn't */
-const val FIRE_TV_FEATURE = "amazon.hardware.fire_tv"
-
-/** an amazon fire tv: a tv like any other here, plus the few things only it does (FireTv.kt) */
-fun Context.isFireTv(): Boolean = packageManager.hasSystemFeature(FIRE_TV_FEATURE)
 
 /** debug builds only: `adb shell setprop debug.ssync.force_tv 1` lays a phone
  *  emulator out as the tv, so tv screens can be checked off the shared shields */

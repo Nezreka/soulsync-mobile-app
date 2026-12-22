@@ -437,6 +437,9 @@ private fun HeroClipPlayer(
                 playWhenReady = true
             }
     }
+    // a fire tv: the fade that ends a clip isn't drawn off screen, so it stops here.
+    // back home, focus starts a new one
+    FreeDecoderWhenAway(player, onReturn = {})
     var texture by remember(source) { mutableStateOf<TextureView?>(null) }
     DisposableEffect(player) {
         onPlayer(player)

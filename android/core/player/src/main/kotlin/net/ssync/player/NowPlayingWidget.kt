@@ -93,7 +93,8 @@ class NowPlayingWidget : AppWidgetProvider() {
         }
 
         fun render(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
+            // a tv box can have no widgets at all, and then no service to ask
+            val manager: AppWidgetManager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
             if (ids.isEmpty()) return
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

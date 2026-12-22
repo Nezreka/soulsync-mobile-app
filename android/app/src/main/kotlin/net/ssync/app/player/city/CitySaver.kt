@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import net.ssync.network.isFireTv
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -112,7 +113,7 @@ fun cityArtScale(context: Context): String {
     val dm = context.resources.displayMetrics
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
     // the scene is drawn at most 1080 tall, whichever way a phone is held: the short side decides
-    return CityLogic.artScale(minOf(dm.widthPixels, dm.heightPixels), am.isLowRamDevice || am.memoryClass < 128)
+    return CityLogic.artScale(minOf(dm.widthPixels, dm.heightPixels), am.isLowRamDevice || am.memoryClass < 128 || context.isFireTv())
 }
 
 /**

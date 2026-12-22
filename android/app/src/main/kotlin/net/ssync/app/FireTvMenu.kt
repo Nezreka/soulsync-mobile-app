@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import net.ssync.app.games.GameInputHook
 
 /**
  * the fire tv remote's Menu button. a shield's remote has none, so everything
@@ -17,18 +18,20 @@ import androidx.compose.ui.semantics.getOrNull
  *
  * nothing with a menu highlighted (a film playing, a plain button): it acts as
  * Down, which brings up the player's controls and then the panel under them.
+ * in a game it's the in-game menu, as Back is.
  *
  * only MainActivity on a fire tv calls this, after the screen itself had the
  * key and didn't want it.
  */
 internal object FireTvMenu {
-    enum class Act { Ignore, Swallow, OpenItemMenu, Down }
+    enum class Act { Ignore, Swallow, GameMenu, OpenItemMenu, Down }
 
     /** the rules, kept pure so they're tested */
-    fun decide(keyCode: Int, action: Int, repeat: Int, itemHasMenu: Boolean): Act = when {
+    fun decide(keyCode: Int, action: Int, repeat: Int, itemHasMenu: Boolean, inGame: Boolean = false): Act = when {
         keyCode != KeyEvent.KEYCODE_MENU -> Act.Ignore
         // one press, one menu: a held Menu and its release do nothing more
         action != KeyEvent.ACTION_DOWN || repeat > 0 -> Act.Swallow
+        inGame -> Act.GameMenu
         itemHasMenu -> Act.OpenItemMenu
         else -> Act.Down
     }
@@ -37,10 +40,12 @@ internal object FireTvMenu {
     fun handle(event: KeyEvent, root: View, press: (KeyEvent) -> Unit): Boolean {
         if (event.keyCode != KeyEvent.KEYCODE_MENU) return false
         val fresh = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-        val menu = if (fresh) focusedMenu(root) else null
-        when (decide(event.keyCode, event.action, event.repeatCount, menu != null)) {
+        val gameMenu = if (GameInputHook.active != null) GameInputHook.onMenu else null
+        val menu = if (fresh && gameMenu == null) focusedMenu(root) else null
+        when (decide(event.keyCode, event.action, event.repeatCount, menu != null, gameMenu != null)) {
             Act.Ignore -> return false
             Act.Swallow -> Unit
+            Act.GameMenu -> gameMenu?.invoke()
             Act.OpenItemMenu -> menu?.invoke()
             Act.Down -> {
                 press(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))

@@ -38,14 +38,15 @@ import net.ssync.connect.PairingLink
 import net.ssync.connect.PairingLinkDecision
 import net.ssync.connect.DeviceCodeClient
 import net.ssync.connect.RendezvousClient
+import net.ssync.network.isFireTv
 import net.ssync.pairing.PairingScreen
 import net.ssync.pairing.PairingViewModel
+import net.ssync.pairing.pairingDeviceName
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.theme.SoulSyncTheme
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.TvFocusIndication
 import net.ssync.pairing.ui.isAndroidTv
-import net.ssync.pairing.ui.isFireTv
 import net.ssync.player.SoulSyncPlaybackService
 import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
@@ -268,6 +269,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         // sign in with a code (DESIGN-CONNECT 11), offered when the service has it
                         deviceCodes = DeviceCodeClient(baseUrl = BuildConfig.CONNECT_BASE_URL),
                         appVersion = BuildConfig.VERSION_NAME,
+                        deviceName = pairingDeviceName(context),
                     )
                 }
                 LaunchedEffect(pairingViewModel, linkToPair) {
