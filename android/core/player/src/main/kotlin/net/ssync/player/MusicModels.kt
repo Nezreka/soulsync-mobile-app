@@ -71,9 +71,26 @@ data class MusicPlaylist(
     val imageUrl: String? = null,
     @SerialName("cover_tiles")
     val coverTiles: List<String> = emptyList(),
+    @SerialName("updated_at")
+    val updatedAt: String? = null,
+    /** kept at the top by this person. null: a server that has no pins or own order yet */
+    val pinned: Boolean? = null,
+    /** its place among the pinned ones, or among the ones this person ordered; null: never placed */
+    val position: Int? = null,
+    /** filled by its own rules: it comes with the mirrored ones and belongs with yours */
+    val smart: Boolean = false,
+    /** whose it is, when someone else shared it with you */
+    @SerialName("shared_by")
+    val sharedBy: String? = null,
+    @SerialName("source_problem")
+    val sourceProblem: SourceProblem? = null,
 ) {
     val idString: String get() = id.content
 }
+
+/** why the service a playlist comes from won't hand it over any more: "Deleted on YouTube" */
+@Serializable
+data class SourceProblem(val kind: String = "", val text: String = "", val detail: String = "")
 
 @Serializable
 internal data class LibraryTracksEnvelope(

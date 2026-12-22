@@ -919,6 +919,15 @@ data class PlaylistDetail(
     val imageUrl: String? = null,
     @SerialName("songs")
     val tracks: List<PlaylistTrackItem> = emptyList(),
+    val smart: Boolean = false,
+    /** where a mirrored one comes from: "spotify", "youtube_music" */
+    val source: String? = null,
+    /** yours, or shared with you: "owner", "editor", "viewer" */
+    val role: String = "owner",
+    @SerialName("shared_by")
+    val sharedBy: String? = null,
+    @SerialName("source_problem")
+    val sourceProblem: SourceProblem? = null,
 )
 
 @Serializable
@@ -2686,6 +2695,8 @@ data class DiscoverPlaylistSummary(
     @SerialName("cover_tiles")
     val coverTiles: List<String> = emptyList(),
     val sectionLabel: String = "",
+    /** the shelf's name for the app: "made", "fresh", "listenbrainz" ... */
+    val section: String = "",
 )
 
 @Serializable

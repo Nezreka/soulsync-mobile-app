@@ -105,6 +105,8 @@ data class MediaContextItem(
     // and the page saves it (the menu's own scope ends when it closes)
     val watched: Boolean? = null,
     val onSetWatched: ((Boolean) -> Unit)? = null,
+    // what a download calls it, when that isn't its id ("user:3", a playlist of yours)
+    val downloadId: String? = null,
     // what a one-time link to it is, when its type and id don't say (a season)
     val shareAs: net.ssync.player.ShareLinkAsk? = null,
 )
@@ -199,7 +201,7 @@ fun MediaContextMenuSheet(
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val downloads by OfflineDownloads.tasks.collectAsState()
-    val dlKey = net.ssync.player.offlineKey(item.itemType, item.itemId)
+    val dlKey = net.ssync.player.offlineKey(item.itemType, item.downloadId ?: item.itemId)
     val savedDownload = downloads.firstOrNull { it.key == dlKey }
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
     var dlSheet by remember { mutableStateOf(false) }
@@ -775,7 +777,7 @@ fun MediaContextMenuSheet(
             api = api,
             target = DownloadTarget(
                 type = item.itemType,
-                id = item.itemId,
+                id = item.downloadId ?: item.itemId,
                 title = item.title,
                 subtitle = item.subtitle,
                 artwork = relativeArt(item.artworkUrl),

@@ -1,6 +1,8 @@
 package net.ssync.app.player
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -33,9 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -54,6 +58,7 @@ import net.ssync.player.PlaylistDetail
 import net.ssync.player.PlaylistTrackItem
 import net.ssync.player.RadioSet
 import net.ssync.player.SongRefPayload
+import net.ssync.player.SourceProblem
 
 /** a playlist's page, whoever made it: yours, a mirrored one, a daily mix */
 internal class PlaylistPage(
@@ -65,16 +70,39 @@ internal class PlaylistPage(
     val radioFrom: Int? = null,
     val playlistId: Int? = null,
     val mixKey: String? = null,
+    /** what kind it is, over the name: "Smart playlist", "Mirrored from Deezer" */
+    val kind: String? = null,
+    val problem: SourceProblem? = null,
 ) {
     /** what its Play plays: each song that plays, and where it sits on the page */
     fun queue(api: PlayerApiClient): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
         song.playable(api)?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
     }
 
+    /** every song that plays, for a Play without the page */
+    fun songsToPlay(api: PlayerApiClient): List<ActivePlayable> = queue(api).map { it.second }
+
     /** the queue from the row at [row] on, and the song it starts with */
     fun from(row: Int, queue: List<Pair<Int, ActivePlayable>>): List<ActivePlayable> =
         queue.filter { it.first >= row }.map { it.second }.takeIf { queue.any { q -> q.first == row } }.orEmpty()
 }
+
+internal fun playlistPage(pl: PlaylistDetail) = PlaylistPage(
+    name = pl.name,
+    about = pl.description,
+    songs = pl.tracks,
+    download = DownloadTarget(
+        type = "playlist",
+        id = (if (pl.kind == "yours") "user:" else "mirror:") + pl.id,
+        title = pl.name,
+        artwork = relativeArt(pl.imageUrl),
+        groupTitle = pl.name,
+    ),
+    radioFrom = pl.id,
+    playlistId = pl.id,
+    kind = PlaylistText.kind(pl),
+    problem = pl.sourceProblem,
+)
 
 @Composable
 fun PlaylistDetailScreen(
@@ -97,22 +125,7 @@ fun PlaylistDetailScreen(
     val pl = playlist
     if (isLoading) return LoadingBox()
     if (pl == null) return EmptyBox("Playlist not found.")
-    val page = remember(pl) {
-        PlaylistPage(
-            name = pl.name,
-            about = pl.description,
-            songs = pl.tracks,
-            download = DownloadTarget(
-                type = "playlist",
-                id = (if (pl.kind == "yours") "user:" else "mirror:") + pl.id,
-                title = pl.name,
-                artwork = relativeArt(pl.imageUrl),
-                groupTitle = pl.name,
-            ),
-            radioFrom = playlistId,
-            playlistId = playlistId,
-        )
-    }
+    val page = remember(pl) { playlistPage(pl) }
     PlaylistBody(page, "playlist:$playlistId", api, coordinator)
 }
 
@@ -206,6 +219,10 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
 
 @Composable
 private fun PlaylistTitle(page: PlaylistPage, plays: Int) {
+    page.kind?.let {
+        Text(text = it, color = SoulSyncColors.AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(4.dp))
+    }
     Text(text = page.name, color = SoulSyncColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     if (!page.about.isNullOrBlank()) {
         Spacer(modifier = Modifier.height(4.dp))
@@ -213,10 +230,49 @@ private fun PlaylistTitle(page: PlaylistPage, plays: Int) {
     }
     Spacer(modifier = Modifier.height(4.dp))
     Text(text = PlaylistText.count(page.songs.size, plays), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+    // a friend's playlist: theirs to sort out
+    if (page.problem != null && !LocalVisiting.current) SourceProblemNote(page.problem)
+}
+
+/** the service it comes from took it away, or wants a new sign-in: the songs it had stay */
+@Composable
+private fun SourceProblemNote(problem: SourceProblem) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .clip(shape)
+            .background(SoulSyncColors.Warning.copy(alpha = 0.10f))
+            .border(1.dp, SoulSyncColors.Warning.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(problem.text, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        if (problem.detail.isNotBlank()) Text(problem.detail, color = SoulSyncColors.TextSoft, fontSize = 12.5.sp)
+    }
 }
 
 /** a playlist's words, pure so they're tested */
 internal object PlaylistText {
+    private val SERVICES = mapOf(
+        "spotify" to "Spotify", "deezer" to "Deezer", "tidal" to "Tidal", "youtube" to "YouTube",
+        "youtube_music" to "YouTube Music", "apple" to "Apple Music", "qobuz" to "Qobuz", "beatport" to "Beatport",
+        "listenbrainz" to "ListenBrainz", "lastfm" to "Last.fm", "soundcloud" to "SoundCloud",
+        "soulsync_mix" to "your mix", "file" to "a file", "m3u" to "a file",
+    )
+
+    /** spotify_public, deezer_link: the service is what counts */
+    private fun service(source: String?): String? = source?.lowercase()?.let { SERVICES[it] ?: SERVICES[it.substringBefore('_').substringBefore('-')] }
+
+    /** null: an older server that doesn't say, so nothing is claimed */
+    fun kind(pl: PlaylistDetail): String? = when {
+        pl.smart -> "Smart playlist"
+        !pl.sharedBy.isNullOrBlank() -> "Shared by ${pl.sharedBy}"
+        pl.liked -> null
+        pl.kind == "yours" -> "Your playlist"
+        else -> service(pl.source)?.let { "Mirrored from $it" }
+    }
+
     /** "24 songs · 3 not in your library" */
     fun count(songs: Int, plays: Int): String = listOfNotNull(
         AudioQueueEdit.songCount(songs),

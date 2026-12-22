@@ -52,6 +52,9 @@ class PlayerApiClient(
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
     /** radios, sonic adventures and the shuffle that never repeats */
+    /** pinned playlists and the person's own order of them */
+    val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
+
     val next: MusicNextClient by lazy { MusicNextClient(base, pinnedAuthenticatedClient) }
 
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
@@ -1942,7 +1945,7 @@ class PlayerApiClient(
         getJson("$base/api/player/discover-playlists") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val out = mutableListOf<DiscoverPlaylistSummary>()
-            fun parseItem(obj: JsonObject, secLabel: String = ""): DiscoverPlaylistSummary? {
+            fun parseItem(obj: JsonObject, secLabel: String = "", section: String = ""): DiscoverPlaylistSummary? {
                 val key = obj["key"]?.jsonPrimitive?.contentOrNull ?: return null
                 val title = obj["name"]?.jsonPrimitive?.contentOrNull
                     ?: obj["title"]?.jsonPrimitive?.contentOrNull
@@ -1962,6 +1965,7 @@ class PlayerApiClient(
                     coverUrl = coverUrl ?: tiles.firstOrNull(),
                     coverTiles = tiles,
                     sectionLabel = secLabel,
+                    section = section,
                 )
             }
             val sections = root["sections"] as? JsonArray
@@ -1969,9 +1973,10 @@ class PlayerApiClient(
                 for (sec in sections) {
                     val secObj = sec as? JsonObject ?: continue
                     val secLabel = secObj["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val section = secObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val pls = secObj["playlists"] as? JsonArray ?: continue
                     for (p in pls) {
-                        (p as? JsonObject)?.let { parseItem(it, secLabel) }?.let { out += it }
+                        (p as? JsonObject)?.let { parseItem(it, secLabel, section) }?.let { out += it }
                     }
                 }
             } else {
