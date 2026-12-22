@@ -31,7 +31,8 @@ internal object WatchedMarksWiring {
     val marks: SharedFlow<WatchedMarks.Mark> = _marks.asSharedFlow()
 
     private val listener: (WatchedMarks.Mark) -> Unit = { m ->
-        OfflineDownloads.forgetPlace(m)
+        // (what's downloaded here is this server's, never a friend's)
+        if (WatchedMarks.place == null) OfflineDownloads.forgetPlace(m)
         HomeWarmCache.continueItems = HomeWarmCache.continueItems.filterNot {
             m.covers(it.itemType, it.itemId, it.meta?.parentId)
         }

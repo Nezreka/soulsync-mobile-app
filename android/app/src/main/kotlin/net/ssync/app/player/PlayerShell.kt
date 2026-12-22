@@ -190,11 +190,19 @@ fun PlayerShell(
     var activeBaseUrl by remember(currentRecord.lastWorkingBaseUrl) {
         mutableStateOf(currentRecord.lastWorkingBaseUrl)
     }
-    val api = remember(activeBaseUrl, pinnedClient, profileEpoch) {
+    // your own server's client: the account, settings, downloads, notifications
+    val homeApi = remember(activeBaseUrl, pinnedClient, profileEpoch) {
         PlayerApiClient(
             baseUrl = activeBaseUrl,
             pinnedAuthenticatedClient = pinnedClient,
         )
+    }
+    // what the pages ask: the same, or a friend's place while visiting one
+    val friendPlace = Visiting.place
+    val api = remember(homeApi, friendPlace?.id) {
+        if (friendPlace == null) homeApi else {
+            PlayerApiClient(net.ssync.network.VisitPaths.base(activeBaseUrl, friendPlace.id), pinnedClient)
+        }
     }
 
     var networkEpoch by remember { mutableIntStateOf(0) }
@@ -219,11 +227,11 @@ fun PlayerShell(
 
     // downloads: the store, the server's client for them, and the admin role
     var isAdminUser by remember { mutableStateOf(false) }
-    LaunchedEffect(api, context) {
+    LaunchedEffect(homeApi, context) {
         OfflineDownloads.init(context)
-        OfflineSync.attach(context, api)
+        OfflineSync.attach(context, homeApi)
         WatchedMarksWiring.attach()
-        val dlMeta = (api.fetchMyDownloads(includeRemoved = false) as? MusicApiResult.Success)?.data
+        val dlMeta = (homeApi.fetchMyDownloads(includeRemoved = false) as? MusicApiResult.Success)?.data
         if (dlMeta != null) isAdminUser = dlMeta.isAdmin
     }
     // the reconcile loop (phones only: a tv keeps no downloads). it also
@@ -252,9 +260,9 @@ fun PlayerShell(
 
     // Refresh live LAN + WAN candidate addresses from /api/devices/me (picks up UPnP port changes,
     // tailscale and a proved tunnel address without re-pairing)
-    LaunchedEffect(api, currentRecord.lookupId) {
+    LaunchedEffect(homeApi, currentRecord.lookupId) {
         reproveSavedPublic(currentRecord)
-        val fresh = refreshCandidates(api, currentRecord)
+        val fresh = refreshCandidates(homeApi, currentRecord)
         if (fresh != null) {
             if (fresh != currentRecord.candidateAddresses) {
                 val updated = currentRecord.copy(candidateAddresses = fresh)
@@ -295,7 +303,8 @@ fun PlayerShell(
             scope = scope,
             controllerProvider = { latestMediaController },
             castHandler = { item, upcoming ->
-                if (castController.isConnected) {
+                // a cast device can't reach a friend's place: it plays here
+                if (castController.isConnected && net.ssync.network.VisitPaths.friendId(item.streamUrl) == null) {
                     val ok = castController.castItem(latestApi, latestBaseUrl, item, item.resumePositionMs, upcoming)
                     if (ok && !castController.isCastingMedia) showCastSheet = true
                     ok
@@ -314,7 +323,10 @@ fun PlayerShell(
         keepAwakeView.keepScreenOn = watching
         onDispose { keepAwakeView.keepScreenOn = false }
     }
-    SideEffect { coordinator.api = api }
+    SideEffect {
+        coordinator.api = api
+        coordinator.homeApi = homeApi
+    }
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {
@@ -366,7 +378,8 @@ fun PlayerShell(
         }
     }
 
-    LaunchedEffect(api, currentRecord.profileId, profileEpoch) {
+    LaunchedEffect(homeApi, currentRecord.profileId, profileEpoch) {
+        val api = homeApi
         val fallback = api.artwork.profileAvatar(currentRecord.profileId)
         val activeProf = (api.fetchActiveDeviceProfile() as? MusicApiResult.Success)?.data
         isGuest = activeProf?.guest == true
@@ -382,13 +395,36 @@ fun PlayerShell(
     }
 
     // the sidebar's sky (weather and holidays), kept fresh while the player is open
-    SidebarSkyUpdater(api, currentRecord.profileId)
+    SidebarSkyUpdater(homeApi, currentRecord.profileId)
+
+    // go to a friend's place, or back home (null). what plays belongs to the
+    // place being left, so it stops, and nothing kept for it stays on screen
+    fun visit(to: net.ssync.player.FriendPlace?, open: PlayerDestination? = null) {
+        if (to?.id != Visiting.place?.id) {
+            coordinator.stopPlayback()
+            remoteTarget = null
+            contextMenuItem = null
+            HomeWarmCache.forgetProfile()
+            HomeWarmCache.ownPageLibraries.value = emptyList()
+            net.ssync.player.WatchedMarks.moveTo(to?.id)
+            Visiting.go(to)
+            profileEpoch += 1
+        }
+        showProfileSheet = false
+        backStack = listOfNotNull(PlayerDestination.Home, open)
+    }
+    VisitKeeper(homeApi, api.takeIf { friendPlace != null }, onEnd = { visit(null) })
 
     fun navigateTo(dest: PlayerDestination, clearToRoot: Boolean = false) {
         // offline: say why the page won't open rather than quietly showing downloads again
         if (!serverOnline && !isTv && dest != PlayerDestination.Settings && dest != PlayerDestination.Downloads) {
             val name = currentRecord.serverName?.ifBlank { null } ?: PlayerNavPrefs.serverName.value
             android.widget.Toast.makeText(context, "That needs $name. You're offline, so only downloads are here.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // a page a friend's server doesn't have is your own server's
+        if (Visiting.place != null && !VisitNav.hasPage(dest)) {
+            visit(null, dest)
             return
         }
         backStack = if (clearToRoot) listOf(dest) else backStack + dest
@@ -439,14 +475,16 @@ fun PlayerShell(
     }
 
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
-    NotificationsWhileOpen(api, currentRecord, isTv)
+    NotificationsWhileOpen(homeApi, currentRecord, isTv)
     // a music link shared to the app: what it is and what to do with it
-    SharedLinkDialog(api, coordinator, onNavigate = { navigateTo(it) })
+    SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
     val notifyUnread by NotificationCenter.unread.collectAsState()
     val notifyTap by NotificationCenter.pendingTap.collectAsState()
     LaunchedEffect(notifyTap, api) {
         if (notifyTap == null) return@LaunchedEffect
         val tap = NotificationCenter.consumeTap() ?: return@LaunchedEffect
+        // it's about something on your own server
+        if (Visiting.place != null) visit(null)
         if (tap.link == net.ssync.player.NowPlayingWidget.SHUFFLE_LINK) {
             // the widget's play with nothing loaded: shuffle the library, once
             // who's watching is done (music never starts ahead of a pin)
@@ -454,7 +492,7 @@ fun PlayerShell(
             // this effect, and the wait for who's watching was cancelled with it
             scope.launch {
                 androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
-                shuffleLibrary(api, coordinator, context)
+                shuffleLibrary(homeApi, coordinator, context)
             }
             return@LaunchedEffect
         }
@@ -464,7 +502,7 @@ fun PlayerShell(
         navigateTo(NotificationRoutes.destinationFor(tap.link) ?: PlayerDestination.Notifications)
         if (tap.ids.isNotEmpty()) {
             NotificationCenter.onRead(context, tap.ids)
-            notificationsClient(api).markRead(tap.ids)
+            notificationsClient(homeApi).markRead(tap.ids)
         }
     }
 
@@ -602,6 +640,7 @@ fun PlayerShell(
     // the guide builds itself in the background once home is up, so the
     // first open paints at once instead of "Tuning channels..." (Dec 10)
     LaunchedEffect(api) {
+        if (Visiting.place != null) return@LaunchedEffect // a friend shares no guide
         var waited = 0
         while (!(HomeWarmCache.hasLoadedOnce && HomeWarmCache.baseUrl == api.baseUrl) && waited < 90) {
             delay(1_000L)
@@ -612,7 +651,8 @@ fun PlayerShell(
         if ("/player/guide" !in PlayerNavPrefs.hidden.value) runCatching { GuidePreload.warm(api) }
     }
 
-    LaunchedEffect(api) {
+    LaunchedEffect(homeApi) {
+        val api = homeApi
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
             watchingOthersCount = p.data.sessions.count { !it.you }
         }
@@ -650,6 +690,11 @@ fun PlayerShell(
                 profileName = chosen.name,
             )
             val changed = updated.profileId != currentRecord.profileId
+            // someone else's visit isn't theirs to walk into
+            if (changed) {
+                Visiting.go(null)
+                net.ssync.player.WatchedMarks.moveTo(null)
+            }
             currentRecord = updated
             activeAvatarUrl = api.artwork.resolve(chosen.avatarUrl)
                 ?: api.artwork.profileAvatar(chosen.id.toString())
@@ -677,8 +722,12 @@ fun PlayerShell(
         LocalSharedLikedTracks provides sharedLiked,
         LocalSoulSyncImageLoader provides imageLoader,
         LocalPlayerSettings provides playerSettings,
-        LocalIsGuest provides isGuest,
+        // at a friend's place nothing is yours to keep, rate or ask for: as a guest there
+        LocalIsGuest provides (isGuest || friendPlace != null),
+        LocalVisiting provides (friendPlace != null),
         LocalMediaContextMenu provides { contextMenuItem = it },
+        // a friend's title on your own home opens at their place
+        LocalOpenFriendTitle provides { place, dest -> visit(place, dest) },
         // "not in your library" opens the title's page, wherever it was tapped
         LocalOpenUnownedTitle provides { t ->
             navigateTo(PlayerDestination.UnownedTitle(t.kind, t.tmdbId, t.title, t.posterUrl))
@@ -690,7 +739,7 @@ fun PlayerShell(
                     itemId = key,
                     title = if (!title.isNullOrBlank()) "$title · Trailer" else "Trailer",
                     subtitle = "Trailer",
-                    streamUrl = "${api.baseUrl.trimEnd('/')}/api/player/trailer/$key/stream",
+                    streamUrl = "${homeApi.baseUrl.trimEnd('/')}/api/player/trailer/$key/stream",
                     isVideo = true,
                 ),
             )
@@ -701,7 +750,7 @@ fun PlayerShell(
         // the page behind the picker
         if (showWhoIsWatching) {
             WhoIsWatching(
-                api = api,
+                api = homeApi,
                 onPicked = { chosen ->
                     ProfileGate.pickedThisLaunch = true
                     showWhoIsWatching = false
@@ -782,6 +831,7 @@ fun PlayerShell(
                                     showCollapseToggle = true,
                                     collapseLabel = if (sidebarCollapsed) "Expand" else "Collapse",
                                     onNavigate = { navigateTo(it, clearToRoot = true) },
+                                    onLeaveVisit = { visit(null) },
                                     onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
                                 )
                             }
@@ -812,7 +862,7 @@ fun PlayerShell(
                                         avatarUrl = activeAvatarUrl ?: api.artwork.profileAvatar(currentRecord.profileId),
                                         showBack = backStack.size > 1,
                                         showMenuButton = !usePermanentSidebar || (isTv && tvSidebarHidden),
-                                        showCastButton = !isTv,
+                                        showCastButton = !isTv && friendPlace == null,
                                         minimizedVideoTitle = minimizedTitle,
                                         tvMiniAudioSlot = if (isTv && !castController.isCastingMedia && coordinator.activeItem != null && !coordinator.activeItem!!.isVideo) {
                                             {
@@ -865,7 +915,23 @@ fun PlayerShell(
                                         ) { targetDest ->
                                             // no connection: only what's on the phone (settings stays reachable)
                                             if (!serverOnline && !isTv && targetDest != PlayerDestination.Settings) {
-                                                DownloadsScreen(api, coordinator, offlineMode = true)
+                                                DownloadsScreen(homeApi, coordinator, offlineMode = true)
+                                            } else if (friendPlace != null && Visiting.problem != null && VisitNav.hasPage(targetDest) &&
+                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications
+                                            ) {
+                                                VisitProblem(
+                                                    name = friendPlace.name,
+                                                    message = Visiting.problem.orEmpty(),
+                                                    homeName = PlayerNavPrefs.serverName.value,
+                                                    onRetry = {
+                                                        // the pages load again too, not only the question
+                                                        scope.launch {
+                                                            askShared(api)
+                                                            if (Visiting.problem == null) profileEpoch += 1
+                                                        }
+                                                    },
+                                                    onHome = { visit(null) },
+                                                )
                                             } else PlayerContent(
                                                 current = targetDest,
                                                 record = currentRecord,
@@ -1039,6 +1105,7 @@ fun PlayerShell(
                                             }
                                         }
                                     },
+                                    onLeaveVisit = { visit(null) },
                                     onNavigate = { dest ->
                                         tvSidebarForcedOpen = false
                                         sidebarHasFocus = false
@@ -1110,6 +1177,10 @@ fun PlayerShell(
                                     scope.launch { drawerState.close() }
                                     navigateTo(dest, clearToRoot = true)
                                 },
+                                onLeaveVisit = {
+                                    scope.launch { drawerState.close() }
+                                    visit(null)
+                                },
                                 onToggleCollapse = {},
                             )
                         }
@@ -1132,7 +1203,8 @@ fun PlayerShell(
                 ProfileMenuSheet(
                     record = currentRecord,
                     activeAvatarUrl = activeAvatarUrl,
-                    api = api,
+                    api = homeApi,
+                    onVisit = { visit(it) },
                     onProfileSwitched = applyProfile,
                     onOpenSettings = {
                         showProfileSheet = false
@@ -1152,11 +1224,12 @@ fun PlayerShell(
             }
 
             // a TV waits for a phone's commands while the app is open
-            if (isTv) RemoteInbox(api, coordinator)
+            // (from your own server: its numbers are your titles, wherever the TV is)
+            if (isTv) RemoteInbox(homeApi, coordinator)
 
             remoteTarget?.let { target ->
                 RemoteControlSheet(
-                    api = api,
+                    api = homeApi,
                     target = target,
                     phoneItem = coordinator.activeItem,
                     phonePositionMs = coordinator.positionMs,
@@ -1167,8 +1240,8 @@ fun PlayerShell(
                             itemId = now.itemId,
                             title = now.title,
                             subtitle = now.subtitle.orEmpty(),
-                            artworkUrl = api.artwork.resolve(now.artwork) ?: api.artwork.forItem(now.itemType, now.itemId, preferBackdrop = isVideo),
-                            streamUrl = api.streamUrl(now.itemType, now.itemId),
+                            artworkUrl = homeApi.artwork.resolve(now.artwork) ?: homeApi.artwork.forItem(now.itemType, now.itemId, preferBackdrop = isVideo),
+                            streamUrl = homeApi.streamUrl(now.itemType, now.itemId),
                             isVideo = isVideo,
                             resumePositionMs = (now.position * 1000).toLong(),
                             parentId = now.parentId,
@@ -1219,7 +1292,7 @@ fun PlayerShell(
             ) {
                 AudioNowPlayingSheet(
                     coordinator = coordinator,
-                    api = api,
+                    api = coordinator.activeItem?.let { coordinator.apiFor(it) } ?: api,
                     castConnected = castController.isConnected,
                     onOpenCast = { showCastSheet = true },
                     onDismiss = { coordinator.showAudioSheet = false },
@@ -1238,7 +1311,7 @@ fun PlayerShell(
                     key(videoItem.streamUrl, videoItem.itemId) {
                         VideoPlayerOverlay(
                             item = videoItem,
-                            api = api,
+                            api = remember(homeApi, api) { coordinator.apiFor(videoItem) },
                             onSaveProgress = { pos, dur -> coordinator.saveVideoProgress(videoItem, pos, dur) },
                             pinnedHttpClient = pinnedClient,
                             minimized = coordinator.isVideoMinimized,
@@ -1307,9 +1380,9 @@ fun PlayerShell(
                     }
                 }
             }
-            LaunchedEffect(api) { net.ssync.app.games.GameHost.refresh(api) }
+            LaunchedEffect(homeApi) { net.ssync.app.games.GameHost.refresh(homeApi) }
             // the sides the server turned off: at sign-in and on every resume
-            ServerSidesWatcher(api)
+            ServerSidesWatcher(homeApi)
 
             // the server's screensaver after a quiet while, never over a video or a game
             val saverItem = coordinator.activeItem
@@ -1322,14 +1395,14 @@ fun PlayerShell(
                         (coordinator.showVideoOverlay || coordinator.isVideoMinimized)),
                 musicPlaying = coordinator.isPlaying && saverItem != null && saverItem.isVideo != true,
                 marqueeTitle = saverItem?.takeIf { coordinator.isPlaying }?.title.orEmpty(),
-                cityApi = api,
+                cityApi = homeApi,
             )
 
             // Settings > Ask to resume or start over
             ResumeAskHost(coordinator)
 
             // "rate it?" after something finished: it keeps out while the player is up
-            RatePromptHost(api = api, coordinator = coordinator, onNavigate = { navigateTo(it) })
+            RatePromptHost(api = homeApi, coordinator = coordinator, onNavigate = { navigateTo(it) })
 
             // an admin stopped this stream, or sent a message, from Server
             // Activity: the answer to the last heartbeat carried it
@@ -1633,6 +1706,7 @@ private fun ProfileMenuSheet(
     activeAvatarUrl: String?,
     api: PlayerApiClient,
     onProfileSwitched: (DeviceProfileInfo) -> Unit,
+    onVisit: (net.ssync.player.FriendPlace?) -> Unit,
     onOpenSettings: () -> Unit,
     onCustomizeHome: () -> Unit,
     onUnpair: () -> Unit,
@@ -1650,6 +1724,8 @@ private fun ProfileMenuSheet(
         loading = true
         (api.fetchSwitchProfiles() as? MusicApiResult.Success)?.let { profiles = it.data }
         loading = false
+        // who's online now, for the servers below
+        (api.fetchFriends() as? MusicApiResult.Success)?.let { Visiting.friends = it.data }
     }
 
     fun submitSwitch(target: DeviceProfileInfo, pin: String? = null, password: String? = null) {
@@ -1764,6 +1840,27 @@ private fun ProfileMenuSheet(
             // login mode (#2846): someone else signs in as themselves
             if (!loading && api.signInRequired) {
                 AccountSignInSection(api) { onProfileSwitched(it) }
+            }
+
+            // your server and your friends' (nothing at all with no friends to visit).
+            // above the profiles: a long list of those would bury them
+            val here = Visiting.place
+            if (Visiting.friends.isNotEmpty() || here != null) {
+                Text(
+                    text = "SERVERS",
+                    color = Color.White.copy(alpha = 0.52f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.1.sp,
+                )
+                ServerRow(PlayerNavPrefs.serverName.value, "Your server", online = null, current = here == null) {
+                    if (here == null) onDismiss() else onVisit(null)
+                }
+                Visiting.friends.forEach { f ->
+                    ServerRow(f.name, if (f.online) "Online" else "Offline", online = f.online, current = here?.id == f.id) {
+                        if (here?.id == f.id) onDismiss() else onVisit(f)
+                    }
+                }
             }
 
             // Switch profile section
@@ -2031,6 +2128,31 @@ private fun TvCinemaExitConfirmDialog(
     }
 }
 
+/** one server to be at: yours or a friend's */
+@Composable
+private fun ServerRow(name: String, detail: String, online: Boolean?, current: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val ink = if (focused) SoulSyncColors.Ink else Color.White
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = if (current) 0.14f else 0.05f))
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = name, color = ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        if (online != null) OnlineDot(online)
+        Text(text = if (current) "Here now" else detail, color = ink.copy(alpha = 0.65f), fontSize = 12.sp)
+    }
+}
+
 @Composable
 private fun ProfileSheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -2180,6 +2302,7 @@ private fun PlayerSidebar(
     /** false while a modal drawer is closed off-screen so the sky pauses */
     skyVisible: Boolean = true,
     onNavigate: (PlayerDestination) -> Unit,
+    onLeaveVisit: () -> Unit = {},
     onToggleCollapse: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
@@ -2401,12 +2524,17 @@ private fun PlayerSidebar(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = PlayerNavPrefs.serverName.value,
+                                    text = Visiting.place?.name ?: PlayerNavPrefs.serverName.value,
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 18.sp,
                                     letterSpacing = (-0.2).sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                if (LocalVisiting.current) {
+                                    Text("Visiting", color = SoulSyncColors.AccentLight, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
                                 Box(
                                     modifier = Modifier
                                         .width(44.dp)
@@ -2422,7 +2550,8 @@ private fun PlayerSidebar(
                         }
                     }
                     SidebarWeatherLabel(
-                        enabled = skyEnabled,
+                        // a long name (a friend's server, mostly) takes the whole line
+                        enabled = skyEnabled && !LocalVisiting.current && PlayerNavPrefs.serverName.value.length <= 16,
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp),
                     )
                 }
@@ -2508,7 +2637,12 @@ private fun PlayerSidebar(
             ) { onNavigate(PlayerDestination.Home) }
             // an off side's places go too (soulsync #2783)
             val sidesOff = ServerSidesHub.off.value
+            val visiting = LocalVisiting.current
+            if (visiting) {
+                SidebarItem(Icons.AutoMirrored.Filled.ArrowBack, "Back to ${PlayerNavPrefs.serverName.value}", false, collapsed) { onLeaveVisit() }
+            }
             val leftOut = hiddenWithSides(PlayerNavPrefs.hidden.value, sidesOff)
+                .let { if (visiting) VisitNav.hidden(it, Visiting.shared) else it }
             if ("/player/guide" !in leftOut) SidebarItem(Icons.Default.LiveTv, "Live Guide", isGuideSel, collapsed, itemModifier = activeMod(isGuideSel)) { onNavigate(PlayerDestination.Guide) }
             if ("/player/calendar" !in leftOut) SidebarItem(Icons.Default.CalendarMonth, "Calendar", isCalendarSel, collapsed, itemModifier = activeMod(isCalendarSel)) { onNavigate(PlayerDestination.Calendar) }
             if ("/player/watchlist" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.Bookmark, "Watchlist", isWatchlistSel, collapsed, itemModifier = activeMod(isWatchlistSel)) { onNavigate(PlayerDestination.Watchlist) }
@@ -2591,7 +2725,9 @@ private fun PlayerSidebar(
 
             // your ratings sits down here with Users & Downloads (Boulder, Dec 16)
             if ("/player/ratings" !in leftOut && !LocalIsGuest.current) SidebarItem(Icons.Default.StarBorder, "Your ratings", isYourRatingsSel, collapsed, itemModifier = activeMod(isYourRatingsSel)) { onNavigate(PlayerDestination.YourRatings) }
-            if (isAdmin) {
+            if (visiting) {
+                // downloads and the people here are your own server's
+            } else if (isAdmin) {
                 SidebarItem(
                     Icons.Default.AdminPanelSettings,
                     "Users & Downloads",

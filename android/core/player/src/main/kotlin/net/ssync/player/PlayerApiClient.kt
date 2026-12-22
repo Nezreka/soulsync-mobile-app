@@ -243,8 +243,29 @@ class PlayerApiClient(
 
     // ── Home & Continue Watching ─────────────────────────────────────────────
 
-    suspend fun fetchContinue(limit: Int = 50): MusicApiResult<List<ProgressRow>> =
-        getJson("$base/api/player/continue?limit=$limit") { body ->
+    /** the friends' places this profile may visit, for the server switcher (an older server: an error, no friends) */
+    suspend fun fetchFriends(): MusicApiResult<List<FriendPlace>> =
+        getJson("$base/api/friends") { body -> json.decodeFromString<FriendsResponse>(body).friends }
+
+    /** what a friend's server has for this profile. asked on a visit's own client */
+    suspend fun fetchSharedHere(): MusicApiResult<SharedHere> = withContext(Dispatchers.IO) {
+        runCatching {
+            pinnedAuthenticatedClient.newCall(Request.Builder().url("$base/api/player/shared").get().build()).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                if (r.isSuccessful) {
+                    MusicApiResult.Success(json.decodeFromString<SharedHere>(body))
+                } else {
+                    // the server says why in words made to be read: offline, shares nothing, too old
+                    val said = runCatching { json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                    MusicApiResult.Error(said?.takeIf { it.isNotBlank() } ?: "It isn't sharing anything with you right now.")
+                }
+            }
+        }.getOrElse { MusicApiResult.Error("Your server isn't answering right now.") }
+    }
+
+    /** [friends]: with what you're part way through at a friend's, for a screen that can open it there */
+    suspend fun fetchContinue(limit: Int = 50, friends: Boolean = false): MusicApiResult<List<ProgressRow>> =
+        getJson("$base/api/player/continue?limit=$limit" + if (friends) "&friends=1" else "") { body ->
             json.decodeFromString<ContinueResponse>(body).items
         }
 
@@ -774,6 +795,7 @@ class PlayerApiClient(
         getJson("$base/api/player/guide/channels") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val out = mutableListOf<SavedGuideChannel>()
+            val canServer = root["can_edit_server"]?.jsonPrimitive?.contentOrNull == "true"
             fun parseScope(arrKey: String, defaultScope: String) {
                 val arr = root[arrKey] as? JsonArray ?: return
                 for (el in arr) {
@@ -784,7 +806,7 @@ class PlayerApiClient(
                     val spec = runCatching {
                         json.decodeFromJsonElement(GuideChannelSpec.serializer(), specEl)
                     }.getOrNull() ?: continue
-                    out += SavedGuideChannel(id = id, scope = scope, spec = spec)
+                    out += SavedGuideChannel(id = id, scope = scope, spec = spec, editable = scope == "mine" || canServer)
                 }
             }
             parseScope("server", "server")
@@ -1159,7 +1181,7 @@ class PlayerApiClient(
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         // the server forgot the place either way: whatever the app still holds goes too
-        execute(req) { }.also { if (it is MusicApiResult.Success) WatchedMarks.note(itemType, itemId, itemIds, watched) }
+        execute(req) { }.also { if (it is MusicApiResult.Success) WatchedMarks.note(itemType, itemId, itemIds, watched, from = net.ssync.network.VisitPaths.friendId(base)) }
     }
 
     /** the saved position for one item: (seconds, finished), or null when there is none */

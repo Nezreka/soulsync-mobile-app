@@ -37,8 +37,10 @@ object RatingsHub {
     private val failed = mutableStateMapOf<String, Boolean>()
 
     /** false once the server showed it has no ratings routes: every rating ui stays out of the way */
-    var serverHasRatings by mutableStateOf(true)
-        private set
+    private var hasRoutes by mutableStateOf(true)
+
+    /** (none at a friend's place: the stars kept here are your own titles') */
+    val serverHasRatings: Boolean get() = hasRoutes && Visiting.place == null
 
     /** bumps after any save: reviews sections and lists read again */
     var version by mutableIntStateOf(0)
@@ -53,17 +55,17 @@ object RatingsHub {
         if (appContext == null) appContext = context.applicationContext
     }
 
-    fun get(t: RateTarget): TitleRating? = titles[t.key]
+    fun get(t: RateTarget): TitleRating? = if (Visiting.place == null) titles[t.key] else null
 
     fun availability(t: RateTarget): net.ssync.player.RateAvailability = when {
-        titles.containsKey(t.key) -> net.ssync.player.RateAvailability.READY
+        get(t) != null -> net.ssync.player.RateAvailability.READY
         !serverHasRatings || failed[t.key] == true -> net.ssync.player.RateAvailability.UNAVAILABLE
         else -> net.ssync.player.RateAvailability.LOADING
     }
 
     suspend fun load(api: PlayerApiClient, t: RateTarget, force: Boolean = false) {
-        if (!force && titles.containsKey(t.key)) return
         if (!serverHasRatings) return
+        if (!force && titles.containsKey(t.key)) return
         if (!loading.add(t.key)) return
         try {
             when (val got = api.ratings.fetchRating(t.kind, t.id)) {
@@ -73,7 +75,7 @@ object RatingsHub {
                     if (pending[t.key]?.isActive != true) titles[t.key] = got.data.copy(rating = StarMath.snap(got.data.rating))
                 }
                 is MusicApiResult.Error -> {
-                    if (got.message == net.ssync.player.RatingsApiClient.NOT_ON_SERVER) serverHasRatings = false
+                    if (got.message == net.ssync.player.RatingsApiClient.NOT_ON_SERVER) hasRoutes = false
                     failed[t.key] = true
                 }
                 MusicApiResult.DeviceRevoked -> Unit
@@ -123,7 +125,7 @@ object RatingsHub {
         pending.clear()
         titles.clear()
         failed.clear()
-        serverHasRatings = true
+        hasRoutes = true
         RatePrompts.dismiss()
         RecentReviews.forget()
         net.ssync.player.EndRating.forget()

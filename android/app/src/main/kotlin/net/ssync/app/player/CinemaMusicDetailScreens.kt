@@ -1014,7 +1014,7 @@ fun CinemaArtistDetailScreen(
                     item(key = "artist-similar") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "Fans Also Like · In Your Library",
+                                text = if (LocalVisiting.current) "Fans Also Like · In Their Library" else "Fans Also Like · In Your Library",
                                 color = Color.White,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold,

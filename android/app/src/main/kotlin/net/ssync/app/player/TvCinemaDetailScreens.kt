@@ -1604,7 +1604,7 @@ internal fun TvDetailOwnedDiscoveryShelf(
             modifier = Modifier.padding(start = 78.dp),
         ) {
             Text(rail.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text("· In Your Library", color = Color.White.copy(alpha = 0.52f), fontSize = 12.sp)
+            Text(if (LocalVisiting.current) "· In Their Library" else "· In Your Library", color = Color.White.copy(alpha = 0.52f), fontSize = 12.sp)
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(

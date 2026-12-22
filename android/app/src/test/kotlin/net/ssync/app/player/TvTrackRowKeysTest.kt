@@ -133,6 +133,6 @@ class TvTrackRowKeysTest {
         }
         val icons = body("MusicTrackActions.kt", "internal fun TrackRowActionIcons(", "\n}\n")
         assertTrue("the heart is the first action", icons.contains("tvRowAction(first = true"))
-        assertTrue("the ⋯ is the last action", icons.contains("tvRowAction(first = false, last = true)"))
+        assertTrue("the ⋯ is the last action", icons.contains("tvRowAction(first = visiting, last = true)"))
     }
 }

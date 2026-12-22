@@ -280,7 +280,9 @@ internal fun TrackRowActionIcons(
         horizontalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         val tv = LocalIsTv.current
-        IconButton(
+        // likes are kept by song number, and this one is the friend's
+        val visiting = LocalVisiting.current
+        if (!visiting) IconButton(
             onClick = { scope.launch { likedState.toggle(song) } },
             modifier = Modifier
                 .size(if (tv) 40.dp else 34.dp)
@@ -298,7 +300,7 @@ internal fun TrackRowActionIcons(
             MoreActionsButton(
                 item = playable.toContextItem(song),
                 label = "More for ${song.title}",
-                modifier = tvRowAction(first = false, last = true),
+                modifier = tvRowAction(first = visiting, last = true),
                 size = if (tv) 40.dp else 34.dp,
                 iconSize = if (tv) 20.dp else 18.dp,
             )

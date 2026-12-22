@@ -188,6 +188,7 @@ fun OfflineDownloadButton(
     groupTitle: String = "",
     sortIndex: Int = 0,
 ) {
+    if (LocalVisiting.current) return // a friend's titles play there, they aren't yours to keep
     val context = LocalContext.current
     val isTv = LocalIsTv.current
     LaunchedEffect(context) { OfflineDownloads.init(context) }
@@ -336,6 +337,7 @@ fun GroupDownloadButton(
     target: DownloadTarget,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalVisiting.current) return
     val context = LocalContext.current
     val isTv = LocalIsTv.current
     LaunchedEffect(context) { OfflineDownloads.init(context) }

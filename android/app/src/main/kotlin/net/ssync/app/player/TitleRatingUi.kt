@@ -120,6 +120,7 @@ internal fun rateButtonLabel(api: PlayerApiClient, t: RateTarget): String? {
 /** Rate beside Watchlist on a tv title page: opens the stars sheet, then shows yours */
 @Composable
 internal fun TvRateButton(api: PlayerApiClient, t: RateTarget, title: String, subtitle: String?, artwork: String?) {
+    if (LocalVisiting.current) return
     val label = rateButtonLabel(api, t) ?: return
     var open by remember { mutableStateOf(false) }
     val rated = RatingsHub.get(t)?.rating != null
@@ -144,6 +145,7 @@ internal fun PhoneRateButton(
     artwork: String?,
     height: androidx.compose.ui.unit.Dp = 34.dp,
 ) {
+    if (LocalVisiting.current) return
     val label = rateButtonLabel(api, t) ?: return
     var open by remember { mutableStateOf(false) }
     val rated = RatingsHub.get(t)?.rating != null

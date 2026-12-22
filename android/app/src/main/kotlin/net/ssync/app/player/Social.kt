@@ -211,7 +211,7 @@ object SocialHub {
         home = null
     }
 
-    val enabled: Boolean get() = home?.enabled == true
+    val enabled: Boolean get() = Visiting.place == null && (home?.enabled == true)
 }
 
 /** the system's "remove animations" switch: emoji sit still */

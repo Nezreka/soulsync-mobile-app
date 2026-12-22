@@ -29,6 +29,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.network.HttpException
 import coil.request.ImageRequest
 import coil.size.Precision
 import net.ssync.pairing.theme.SoulSyncColors
@@ -36,6 +37,8 @@ import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
 val LocalSoulSyncImageLoader = staticCompositionLocalOf<ImageLoader> {
@@ -156,6 +159,8 @@ fun SoulSyncArtwork(
         }
     } else {
         var attemptIdx by remember(candidates) { mutableStateOf(0) }
+        var round by remember(candidates) { mutableStateOf(0) }
+        var worthAnother by remember(candidates) { mutableStateOf(false) }
         val activeUrl = candidates.getOrNull(attemptIdx)
         Box(
             modifier = modifier.background(SoulSyncColors.CardRaised),
@@ -163,6 +168,16 @@ fun SoulSyncArtwork(
         ) {
             if (activeUrl == null) {
                 if (onAllFailed != null) LaunchedEffect(candidates) { onAllFailed() }
+                // a busy or restarting server: asked again a little later. one
+                // slow moment used to leave the card blank until the page was reopened
+                if (worthAnother && round < ARTWORK_RETRY_MS.size) {
+                    LaunchedEffect(candidates, round) {
+                        delay(ARTWORK_RETRY_MS[round])
+                        worthAnother = false
+                        round += 1
+                        attemptIdx = 0
+                    }
+                }
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = contentDescription,
@@ -185,12 +200,24 @@ fun SoulSyncArtwork(
                     imageLoader = loader,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
-                    onError = { attemptIdx += 1 },
+                    onError = {
+                        if (artworkWorthAnother(it.result.throwable)) worthAnother = true
+                        attemptIdx += 1
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
     }
+}
+
+private val ARTWORK_RETRY_MS = longArrayOf(3_000, 10_000, 30_000)
+
+/** a picture that failed for now (no answer, too slow, the server busy), not one that isn't there */
+internal fun artworkWorthAnother(e: Throwable): Boolean = when (e) {
+    is HttpException -> e.response.code >= 500 || e.response.code == 429 || e.response.code == 408
+    is IOException -> true
+    else -> false
 }
 
 /**

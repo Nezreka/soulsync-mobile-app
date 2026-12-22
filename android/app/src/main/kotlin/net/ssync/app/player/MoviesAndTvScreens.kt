@@ -352,7 +352,7 @@ fun MovieDetailScreen(
                     }
                 }
                 item {
-                    TvAwareOutlinedButton(
+                    if (!LocalVisiting.current) TvAwareOutlinedButton(
                         onClick = {
                             onNavigate(
                                 PlayerDestination.StartWatchParty(
@@ -1324,7 +1324,7 @@ fun ShowDetailScreen(
                 if (upNext != null) {
                     item {
                         val (se, ep) = upNext
-                        TvAwareOutlinedButton(
+                        if (!LocalVisiting.current) TvAwareOutlinedButton(
                             onClick = {
                                 onNavigate(
                                     PlayerDestination.StartWatchParty(

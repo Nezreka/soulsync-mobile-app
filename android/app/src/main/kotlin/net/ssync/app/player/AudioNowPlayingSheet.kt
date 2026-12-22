@@ -229,6 +229,7 @@ fun AudioNowPlayingSheet(
             durationMs = item.durationMs.takeIf { it > 0L },
         )
     }
+    val theirs = net.ssync.network.VisitPaths.friendId(item.streamUrl) != null
     val liked = isTrack && likedState.isLiked(songRef.lib2TrackId, songRef.artist, songRef.title)
     val isOfflineLocal = item.streamUrl.startsWith("file://")
 
@@ -318,7 +319,7 @@ fun AudioNowPlayingSheet(
                 positionMs = pos,
                 durationMs = dur,
                 liked = liked,
-                onToggleLike = if (isTrack) ({ scope.launch { likedState.toggle(songRef) } }) else null,
+                onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
                 crossfadeSeconds = prefs.crossfadeSeconds,
                 sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
                 sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
@@ -418,7 +419,7 @@ fun AudioNowPlayingSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    IconButton(
+                    if (!theirs) IconButton(
                         onClick = { showReportIssue = true },
                         modifier = Modifier
                             .size(38.dp)
@@ -596,7 +597,7 @@ fun AudioNowPlayingSheet(
                             )
                         }
                     }
-                    if (isTrack) {
+                    if (isTrack && !theirs) {
                         IconButton(
                             onClick = { scope.launch { likedState.toggle(songRef) } },
                             modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),

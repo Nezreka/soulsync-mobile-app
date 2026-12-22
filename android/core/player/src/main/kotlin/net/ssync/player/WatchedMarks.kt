@@ -27,6 +27,17 @@ object WatchedMarks {
         }
     }
 
+    /** the friend whose place these marks are made at, null at home */
+    @Volatile
+    var place: Int? = null
+        private set
+
+    /** somewhere else now: what was marked there means nothing here */
+    fun moveTo(friendId: Int?) {
+        place = friendId
+        clear()
+    }
+
     private val latest = ConcurrentHashMap<String, Boolean>()
     // when each mark and each later play happened, in order: a show's mark
     // stops wiping an episode once that episode is played again
@@ -38,7 +49,9 @@ object WatchedMarks {
     private fun key(itemType: String, itemId: String) = "${itemType.trim().lowercase()}:$itemId"
 
     /** the server took a mark: one id, or [itemIds] when the call named many */
-    fun note(itemType: String, itemId: String, itemIds: List<String>?, watched: Boolean) {
+    fun note(itemType: String, itemId: String, itemIds: List<String>?, watched: Boolean, from: Int? = place) {
+        // a mark on a friend's title, landing after you left: its number is something else here
+        if (from != place) return
         val ids = (itemIds?.takeIf { it.isNotEmpty() } ?: listOf(itemId)).filter { it.isNotBlank() }.distinct()
         if (ids.isEmpty()) return
         val type = itemType.trim().lowercase()

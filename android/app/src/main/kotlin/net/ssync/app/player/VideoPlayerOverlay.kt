@@ -2706,7 +2706,7 @@ private fun TvRightPills(
         if (syncMs != null) SyncPill(syncMs, actions.openSync)
         CinemaPill(icon = Icons.Default.Speed, label = speedLabel, onClick = actions.cycleSpeed)
         if (showInfo) CinemaPill(icon = Icons.Outlined.Info, label = "Info", onClick = actions.openInfo)
-        CinemaPill(icon = Icons.Default.Flag, label = "Report", onClick = actions.openReport)
+        if (!LocalVisiting.current) CinemaPill(icon = Icons.Default.Flag, label = "Report", onClick = actions.openReport)
         CinemaPill(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Exit", onClick = actions.exit)
     }
 }

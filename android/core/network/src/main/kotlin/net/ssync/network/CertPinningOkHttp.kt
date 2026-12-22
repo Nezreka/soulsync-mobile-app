@@ -115,7 +115,12 @@ private class BearerTokenInterceptor(
     private val onUnauthorized: (() -> Unit)?,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val original = chain.request()
+        val asked = chain.request()
+        // visiting a friend: your own settings and the like are asked for at home
+        val route = VisitPaths.route(asked.url.encodedPath)
+        val original = if (route == asked.url.encodedPath) asked else {
+            asked.newBuilder().url(asked.url.newBuilder().encodedPath(route).build()).build()
+        }
         // a signed address carries its own credential (?ct=), and the server
         // refuses one that names the device too (403 device_not_allowed)
         val token = if (isSignedStream(original.url.encodedPath)) null else tokenProvider()

@@ -166,8 +166,10 @@ internal object HomeWarmCache {
     var ytDownloads: List<net.ssync.player.YtVideo> = emptyList()
     var ytLatest: List<net.ssync.player.YtVideo> = emptyList()
 
-    /** the device switched profile: everything here was the last one's
-     * (continue watching, watchlist, layout, even which titles it may see) */
+    /** the device switched profile or place: everything here was the last one's
+     * (continue watching, watchlist, layout, even which titles it may see). all of
+     * it, by name: what was left out turned up on the next one's home (your
+     * playlists at a friend's). WarmCacheForgetTest holds this to the fields */
     fun forgetProfile() {
         baseUrl = null
         continueItems = emptyList()
@@ -176,9 +178,27 @@ internal object HomeWarmCache {
         secondaryFetchedAtMs = 0L
         tvShelves = emptyList()
         watchlist = emptyList()
+        studioCollections = emptyList()
+        discoverPlaylists = emptyList()
+        albums = emptyList()
+        podcasts = emptyList()
+        books = emptyList()
+        liveGuideHighlights = emptyList()
+        favoriteChannels = emptyList()
+        layoutShared = true
         homeLayout = HomeLayout()
         memories = emptyList()
         hasLoadedOnce = false
+        artistDetails.clear()
+        albumDetails.clear()
+        musicArtists = emptyList()
+        musicSongs = emptyList()
+        musicMoreByArtistRails = emptyList()
+        musicSimilarAlbums = null
+        musicGenreRails = emptyList()
+        ytChannels = emptyList()
+        ytDownloads = emptyList()
+        ytLatest = emptyList()
         movieDetails.clear()
         showDetails.clear()
         titleExtras.clear()
@@ -244,6 +264,8 @@ fun HomeScreen(
         }
         return mine
     }
+    // at a friend's: only the rows made of what they share
+    val visiting = LocalVisiting.current
     val warmHit = HomeWarmCache.hasLoadedOnce && HomeWarmCache.baseUrl == api.baseUrl
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -284,7 +306,7 @@ fun HomeScreen(
         // so navigation back to Home is instant and never triggers a 10-request recomposition storm.
         val catalogFresh = !forceRefresh && !revalidate && HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)
         if (catalogFresh) {
-            when (val c = api.fetchContinue()) {
+            when (val c = api.fetchContinue(friends = true)) {
                 is MusicApiResult.Success -> {
                     continueItems = c.data
                     HomeWarmCache.continueItems = c.data
@@ -299,7 +321,7 @@ fun HomeScreen(
         coroutineScope {
             // 1. Prioritize above-the-fold primary endpoints so Billboard + Continue Watching paint ASAP
             //    without contending with 6 below-the-fold secondary requests on cold start.
-            val cDef = async { api.fetchContinue() }
+            val cDef = async { api.fetchContinue(friends = true) }
             val vDef = async { api.fetchVideoCatalog(forceRefresh = forceRefresh, revalidate = revalidate) }
             val lDef = async { layoutForThisScreen() }
 
@@ -337,7 +359,8 @@ fun HomeScreen(
             HomeWarmCache.catalogFetchedAtMs = System.currentTimeMillis()
             // Persist lightweight cold-start snapshot to disk so next app launch renders instantaneously
             // (the minute's check rewrote it each time; only a changed catalogue does now)
-            if (!revalidate || catalogChanged) launch(Dispatchers.IO) {
+            // (never a friend's: the next launch is at home)
+            if ((!revalidate || catalogChanged) && Visiting.place == null) launch(Dispatchers.IO) {
                 net.ssync.player.HomeDiskSnapshot.write(
                     appCacheDir,
                     net.ssync.player.HomeDiskSnapshot(
@@ -677,7 +700,7 @@ fun HomeScreen(
     }
     var homePremieres by remember(api.baseUrl) { mutableStateOf<List<HomePremiere>>(emptyList()) }
     LaunchedEffect(catalog, studioCollections, api) {
-        if (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) {
+        if (!visiting && (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty())) {
             // what's new and when it airs, first: the live row below airs premieres too
             homePremieres = withContext(Dispatchers.Default) {
                 runCatching { loadHomePremieres(catalog, studioCollections, api) }.getOrDefault(emptyList())
@@ -856,7 +879,19 @@ fun HomeScreen(
             if (watched == true) api.markWatched(item.itemType, item.itemId) else api.removeProgress(item.itemType, item.itemId)
         }
     }
-    val continueCard: @Composable (ProgressRow) -> Unit = { item ->
+    val continueCard: @Composable (ProgressRow) -> Unit = continueCard@{ item ->
+        val openFriend = LocalOpenFriendTitle.current
+        item.friend?.let { f ->
+            // at a friend's: drawn from what was kept with its place, opened there
+            WideMediaCard(
+                title = item.meta?.title.orEmpty().ifBlank { "At ${f.name}" },
+                subtitle = item.meta?.subtitle ?: "at ${f.name}",
+                artworkUrl = api.artwork.resolve(item.meta?.backdrop ?: item.meta?.artwork),
+                progress = item.progressFraction,
+                onClick = { openFriend(f, friendPage(item.meta?.href)) },
+            )
+            return@continueCard
+        }
         val idInt = item.itemId.toIntOrNull()
         // a progress row often comes without its show's id: find the show the
         // way the artwork does (the recent episodes, then the show's name), so
@@ -1234,7 +1269,7 @@ fun HomeScreen(
         }
 
         // Dynamic customizable rows driven by HomeLayout (order, visibility, style, genre rows)
-        homeLayout.rows.filter { it.on }.forEach { row ->
+        homeLayout.rows.filter { it.on && !(visiting && VisitNav.hidesRow(it.id)) }.forEach { row ->
             val cardWidth = if (row.style == "large") 150.dp else 124.dp
             when {
                 // a library's rows, under its current name; one this profile can't see is skipped

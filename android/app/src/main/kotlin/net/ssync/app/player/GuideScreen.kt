@@ -1406,7 +1406,7 @@ private fun withoutExcluded(pool: List<PoolItem>, spec: GuideChannelSpec, catalo
     }
 }
 
-private fun buildSpecBlurb(spec: GuideChannelSpec, showTitle: String?): String {
+internal fun buildSpecBlurb(spec: GuideChannelSpec, showTitle: String?): String {
     if (spec.show != null) return "${showTitle ?: "one show"}, start to finish"
     return listOfNotNull(
         spec.people.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name },
@@ -2132,6 +2132,9 @@ fun GuideScreen(
     var liveTvEpgChannels by remember(api.baseUrl) { mutableStateOf<List<EpgChannel>>(emptyList()) }
     var liveSessions by remember { mutableStateOf<List<WatchingSession>>(emptyList()) }
     var showMakeChannelDialog by remember { mutableStateOf(false) }
+    var showYourChannels by remember { mutableStateOf(false) }
+    // the one picked in Your channels, open in the maker
+    var changing by remember { mutableStateOf<SavedGuideChannel?>(null) }
     val viewersByChannel = remember(liveSessions) {
         liveSessions
             .filter { it.channel != null && it.channel!!.id.isNotBlank() }
@@ -2562,6 +2565,7 @@ fun GuideScreen(
                             )
                         }
                     }
+                    YourChannelsPill { showYourChannels = true }
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -3264,7 +3268,7 @@ fun GuideScreen(
             }
         }
 
-        if (showMakeChannelDialog) {
+        if (showMakeChannelDialog || showYourChannels) {
             // a channel made, changed or deleted: the server builds the guide again
             fun rebuildWith(updatedSaved: List<SavedGuideChannel>) {
                 savedChannels = updatedSaved
@@ -3279,17 +3283,33 @@ fun GuideScreen(
                     GuideWarmCache.savedChannels = updatedSaved
                 }
             }
-            ChannelMakerDialog(
+            if (showYourChannels && !showMakeChannelDialog) {
+                YourChannelsDialog(
+                    channels = savedChannels.filter { it.editable },
+                    showTitle = { id -> catalog.shows.firstOrNull { it.id == id }?.title },
+                    api = api,
+                    onEdit = { changing = it; showMakeChannelDialog = true },
+                    onMake = { showYourChannels = false; showMakeChannelDialog = true },
+                    onDeleted = { id -> rebuildWith(savedChannels.filterNot { it.id == id }) },
+                    onDismiss = { showYourChannels = false },
+                )
+            }
+            if (showMakeChannelDialog) ChannelMakerDialog(
                 catalog = catalog,
                 api = api,
-                mine = savedChannels.filter { it.scope == "mine" },
-                onDismiss = { showMakeChannelDialog = false },
+                mine = savedChannels.filter { it.editable },
+                startWith = changing,
+                // one opened from Your channels goes back to that list
+                onDismiss = { showMakeChannelDialog = false; changing = null },
                 onSaved = { saved, replaced ->
                     showMakeChannelDialog = false
+                    showYourChannels = false
+                    changing = null
                     rebuildWith(savedChannels.filterNot { it.id == replaced || it.id == saved.id } + saved)
                 },
                 onDeleted = { id ->
                     showMakeChannelDialog = false
+                    changing = null
                     rebuildWith(savedChannels.filterNot { it.id == id })
                 },
             )

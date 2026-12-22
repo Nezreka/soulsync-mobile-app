@@ -30,6 +30,15 @@ data class ProgressMeta(
 )
 
 @Serializable
+data class FriendPlace(val id: Int, val name: String = "", val online: Boolean = false)
+
+@Serializable
+data class FriendsResponse(val friends: List<FriendPlace> = emptyList())
+
+@Serializable
+data class SharedHere(val movies: Boolean = false, val tv: Boolean = false, val music: Boolean = false)
+
+@Serializable
 data class ProgressRow(
     @SerialName("item_type")
     val itemType: String,
@@ -54,6 +63,8 @@ data class ProgressRow(
     val landscapeUrl: String? = null,
     @SerialName("poster_url")
     val posterUrl: String? = null,
+    /** where it is, when that's a friend's server: its number means nothing here */
+    val friend: FriendPlace? = null,
 ) {
     val progressFraction: Float
         get() {
@@ -1762,6 +1773,8 @@ data class SavedGuideChannel(
     val id: String,
     val scope: String = "mine", // "server" | "mine"
     val spec: GuideChannelSpec = GuideChannelSpec(),
+    /** this profile may change or delete it: its own, or everyone's for an admin */
+    val editable: Boolean = true,
 )
 
 @Serializable

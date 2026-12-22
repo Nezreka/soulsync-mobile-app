@@ -154,6 +154,7 @@ internal fun downloadedPlayable(api: PlayerApiClient, t: DownloadTask) = ActiveP
     durationMs = (t.durationS * 1000).toLong(),
     // a song's parent is its album (go to artist reads it), never its playlist
     parentId = if (t.itemType == "track") OfflineTrackMeta.albumIdOf(t) ?: t.parentId else t.parentId,
+    playlistId = if (t.groupType == "playlist") t.groupId.toIntOrNull() else null,
 )
 
 /** a downloaded song in the app's own track menu: the same rows a library song gets */

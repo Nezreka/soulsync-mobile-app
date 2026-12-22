@@ -106,6 +106,7 @@ internal fun ServerReviewsSection(
     modifier: Modifier = Modifier,
     listState: LazyListState? = null,
 ) {
+    if (LocalVisiting.current) return
     val isTv = LocalIsTv.current
     var sort by remember(t.key) { mutableStateOf("newest") }
     var page by remember(t.key) { mutableStateOf<ReviewsPage?>(null) }

@@ -20,6 +20,7 @@ import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
 import net.ssync.player.VideoPrevious
 import net.ssync.player.VideoUpNext
+import net.ssync.network.VisitPaths
 
 data class ActivePlayable(
     val itemType: String,
@@ -44,6 +45,8 @@ data class ActivePlayable(
     val startIntent: StartIntent = StartIntent.AUTO,
     /** the saved point it resumed from on its own, for the "Resumed at" chip; 0 is none */
     val resumedFromMs: Long = 0L,
+    /** the playlist it was started from: one set to "don't count plays" keeps it out of history */
+    val playlistId: Int? = null,
 )
 
 /** a start waiting on the Resume / Start over sheet (Settings > ask to resume) */
@@ -75,6 +78,27 @@ class PlaybackCoordinator(
     private val castHandler: (suspend (ActivePlayable, List<ActivePlayable>) -> Boolean)? = null,
 ) {
     var api: PlayerApiClient = api
+
+    /** your own server's client; [api] is a friend's while visiting one */
+    var homeApi: PlayerApiClient = api
+
+    /**
+     * the server an item plays from. its number names another title anywhere
+     * else, so its place, its lyrics and its watched mark go where it came
+     * from, also when that's no longer where you are
+     */
+    fun apiFor(item: ActivePlayable): PlayerApiClient {
+        val friend = VisitPaths.friendId(item.streamUrl)
+        return when (friend) {
+            VisitPaths.friendId(api.baseUrl) -> api
+            null -> homeApi
+            else -> PlayerApiClient(VisitPaths.base(homeApi.baseUrl, friend), homeApi.pinnedAuthenticatedClient)
+        }
+    }
+
+    private fun playingApi(): PlayerApiClient = activeItem?.let { apiFor(it) } ?: api
+
+    private fun isFriends(item: ActivePlayable): Boolean = VisitPaths.friendId(item.streamUrl) != null
 
     var activeItem by mutableStateOf<ActivePlayable?>(null)
         private set
@@ -118,6 +142,8 @@ class PlaybackCoordinator(
      * kept to send when the connection is back
      */
     private fun resolveOffline(item: ActivePlayable): ActivePlayable {
+        // a friend's song 12 isn't the song 12 downloaded here
+        if (isFriends(item)) return item
         val local = OfflineDownloads.localUri(item.itemType, item.itemId) ?: return item
         val task = OfflineDownloads.task(item.itemType, item.itemId)
         // a start over stays at 0
@@ -143,7 +169,7 @@ class PlaybackCoordinator(
 
     private val holds = StartOverHolds()
 
-    private fun holdKey(item: ActivePlayable) = "${item.itemType}:${item.itemId}"
+    private fun holdKey(item: ActivePlayable) = VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)
 
     /** started over in the player (the chip, the Start over button) from [fromMs] */
     fun noteStartedOver(item: ActivePlayable, fromMs: Long) {
@@ -184,6 +210,7 @@ class PlaybackCoordinator(
 
     /** a download's own position, when the server can't be asked */
     private fun localResumeMs(item: ActivePlayable): Long {
+        if (isFriends(item)) return 0L
         val task = OfflineDownloads.task(item.itemType, item.itemId) ?: return 0L
         return if (task.watched) 0L else ResumeRules.resumePointMs((task.positionS * 1000).toLong())
     }
@@ -201,7 +228,7 @@ class PlaybackCoordinator(
         }
         // the saved position first (briefly; a slow server just starts at the top)
         scope.launch {
-            val res = kotlinx.coroutines.withTimeoutOrNull(1_500L) { api.fetchProgress(item.itemType, item.itemId) }
+            val res = kotlinx.coroutines.withTimeoutOrNull(1_500L) { apiFor(item).fetchProgress(item.itemType, item.itemId) }
             val savedMs = when (res) {
                 is MusicApiResult.Success -> res.data?.let { ResumeRules.resumePointMs(it.first, it.second) } ?: 0L
                 else -> localResumeMs(item)
@@ -246,6 +273,19 @@ class PlaybackCoordinator(
         // started over: nothing is saved (here, on the server, or for continue
         // watching) until it's back to min(P, 2 min). finished always goes
         if (!holds.allows(holdKey(item), positionMs, finished || markWatched)) return
+        if (isFriends(item)) {
+            // kept by your own server, under the friend's name. the marks, the
+            // downloads and the offline queue below know titles here only
+            val there = apiFor(item)
+            val r = there.saveProgress(
+                itemType = item.itemType, itemId = item.itemId, positionSeconds = positionMs / 1000.0,
+                durationSeconds = durationMs.takeIf { it > 0 }?.let { it / 1000.0 }, finished = finished, meta = buildProgressMeta(item),
+            )
+            if (markWatched && r is MusicApiResult.Success) there.markWatched(itemType = item.itemType, itemId = item.itemId)
+            ProgressTicks.tick++
+            return
+        }
+        val api = homeApi
         val pos = positionMs / 1000.0
         val dur = durationMs.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0
         // watched again since a mark: its new place counts
@@ -408,7 +448,7 @@ class PlaybackCoordinator(
 
         if (item.itemType == "track") {
             scope.launch {
-                val res = api.fetchTrackLyrics(item.itemId)
+                val res = apiFor(item).fetchTrackLyrics(item.itemId)
                 if (res is MusicApiResult.Success) {
                     lyricsText = res.data
                 }
@@ -482,7 +522,7 @@ class PlaybackCoordinator(
     /** queue what /api/player/up-next says comes after this one, if it's still the one playing */
     private fun followWithUpNext(expectedType: String, expectedId: String) {
         scope.launch {
-            val res = api.fetchUpNext(expectedType, expectedId)
+            val res = playingApi().fetchUpNext(expectedType, expectedId)
             if (res !is MusicApiResult.Success || res.data.items.isEmpty()) return@launch
             val cur = activeItem ?: return@launch
             if (cur.itemType != expectedType || cur.itemId != expectedId || videoQueue.size != 1) return@launch
@@ -492,6 +532,7 @@ class PlaybackCoordinator(
 
     private fun upNextPlayable(entry: VideoPlaylistEntry): ActivePlayable {
         // relative server art, or a youtube thumbnail (the expiring A/B ones fixed up)
+        val api = playingApi()
         val art = api.artwork.resolve(entry.artwork)
             ?: api.artwork.forItem(entry.itemType, entry.itemId, parentId = entry.parentId)
         return resolveOffline(
@@ -519,7 +560,7 @@ class PlaybackCoordinator(
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
-                api.markWatched(itemType = "movie", itemId = finished.itemId)
+                apiFor(finished).markWatched(itemType = "movie", itemId = finished.itemId)
             }
         }
         // the item's own key first; a title only for media cast before keys
@@ -619,7 +660,7 @@ class PlaybackCoordinator(
             stillWatching = false
             if (!auto) autoRun = 0
             if (finished.itemType == "movie") {
-                scope.launch { api.markWatched(itemType = "movie", itemId = finished.itemId) }
+                scope.launch { apiFor(finished).markWatched(itemType = "movie", itemId = finished.itemId) }
             }
             val channelId = finished.channelId!!
             scope.launch {
@@ -645,7 +686,7 @@ class PlaybackCoordinator(
                                 "CH ${finished.channelNumber ?: ""} · ${finished.channelName.orEmpty()}"
                             },
                             artworkUrl = p.artworkUrl,
-                            streamUrl = api.streamUrl(p.itemType, p.itemId),
+                            streamUrl = playingApi().streamUrl(p.itemType, p.itemId),
                             resumePositionMs = if (i == 0) pick.offsetSec * 1000L else 0L,
                             durationMs = ((p.endEpochSec - p.startEpochSec).coerceAtLeast(0L)) * 1000L,
                             parentId = null,
@@ -670,7 +711,7 @@ class PlaybackCoordinator(
         val finished = activeItem
         if (markMovie && finished != null && finished.isLiveGuide && finished.itemType == "movie") {
             scope.launch {
-                api.markWatched(itemType = "movie", itemId = finished.itemId)
+                apiFor(finished).markWatched(itemType = "movie", itemId = finished.itemId)
             }
         }
         val remaining = videoQueue.drop(1)
@@ -730,7 +771,7 @@ class PlaybackCoordinator(
         }
         scope.launch {
             val savedMs = ResumeRules.savedPointOrZero {
-                (api.fetchProgress(next.itemType, next.itemId) as? MusicApiResult.Success)?.data
+                (apiFor(next).fetchProgress(next.itemType, next.itemId) as? MusicApiResult.Success)?.data
                     ?: localResumeMs(next).takeIf { it > 0L }?.let { it / 1000.0 to false }
             }
             // closed or replaced while it looked
@@ -806,6 +847,7 @@ class PlaybackCoordinator(
         }
         val episodeId = cur.itemId.toIntOrNull() ?: return false
         scope.launch {
+            val api = apiFor(cur)
             val ctx = (api.fetchEpisodeContext(episodeId) as? MusicApiResult.Success)?.data ?: return@launch
             val show = (api.fetchShowDetail(ctx.showId) as? MusicApiResult.Success)?.data ?: return@launch
             val before = VideoPrevious.episodeBefore(
@@ -839,12 +881,12 @@ class PlaybackCoordinator(
         startResumable(start, upcoming, audio = false)
     }
 
-    private fun toRelativeArtwork(url: String?): String? {
+    private fun toRelativeArtwork(url: String?, item: ActivePlayable): String? {
         val raw = url?.trim().takeIf { !it.isNullOrBlank() } ?: return null
         if (raw.startsWith("file://", ignoreCase = true) || raw.startsWith("content://", ignoreCase = true)) {
             return null
         }
-        val base = api.baseUrl.trimEnd('/')
+        val base = apiFor(item).baseUrl.trimEnd('/')
         if (raw.startsWith(base, ignoreCase = true)) {
             val rel = raw.substring(base.length)
             if (rel.startsWith("/")) return rel
@@ -854,7 +896,7 @@ class PlaybackCoordinator(
 
     private fun buildProgressMeta(item: ActivePlayable): net.ssync.player.ProgressMeta {
         val href = PlayerLinks.progressHref(item.itemType, item.itemId, item.parentId)
-        val relArt = toRelativeArtwork(item.artworkUrl)
+        val relArt = toRelativeArtwork(item.artworkUrl, item)
         return net.ssync.player.ProgressMeta(
             title = item.title.takeIf { it.isNotBlank() },
             subtitle = item.subtitle.takeIf { it.isNotBlank() },
@@ -936,7 +978,7 @@ class PlaybackCoordinator(
                 } else if (current.isLiveGuide) {
                     // Guide playback never appears in Continue Watching; only tracks watched state for movies.
                     if (reachedCredits && current.itemType == "movie") {
-                        api.markWatched(itemType = "movie", itemId = current.itemId)
+                        apiFor(current).markWatched(itemType = "movie", itemId = current.itemId)
                     }
                 } else {
                     saveOrQueue(
@@ -947,7 +989,7 @@ class PlaybackCoordinator(
                         markWatched = reachedCredits && (current.itemType == "movie" || current.itemType == "episode" || current.itemType == "youtube" || current.itemType == "home"),
                     )
                 }
-                if (stillActive && !toCast) api.clearPresence()
+                if (stillActive && !toCast) homeApi.clearPresence()
             }
         }
     }
@@ -1054,7 +1096,7 @@ class PlaybackCoordinator(
         durationMs = 0L
         lyricsText = null
         scope.launch {
-            api.clearPresence()
+            homeApi.clearPresence()
         }
     }
 
@@ -1107,6 +1149,7 @@ class PlaybackCoordinator(
             streamUrl = stream,
             isVideo = false,
             parentId = parentId,
+            playlistId = extras?.getInt("playlistId", 0)?.takeIf { it > 0 },
         )
     }
 
@@ -1148,7 +1191,7 @@ class PlaybackCoordinator(
             lyricsText = null
             if (resolved.itemType == "track") {
                 scope.launch {
-                    val res = api.fetchTrackLyrics(resolved.itemId)
+                    val res = apiFor(resolved).fetchTrackLyrics(resolved.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == resolved.itemId) {
                         lyricsText = res.data
                     }
@@ -1196,7 +1239,7 @@ class PlaybackCoordinator(
         if (playingId != null && playingId != item.itemId) {
             // the song before ran to its end (not skipped): its album may be done
             if (prevItem.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 4_000L) {
-                RatePrompts.trackEnded(api, prevItem, queue)
+                if (!isFriends(prevItem)) RatePrompts.trackEnded(homeApi, prevItem, queue)
             }
             val next = queue.firstOrNull { it.itemId == playingId } ?: fromMediaItem(currentMedia)
             if (queue.none { it.itemId == playingId }) {
@@ -1208,7 +1251,7 @@ class PlaybackCoordinator(
             notePlayStart(next)
             if (next.itemType == "track") {
                 scope.launch {
-                    val res = api.fetchTrackLyrics(next.itemId)
+                    val res = apiFor(next).fetchTrackLyrics(next.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == next.itemId) lyricsText = res.data
                 }
             }
@@ -1227,7 +1270,7 @@ class PlaybackCoordinator(
         // the queue's last song ended and playback stopped there
         if (!isPlaying && item.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 1_500L && lastEndedTrack != item.itemId) {
             lastEndedTrack = item.itemId
-            RatePrompts.trackEnded(api, item, queue)
+            if (!isFriends(item)) RatePrompts.trackEnded(homeApi, item, queue)
         } else if (isPlaying && positionMs < durationMs - 1_500L && lastEndedTrack == item.itemId) {
             lastEndedTrack = null
         }
@@ -1265,7 +1308,8 @@ class PlaybackCoordinator(
         overridePositionMs: Long? = null,
         overrideDurationMs: Long? = null,
     ) {
-        if (item.itemType == "trailer") return
+        // a friend's title isn't one of this server's: nobody here could open it
+        if (item.itemType == "trailer" || isFriends(item)) return
         val posMs = (overridePositionMs ?: positionMs.takeIf { it > 0L } ?: item.resumePositionMs).coerceAtLeast(0L)
         val durMs = (overrideDurationMs ?: durationMs.takeIf { it > 0L } ?: item.durationMs).coerceAtLeast(0L)
         val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
@@ -1276,12 +1320,12 @@ class PlaybackCoordinator(
             )
         }
         scope.launch {
-            api.sendPresence(
+            homeApi.sendPresence(
                 itemType = item.itemType,
                 itemId = item.itemId,
                 title = item.title,
                 subtitle = item.subtitle.ifBlank { null },
-                artwork = toRelativeArtwork(item.artworkUrl),
+                artwork = toRelativeArtwork(item.artworkUrl, item),
                 positionSeconds = posMs / 1000.0,
                 durationSeconds = durMs.takeIf { it > 0L }?.let { it / 1000.0 },
                 paused = paused,
@@ -1296,6 +1340,7 @@ class PlaybackCoordinator(
             putString("itemType", item.itemType)
             if (!item.parentId.isNullOrBlank()) putString("parentId", item.parentId)
             if (!item.artworkUrl.isNullOrBlank()) putString("artworkUrl", item.artworkUrl)
+            item.playlistId?.let { putInt("playlistId", it) }
         }
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(item.title)
@@ -1310,7 +1355,7 @@ class PlaybackCoordinator(
         return MediaItem.Builder()
             .setMediaId(item.itemId)
             .setUri(item.streamUrl)
-            .setCustomCacheKey("${item.itemType}:${item.itemId}")
+            .setCustomCacheKey(VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl))
             .setMediaMetadata(metaBuilder.build())
             .build()
     }

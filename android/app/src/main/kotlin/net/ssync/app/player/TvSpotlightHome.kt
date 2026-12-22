@@ -193,6 +193,7 @@ internal fun TvSpotlightHome(
     favoriteChannels: List<HomeLiveHighlight> = emptyList(),
 ) {
     val context = LocalContext.current
+    val openFriend = LocalOpenFriendTitle.current
     val imageLoader = LocalSoulSyncImageLoader.current
     val moviesById = remember(catalog.movies) { catalog.movies.associateBy { it.id } }
     val showsById = remember(catalog.shows) { catalog.shows.associateBy { it.id } }
@@ -312,6 +313,19 @@ internal fun TvSpotlightHome(
     /** a continue watching card: the main row and a library's own row draw the same */
     fun continueCard(item: ProgressRow, prefix: String): TvSpotlightCard? {
         val frac = item.progressFraction.takeIf { it > 0.01f }
+        item.friend?.let { f ->
+            // at a friend's: drawn from what was kept with its place, opened there
+            val art = api.artwork.resolve(item.meta?.backdrop ?: item.meta?.artwork)
+            return TvSpotlightCard(
+                key = "$prefix-friend-${item.itemType}-${item.itemId}",
+                title = item.meta?.title.orEmpty().ifBlank { "At ${f.name}" },
+                subtitle = item.meta?.subtitle ?: "at ${f.name}",
+                posterUrl = api.artwork.resolve(item.meta?.artwork) ?: art,
+                backdropUrl = art,
+                progress = frac,
+                onClick = { openFriend(f, friendPage(item.meta?.href)) },
+            )
+        }
         return when (item.itemType) {
             "movie" -> {
                 val id = item.itemId.toIntOrNull()
@@ -504,13 +518,14 @@ internal fun TvSpotlightHome(
             if (HomeWarmCache.baseUrl == api.baseUrl) HomeWarmCache.tvShelves else emptyList(),
         )
     }
+    val visiting = LocalVisiting.current
     LaunchedEffect(
         continueItems, catalog, watchlist, studioCollections, discoverPlaylists,
         albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient, favoriteChannels,
     ) {
         val built = withContext(Dispatchers.Default) {
             val out = mutableListOf<TvSpotlightShelf>()
-        val enabledRows = homeLayout.rows.filter { it.on }
+        val enabledRows = homeLayout.rows.filter { it.on && !(visiting && VisitNav.hidesRow(it.id)) }
 
         enabledRows.forEach { row ->
             val libRow = HomeLibraries.parse(row.id)

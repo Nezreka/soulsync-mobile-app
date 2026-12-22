@@ -219,6 +219,7 @@ fun MediaContextMenuSheet(
     }
     // a guest plays and opens things, and keeps or asks for nothing
     val guest = LocalIsGuest.current
+    val visiting = LocalVisiting.current
     // on the watchlist or not: the menu offers add or remove, never both (nothing until it's known)
     val offersWatchlist = !guest && !item.actionsOnly && item.owned && item.itemType in WatchlistMenu.KINDS
     var watchlistAction by remember { mutableStateOf<WatchlistMenuAction?>(null) }
@@ -474,7 +475,7 @@ fun MediaContextMenuSheet(
             }
 
             // 3b. Start radio (a library song): the songs that sound like it
-            if (!item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
+            if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
                 ContextMenuRow(
                     icon = Icons.Default.Radio,
                     label = "Start radio",
@@ -500,7 +501,7 @@ fun MediaContextMenuSheet(
             }
 
             // 3c. Sonic adventure (a library song): from here to a song you pick
-            if (!item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
+            if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
                 ContextMenuRow(
                     icon = Icons.Default.Explore,
                     label = "Sonic adventure",
@@ -715,7 +716,7 @@ fun MediaContextMenuSheet(
             }
 
             // 8. Info: metadata and file details
-            if (net.ssync.player.ItemInfoTypes.supports(item.itemType)) {
+            if (!visiting && net.ssync.player.ItemInfoTypes.supports(item.itemType)) {
                 ContextMenuRow(
                     icon = Icons.Outlined.Info,
                     label = "Info",

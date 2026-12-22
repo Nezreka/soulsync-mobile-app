@@ -485,7 +485,8 @@ fun MusicScreen(
     ) {
         BrowseHeaderAndTabs(
             title = if (tab == MusicSubTab.PLAYLISTS && startOnPlaylists) "Playlists" else "Music",
-            tabs = MusicSubTab.entries.map { it to it.label },
+            // a friend's playlists are theirs alone
+            tabs = MusicSubTab.entries.filter { it != MusicSubTab.PLAYLISTS || Visiting.place == null }.map { it to it.label },
             selected = tab,
             onSelect = { tab = it },
             downTo = if (tracksPlayReachable) tracksPlayFocus else null,
@@ -3559,6 +3560,7 @@ fun PlaylistDetailScreen(
             subtitle = item.artist,
             artworkUrl = api.artwork.albumArtwork(item.albumId),
             streamUrl = api.streamUrl("track", item.trackId.toString()),
+            playlistId = playlistId,
         )
     }
 

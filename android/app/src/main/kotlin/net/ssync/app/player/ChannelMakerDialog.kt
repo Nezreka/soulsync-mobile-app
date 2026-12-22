@@ -84,6 +84,8 @@ internal fun ChannelMakerDialog(
     onDismiss: () -> Unit,
     onSaved: (saved: SavedGuideChannel, replaced: String?) -> Unit,
     onDeleted: (id: String) -> Unit = {},
+    /** opened to change this one (from Your channels) */
+    startWith: SavedGuideChannel? = null,
 ) {
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<SavedGuideChannel?>(null) }
@@ -144,6 +146,8 @@ internal fun ChannelMakerDialog(
         query = ""
         problem = null
     }
+
+    LaunchedEffect(startWith) { if (startWith != null) open(startWith) }
 
     // what it would air, asked of the server a moment after the last change
     LaunchedEffect(spec, editing) {
@@ -237,7 +241,7 @@ internal fun ChannelMakerDialog(
                     }
                 }
 
-                if (editing == null && mine.isNotEmpty()) {
+                if (editing == null && startWith == null && mine.isNotEmpty()) {
                     item("mine") {
                         Section("Change one of yours") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -249,7 +253,7 @@ internal fun ChannelMakerDialog(
                     }
                 }
 
-                if (editing == null) {
+                if (editing == null && startWith == null) {
                     item("starters") {
                         Section("Start from") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

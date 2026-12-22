@@ -137,7 +137,7 @@ internal class CarLibrary(private val context: Context) {
         return pl.tracks.filter { it.trackId != null }.map { t ->
             val id = t.trackId!!
             id to if (playable) {
-                playableTrack(api, id, t.title, t.artist, t.albumId)
+                playableTrack(api, id, t.title, t.artist, t.albumId, playlistId)
             } else {
                 trackItem("track:$id@playlist:$playlistId", t.title, t.artist, t.album, t.albumId?.let { cover(it) })
             }
@@ -145,7 +145,7 @@ internal class CarLibrary(private val context: Context) {
     }
 
     /** what the player plays: the same shape the app queues (PlaybackCoordinator) */
-    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?): MediaItem {
+    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?, playlistId: Int? = null): MediaItem {
         val art = albumId?.let { PlayerArtwork.full(api.artwork.albumArtwork(it)) }
         val meta = MediaMetadata.Builder()
             .setTitle(title)
@@ -153,7 +153,12 @@ internal class CarLibrary(private val context: Context) {
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setExtras(Bundle().apply { putString("itemType", "track") })
+            .setExtras(
+                Bundle().apply {
+                    putString("itemType", "track")
+                    playlistId?.let { putInt("playlistId", it) }
+                },
+            )
             .apply { art?.let { runCatching { setArtworkUri(android.net.Uri.parse(it)) } } }
             .build()
         return MediaItem.Builder()

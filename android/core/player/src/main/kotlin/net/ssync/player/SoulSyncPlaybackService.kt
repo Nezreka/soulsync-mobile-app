@@ -228,6 +228,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         })
 
         startCrossfadeMonitor(player, prefs)
+        countPlays(player)
         // the lock screen and the media notification: the song, its artist and its
         // cover. the cover is fetched over the same signed-in, pinned client the
         // music streams on (the stock loader had no token and got nothing), and a
@@ -295,8 +296,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private val likeCommand = androidx.media3.session.SessionCommand(ACTION_LIKE, android.os.Bundle.EMPTY)
     private val shuffleCommand = androidx.media3.session.SessionCommand(ACTION_SHUFFLE, android.os.Bundle.EMPTY)
 
+    /** the song a heart would like. a friend's has none: its number is another song's here */
     private fun currentSong(): MediaItem? = mediaSession?.player?.currentMediaItem?.takeIf {
-        it.mediaMetadata.extras?.getString("itemType") == "track"
+        it.mediaMetadata.extras?.getString("itemType") == "track" &&
+            net.ssync.network.VisitPaths.friendId(it.localConfiguration?.uri?.toString()) == null
     }
 
     /** a song: like and shuffle. anything else: shuffle only when there's a queue */
@@ -561,6 +564,63 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         }
     }
+
+    /**
+     * songs go into the listening history, as the web player's do (SongListen):
+     * nothing heard in the app reached stats, scrobbles or recommendations,
+     * only songs played from a download while offline. here and not in the
+     * page, so it counts with the screen off and from the car.
+     */
+    private fun countPlays(player: ExoPlayer) {
+        val listen = SongListen()
+        val client = SongPlaysClient(apiClient ?: return)
+        var playId: Long? = null
+        var run = 0
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // the next one, or the same again: a late answer belongs to the one before
+                listen.again()
+                playId = null
+                run++
+            }
+        })
+        serviceScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                if (!player.isPlaying) continue
+                val item = player.currentMediaItem ?: continue
+                val meta = item.mediaMetadata
+                if (meta.extras?.getString("itemType") != "track") continue
+                val uri = item.localConfiguration?.uri ?: continue
+                val durationMs = player.duration.takeIf { it > 0L } ?: 0L
+                when (listen.hear("$run:${item.mediaId}", 1_000L, durationMs, playId)) {
+                    SongListen.Mark.NONE -> Unit
+                    SongListen.Mark.LOGGED -> {
+                        val mine = run
+                        // the words now: the player may be on the next song when the call goes out
+                        val title = meta.title?.toString().orEmpty()
+                        val artist = SongPlaysClient.artistOf(meta.artist?.toString())
+                        val playlist = meta.extras?.getInt("playlistId", 0)?.takeIf { it > 0 }
+                        launch(Dispatchers.IO) {
+                            val base = SongPlaysClient.baseOf(uri.toString()) ?: homeBase() ?: return@launch
+                            val id = client.log(base, item.mediaId, title, artist, durationMs, playlist)
+                            launch(Dispatchers.Main) { if (run == mine) playId = id }
+                        }
+                    }
+                    SongListen.Mark.COUNTED -> {
+                        val id = playId ?: continue
+                        launch(Dispatchers.IO) {
+                            (SongPlaysClient.baseOf(uri.toString()) ?: homeBase())?.let { client.counted(it, id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** a downloaded song names no server: the paired one */
+    private suspend fun homeBase(): String? =
+        runCatching { KeystoreServerVault(applicationContext).load()?.lastWorkingBaseUrl?.trimEnd('/') }.getOrNull()
 
     @OptIn(UnstableApi::class)
     private fun startCrossfadeMonitor(player: ExoPlayer, prefs: SharedPreferences) {
