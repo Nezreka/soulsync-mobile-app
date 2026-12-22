@@ -53,8 +53,8 @@ class RadioStartTest {
         fun song(id: String) = ActivePlayable(itemType = "track", itemId = id, title = id, streamUrl = "https://box/api/player/stream/track/$id")
         s.coordinator.playAudio(song("2"), listOf(song("3"), song("4")))
         val before = s.coordinator.activeItem
-        assertEquals("Sonic radio from \u201Ct2\u201D", TrackRadioStarter.start(s.api, s.coordinator, 2, before!!.copy()))
-        // the very same one: played again, it would start over
+        assertEquals("Sonic radio from \u201Ct2\u201D", TrackRadioStarter.start(s.api, s.coordinator, 2, before!!.copy(title = "two")))
+        // the one that was playing, not the one the menu knew: played again, it would start over
         assertTrue(before === s.coordinator.activeItem)
         assertEquals(listOf("2", "8", "9"), s.queued)
         assertEquals(listOf(null, QueueMarks.RADIO, QueueMarks.RADIO), s.coordinator.queue.map { it.added })
