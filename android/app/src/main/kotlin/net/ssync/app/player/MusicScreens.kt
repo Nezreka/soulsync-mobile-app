@@ -577,12 +577,8 @@ fun MusicScreen(
                                 icon = Icons.Default.Shuffle,
                                 label = "Shuffle",
                                 primary = false,
-                                onClick = {
-                                    val playables = songs.toPlayables(api).shuffled()
-                                    if (playables.isNotEmpty()) {
-                                        coordinator.playAudio(playables.first(), playables.drop(1))
-                                    }
-                                },
+                                // all of them, not the pages loaded so far
+                                onClick = { scope.launch { LibraryShuffle.start(api, coordinator, loaded = songs.toPlayables(api)) } },
                             )
                         }
                     }
@@ -1230,12 +1226,7 @@ fun MusicScreen(
                                         tiles = shuffleTiles,
                                         accentTint = true,
                                         vibeTint = false,
-                                        onClick = {
-                                            val shuffled = songs.toPlayables(api).shuffled()
-                                            if (shuffled.isNotEmpty()) {
-                                                coordinator.playAudio(shuffled.first(), shuffled.drop(1))
-                                            }
-                                        },
+                                        onClick = { scope.launch { LibraryShuffle.start(api, coordinator, loaded = songs.toPlayables(api)) } },
                                     )
                                 }
                                 items(musicStations.take(12), key = { it.id }) { st ->
@@ -1370,33 +1361,6 @@ fun MusicScreen(
         }
         }
     }
-}
-
-/** "shuffle my library": songs from all over it (the home screen widget's
- * play with nothing loaded) */
-internal suspend fun shuffleLibrary(api: PlayerApiClient, coordinator: PlaybackCoordinator, context: android.content.Context) {
-    when (val r = api.fetchLibraryShuffle()) {
-        is MusicApiResult.Success -> {
-            val queue = r.data.toPlayables(api)
-            if (queue.isEmpty()) {
-                android.widget.Toast.makeText(context, "No songs in your library yet", android.widget.Toast.LENGTH_SHORT).show()
-            } else {
-                coordinator.playAudio(queue.first(), queue.drop(1))
-            }
-        }
-        else -> android.widget.Toast.makeText(context, "Couldn't reach your library to shuffle it", android.widget.Toast.LENGTH_SHORT).show()
-    }
-}
-
-internal fun List<LibSong>.toPlayables(api: PlayerApiClient): List<ActivePlayable> = map { s ->
-    ActivePlayable(
-        itemType = "track",
-        itemId = s.id.toString(),
-        title = s.title,
-        subtitle = s.artistName ?: "Unknown Artist",
-        artworkUrl = api.artwork.albumArtwork(s.albumId),
-        streamUrl = api.streamUrl("track", s.id.toString()),
-    )
 }
 
 private fun formatArtistMeta(albumCount: Int, trackCount: Int): String = when {

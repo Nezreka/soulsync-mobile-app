@@ -95,6 +95,13 @@ internal class CarLibrary(private val context: Context) {
     suspend fun resolve(mediaId: String): Pair<List<MediaItem>, Int>? {
         val api = client() ?: return null
         if (mediaId == SHUFFLE) {
+            // one that goes on through the whole library (KeepGoing); an older server's short one
+            api.next.startShuffle().orNull()?.takeIf { it.songs.isNotEmpty() }?.let { batch ->
+                val spot = QueueMarks.write(batch.spot).takeIf { batch.spot.after != null }
+                return batch.songs.map { s ->
+                    songItem(api.baseUrl.trimEnd('/'), s.id, s.title, s.artistName, s.albumId) { spot?.let { putString(QueueMarks.SHUFFLE, it) } }
+                } to 0
+            }
             val songs = (api.fetchLibraryShuffle() as? MusicApiResult.Success)?.data.orEmpty()
             return songs.map { playableTrack(api, it.id, it.title, it.artistName, it.albumId) } to 0
         }

@@ -409,12 +409,14 @@ fun CinemaArtistDetailScreen(
                     parentId = t.albumId?.toString(),
                 )
             }
-            val list = if (shuffle) base.shuffled() else base
-            coordinator.playAudio(list.first(), list.drop(1))
+            // shuffled: everything of theirs, not just the top songs
+            if (shuffle) scope.launch { LibraryShuffle.start(api, coordinator, mapOf("artist" to "$artistId"), loaded = base) }
+            else coordinator.playAudio(base.first(), base.drop(1))
         } else {
             val firstOwned = (a.albums + a.eps + a.singles).firstOrNull { it.tracksPresent > 0 || it.trackCount > 0 }
             if (firstOwned != null) {
                 scope.launch {
+                    if (shuffle && LibraryShuffle.start(api, coordinator, mapOf("artist" to "$artistId"))) return@launch
                     val det = (api.fetchAlbumDetail(firstOwned.id) as? MusicApiResult.Success)?.data ?: return@launch
                     val cover = api.artwork.resolve(det.imageUrl) ?: api.artwork.albumArtwork(det.id)
                     val list = det.tracks.filter { it.isOwned }.map { tr ->
