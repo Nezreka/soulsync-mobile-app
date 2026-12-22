@@ -11,6 +11,9 @@ data class CityMotion(
     val gullRadius: Double = 490.0, val gullRate: Double = .14,
     val roomStep: Double = 5.75, val roomMin: Double = 4.0, val roomMax: Double = 10.0,
 ) {
+    fun winterSnow(distance: Double, width: Double) =
+        .43 + .57 * CityLogic.ease((4130 + width / 2 - kotlin.math.abs(distance)) / 1950)
+
     data class Travel(val offset: Double, val facing: Int, val pace: Double)
 
     // Web walkers use the double-precision journey.ts hash, unlike fleet selection.

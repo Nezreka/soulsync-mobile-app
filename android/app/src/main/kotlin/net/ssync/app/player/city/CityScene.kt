@@ -91,8 +91,11 @@ class CityScene(
     }
 
     // Glass is packed at half scene scale. Share the clock across tile seams.
+    private val glassPrefix = pack.season?.let { "$it-" }.orEmpty()
+    private val glassKinds = if (pack.season == null) listOf("rooms","shops") else listOf("rooms")
+
     private fun glass(canvas: Canvas,t: Double,scroll: Double) {
-        if (pack.season != null || "rooms-0-0" !in pack.sprites) return
+        if ("rooms-0-0" !in pack.sprites) return
         val first = CityLogic.fl(scroll / plan.spacing)
         for (i in first..first+1) {
             if (CityLogic.district(plan,i) != "valley") continue
@@ -102,14 +105,14 @@ class CityScene(
         }
         for (k in CityLogic.fl(scroll/pack.tile)..CityLogic.fl((scroll+w)/pack.tile)) {
             val tile = Math.floorMod(k,pack.tiles)
-            for (kind in listOf("rooms","shops")) {
+            for (kind in glassKinds) {
                 val clock = if (kind == "rooms") motion.roomFrame(t).toDouble() else t / .44
                 val frame = CityLogic.fl(clock)
                 // Blending transparent copies briefly relights every dark pane.
                 val blend = if (kind == "rooms") 0.0 else CityLogic.ease((clock-frame-.76)/.24)
                 for (step in 0..1) {
                     if (step == 1 && blend == 0.0) break
-                    val prefix = "$kind-$tile-"
+                    val prefix = "$glassPrefix$kind-$tile-"
                     val (sp,b) = animated(prefix, (frame+step)%8) ?: continue
                     if (kind == "rooms") sprite(prefix + ((frame+1)%8))
                     val alpha = if (step==0) 1-blend else blend
@@ -269,6 +272,11 @@ class CityScene(
         canvas.drawRect(x.toFloat(), y.toFloat(), (x + rw).toFloat(), (y + rh).toFloat(), fill)
     }
 
+    private fun landmark(name: String): String {
+        if (pack.season == "christmas" && "winter-$name" in pack.sprites) return "winter-$name"
+        return name
+    }
+
     private fun sprite(key: String): Pair<CityPack.Sprite, Bitmap>? {
         val s = pack.sprites[key] ?: return null
         val b = art.sprite(s.file) ?: return null
@@ -359,10 +367,13 @@ class CityScene(
     private fun illuminate(canvas: Canvas, name: String, t: Double, x: Double, y: Double,
                            width: Double, height: Double, seed: Int = 0) {
         if (x > w || x + width < 0) return
-        for (i in 0..2) {
+        for (i in 0..4) {
             val (_, mask) = sprite("emit-$name-$i") ?: continue
             val phase = t + seed * 3.13 + i * 19
-            if (i == 2) {
+            if (i >= 3) {
+                val pulse = CityLogic.wave(t * (if (i == 3) 1.65 else 2.19) + i)
+                put(canvas,mask,x,y,width,height,.12+.76*pulse*pulse)
+            } else if (i == 2) {
                 val drift = kotlin.math.sin(phase * 1.13)
                 put(canvas, mask, x + 6 * drift, y, width, height, .51 + .35 * kotlin.math.cos(phase * 2.26))
             } else {
@@ -432,18 +443,30 @@ class CityScene(
             val x = xw - scroll
             when (d) {
                 "beacon" -> lighthouse(canvas, t, CityLogic.bayAnchor(x, w))
-                "cruise" -> sprite("harbor")?.let { (sp, b) ->
+                "cruise" -> sprite(landmark("harbor"))?.let { (sp, b) ->
                     val gx = CityLogic.bayAnchor(x, w)
                     val bob = 2*kotlin.math.sin(t*.53)
-                    put(canvas,b,gx-398,738-sp.h+bob,sp.w,sp.h)
-                    illuminate(canvas,"harbor",t,gx-398,738-sp.h+bob,sp.w,sp.h)
-                    plume(canvas,t,gx-198,521+bob,.64,73.0)
+                    val winter = landmark("harbor") != "harbor"
+                    val line = (if (winter) 726 else 738) + bob
+                    put(canvas,b,gx-398,line-sp.h,sp.w,sp.h)
+                    // Reflect narrow bands of the hull in the moving water.
+                    for (n in 0 until 24) {
+                        val shift = (3+n*.4)*kotlin.math.sin(t*1.37+n*2.8)
+                        canvas.save()
+                        canvas.clipRect((gx-398).toFloat(),(line+n*3).toFloat(),(gx+398).toFloat(),(line+n*3+3).toFloat())
+                        canvas.translate(0f,(2*line).toFloat())
+                        canvas.scale(1f,-1f)
+                        put(canvas,b,gx-398+shift,line-sp.h,sp.w,sp.h,.36*(1-n/24.0))
+                        canvas.restore()
+                    }
+                    illuminate(canvas,landmark("harbor"),t,gx-398,line-sp.h,sp.w,sp.h)
+                    if (!winter) plume(canvas,t,gx-198,521+bob,.64,73.0)
                 }
                 "highway" -> {
-                    sprite("castle")?.let { (sp, b) ->
+                    sprite(landmark("castle"))?.let { (sp, b) ->
                         val gx = CityLogic.castleHill(x, plan.speed)
                         put(canvas, b, gx - sp.w / 2, sp.top, sp.w, sp.h)
-                        illuminate(canvas,"castle",t,gx-695,sp.top,1390.0,1390.0*341/1738)
+                        illuminate(canvas,landmark("castle"),t,gx-695,sp.top,1390.0,1390.0*341/1738)
                     }
                     val gx = CityLogic.coveCabin(x, plan.speed)
                     val track = plan.rail.track
@@ -480,9 +503,10 @@ class CityScene(
     private fun lighthouse(canvas: Canvas, t: Double, gx: Double) {
         val bm = CityLogic.beam(t, plan)
         fun tower() {
-            sprite("light")?.let { (sp, b) ->
-                put(canvas, b, gx - 134, 712 - sp.h, sp.w, sp.h)
-                illuminate(canvas,"light",t,gx-134,712-sp.h,sp.w,sp.h)
+            sprite(landmark("light"))?.let { (sp, b) ->
+                val left = gx - (if (landmark("light") == "light") 134.0 else 96.5)
+                put(canvas, b, left, 712 - sp.h, sp.w, sp.h)
+                illuminate(canvas,landmark("light"),t,left,712-sp.h,sp.w,sp.h)
             }
         }
         if (bm.depth >= 0) tower()
@@ -535,15 +559,15 @@ class CityScene(
                 put(canvas,art.effect("glow"),u-r,v-r,2*r,2*r,.68*(1-age/6),0xE1DEEB)
             }
             rect(canvas, gx + 320, track - 14, ex.coaches * 384.0, 5.0, 0x100D29)
-            sprite("coach")?.let { (sp, b) ->
+            sprite(landmark("coach"))?.let { (sp, b) ->
                 for (c in 0 until ex.coaches) {
                     put(canvas,b,gx+361+c*384,track-sp.h,sp.w,sp.h)
-                    illuminate(canvas,"coach",t,gx+361+c*384,track-sp.h,sp.w,sp.h,c)
+                    illuminate(canvas,landmark("coach"),t,gx+361+c*384,track-sp.h,sp.w,sp.h,c)
                 }
             }
-            sprite("engine")?.let { (sp, b) ->
+            sprite(landmark("engine"))?.let { (sp, b) ->
                 put(canvas,b,gx,track-sp.h,sp.w,sp.h)
-                illuminate(canvas,"engine",t,gx,track-sp.h,sp.w,sp.h)
+                illuminate(canvas,landmark("engine"),t,gx,track-sp.h,sp.w,sp.h)
             }
             put(canvas, art.effect("glow"), gx + 34 - 44, track - 59 - 44, 88.0, 88.0, 0.6, 0xFFCE70)
             canvas.restore()
@@ -752,6 +776,23 @@ class CityScene(
         canvas.restore()
     }
 
+    private fun visitors(canvas: Canvas, t: Double, left: Double) {
+        for ((index, guest) in pack.visitors.withIndex()) {
+            val x = left + guest.position(t)
+            if (x < -330 || x > w + 330) continue
+            val prefix = guest.actor + "-"
+            val frame = CityLogic.fl(t * 8 / guest.period + index) % 8
+            val pose = animated(prefix,frame)
+            for (i in 0..7) pack.sprites[prefix + i]?.let { art.sprite(it.file) }
+            val (sp,b) = pose ?: continue
+            canvas.save()
+            canvas.translate(x.toFloat(),guest.height(t).toFloat())
+            canvas.scale(guest.facing.toFloat(),1f)
+            put(canvas,b,-sp.ax,-sp.ay,sp.w,sp.h)
+            canvas.restore()
+        }
+    }
+
     private fun pedestrians(canvas: Canvas, t: Double, scroll: Double) {
         for (k in CityLogic.fl((scroll-360)/360)..CityLogic.fl((scroll+w+80)/360)) {
             val at = k * 360.0
@@ -764,9 +805,10 @@ class CityScene(
             if (k % 3 != 1) walker(canvas,t,x-27,965.0,k+seed+97,travel)
             if (zone == "downtown" && k % 2 == 0) walker(canvas,t,x+45,959.0,k+seed+173,travel)
         }
-        for (section in CityLogic.fl(scroll/plan.spacing)-1..CityLogic.fl((scroll+w)/plan.spacing)) {
+        for (section in CityLogic.fl(scroll/plan.spacing)-1..CityLogic.fl((scroll+w+2400)/plan.spacing)) {
             val left = section * plan.spacing - scroll
             val zone = CityLogic.district(plan, section)
+            if (zone == "holiday") visitors(canvas,t,left)
             if (zone == "holiday" && pack.season == "fireworks") {
                 for (i in 0..8) {
                     val p = motion.parade(t, plan.speed, i)
@@ -837,10 +879,10 @@ class CityScene(
         }
         if (!pack.sprites.containsKey("walk-0-0")) return
         pedestrians(canvas, t, scroll)
-        if (pack.season == "christmas" && report?.scene != "snow") {
+        if (pack.season == "christmas" && report?.scene != "snow" && report?.scene != "rain") {
             val center = 4 * plan.spacing + plan.block / 2
             val delta = CityLogic.mod(scroll + w/2 - center + plan.lap/2,plan.lap)-plan.lap/2
-            val fade = ((4130 + w/2 - kotlin.math.abs(delta))/1950).coerceIn(0.0,1.0)
+            val fade = motion.winterSnow(delta,w)
             if (fade > 0) for (i in 0 until 225) {
                 val z = .28 + .72 * CityLogic.hash(i+102.0)
                 val u = CityLogic.mod(CityLogic.hash(i+501.0)*w - t*31*z + 17*kotlin.math.sin(t*.65+i), w)
