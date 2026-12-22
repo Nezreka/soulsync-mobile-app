@@ -708,6 +708,7 @@ fun PlayerShell(
                 HomeWarmCache.forgetProfile()
                 forgetGuideForProfileSwitch()
                 SocialHub.forget()
+                ShareLinksHub.forget()
                 ShareInbox.forget()
                 RatingsHub.forget()
                 net.ssync.app.games.GameHost.forget()
@@ -1085,7 +1086,10 @@ fun PlayerShell(
                                             sidebarHasFocus = false
                                             scope.launch {
                                                 delay(120L)
-                                                if (!tvSidebarForcedOpen) {
+                                                // the new page may have the focus by now: asking
+                                                // again moved it off the card it chose, to the
+                                                // page's first button (Games: Surprise me)
+                                                if (!tvSidebarForcedOpen && !contentFocusNow[0]) {
                                                     runCatching { contentFocusRequester.requestFocus() }
                                                 }
                                             }

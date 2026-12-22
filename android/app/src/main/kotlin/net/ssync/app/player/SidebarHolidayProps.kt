@@ -328,6 +328,7 @@ internal fun SidebarHolidayDividerProps(
         HolidayId.CHRISTMAS -> {
             val swayDeg = (2.2 + mood.wind * 8.0).toFloat()
             val swayMs = ((4.6 - mood.wind * 2.4) * 1000.0).roundToInt()
+            // at the row's right end: on the left they hung over its icon and words
             Box(modifier = modifier.fillMaxWidth().zeroHeightOverlay()) {
                 HangingProp(
                     drawableRes = R.drawable.holiday_ornament_red,
@@ -341,7 +342,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 0,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 11.dp),
                 )
                 HangingProp(
                     drawableRes = R.drawable.holiday_ornament_blue,
@@ -355,7 +356,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 1700,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 50.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 37.dp),
                 )
             }
         }
@@ -385,7 +386,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 0,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 56.dp),
                 )
                 HangingProp(
                     drawableRes = R.drawable.holiday_lantern_2,

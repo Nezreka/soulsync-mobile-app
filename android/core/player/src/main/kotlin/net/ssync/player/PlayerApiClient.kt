@@ -1881,6 +1881,23 @@ class PlayerApiClient(
         }
     }
 
+    /** the one-time links this profile made; refused when it may not make any (ShareLinks.allowed) */
+    suspend fun fetchShareLinks(): MusicApiResult<Unit> = getJson("$base/api/share-links") { }
+
+    suspend fun createShareLink(ask: ShareLinkAsk): MusicApiResult<ShareLinkMade> = withContext(Dispatchers.IO) {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("kind", kotlinx.serialization.json.JsonPrimitive(ask.kind))
+            put("id", kotlinx.serialization.json.JsonPrimitive(ask.id))
+            ask.season?.let { put("season", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }.toString()
+        val req = Request.Builder().url("$base/api/share-links").post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+        executeSaying(req) { b -> json.decodeFromString<ShareLinkMade>(b) }
+    }
+
+    suspend fun endShareLink(id: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        executeSaying(Request.Builder().url("$base/api/share-links/$id").delete().build()) { }
+    }
+
     /** what people sent this profile and it hasn't played through yet */
     suspend fun fetchShareInbox(all: Boolean = false): MusicApiResult<List<Share>> =
         getJson("$base/api/player/social/inbox" + if (all) "?all=1" else "") { body ->

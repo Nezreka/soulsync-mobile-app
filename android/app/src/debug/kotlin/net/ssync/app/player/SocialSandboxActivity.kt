@@ -37,7 +37,7 @@ import okhttp3.OkHttpClient
 
 /**
  * debug only. `adb shell am start -n net.ssync.app/.player.SocialSandboxActivity
- * --es mode tray|sheet|share|home|comments [--ez tv true]` against
+ * --es mode tray|sheet|link|share|home|comments [--ez tv true]` against
  * scrap/emu/stub_server.py on this computer (10.0.2.2:8765 from the emulator).
  */
 class SocialSandboxActivity : ComponentActivity() {
@@ -53,6 +53,8 @@ class SocialSandboxActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize().background(Color(0xFF07070A))) {
                         when (mode) {
                             "sheet" -> ShareSheet(api, ShareItem("movie", "7", "Heat", "1995 · Michael Mann", "/art/heat.jpg"), atSeconds = 3725.0, onDismiss = {})
+                            // the one-time link's own window
+                            "link" -> ShareLinkSheet(api, net.ssync.player.ShareLinks.season(7, 1), "Planet Earth", "Season 1", null, onDismiss = {})
                             "share" -> ShareDetailScreen(api, 1, onPlay = { _, _ -> }, onNavigate = {}, onBack = {})
                             "home" -> Column(Modifier.padding(top = 60.dp)) { SentToYouRow(api, onOpen = {}) }
                             "comments" -> Comments(api)

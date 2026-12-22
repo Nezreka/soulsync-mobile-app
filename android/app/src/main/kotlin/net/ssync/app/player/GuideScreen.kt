@@ -120,6 +120,8 @@ import kotlin.math.abs
 
 internal enum class ChannelKind(val groupLabel: String) {
     LIVE_TV("Live TV"),
+    /** a holiday's channels, on around its day (the server makes them) */
+    SEASON("In season"),
     NETWORK("Networks"),
     PICK("Picks"),
     SERVER("Channels for everyone"),
@@ -255,6 +257,8 @@ private val KIDS_GROUP = Regex("\\b(kids?|children'?s?|cartoons?|preschool|anima
  *  Kids genre, and live stations and networks made for kids */
 internal fun isKidsChannel(ch: EpgChannel): Boolean = when (ch.kind) {
     ChannelKind.KIDS -> true
+    // "Christmas for kids", not every Christmas film
+    ChannelKind.SEASON -> ch.id.endsWith("-kids")
     ChannelKind.RULE -> ch.blurb.contains("kids", ignoreCase = true)
     ChannelKind.GENRE -> ch.name.trim().equals("kids", ignoreCase = true)
     ChannelKind.LIVE_TV, ChannelKind.NETWORK ->

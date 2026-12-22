@@ -143,6 +143,7 @@ internal object ServerGuide {
     }
 
     private fun kindOf(kind: String): ChannelKind = when (kind) {
+        "season" -> ChannelKind.SEASON
         "network" -> ChannelKind.NETWORK
         "pick" -> ChannelKind.PICK
         "server" -> ChannelKind.SERVER

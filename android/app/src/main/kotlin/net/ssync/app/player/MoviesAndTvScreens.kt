@@ -2919,6 +2919,7 @@ private fun SeasonMoreButton(showId: Int, showTitle: String, seasonNumber: Int) 
             actionsOnly = true,
             groupTitle = showTitle,
             report = target,
+            shareAs = net.ssync.player.ShareLinks.season(showId, seasonNumber),
         ),
     )
 }
