@@ -196,6 +196,41 @@ class AdmitClient(
     }
 
     /**
+     * A picture on the pick list, or null: the tile keeps its letter. The token
+     * goes to this server and nobody else. A picture kept somewhere else (a Plex
+     * or Steam address) is asked for without it, over an ordinary client: the
+     * pinned one knows only the server.
+     */
+    suspend fun fetchPicture(
+        unprofiledToken: String,
+        avatarUrl: String?,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val address = avatarUrl?.trim().orEmpty()
+        val own = address.startsWith("/") && !address.startsWith("//")
+        if (!own && !address.startsWith("https://") && !address.startsWith("http://")) return@withContext null
+        try {
+            val request = Request.Builder().get()
+            if (own) {
+                request.url(baseUrl.trimEnd('/') + address).header("Authorization", "Bearer $unprofiledToken")
+            } else {
+                request.url(address)
+            }
+            (if (own) pinnedClient else elsewhere).newCall(request.build()).execute().use { response ->
+                val source = response.body?.source()
+                when {
+                    !response.isSuccessful || source == null -> null
+                    source.request(MAX_PICTURE_BYTES + 1) -> null // far too big for a face
+                    else -> source.readByteArray()
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private val elsewhere by lazy { OkHttpClient() }
+
+    /**
      * `POST /api/devices/me/sign-in`: sign in as an account (#2846). A wrong
      * name and a wrong password read the same ([AdmitResult.InvalidCredentials]);
      * a 401 the device gate gives (the pick window ran out) is an expired token.
@@ -298,5 +333,6 @@ class AdmitClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val MAX_PICTURE_BYTES = 4L * 1024 * 1024
     }
 }

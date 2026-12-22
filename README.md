@@ -1,6 +1,6 @@
 # SoulSync Mobile App (`soulsync-mobile-app`)
 
-Native phone, tablet and TV client for **SoulSync**: a full **1:1 port of SoulSync `/player`** for Android phones, tablets, Android TV and the Nvidia Shield, paired securely to your home server via **SoulSync Connect** (`DESIGN-CONNECT v0`, Option B).
+Native phone, tablet and TV client for **SoulSync**: a full **1:1 port of SoulSync `/player`** for Android phones, tablets, Android TV, the Nvidia Shield and Amazon Fire TV, paired securely to your home server via **SoulSync Connect** (`DESIGN-CONNECT v0`, Option B).
 
 Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, Home videos, the Live Guide and Games** straight from your home SoulSync server with zero cloud media relay. Current version: **1.0.0**.
 
@@ -13,6 +13,8 @@ Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, Home videos, th
 3. In SoulSync, open **Settings → Devices → Add a device**, then scan the QR code with your phone's camera (it opens the app with the code filled in), or type the code into the app.
 
 Needs Android 8.0 or newer and a SoulSync server on 3.7.0 or newer (3.7.4 for games, the server-built guide, hero previews and card art). On an Android TV or Shield, sideload it with a file manager or `adb install`.
+
+**Fire TV:** needs Fire OS 7 or newer (Settings > My Fire TV > About). Turn on installs from unknown apps in My Fire TV > Developer options, then open the APK with a downloader app or use `adb install`. Fire OS 5 and 6 are too old, and the newer sticks that run Vega OS instead of Fire OS can't install Android apps at all.
 
 Every release is signed with the same key, so a new APK installs over the old one and keeps your pairing, downloads and settings. No need to uninstall first.
 
@@ -55,6 +57,7 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 - **Games:** browse your SoulSync games library and play from the server: the game runs on SoulSync and streams to the app, with a Bluetooth or wired controller, Instant Resume, co-op (players 2 to 4 join a running game), handoff between screens, and watching someone else's game from Watching now. PS3, Xbox and Xbox 360 get their own pads.
 - **The touch pad:** on a phone, on-screen controls laid out like that console's pad, planned for the window the game really has: a phone either way up, a fold's narrow cover screen, its near-square inner one, half open on a table (the picture above the hinge, the pad below) or held like a book (nothing on the hinge). Buttons never go under 48 dp, the camera cutout and gesture strip stay clear, and every phone turns the game with you unless you pick **Keep the game sideways**.
 - **Android TV / D-Pad Ready:** A TV home built for a remote, focusable cards everywhere, a top-right mini player, and a Leanback-compatible manifest.
+- **Fire TV:** Alexa's play and pause, the remote's Menu button (an item's menu, the player's panel, a game's menu), surround sound matched to what the TV or soundbar takes, and the video decoder handed back when you press Home.
 - **Pages you arrange:** Movies, TV, Music and YouTube draw their rows from the same per-profile layouts as the web player: reorder, hide, restyle, and switch on extra rows. Changes made in a browser show up in the app.
 - **Libraries:** The server's own libraries (4K, Kids, Anime and so on) get their own pages in the sidebar, and a library hidden from a profile stays hidden in the app.
 - **Title logos:** Movie and show pages draw the title's logo, with the title as text when there is none.

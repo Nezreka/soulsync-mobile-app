@@ -1392,6 +1392,8 @@ fun GameWatchOverlay(
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
+    // and a fire tv gets its video decoder back meanwhile
+    net.ssync.app.player.FreeDecoderWhenAway(player, onReturn = { player?.prepare() })
     DisposableEffect(Unit) {
         GameInputHook.onMenu = null
         onDispose { }

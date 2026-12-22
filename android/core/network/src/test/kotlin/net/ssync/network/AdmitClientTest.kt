@@ -66,6 +66,43 @@ class AdmitClientTest {
     }
 
     @Test
+    fun aPickListPictureIsAskedForWithTheToken() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("face"))
+        val face = client.fetchPicture("dev-tok-123", "/api/devices/me/profiles/3/avatar?v=9")
+        assertEquals("face", face?.decodeToString())
+        val asked = server.takeRequest()
+        assertEquals("/api/devices/me/profiles/3/avatar?v=9", asked.path)
+        assertEquals("Bearer dev-tok-123", asked.getHeader("Authorization"))
+    }
+
+    @Test
+    fun aPictureKeptSomewhereElseNeverGetsTheToken() = runTest {
+        val other = okhttp3.mockwebserver.MockWebServer()
+        other.start()
+        try {
+            other.enqueue(MockResponse().setResponseCode(200).setBody("steam"))
+            assertEquals("steam", client.fetchPicture("dev-tok-123", other.url("/a.png").toString())?.decodeToString())
+            assertEquals(null, other.takeRequest().getHeader("Authorization"))
+            assertEquals(0, server.requestCount)
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test
+    fun noPictureKeepsTheLetter() = runTest {
+        // an older server refuses it, a profile has none, an address nobody should open
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertEquals(null, client.fetchPicture("t", "/api/profiles/3/avatar"))
+        assertEquals(null, client.fetchPicture("t", null))
+        assertEquals(null, client.fetchPicture("t", "//evil.example/x.png"))
+        assertEquals(null, client.fetchPicture("t", "file:///etc/hosts"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(ByteArray(4 * 1024 * 1024 + 1))))
+        assertEquals(null, client.fetchPicture("t", "/big"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun maps401And409ExpiredToUnprofiledTokenExpired() = runTest {
         server.enqueue(MockResponse().setResponseCode(401))
         assertTrue(client.fetchProfilePickList("expired-tok") is AdmitResult.UnprofiledTokenExpired)

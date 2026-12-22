@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import net.ssync.network.isFireTv
 import net.ssync.pairing.theme.SoulSyncColors
 
 /**
@@ -83,7 +84,7 @@ fun Context.isAndroidTv(): Boolean {
     val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return isTvMode || hasLeanback || debugForcedTv()
+    return isTvMode || hasLeanback || isFireTv() || debugForcedTv()
 }
 
 /** debug builds only: `adb shell setprop debug.ssync.force_tv 1` lays a phone
