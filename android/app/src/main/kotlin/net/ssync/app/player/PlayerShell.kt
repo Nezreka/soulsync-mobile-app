@@ -8,7 +8,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -994,18 +996,10 @@ fun PlayerShell(
 
                         // TV overlay auto-expanding rail (glides smoothly over content without layout reflow)
                         if (isTv) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = tvSidebarExpanded,
-                                enter = fadeIn(),
-                                exit = fadeOut(),
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.52f)),
-                                )
-                            }
+                            // drawn as one see-through color. faded as a layer, the whole
+                            // screen was painted twice a frame while the drawer came in
+                            val dim = animateFloatAsState(if (tvSidebarExpanded) 0.52f else 0f, tween(220), label = "drawerDim")
+                            Box(Modifier.fillMaxSize().drawBehind { if (dim.value > 0.004f) drawRect(Color.Black, alpha = dim.value) })
 
                             if (tvShowSidebarRail) Box(
                                 // Right leaves the open sidebar for the page. focus search
@@ -2488,7 +2482,11 @@ private fun PlayerSidebar(
                 onFocusStateChanged?.invoke(nowFocused)
             },
     ) {
-        val skyEnabled = !collapsed && skyVisible
+        // the menu first, its decorations two frames later: all of it at once was
+        // more than one frame could hold, and the drawer came in late
+        var menuShown by remember { mutableStateOf(!isTv) }
+        LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; menuShown = true }
+        val skyEnabled = !collapsed && skyVisible && menuShown
         val density = LocalDensity.current.density
         var headerBottomDp by remember { mutableFloatStateOf(if (isTv) 52f else 68f) }
 
@@ -2844,11 +2842,23 @@ private fun SidebarItem(
     Row(
         modifier = itemModifier
             .fillMaxWidth()
-            .clip(itemShape)
-            .background(rowBg)
-            .border(1.dp, borderColor, itemShape)
+            .then(
+                if (isTv) {
+                    // white when it has the focus, else nothing at all: two dozen rows
+                    // each drew a clip, an empty gradient and an empty border
+                    Modifier.drawBehind {
+                        if (focused) drawRoundRect(Color.White, cornerRadius = CornerRadius(size.height / 2f))
+                        else if (selected) drawRoundRect(rowBg, cornerRadius = CornerRadius(size.height / 2f))
+                    }
+                } else {
+                    Modifier.clip(itemShape).background(rowBg).border(1.dp, borderColor, itemShape)
+                },
+            )
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .clickable(onClick = onClick)
+            .then(
+                if (isTv) Modifier.clickable(interactionSource = null, indication = null, onClick = onClick)
+                else Modifier.clickable(onClick = onClick),
+            )
             .padding(
                 start = if (collapsed) 0.dp else 8.dp,
                 end = if (collapsed) 0.dp else 12.dp,

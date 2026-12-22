@@ -34,14 +34,14 @@ jobs:
       - name: Run all Android unit tests & assemble staging debug APK
         run: ./gradlew :core:network:testDebugUnitTest :core:player:testDebugUnitTest :app:assembleStagingDebug
 
-      # the shield's ART won't compile a method past ~20k code units ahead of
-      # time and runs it interpreted (0.9.4's video player). measured on the
+      # Android never compiles a method over 10,000 dex code units, it runs it
+      # interpreted (Home, the guide and the video player, Dec 21). measured on the
       # release build: debug dex is ~35% bigger and isn't what ships. no key
       # here, so it signs with the debug key (build.gradle.kts)
       - name: Check no method is too big for the Shield's compiler
         run: |
           ./gradlew :app:assembleProdRelease
-          python3 scripts/check_dex_method_sizes.py app/build/outputs/apk/prod/release/app-prod-release.apk --limit 18000
+          python3 scripts/check_dex_method_sizes.py app/build/outputs/apk/prod/release/app-prod-release.apk --limit 9500
 
       - name: Upload staging debug APK artifact
         uses: actions/upload-artifact@v4

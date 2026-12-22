@@ -105,7 +105,7 @@ import net.ssync.player.ProgressRow
 import net.ssync.player.VideoCatalog
 import net.ssync.player.WatchlistItem
 
-private data class BillboardSlide(
+internal data class BillboardSlide(
     val kind: String, // "movie" | "show"
     val id: Int,
     val tmdbId: Int?,
@@ -117,6 +117,9 @@ private data class BillboardSlide(
     val addedAt: String,
     val previewStreamUrl: String? = null,
 )
+
+/** Home coming back on screen: nothing heavy starts until it's in and still */
+internal const val HOME_SETTLES_MS = 1_200L
 
 internal object HomeWarmCache {
     var baseUrl: String? = null
@@ -132,6 +135,8 @@ internal object HomeWarmCache {
     var catalogFetchedAtMs: Long = 0L
     var secondaryFetchedAtMs: Long = 0L
     var tvShelves: List<TvSpotlightShelf> = emptyList()
+    /** what they were built from: the same again needs no rebuild */
+    var tvShelvesFrom: TvShelfInputs? = null
     var watchlist: List<WatchlistItem> = emptyList()
     var studioCollections: List<net.ssync.player.StudioCollection> = emptyList()
     var discoverPlaylists: List<net.ssync.player.DiscoverPlaylistSummary> = emptyList()
@@ -143,6 +148,7 @@ internal object HomeWarmCache {
     var memories: List<HomeVideo> = emptyList()
     var layoutShared: Boolean = true
     var liveGuideHighlights: List<HomeLiveHighlight> = emptyList()
+    var liveGuideFrom: HomeLiveFrom? = null
     /** home's Favorite channels row (FavoriteChannelsRow.kt) */
     var favoriteChannels: List<HomeLiveHighlight> = emptyList()
     var hasLoadedOnce: Boolean = false
@@ -178,6 +184,7 @@ internal object HomeWarmCache {
         catalogFetchedAtMs = 0L
         secondaryFetchedAtMs = 0L
         tvShelves = emptyList()
+        tvShelvesFrom = null
         watchlist = emptyList()
         studioCollections = emptyList()
         discoverPlaylists = emptyList()
@@ -185,6 +192,7 @@ internal object HomeWarmCache {
         podcasts = emptyList()
         books = emptyList()
         liveGuideHighlights = emptyList()
+        liveGuideFrom = null
         favoriteChannels = emptyList()
         layoutShared = true
         homeLayout = HomeLayout()
@@ -267,6 +275,7 @@ fun HomeScreen(
     }
     // at a friend's: only the rows made of what they share
     val visiting = LocalVisiting.current
+    val isTv = LocalIsTv.current
     val warmHit = HomeWarmCache.hasLoadedOnce && HomeWarmCache.baseUrl == api.baseUrl
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -301,21 +310,25 @@ fun HomeScreen(
 
     var billboardIndex by remember { mutableIntStateOf(0) }
 
+    suspend fun refreshContinue() {
+        when (val c = api.fetchContinue(friends = true)) {
+            is MusicApiResult.Success -> {
+                continueItems = c.data
+                HomeWarmCache.continueItems = c.data
+                ContinueWatchingWidget.refresh(layoutContext)
+            }
+            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+            is MusicApiResult.Error -> Unit
+        }
+    }
+
     suspend fun loadHomeData(forceRefresh: Boolean, revalidate: Boolean = false) {
         HomeWarmCache.baseUrl = api.baseUrl
         // Fast path when returning to Home within 2 minutes: only refresh lightweight Continue Watching
         // so navigation back to Home is instant and never triggers a 10-request recomposition storm.
         val catalogFresh = !forceRefresh && !revalidate && HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)
         if (catalogFresh) {
-            when (val c = api.fetchContinue(friends = true)) {
-                is MusicApiResult.Success -> {
-                    continueItems = c.data
-                    HomeWarmCache.continueItems = c.data
-                    ContinueWatchingWidget.refresh(layoutContext)
-                }
-                MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-                is MusicApiResult.Error -> Unit
-            }
+            refreshContinue()
             isLoading = false
             return
         }
@@ -464,7 +477,15 @@ fun HomeScreen(
                 isLoading = true
             }
         }
-        loadHomeData(forceRefresh = false)
+        if (warmHit && !HomeWarmCache.isCatalogFresh(api.baseUrl, maxAgeMs = 120_000L)) {
+            // back on Home after a while: where you were first, the whole library
+            // read again once the page is in. both at once stuttered every return
+            refreshContinue()
+            delay(HOME_SETTLES_MS)
+            loadHomeData(forceRefresh = false, revalidate = true)
+        } else {
+            loadHomeData(forceRefresh = false)
+        }
         isLoading = false
         // Auto-refresh silently every 60s so newly added episodes & movies land ASAP
         while (true) {
@@ -474,210 +495,9 @@ fun HomeScreen(
         }
     }
 
-    // one card per title across libraries on the rows built from the whole catalog
-    val copies = remember(catalog) { TitleCopies.of(catalog) }
-    fun movie4k(id: Int): String? = if (copies.movieHas4k(id)) "4K" else null
-    fun show4k(id: Int): String? = if (copies.showHas4k(id)) "4K" else null
-
-    // Build New Releases Billboard slides from newest Movies + TV Shows (1:1 with desktop /player)
-    val billboardSlides = remember(catalog, copies) {
-        val movieSlides = copies.movies(catalog.movies.sortedByDescending { it.addedAt.orEmpty() })
-            .take(4)
-            .map { m ->
-                BillboardSlide(
-                    kind = "movie",
-                    id = m.id,
-                    tmdbId = m.tmdbId,
-                    title = m.title,
-                    eyebrow = "New Release",
-                    subtitle = listOfNotNull(
-                        m.year?.toString(),
-                        m.contentRating,
-                        m.rating?.let { "★ %.1f".format(it) },
-                        m.genres.firstOrNull(),
-                    ).joinToString(" • "),
-                    backdropUrl = api.artwork.movieBackdrop(m.id),
-                    posterUrl = api.artwork.moviePoster(m.id),
-                    addedAt = m.addedAt.orEmpty(),
-                    previewStreamUrl = api.streamUrl("movie", m.id.toString()),
-                )
-            }
-        val showSlides = copies.shows(catalog.shows.sortedByDescending { it.addedAt.orEmpty() })
-            .take(3)
-            .map { s ->
-                val firstEpId = s.episodes.firstOrNull()?.firstOrNull()?.toString()?.trim('"')
-                BillboardSlide(
-                    kind = "show",
-                    id = s.id,
-                    tmdbId = s.tmdbId,
-                    title = s.title,
-                    eyebrow = "New Series",
-                    subtitle = listOfNotNull(
-                        s.year?.toString(),
-                        s.contentRating,
-                        s.rating?.let { "★ %.1f".format(it) },
-                        s.genres.firstOrNull(),
-                    ).joinToString(" • "),
-                    backdropUrl = api.artwork.showBackdrop(s.id),
-                    posterUrl = api.artwork.showPoster(s.id),
-                    addedAt = s.addedAt.orEmpty(),
-                    previewStreamUrl = firstEpId?.let { api.streamUrl("episode", it) },
-                )
-            }
-        (movieSlides + showSlides)
-            .sortedByDescending { it.addedAt }
-            .take(6)
-    }
-
-    // Fetch official TMDB wordmark logos for the billboard slides
-    LaunchedEffect(billboardSlides) {
-        val keys = billboardSlides.mapNotNull { slide ->
-            slide.tmdbId?.let { "${slide.kind}:$it" }
-        }
-        if (keys.isNotEmpty()) {
-            (api.fetchLogos(keys) as? MusicApiResult.Success)?.let { logos = it.data }
-        }
-    }
-
-    val showBillboard = homeLayout.billboard && billboardSlides.isNotEmpty()
-    LaunchedEffect(showBillboard) {
-        onHasHeroChanged(showBillboard)
-    }
-
-    var heroMuted by remember { mutableStateOf(true) }
-    var heroVideoReady by remember { mutableStateOf(false) }
-
-    LaunchedEffect(billboardSlides.size, heroVideoReady) {
-        if (billboardSlides.size > 1) {
-            while (true) {
-                delay(if (heroVideoReady) 18_000L else 8_000L)
-                billboardIndex = (billboardIndex + 1) % billboardSlides.size
-            }
-        }
-    }
-
     if (isLoading) {
-        // Sleek cinema skeleton placeholder on cold start (0ms warm cache on subsequent visits!)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SoulSyncColors.BgPrimary)
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(SoulSyncColors.Card),
-            )
-            repeat(2) {
-                Box(
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(16.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(SoulSyncColors.Card),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(3) {
-                        Box(
-                            modifier = Modifier
-                                .width(116.dp)
-                                .height(172.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(SoulSyncColors.Card),
-                        )
-                    }
-                }
-            }
-        }
+        HomeSkeleton()
         return
-    }
-
-    val listState = rememberLazyListState()
-    // the sidebar's Home: back to the top, and on a tv onto Continue Watching
-    // (after the shell hands the focus to the page, or that lands where the
-    // focus last was, far down the list)
-    val continueFocus = remember { FocusRequester() }
-    val heroPlayFocusRef = remember { mutableStateOf<FocusRequester?>(null) }
-    val topOnTv = LocalIsTv.current
-    val topAsks by HomeTop.asks
-    LaunchedEffect(topAsks) {
-        if (topAsks == 0) return@LaunchedEffect
-        listState.scrollToItem(0)
-        if (topOnTv) {
-            // after the shell has put the focus back in the page (90 and 290ms),
-            // or that focus, far down, pulls the list back to itself
-            delay(340L)
-            listState.scrollToItem(0)
-            // the row has to be laid out before it can take the focus: a frame
-            // or two after the jump, so try a few times
-            repeat(8) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (runCatching { continueFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-            }
-            runCatching { heroPlayFocusRef.value?.requestFocus() }
-        }
-    }
-    val scrolled by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
-        }
-    }
-    LaunchedEffect(scrolled) {
-        onScrolledChanged(scrolled)
-    }
-
-    val moviesById = remember(catalog.movies) { catalog.movies.associateBy { it.id } }
-    val showsById = remember(catalog.shows) { catalog.shows.associateBy { it.id } }
-    // the rails of "because you have x": fetched once the row is on, narrowed to what is owned
-    val wantsBecause = homeLayout.rows.any { it.on && it.id == "because" }
-    LaunchedEffect(api.baseUrl, wantsBecause) {
-        if (wantsBecause && moreLikeRails.isEmpty()) {
-            (api.fetchDiscoverMoreLike() as? MusicApiResult.Success)?.let { moreLikeRails = it.data }
-        }
-    }
-    val becauseRails: List<Pair<String, List<Pair<String, Int>>>> = remember(moreLikeRails, catalog.movies, catalog.shows, copies) {
-        val movieByTmdb = catalog.movies.mapNotNull { m -> m.tmdbId?.let { it to m.id } }.toMap()
-        val showByTmdb = catalog.shows.mapNotNull { sh -> sh.tmdbId?.let { it to sh.id } }.toMap()
-        moreLikeRails.map { rail ->
-            val cards = rail.items.mapNotNull { t ->
-                when (t.kind) {
-                    "movie" -> movieByTmdb[t.tmdbId]?.let { "movie" to it }
-                    "show" -> showByTmdb[t.tmdbId]?.let { "show" to it }
-                    else -> null
-                }
-            }.let { copies.cards(it) }
-            rail.title.replaceFirst(Regex("^More like "), "Because you have ") to cards
-        }.filter { it.second.size >= 4 }.take(2)
-    }
-    val sortedMovies = remember(catalog.movies, copies) { copies.movies(catalog.movies.sortedByDescending { it.addedAt.orEmpty() }) }
-    val sortedShows = remember(catalog.shows, copies) { copies.shows(catalog.shows.sortedByDescending { it.addedAt.orEmpty() }) }
-    val topMovies = remember(catalog.movies, copies) { copies.movies(catalog.movies.sortedByDescending { it.rating ?: 0.0 }).take(10) }
-    val topShows = remember(catalog.shows, copies) { copies.shows(catalog.shows.sortedByDescending { it.rating ?: 0.0 }).take(10) }
-
-    // the rows of one library: its newest titles, and what you started in it
-    val libraryRowIds = homeLayout.rows.filter { it.on && HomeLibraries.parse(it.id) != null }.map { it.id }
-    val libRecentMovies = remember(libraryRowIds, catalog) {
-        libraryRowIds.mapNotNull { id ->
-            val lib = (HomeLibraries.parse(id) as? LibraryRow.Recent)?.let { HomeLibraries.library(it, catalog.libraries) }
-            if (lib?.kind == "movie") id to HomeLibraries.recentMovies(lib.id, catalog.movies, catalog.libraries).take(20) else null
-        }.toMap()
-    }
-    val libRecentShows = remember(libraryRowIds, catalog) {
-        libraryRowIds.mapNotNull { id ->
-            val lib = (HomeLibraries.parse(id) as? LibraryRow.Recent)?.let { HomeLibraries.library(it, catalog.libraries) }
-            if (lib?.kind == "show") id to HomeLibraries.recentShows(lib.id, catalog.shows, catalog.libraries).take(20) else null
-        }.toMap()
-    }
-    val libContinue = remember(libraryRowIds, catalog, continueItems) {
-        libraryRowIds.mapNotNull { id ->
-            val lib = (HomeLibraries.parse(id) as? LibraryRow.Continue)?.let { HomeLibraries.library(it, catalog.libraries) }
-                ?: return@mapNotNull null
-            id to HomeLibraries.continueIn(lib, continueItems, catalog.movies, catalog.shows, catalog.libraries)
-        }.toMap()
     }
 
     // On this day: the profile's home videos filmed on this day in earlier years
@@ -700,22 +520,34 @@ fun HomeScreen(
         mutableStateOf(if (warmHit) HomeWarmCache.liveGuideHighlights else emptyList())
     }
     var homePremieres by remember(api.baseUrl) { mutableStateOf<List<HomePremiere>>(emptyList()) }
-    LaunchedEffect(catalog, studioCollections, api) {
-        if (!visiting && (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty())) {
-            // what's new and when it airs, first: the live row below airs premieres too
+    // each builds a guide out of the whole catalogue: only for a row that's on
+    // (the tv has no premieres row), and not again on every return to Home
+    val wantsLive = !visiting && homeLayout.rows.any { it.on && it.id == "live-guide" }
+    val wantsPremieres = !isTv && !visiting && homeLayout.rows.any { it.on && it.id == "premieres" }
+    LaunchedEffect(catalog, studioCollections, api, wantsLive, wantsPremieres) {
+        if (catalog.movies.isEmpty() && catalog.shows.isEmpty()) return@LaunchedEffect
+        val liveKept = HomeWarmCache.liveGuideFrom?.keeps(catalog, studioCollections, System.currentTimeMillis()) == true
+        if (!wantsPremieres && (!wantsLive || liveKept)) return@LaunchedEffect
+        if (warmHit) delay(HOME_SETTLES_MS)
+        // what's new and when it airs, first: the live row below airs premieres too
+        if (wantsPremieres) {
             homePremieres = withContext(Dispatchers.Default) {
                 runCatching { loadHomePremieres(catalog, studioCollections, api) }.getOrDefault(emptyList())
             }
-            val built = withContext(Dispatchers.Default) {
-                buildHomeLiveGuideHighlights(
-                    catalog = catalog,
-                    studioCollections = studioCollections,
-                    api = api,
-                )
-            }
-            liveGuideHighlights = built
-            HomeWarmCache.liveGuideHighlights = built
+        } else if (wantsLive && !liveKept) {
+            runCatching { warmGuidePremieres(api) }
         }
+        if (!wantsLive || liveKept) return@LaunchedEffect
+        val built = withContext(Dispatchers.Default) {
+            buildHomeLiveGuideHighlights(
+                catalog = catalog,
+                studioCollections = studioCollections,
+                api = api,
+            )
+        }
+        liveGuideHighlights = built
+        HomeWarmCache.liveGuideHighlights = built
+        HomeWarmCache.liveGuideFrom = HomeLiveFrom(catalog, studioCollections, System.currentTimeMillis())
     }
     // Favorite channels: what's on the profile's favorites, from the server's guide;
     // asked again every two minutes so the cards stay on what's airing
@@ -731,72 +563,6 @@ fun HomeScreen(
             delay(120_000L)
         }
     }
-    val seasonalBundle = remember(catalog.movies, catalog.shows, copies) {
-        val cal = java.util.Calendar.getInstance()
-        val month = cal.get(java.util.Calendar.MONTH) // 0..11
-        val daySeed = cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
-        val (label, genres) = when (month) {
-            0 -> "Winter escape" to setOf("adventure", "sci-fi", "science fiction", "fantasy")
-            1 -> "Date night & romance" to setOf("romance", "drama", "comedy")
-            2 -> "Spring awakening" to setOf("comedy", "adventure", "family")
-            3 -> "Mind-bending thrillers" to setOf("thriller", "mystery", "sci-fi", "science fiction")
-            4 -> "Action blockbuster season" to setOf("action", "adventure", "sci-fi", "science fiction")
-            5 -> "Summer vibes" to setOf("comedy", "adventure", "music", "family")
-            6 -> "Summer blockbusters" to setOf("action", "adventure", "fantasy")
-            7 -> "Late summer mysteries" to setOf("mystery", "crime", "thriller")
-            8 -> "Back-to-school & drama" to setOf("drama", "documentary", "biography", "history")
-            9 -> "October chills & Halloween" to setOf("horror", "thriller", "mystery")
-            10 -> "Cozy autumn nights" to setOf("drama", "family", "comedy", "fantasy")
-            else -> "Holiday & winter cinema" to setOf("family", "fantasy", "comedy", "animation")
-        }
-        val movieMatches = catalog.movies.filter { m -> m.genres.any { it.lowercase() in genres } }
-            .map { Triple("movie", it.id, it.title) }
-        val showMatches = catalog.shows.filter { s -> s.genres.any { it.lowercase() in genres } }
-            .map { Triple("show", it.id, it.title) }
-        val combined = (movieMatches + showMatches)
-            .map { (k, id, t) -> Triple(k, if (k == "movie") copies.movieId(id) else copies.showId(id), t) }
-            .distinctBy { it.first to it.second }
-            .sortedBy { (k, id, _) -> ((id * 2654435761L) xor daySeed.toLong() xor k.hashCode().toLong()) }
-            .take(18)
-        label to combined
-    }
-    val dailyGenrePick = remember(catalog.movies, copies) {
-        val counts = mutableMapOf<String, Int>()
-        catalog.movies.forEach { m -> m.genres.forEach { g -> counts[g] = (counts[g] ?: 0) + 1 } }
-        val eligible = counts.entries.filter { it.value >= 4 }.map { it.key }.sorted()
-        if (eligible.isEmpty()) null else {
-            val daySeed = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
-            val chosen = eligible[daySeed % eligible.size]
-            chosen to copies.movies(
-                catalog.movies.filter { m -> m.genres.any { it.equals(chosen, ignoreCase = true) } }
-                    .sortedByDescending { it.rating ?: 0.0 },
-            ).take(18)
-        }
-    }
-    // the genre rows the layout turns on, filtered once per catalog: they were
-    // filtered over the whole catalogue every time the list was rebuilt
-    val genreRowIds = homeLayout.rows.filter { it.on && it.id.startsWith("genre:") }.map { it.id }
-    val genreMovieRows = remember(catalog.movies, copies, genreRowIds) {
-        genreRowIds.filter { it.startsWith("genre:movie:") }.associateWith { id ->
-            val genre = id.removePrefix("genre:movie:")
-            copies.movies(catalog.movies.filter { m -> m.genres.any { it.equals(genre, ignoreCase = true) } })
-        }
-    }
-    val genreShowRows = remember(catalog.shows, copies, genreRowIds) {
-        genreRowIds.filter { it.startsWith("genre:show:") }.associateWith { id ->
-            val genre = id.removePrefix("genre:show:")
-            copies.shows(catalog.shows.filter { s -> s.genres.any { it.equals(genre, ignoreCase = true) } })
-        }
-    }
-    val rediscoverMovies = remember(catalog.movies, copies) {
-        val daySeed = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR).toLong()
-        copies.movies(catalog.movies.sortedBy { it.addedAt.orEmpty() })
-            .take(40)
-            .sortedBy { (it.id.toLong() * 1103515245L) xor daySeed }
-            .take(18)
-    }
-
-    val isTv = LocalIsTv.current
     if (isTv) {
         TvSpotlightHome(
             api = api,
@@ -812,7 +578,6 @@ fun HomeScreen(
             homeLayout = homeLayout,
             liveGuideHighlights = liveGuideHighlights,
             favoriteChannels = favoriteChannels,
-            logos = logos,
             onNavigate = onNavigate,
             memories = memories,
             homeClient = homeClient,
@@ -858,6 +623,90 @@ fun HomeScreen(
         }
         return
     }
+    // from here on it's the phone's page. what it draws from the whole catalogue
+    // is worked out in HomePhoneRows: in here it made this function too big for
+    // Android to compile, and the page ran in the slow interpreter (Dec 21)
+    // one card per title across libraries on the rows built from the whole catalog
+    val copies = remember(catalog) { TitleCopies.of(catalog) }
+    fun movie4k(id: Int): String? = if (copies.movieHas4k(id)) "4K" else null
+    fun show4k(id: Int): String? = if (copies.showHas4k(id)) "4K" else null
+
+    // New Releases Billboard slides from newest Movies + TV Shows (1:1 with desktop /player)
+    val billboardSlides = remember(catalog, copies) { HomePhoneRows.billboard(catalog, copies, api) }
+
+    // Fetch official TMDB wordmark logos for the billboard slides
+    LaunchedEffect(billboardSlides) {
+        val keys = billboardSlides.mapNotNull { slide ->
+            slide.tmdbId?.let { "${slide.kind}:$it" }
+        }
+        if (keys.isNotEmpty()) {
+            (api.fetchLogos(keys) as? MusicApiResult.Success)?.let { logos = it.data }
+        }
+    }
+
+    val showBillboard = homeLayout.billboard && billboardSlides.isNotEmpty()
+    LaunchedEffect(showBillboard) {
+        onHasHeroChanged(showBillboard)
+    }
+
+    var heroMuted by remember { mutableStateOf(true) }
+    var heroVideoReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(billboardSlides.size, heroVideoReady) {
+        if (billboardSlides.size > 1) {
+            while (true) {
+                delay(if (heroVideoReady) 18_000L else 8_000L)
+                billboardIndex = (billboardIndex + 1) % billboardSlides.size
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    // the sidebar's Home: back to the top (the tv's page has its own)
+    val topAsks by HomeTop.asks
+    LaunchedEffect(topAsks) {
+        if (topAsks == 0) return@LaunchedEffect
+        listState.scrollToItem(0)
+    }
+    val scrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+    LaunchedEffect(scrolled) {
+        onScrolledChanged(scrolled)
+    }
+
+    val moviesById = remember(catalog.movies) { catalog.movies.associateBy { it.id } }
+    val showsById = remember(catalog.shows) { catalog.shows.associateBy { it.id } }
+    // the rails of "because you have x": fetched once the row is on, narrowed to what is owned
+    val wantsBecause = homeLayout.rows.any { it.on && it.id == "because" }
+    LaunchedEffect(api.baseUrl, wantsBecause) {
+        if (wantsBecause && moreLikeRails.isEmpty()) {
+            (api.fetchDiscoverMoreLike() as? MusicApiResult.Success)?.let { moreLikeRails = it.data }
+        }
+    }
+    val becauseRails = remember(moreLikeRails, catalog.movies, catalog.shows, copies) { HomePhoneRows.because(moreLikeRails, catalog, copies) }
+    val sortedMovies = remember(catalog.movies, copies) { HomePhoneRows.newestMovies(catalog, copies) }
+    val sortedShows = remember(catalog.shows, copies) { HomePhoneRows.newestShows(catalog, copies) }
+    val topMovies = remember(catalog.movies, copies) { HomePhoneRows.topMovies(catalog, copies) }
+    val topShows = remember(catalog.shows, copies) { HomePhoneRows.topShows(catalog, copies) }
+
+    // the rows of one library: its newest titles, and what you started in it
+    val libraryRowIds = homeLayout.rows.filter { it.on && HomeLibraries.parse(it.id) != null }.map { it.id }
+    val libRecentMovies = remember(libraryRowIds, catalog) { HomePhoneRows.libraryMovies(libraryRowIds, catalog) }
+    val libRecentShows = remember(libraryRowIds, catalog) { HomePhoneRows.libraryShows(libraryRowIds, catalog) }
+    val libContinue = remember(libraryRowIds, catalog, continueItems) { HomePhoneRows.libraryContinue(libraryRowIds, catalog, continueItems) }
+
+    val seasonalBundle = remember(catalog.movies, catalog.shows, copies) { HomePhoneRows.seasonal(catalog, copies) }
+    val dailyGenrePick = remember(catalog.movies, copies) { HomePhoneRows.genrePick(catalog, copies) }
+    // the genre rows the layout turns on, filtered once per catalog: they were
+    // filtered over the whole catalogue every time the list was rebuilt
+    val genreRowIds = homeLayout.rows.filter { it.on && it.id.startsWith("genre:") }.map { it.id }
+    val genreMovieRows = remember(catalog.movies, copies, genreRowIds) { HomePhoneRows.genreMovies(genreRowIds, catalog, copies) }
+    val genreShowRows = remember(catalog.shows, copies, genreRowIds) { HomePhoneRows.genreShows(genreRowIds, catalog, copies) }
+    val rediscoverMovies = remember(catalog.movies, copies) { HomePhoneRows.rediscover(catalog, copies) }
+
     // a movie or episode card's menu flips watched: the catalog knows every movie's and the recent episodes'
     fun withWatched(ctx: MediaContextItem): MediaContextItem {
         val key = "${ctx.itemType}:${ctx.itemId}"
@@ -1083,13 +932,6 @@ fun HomeScreen(
     }
 
     val heroPlayFocus = remember { FocusRequester() }
-    androidx.compose.runtime.SideEffect { heroPlayFocusRef.value = heroPlayFocus }
-    LaunchedEffect(isTv, showBillboard) {
-        if (isTv && showBillboard) {
-            delay(120L)
-            runCatching { heroPlayFocus.requestFocus() }
-        }
-    }
 
     val homeBringIntoViewSpec = remember {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
@@ -1353,7 +1195,7 @@ fun HomeScreen(
                         MediaRail(title = "Continue Watching") {
                             itemsIndexed(continueItems, key = { _, it -> "${it.itemType}:${it.itemId}" }) { idx, item ->
                                 if (idx == 0) {
-                                    Box(Modifier.focusRequester(continueFocus)) { continueCard(item) }
+                                    continueCard(item)
                                 } else {
                                     continueCard(item)
                                 }
@@ -2062,6 +1904,46 @@ fun HomeScreen(
 
 private data class QuickChip(val label: String, val icon: ImageVector, val dest: PlayerDestination)
 
+/** stands in for the page on a cold start */
+@Composable
+private fun HomeSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SoulSyncColors.BgPrimary)
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(SoulSyncColors.Card),
+        )
+        repeat(2) {
+            Box(
+                modifier = Modifier
+                    .width(140.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(SoulSyncColors.Card),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .width(116.dp)
+                            .height(172.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SoulSyncColors.Card),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
     val guest = LocalIsGuest.current
@@ -2237,6 +2119,8 @@ private fun HeroVideoBackdrop(
 internal object HomeTop {
     val asks = androidx.compose.runtime.mutableIntStateOf(0)
     fun request() {
+        // the top of Home is every row from its first card
+        TvHomeKept.rows.clear()
         asks.intValue++
     }
 }

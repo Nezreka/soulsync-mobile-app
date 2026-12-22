@@ -225,7 +225,7 @@ fun AudioNowPlayingSheet(
         SongRefPayload(
             lib2TrackId = item.itemId.toIntOrNull(),
             title = item.title,
-            artist = item.subtitle.substringBefore(" Â· ").ifBlank { "Unknown Artist" },
+            artist = item.subtitle.substringBefore(" · ").ifBlank { "Unknown Artist" },
             durationMs = item.durationMs.takeIf { it > 0L },
         )
     }
@@ -253,9 +253,9 @@ fun AudioNowPlayingSheet(
     )
 
     val pillText = buildString {
-        if (isOfflineLocal) append("OFFLINE Â· ")
+        if (isOfflineLocal) append("OFFLINE · ")
         if (prefs.crossfadeSeconds > 0 && isTrack) append("CROSSFADE ${prefs.crossfadeSeconds}s")
-        else append("GAPLESS Â· HI-FI")
+        else append("GAPLESS · HI-FI")
     }
     val speed = coordinator.playbackSpeed
     val speedLabel = if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
@@ -363,287 +363,293 @@ fun AudioNowPlayingSheet(
                     .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
+                Part {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White, modifier = Modifier.size(26.dp))
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = when (pagerState.currentPage) {
-                                0 -> "LIVE LYRICS"
-                                2 -> "UP NEXT Â· ${coordinator.queue.size}"
-                                else -> if (showVisualizer) "VISUALIZER Â· ${visualizerTheme.label.uppercase()}" else if (isOfflineLocal) "PLAYING OFFLINE" else "NOW PLAYING"
-                            },
-                            color = SoulSyncColors.AccentLight,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.2.sp,
-                        )
-                        if (item.subtitle.isNotBlank()) {
-                            Text(
-                                text = item.subtitle,
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    if (ItemInfoTypes.supports(item.itemType)) {
-                        ItemInfoIconButton(
-                            api = api,
-                            itemType = item.itemType,
-                            itemId = item.itemId,
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            artworkUrl = item.artworkUrl,
-                            size = 38.dp,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            background = Color.White.copy(alpha = 0.08f),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    if (!theirs) IconButton(
-                        onClick = { showReportIssue = true },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Flag,
-                            contentDescription = "Report issue",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    if (onOpenCast != null) {
                         IconButton(
-                            onClick = onOpenCast,
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .dpadFocusable(CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = when (pagerState.currentPage) {
+                                    0 -> "LIVE LYRICS"
+                                    2 -> "UP NEXT · ${coordinator.queue.size}"
+                                    else -> if (showVisualizer) "VISUALIZER · ${visualizerTheme.label.uppercase()}" else if (isOfflineLocal) "PLAYING OFFLINE" else "NOW PLAYING"
+                                },
+                                color = SoulSyncColors.AccentLight,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.2.sp,
+                            )
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = item.subtitle,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        if (ItemInfoTypes.supports(item.itemType)) {
+                            ItemInfoIconButton(
+                                api = api,
+                                itemType = item.itemType,
+                                itemId = item.itemId,
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                artworkUrl = item.artworkUrl,
+                                size = 38.dp,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                background = Color.White.copy(alpha = 0.08f),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        if (!theirs) IconButton(
+                            onClick = { showReportIssue = true },
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
                         ) {
                             Icon(
-                                imageVector = if (castConnected) Icons.Default.CastConnected else Icons.Default.Cast,
-                                contentDescription = "Cast",
-                                tint = if (castConnected) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(20.dp),
+                                imageVector = Icons.Default.Flag,
+                                contentDescription = "Report issue",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.size(38.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        if (onOpenCast != null) {
+                            IconButton(
+                                onClick = onOpenCast,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(Color.White.copy(alpha = 0.08f)),
+                            ) {
+                                Icon(
+                                    imageVector = if (castConnected) Icons.Default.CastConnected else Icons.Default.Cast,
+                                    contentDescription = "Cast",
+                                    tint = if (castConnected) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.size(38.dp))
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // 3-page swipeable Plexamp center stage:
-                    // Slide Right -> Lyrics (0) | Center -> Cover Art <-> Visualizer on tap (1) | Slide Left -> Queue (2)
-                    HorizontalPager(
-                        state = pagerState,
+                Part {
+                    Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        beyondViewportPageCount = 1,
-                    ) { page ->
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when (page) {
-                                0 -> {
-                                    SyncedLyricsView(
-                                        lines = parsedLyrics,
-                                        positionMs = pos,
-                                        isTv = false,
-                                        onSeek = { coordinator.seekTo(it) },
-                                        trackId = item.itemId.takeIf { item.itemType == "track" },
-                                        api = api,
-                                        playing = coordinator.isPlaying,
-                                    )
-                                }
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // 3-page swipeable Plexamp center stage:
+                        // Slide Right -> Lyrics (0) | Center -> Cover Art <-> Visualizer on tap (1) | Slide Left -> Queue (2)
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            beyondViewportPageCount = 1,
+                        ) { page ->
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when (page) {
+                                    0 -> {
+                                        SyncedLyricsView(
+                                            lines = parsedLyrics,
+                                            positionMs = pos,
+                                            isTv = false,
+                                            onSeek = { coordinator.seekTo(it) },
+                                            trackId = item.itemId.takeIf { item.itemType == "track" },
+                                            api = api,
+                                            playing = coordinator.isPlaying,
+                                        )
+                                    }
 
-                                1 -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.92f)
-                                            .aspectRatio(1f)
-                                            .graphicsLayer {
-                                                scaleX = artScale
-                                                scaleY = artScale
-                                            }
-                                            .shadow(
-                                                28.dp,
-                                                RoundedCornerShape(22.dp),
-                                                ambientColor = Color.Black,
-                                                spotColor = SoulSyncColors.Accent.copy(alpha = 0.35f),
-                                            )
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                                            .clickable { showVisualizer = !showVisualizer },
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = showVisualizer,
-                                            transitionSpec = { fadeIn(tween(240)).togetherWith(fadeOut(tween(180))) },
-                                            label = "mobileCoverVisualizerToggle",
-                                        ) { vizActive ->
-                                            if (vizActive) {
-                                                DesktopSoulSyncVisualizer(
-                                                    artworkUrl = item.artworkUrl,
-                                                    theme = visualizerTheme,
-                                                    isPlaying = coordinator.isPlaying,
-                                                    onCycleTheme = {
-                                                        val themes = DesktopVisualizerTheme.entries
-                                                        visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
-                                                    },
-                                                    modifier = Modifier.fillMaxSize(),
+                                    1 -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.92f)
+                                                .aspectRatio(1f)
+                                                .graphicsLayer {
+                                                    scaleX = artScale
+                                                    scaleY = artScale
+                                                }
+                                                .shadow(
+                                                    28.dp,
+                                                    RoundedCornerShape(22.dp),
+                                                    ambientColor = Color.Black,
+                                                    spotColor = SoulSyncColors.Accent.copy(alpha = 0.35f),
                                                 )
-                                            } else {
-                                                SoulSyncArtwork(
-                                                    url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
-                                                    contentDescription = item.title,
-                                                    fallbackIcon = audioFallbackIcon(item.itemType),
-                                                    maxPx = 1080,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                                                .clickable { showVisualizer = !showVisualizer },
+                                        ) {
+                                            AnimatedContent(
+                                                targetState = showVisualizer,
+                                                transitionSpec = { fadeIn(tween(240)).togetherWith(fadeOut(tween(180))) },
+                                                label = "mobileCoverVisualizerToggle",
+                                            ) { vizActive ->
+                                                if (vizActive) {
+                                                    DesktopSoulSyncVisualizer(
+                                                        artworkUrl = item.artworkUrl,
+                                                        theme = visualizerTheme,
+                                                        isPlaying = coordinator.isPlaying,
+                                                        onCycleTheme = {
+                                                            val themes = DesktopVisualizerTheme.entries
+                                                            visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
+                                                        },
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    SoulSyncArtwork(
+                                                        url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
+                                                        contentDescription = item.title,
+                                                        fallbackIcon = audioFallbackIcon(item.itemType),
+                                                        maxPx = 1080,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
-                                }
 
-                                else -> {
-                                    UpNextQueueList(
-                                        queue = coordinator.queue,
-                                        currentItem = item,
-                                        onSelect = { idx, qItem -> coordinator.playAudio(qItem, coordinator.queue.drop(idx + 1)) },
-                                    )
+                                    else -> {
+                                        UpNextQueueList(
+                                            queue = coordinator.queue,
+                                            currentItem = item,
+                                            onSelect = { idx, qItem -> coordinator.playAudio(qItem, coordinator.queue.drop(idx + 1)) },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    // Subtle 3-dot swipe indicator (Lyrics â€¢ Cover/Visualizer â€¢ Queue)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(3) { idx ->
-                            val active = pagerState.currentPage == idx
-                            Box(
-                                modifier = Modifier
-                                    .width(if (active) 18.dp else 6.dp)
-                                    .height(5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (active) SoulSyncColors.AccentLight
-                                        else Color.White.copy(alpha = 0.28f),
-                                    ),
-                            )
+                        // Subtle 3-dot swipe indicator (Lyrics • Cover/Visualizer • Queue)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            repeat(3) { idx ->
+                                val active = pagerState.currentPage == idx
+                                Box(
+                                    modifier = Modifier
+                                        .width(if (active) 18.dp else 6.dp)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (active) SoulSyncColors.AccentLight
+                                            else Color.White.copy(alpha = 0.28f),
+                                        ),
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = item.title,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (item.subtitle.isNotBlank()) {
+                Part {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = item.subtitle,
-                                color = SoulSyncColors.TextSoft,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = item.subtitle,
+                                    color = SoulSyncColors.TextSoft,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        if (isTrack && !theirs) {
+                            IconButton(
+                                onClick = { scope.launch { likedState.toggle(songRef) } },
+                                modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
+                            ) {
+                                Icon(
+                                    imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = if (liked) "Unlike" else "Like",
+                                    tint = if (liked) Color(0xFFF43F5E) else Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { addPlaylistTarget = songRef },
+                                modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "Add to playlist",
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { startRadioHere() },
+                                modifier = Modifier.size(38.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Radio,
+                                    contentDescription = "Start radio",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
+                        OfflineDownloadButton(
+                            api = api,
+                            itemType = item.itemType,
+                            itemId = item.itemId,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            artworkUrl = item.artworkUrl,
+                            streamUrl = if (isOfflineLocal) api.streamUrl(item.itemType, item.itemId) else item.streamUrl,
+                            isVideo = false,
+                            parentId = item.parentId,
+                            compact = true,
+                        )
                     }
-                    if (isTrack && !theirs) {
-                        IconButton(
-                            onClick = { scope.launch { likedState.toggle(songRef) } },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
-                        ) {
-                            Icon(
-                                imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = if (liked) "Unlike" else "Like",
-                                tint = if (liked) Color(0xFFF43F5E) else Color.White.copy(alpha = 0.8f),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { addPlaylistTarget = songRef },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                contentDescription = "Add to playlist",
-                                tint = Color.White.copy(alpha = 0.8f),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { startRadioHere() },
-                            modifier = Modifier.size(38.dp).clip(CircleShape).dpadFocusable(CircleShape).tvRoundFocus(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Radio,
-                                contentDescription = "Start radio",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                    }
-                    OfflineDownloadButton(
-                        api = api,
-                        itemType = item.itemType,
-                        itemId = item.itemId,
-                        title = item.title,
-                        subtitle = item.subtitle,
-                        artworkUrl = item.artworkUrl,
-                        streamUrl = if (isOfflineLocal) api.streamUrl(item.itemType, item.itemId) else item.streamUrl,
-                        isVideo = false,
-                        parentId = item.parentId,
-                        compact = true,
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -684,156 +690,160 @@ fun AudioNowPlayingSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Part {
                     Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { coordinator.skipPrevious() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(28.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                coordinator.stopPlayback()
-                                onDismiss()
-                            },
-                            modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFDA4AF), modifier = Modifier.size(26.dp))
-                        }
-                        IconButton(onClick = { coordinator.skipNext() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(28.dp))
-                        }
-                        AudioStartOverButton(coordinator, size = 38.dp)
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    IconButton(
-                        onClick = { coordinator.togglePlayPause() },
-                        modifier = Modifier
-                            .size(64.dp)
-                            .shadow(16.dp, CircleShape, spotColor = Color.White.copy(alpha = 0.4f))
-                            .clip(CircleShape)
-                            .dpadFocusable(CircleShape, onLightSurface = true)
-                            .tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
-                    ) {
-                        Icon(
-                            imageVector = if (coordinator.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (coordinator.isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { coordinator.toggleShuffle() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
-                            Icon(
-                                Icons.Default.Shuffle,
-                                contentDescription = "Shuffle",
-                                tint = if (shuffleOn) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.6f),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(onClick = { coordinator.cycleRepeatMode() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
-                            Icon(
-                                imageVector = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
-                                    Icons.Default.RepeatOne
-                                } else {
-                                    Icons.Default.Repeat
+                            IconButton(onClick = { coordinator.skipPrevious() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
+                                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(28.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    coordinator.stopPlayback()
+                                    onDismiss()
                                 },
-                                contentDescription = "Loop",
-                                tint = if (repeatOn) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.6f),
-                                modifier = Modifier.size(20.dp),
-                            )
+                                modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus(),
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFDA4AF), modifier = Modifier.size(26.dp))
+                            }
+                            IconButton(onClick = { coordinator.skipNext() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
+                                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(28.dp))
+                            }
+                            AudioStartOverButton(coordinator, size = 38.dp)
                         }
-                        Box(
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        IconButton(
+                            onClick = { coordinator.togglePlayPause() },
                             modifier = Modifier
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (speedActive) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
-                                .border(
-                                    1.dp,
-                                    if (speedActive) SoulSyncColors.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.14f),
-                                    RoundedCornerShape(999.dp),
-                                )
-                                .clickable { coordinator.cycleSpeed() }
-                                .padding(horizontal = 7.dp),
-                            contentAlignment = Alignment.Center,
+                                .size(64.dp)
+                                .shadow(16.dp, CircleShape, spotColor = Color.White.copy(alpha = 0.4f))
+                                .clip(CircleShape)
+                                .dpadFocusable(CircleShape, onLightSurface = true)
+                                .tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
                         ) {
-                            Text(
-                                text = speedLabel,
-                                color = if (speedActive) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.82f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                            Icon(
+                                imageVector = if (coordinator.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (coordinator.isPlaying) "Pause" else "Play",
+                                tint = Color.Black,
+                                modifier = Modifier.size(34.dp),
                             )
                         }
-                        EqPill(prefs) { showEq = true }
-                        if (adventureFrom != null) AdventurePill { showAdventure = true }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { coordinator.toggleShuffle() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
+                                Icon(
+                                    Icons.Default.Shuffle,
+                                    contentDescription = "Shuffle",
+                                    tint = if (shuffleOn) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(onClick = { coordinator.cycleRepeatMode() }, modifier = Modifier.size(38.dp).dpadFocusable(androidx.compose.foundation.shape.CircleShape).tvRoundFocus()) {
+                                Icon(
+                                    imageVector = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+                                        Icons.Default.RepeatOne
+                                    } else {
+                                        Icons.Default.Repeat
+                                    },
+                                    contentDescription = "Loop",
+                                    tint = if (repeatOn) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (speedActive) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (speedActive) SoulSyncColors.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.14f),
+                                        RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable { coordinator.cycleSpeed() }
+                                    .padding(horizontal = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = speedLabel,
+                                    color = if (speedActive) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.82f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                            EqPill(prefs) { showEq = true }
+                            if (adventureFrom != null) AdventurePill { showAdventure = true }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DockTab(
-                        icon = Icons.Default.Lyrics,
-                        label = "Lyrics",
-                        active = pagerState.currentPage == 0,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(if (pagerState.currentPage == 0) 1 else 0)
-                            }
-                        },
-                    )
-                    DockTab(
-                        icon = Icons.Default.GraphicEq,
-                        label = "Visuals",
-                        active = pagerState.currentPage == 1 && showVisualizer,
-                        onClick = {
-                            scope.launch {
-                                if (pagerState.currentPage != 1) {
-                                    showVisualizer = true
-                                    pagerState.animateScrollToPage(1)
-                                } else {
-                                    showVisualizer = !showVisualizer
+                Part {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DockTab(
+                            icon = Icons.Default.Lyrics,
+                            label = "Lyrics",
+                            active = pagerState.currentPage == 0,
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(if (pagerState.currentPage == 0) 1 else 0)
                                 }
-                            }
-                        },
-                    )
-                    DockTab(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        label = "Queue",
-                        active = pagerState.currentPage == 2,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(if (pagerState.currentPage == 2) 1 else 2)
-                            }
-                        },
-                    )
-                    DockTab(
-                        icon = Icons.Default.Bedtime,
-                        label = sleepLabel(coordinator, sleepSecondsLeft),
-                        active = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
-                        onClick = {
-                            nextSleep(coordinator, sleepSecondsLeft)
-                        },
-                    )
+                            },
+                        )
+                        DockTab(
+                            icon = Icons.Default.GraphicEq,
+                            label = "Visuals",
+                            active = pagerState.currentPage == 1 && showVisualizer,
+                            onClick = {
+                                scope.launch {
+                                    if (pagerState.currentPage != 1) {
+                                        showVisualizer = true
+                                        pagerState.animateScrollToPage(1)
+                                    } else {
+                                        showVisualizer = !showVisualizer
+                                    }
+                                }
+                            },
+                        )
+                        DockTab(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            label = "Queue",
+                            active = pagerState.currentPage == 2,
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(if (pagerState.currentPage == 2) 1 else 2)
+                                }
+                            },
+                        )
+                        DockTab(
+                            icon = Icons.Default.Bedtime,
+                            label = sleepLabel(coordinator, sleepSecondsLeft),
+                            active = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
+                            onClick = {
+                                nextSleep(coordinator, sleepSecondsLeft)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -863,7 +873,7 @@ fun AudioNowPlayingSheet(
 /**
  * Plexamp-signature interactive 56-bar Sonic Waveform Scrubber:
  * - Touch tap/drag scrubbing on mobile
- * - D-pad Left/Right (Â±10s, hold Â±30s) & Center Play/Pause on Android TV
+ * - D-pad Left/Right (±10s, hold ±30s) & Center Play/Pause on Android TV
  * - Played bars glow in SoulSync Accent -> White; unplayed bars sit in frosted glass
  */
 @Composable

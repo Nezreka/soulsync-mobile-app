@@ -273,10 +273,12 @@ fun VideoPlayerOverlay(
     } else null
     // skip intro, recap and credits, from the server's markers (Settings > Playback)
     var skipMarkers by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.VideoMarker>>(emptyList()) }
-    LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
-        if (item.itemType != "trailer") SkipSitting.videosStarted++
-        if (item.itemType in setOf("movie", "episode") && !item.isLiveGuide) {
-            skipMarkers = (api.fetchMarkers(item.itemType, item.itemId) as? MusicApiResult.Success)?.data.orEmpty()
+    Part {
+        LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
+            if (item.itemType != "trailer") SkipSitting.videosStarted++
+            if (item.itemType in setOf("movie", "episode") && !item.isLiveGuide) {
+                skipMarkers = (api.fetchMarkers(item.itemType, item.itemId) as? MusicApiResult.Success)?.data.orEmpty()
+            }
         }
     }
     val playerSettings = LocalPlayerSettings.current
@@ -292,10 +294,12 @@ fun VideoPlayerOverlay(
     }
     // the tray tucks itself away after a few quiet seconds on a phone. on a
     // tv it holds the focus, so it stays until Back (or Up past it)
-    LaunchedEffect(reactOpen, reactPoke) @DontMemoize {
-        if (reactOpen && !isTv) {
-            kotlinx.coroutines.delay(5_000L)
-            reactOpen = false
+    Part {
+        LaunchedEffect(reactOpen, reactPoke) @DontMemoize {
+            if (reactOpen && !isTv) {
+                kotlinx.coroutines.delay(5_000L)
+                reactOpen = false
+            }
         }
     }
     var usingTranscode by remember(item.streamUrl) { mutableStateOf(false) }
@@ -334,15 +338,17 @@ fun VideoPlayerOverlay(
     }
     LaunchedEffect(inPip) { if (inPip) showHud = false }
     // "play on": a phone driving this screen through the server (RemotePlay)
-    LaunchedEffect(exoPlayer) @DontMemoize {
-        RemoteVideoBus.commands.collect { (action, ms) ->
-            when (action) {
-                "play" -> exoPlayer.play()
-                "pause" -> exoPlayer.pause()
-                "toggle" -> if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                "seek" -> exoPlayer.seekTo(ms.coerceAtLeast(0L))
-                "seek_by" -> exoPlayer.seekTo((exoPlayer.currentPosition + ms).coerceAtLeast(0L))
-                "stop" -> latestOnClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+    Part {
+        LaunchedEffect(exoPlayer) @DontMemoize {
+            RemoteVideoBus.commands.collect { (action, ms) ->
+                when (action) {
+                    "play" -> exoPlayer.play()
+                    "pause" -> exoPlayer.pause()
+                    "toggle" -> if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    "seek" -> exoPlayer.seekTo(ms.coerceAtLeast(0L))
+                    "seek_by" -> exoPlayer.seekTo((exoPlayer.currentPosition + ms).coerceAtLeast(0L))
+                    "stop" -> latestOnClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                }
             }
         }
     }
@@ -399,12 +405,14 @@ fun VideoPlayerOverlay(
 
     // ended with nothing next: the shell counts down and goes back to its
     // page (EndReturnCountdown.kt), unless a key or touch comes first
-    LaunchedEffect(endedHere, minimized, PipState.inPip) @DontMemoize {
-        if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {
-            latestOnEndWait?.invoke(0L)
-            return@LaunchedEffect
+    Part {
+        LaunchedEffect(endedHere, minimized, PipState.inPip) @DontMemoize {
+            if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {
+                latestOnEndWait?.invoke(0L)
+                return@LaunchedEffect
+            }
+            latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())
         }
-        latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())
     }
 
     // the last start still asking the server where it lands: a newer seek replaces it
@@ -462,134 +470,138 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
-        playbackError = null
-        isBuffering = true
-        exoPlayer.stop()
-        exoPlayer.clearMediaItems()
-        if (!isRemoteStream) {
-            exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+    Part {
+        LaunchedEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
+            playbackError = null
+            isBuffering = true
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            if (!isRemoteStream) {
+                exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+                if (item.resumePositionMs > 0L) {
+                    exoPlayer.seekTo(item.resumePositionMs)
+                }
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                return@LaunchedEffect
+            }
+            if (canTranscode) {
+                val useAuto = PlayerDevicePrefs.state.value.videoQuality == "auto" && !item.isLiveGuide &&
+                    item.itemType != "trailer" && item.partyId.isNullOrBlank()
+                val res = if (useAuto) {
+                    autoPlayback.decide(item.itemType, item.itemId, item.part)
+                } else {
+                    api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = net.ssync.player.DeviceCaps.of(context))
+                }
+                if (res == null) {
+                    // the 4k question was answered no
+                    isBuffering = false
+                    playbackError = "Not played: converting this 4K video was declined."
+                    return@LaunchedEffect
+                }
+                if (res is MusicApiResult.Success) {
+                    val decision = res.data
+                    playQuality = decision.quality
+                    converterUrl = decision.converterUrl
+                    val pick = decision.auto
+                    // auto picked another copy that plays as it is (a 1080p one before the 4k)
+                    if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
+                        pick.fileId != null && pick.fileId != item.part
+                    ) {
+                        playingFileId = decision.fileId ?: pick.fileId
+                        exoPlayer.setMediaItem(MediaItem.fromUri(decision.url))
+                        if (item.resumePositionMs > 0L) exoPlayer.seekTo(item.resumePositionMs)
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                        return@LaunchedEffect
+                    }
+                    // auto picked a smaller rung of this file: the same converted
+                    // stream a hand pick uses, so delay, tracks and the stepper agree
+                    if (pick != null && pick.converts && pick.quality in AUTO_RUNGS) {
+                        playingFileId = decision.fileId
+                        if (decision.durationMs > 0L) durationMs = decision.durationMs
+                        pendingAutoRung = pick.quality
+                        return@LaunchedEffect
+                    }
+                    if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
+                        durationMs = decision.durationMs
+                    }
+                    playingFileId = decision.fileId
+                    fileNeedsServer = decision.needsTranscode
+                    audioDelayMs = audioDelays.load(AudioDelay.key(decision.fileId, item.itemType, item.itemId))
+                    if (decision.needsTranscode || audioDelayMs != 0) {
+                        startTranscodeAt(item.resumePositionMs)
+                        return@LaunchedEffect
+                    }
+                }
+            }
+            val isHlsUrl = item.streamUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+            if (item.itemType == "live_tv" && isHlsUrl) {
+                // Wait briefly for the server's live HLS relay to write the first stream.m3u8
+                withContext(Dispatchers.IO) {
+                    repeat(25) {
+                        val ok = runCatching {
+                            val req = Request.Builder().url(item.streamUrl).head().build()
+                            pinnedHttpClient.newCall(req).execute().use { it.isSuccessful }
+                        }.getOrDefault(false)
+                        if (ok) return@withContext
+                        delay(200L)
+                    }
+                }
+            }
+            val mediaItem = if (isHlsUrl) {
+                MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            } else {
+                MediaItem.fromUri(item.streamUrl)
+            }
+            exoPlayer.setMediaItem(mediaItem)
             if (item.resumePositionMs > 0L) {
                 exoPlayer.seekTo(item.resumePositionMs)
             }
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-            return@LaunchedEffect
         }
-        if (canTranscode) {
-            val useAuto = PlayerDevicePrefs.state.value.videoQuality == "auto" && !item.isLiveGuide &&
-                item.itemType != "trailer" && item.partyId.isNullOrBlank()
-            val res = if (useAuto) {
-                autoPlayback.decide(item.itemType, item.itemId, item.part)
-            } else {
-                api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = net.ssync.player.DeviceCaps.of(context))
-            }
-            if (res == null) {
-                // the 4k question was answered no
-                isBuffering = false
-                playbackError = "Not played: converting this 4K video was declined."
-                return@LaunchedEffect
-            }
-            if (res is MusicApiResult.Success) {
-                val decision = res.data
-                playQuality = decision.quality
-                converterUrl = decision.converterUrl
-                val pick = decision.auto
-                // auto picked another copy that plays as it is (a 1080p one before the 4k)
-                if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
-                    pick.fileId != null && pick.fileId != item.part
-                ) {
-                    playingFileId = decision.fileId ?: pick.fileId
-                    exoPlayer.setMediaItem(MediaItem.fromUri(decision.url))
-                    if (item.resumePositionMs > 0L) exoPlayer.seekTo(item.resumePositionMs)
-                    exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
-                    return@LaunchedEffect
-                }
-                // auto picked a smaller rung of this file: the same converted
-                // stream a hand pick uses, so delay, tracks and the stepper agree
-                if (pick != null && pick.converts && pick.quality in AUTO_RUNGS) {
-                    playingFileId = decision.fileId
-                    if (decision.durationMs > 0L) durationMs = decision.durationMs
-                    pendingAutoRung = pick.quality
-                    return@LaunchedEffect
-                }
-                if (decision.durationMs > 0L && (durationMs <= 0L || decision.needsTranscode)) {
-                    durationMs = decision.durationMs
-                }
-                playingFileId = decision.fileId
-                fileNeedsServer = decision.needsTranscode
-                audioDelayMs = audioDelays.load(AudioDelay.key(decision.fileId, item.itemType, item.itemId))
-                if (decision.needsTranscode || audioDelayMs != 0) {
-                    startTranscodeAt(item.resumePositionMs)
-                    return@LaunchedEffect
-                }
-            }
-        }
-        val isHlsUrl = item.streamUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-        if (item.itemType == "live_tv" && isHlsUrl) {
-            // Wait briefly for the server's live HLS relay to write the first stream.m3u8
-            withContext(Dispatchers.IO) {
-                repeat(25) {
-                    val ok = runCatching {
-                        val req = Request.Builder().url(item.streamUrl).head().build()
-                        pinnedHttpClient.newCall(req).execute().use { it.isSuccessful }
-                    }.getOrDefault(false)
-                    if (ok) return@withContext
-                    delay(200L)
-                }
-            }
-        }
-        val mediaItem = if (isHlsUrl) {
-            MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
-        } else {
-            MediaItem.fromUri(item.streamUrl)
-        }
-        exoPlayer.setMediaItem(mediaItem)
-        if (item.resumePositionMs > 0L) {
-            exoPlayer.seekTo(item.resumePositionMs)
-        }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     // Load HLS VOD quality options and Trickplay seek thumbnail manifest in parallel
-    LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) @DontMemoize {
-        if (!isRemoteStream || !canTranscode) return@LaunchedEffect
-        val idInt = item.itemId.toIntOrNull()
-        if (hlsQualities.isEmpty()) {
-            (api.fetchHlsCapabilities() as? MusicApiResult.Success)?.let {
-                hlsQualities = it.data.qualities
-            }
-        }
-        if (idInt != null && (item.itemType == "movie" || item.itemType == "episode")) {
-            (api.fetchTrickplay(item.itemType, idInt) as? MusicApiResult.Success)?.let {
-                trickplayManifest = it.data
-            }
-        }
-    }
-
-    // Real Live TV session heartbeat + clean leave on close
-    LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
-        if (item.itemType != "live_tv" || item.itemId.isBlank()) return@LaunchedEffect
-        while (true) {
-            delay(15_000L)
-            api.heartbeatLiveTvChannel(item.itemId)
-        }
-    }
-    DisposableEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
-        onDispose {
-            val sid = activeHlsSessionId
-            if (sid != null) {
-                activeHlsSessionId = null
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                    api.stopHlsVod(sid)
+    Part {
+        LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) @DontMemoize {
+            if (!isRemoteStream || !canTranscode) return@LaunchedEffect
+            val idInt = item.itemId.toIntOrNull()
+            if (hlsQualities.isEmpty()) {
+                (api.fetchHlsCapabilities() as? MusicApiResult.Success)?.let {
+                    hlsQualities = it.data.qualities
                 }
             }
-            if (item.itemType == "live_tv" && item.itemId.isNotBlank()) {
-                val cid = item.itemId
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                    api.leaveLiveTvChannel(cid)
+            if (idInt != null && (item.itemType == "movie" || item.itemType == "episode")) {
+                (api.fetchTrickplay(item.itemType, idInt) as? MusicApiResult.Success)?.let {
+                    trickplayManifest = it.data
+                }
+            }
+        }
+
+        // Real Live TV session heartbeat + clean leave on close
+        LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
+            if (item.itemType != "live_tv" || item.itemId.isBlank()) return@LaunchedEffect
+            while (true) {
+                delay(15_000L)
+                api.heartbeatLiveTvChannel(item.itemId)
+            }
+        }
+        DisposableEffect(item.streamUrl, item.itemType, item.itemId) @DontMemoize {
+            onDispose {
+                val sid = activeHlsSessionId
+                if (sid != null) {
+                    activeHlsSessionId = null
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        api.stopHlsVod(sid)
+                    }
+                }
+                if (item.itemType == "live_tv" && item.itemId.isNotBlank()) {
+                    val cid = item.itemId
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        api.leaveLiveTvChannel(cid)
+                    }
                 }
             }
         }
@@ -789,8 +801,10 @@ fun VideoPlayerOverlay(
             startTranscodeAt(at)
         }
     }
-    val onPickServerAudioRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { pickServerAudio(it) }
-    val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { applyAudioDelay(it) }
+    // @DontMemoize: only read when pressed, and remembering each one compared
+    // everything it touches on every pass (700 instructions of this function)
+    val onPickServerAudioRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> @DontMemoize { pickServerAudio(it) }
+    val applyAudioDelayRef = androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> @DontMemoize { applyAudioDelay(it) }
     val audioDelaySteps = remember(item.streamUrl) {
         AudioDelaySteps(scope) { applyAudioDelayRef.value(it) }
     }
@@ -798,11 +812,11 @@ fun VideoPlayerOverlay(
 
     // the Audio & Subtitles panel's actions, made here once: the panel is its
     // own function now, so it skips while the player recomposes around it
-    val latestPickQuality = androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { q ->
+    val latestPickQuality = androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> @DontMemoize { q ->
         startHlsQualityAt(q, effectivePositionMs())
         showTracksSheet = false
     }
-    val latestPickPlayerAudio = androidx.compose.runtime.rememberUpdatedState<(Int, androidx.media3.common.Tracks.Group) -> Unit> { gIdx, group ->
+    val latestPickPlayerAudio = androidx.compose.runtime.rememberUpdatedState<(Int, androidx.media3.common.Tracks.Group) -> Unit> @DontMemoize { gIdx, group ->
         if (!usingTranscode) audioIndex = gIdx
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
@@ -810,7 +824,7 @@ fun VideoPlayerOverlay(
             .build()
         showTracksSheet = false
     }
-    val latestReloadStream = androidx.compose.runtime.rememberUpdatedState<() -> Unit> {
+    val latestReloadStream = androidx.compose.runtime.rememberUpdatedState<() -> Unit> @DontMemoize {
         val resumeAt = effectivePositionMs()
         if (playingConverterHls) {
             startHlsQualityAt(selectedQuality, resumeAt)
@@ -851,11 +865,13 @@ fun VideoPlayerOverlay(
     // auto quality (the device's Auto, the default): a video that keeps
     // stalling steps down a rung instead of spinning (AutoQualityStepper)
     var autoRung by remember(item.streamUrl) { mutableStateOf("direct") }
-    LaunchedEffect(pendingAutoRung) @DontMemoize {
-        val rung = pendingAutoRung ?: return@LaunchedEffect
-        pendingAutoRung = null
-        autoRung = rung
-        startHlsQualityAt(rung, item.resumePositionMs)
+    Part {
+        LaunchedEffect(pendingAutoRung) @DontMemoize {
+            val rung = pendingAutoRung ?: return@LaunchedEffect
+            pendingAutoRung = null
+            autoRung = rung
+            startHlsQualityAt(rung, item.resumePositionMs)
+        }
     }
     fun autoStepDown(early: Boolean = false) {
         if (PlayerDevicePrefs.state.value.videoQuality != "auto") return
@@ -1054,15 +1070,17 @@ fun VideoPlayerOverlay(
     // the shade and the lock screen show what's playing, with its poster
     val imageLoaderForNote = LocalSoulSyncImageLoader.current
     var noteArt by remember(item.artworkUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(item.artworkUrl) @DontMemoize {
-        val url = item.artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        val req = coil.request.ImageRequest.Builder(context).data(url).size(512).allowHardware(false).build()
-        noteArt = (imageLoaderForNote.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-    }
-    LaunchedEffect(videoSession, isPlaying, noteArt, item.title, item.isLiveGuide) @DontMemoize {
-        val s = videoSession ?: return@LaunchedEffect
-        if (isTv || item.itemType == "trailer") return@LaunchedEffect
-        VideoMediaNotification.show(context, s, item.title, item.subtitle, noteArt, isPlaying)
+    Part {
+        LaunchedEffect(item.artworkUrl) @DontMemoize {
+            val url = item.artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+            val req = coil.request.ImageRequest.Builder(context).data(url).size(512).allowHardware(false).build()
+            noteArt = (imageLoaderForNote.execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        }
+        LaunchedEffect(videoSession, isPlaying, noteArt, item.title, item.isLiveGuide) @DontMemoize {
+            val s = videoSession ?: return@LaunchedEffect
+            if (isTv || item.itemType == "trailer") return@LaunchedEffect
+            VideoMediaNotification.show(context, s, item.title, item.subtitle, noteArt, isPlaying)
+        }
     }
 
     // the server's subtitles (sidecars and ai ones too), drawn by the app so a delay can move them
@@ -1074,24 +1092,26 @@ fun VideoPlayerOverlay(
             scope = scope,
         )
     }
-    LaunchedEffect(serverSubs) @DontMemoize {
-        if (isRemoteStream && canTranscode) serverSubs.refreshTracks()
-    }
-    // an ai job keeps being asked about while the player is open, sheet or not
-    LaunchedEffect(serverSubs, serverSubs.aiJob?.id, serverSubs.aiJob?.isActive == true) @DontMemoize {
-        serverSubs.pollAi()
-    }
-    // the app draws a server subtitle itself, so the player's own ones go off
-    LaunchedEffect(serverSubs.selected?.id) @DontMemoize {
-        if (serverSubs.selected != null) {
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
+    Part {
+        LaunchedEffect(serverSubs) @DontMemoize {
+            if (isRemoteStream && canTranscode) serverSubs.refreshTracks()
         }
-    }
-    DisposableEffect(serverSubs) @DontMemoize {
-        onDispose { serverSubs.flushDelay() }
+        // an ai job keeps being asked about while the player is open, sheet or not
+        LaunchedEffect(serverSubs, serverSubs.aiJob?.id, serverSubs.aiJob?.isActive == true) @DontMemoize {
+            serverSubs.pollAi()
+        }
+        // the app draws a server subtitle itself, so the player's own ones go off
+        LaunchedEffect(serverSubs.selected?.id) @DontMemoize {
+            if (serverSubs.selected != null) {
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+            }
+        }
+        DisposableEffect(serverSubs) @DontMemoize {
+            onDispose { serverSubs.flushDelay() }
+        }
     }
 
     var watchedMarked by remember(item.itemType, item.itemId) { mutableStateOf(false) }
@@ -1101,87 +1121,91 @@ fun VideoPlayerOverlay(
     var lastProgressSaveMs by remember(item.itemType, item.itemId) { mutableLongStateOf(System.currentTimeMillis()) }
     var wasPlayingForSave by remember(item.itemType, item.itemId) { mutableStateOf(false) }
 
-    LaunchedEffect(exoPlayer) @DontMemoize {
-        while (true) {
-            if (!scrubbing) {
-                positionMs = effectivePositionMs()
-                bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L) + (if (usingTranscode) transcodeOffsetMs else 0L)
-                // running thin and still shrinking for 15s: step down before it stalls
-                if (exoPlayer.isPlaying &&
-                    autoPlayback.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)
-                ) {
-                    autoStepDown(early = true)
-                }
-                val exoDur = exoPlayer.duration
-                if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
-                    durationMs = exoDur
-                }
-                val now = System.currentTimeMillis()
-                if (item.itemType != "trailer" && now - lastPresenceBeatMs >= 8_000L) {
-                    lastPresenceBeatMs = now
-                    val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
-                        net.ssync.player.PresenceChannelRef(
-                            id = cid,
-                            name = item.channelName.orEmpty(),
-                            number = item.channelNumber,
-                        )
+    Part {
+        LaunchedEffect(exoPlayer) @DontMemoize {
+            while (true) {
+                if (!scrubbing) {
+                    positionMs = effectivePositionMs()
+                    bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L) + (if (usingTranscode) transcodeOffsetMs else 0L)
+                    // running thin and still shrinking for 15s: step down before it stalls
+                    if (exoPlayer.isPlaying &&
+                        autoPlayback.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)
+                    ) {
+                        autoStepDown(early = true)
                     }
-                    scope.launch {
-                        api.sendPresence(
-                            itemType = item.itemType,
-                            itemId = item.itemId,
-                            title = item.title,
-                            subtitle = item.subtitle.ifBlank { null },
-                            artwork = item.artworkUrl,
-                            positionSeconds = positionMs / 1000.0,
-                            durationSeconds = durationMs.takeIf { it > 0L }?.let { it / 1000.0 },
-                            paused = !isPlaying,
-                            live = item.isLiveGuide,
-                            channel = channelRef,
-                        )
+                    val exoDur = exoPlayer.duration
+                    if (exoDur > 0L && (!usingTranscode || durationMs <= 0L)) {
+                        durationMs = exoDur
                     }
-                }
-                val pausedJustNow = wasPlayingForSave && !isPlaying
-                wasPlayingForSave = isPlaying
-                if (item.itemType != "trailer" && !item.isLiveGuide && positionMs > 10_000L &&
-                    ((isPlaying && now - lastProgressSaveMs >= 30_000L) || pausedJustNow)
-                ) {
-                    lastProgressSaveMs = now
-                    onSaveProgress?.invoke(positionMs, durationMs)
-                }
-                if (
-                    !watchedMarked &&
-                    marksWatchedMidPlay(item.itemType, item.isLiveGuide, positionMs, durationMs)
-                ) {
-                    watchedMarked = true
-                    val atS = positionMs / 1000.0
-                    val lenS = durationMs / 1000.0
-                    scope.launch {
-                        val r = api.markWatched(itemType = item.itemType, itemId = item.itemId)
-                        // a download remembers it; offline, the mark waits for the connection
-                        OfflineSync.noteLocal(item.itemType, item.itemId, atS, lenS, watched = true)
-                        if (r is MusicApiResult.Error && item.streamUrl.startsWith("file:")) {
-                            OfflineSync.queueEvent("watched", item.itemType, item.itemId, atS, lenS)
+                    val now = System.currentTimeMillis()
+                    if (item.itemType != "trailer" && now - lastPresenceBeatMs >= 8_000L) {
+                        lastPresenceBeatMs = now
+                        val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
+                            net.ssync.player.PresenceChannelRef(
+                                id = cid,
+                                name = item.channelName.orEmpty(),
+                                number = item.channelNumber,
+                            )
+                        }
+                        scope.launch {
+                            api.sendPresence(
+                                itemType = item.itemType,
+                                itemId = item.itemId,
+                                title = item.title,
+                                subtitle = item.subtitle.ifBlank { null },
+                                artwork = item.artworkUrl,
+                                positionSeconds = positionMs / 1000.0,
+                                durationSeconds = durationMs.takeIf { it > 0L }?.let { it / 1000.0 },
+                                paused = !isPlaying,
+                                live = item.isLiveGuide,
+                                channel = channelRef,
+                            )
+                        }
+                    }
+                    val pausedJustNow = wasPlayingForSave && !isPlaying
+                    wasPlayingForSave = isPlaying
+                    if (item.itemType != "trailer" && !item.isLiveGuide && positionMs > 10_000L &&
+                        ((isPlaying && now - lastProgressSaveMs >= 30_000L) || pausedJustNow)
+                    ) {
+                        lastProgressSaveMs = now
+                        onSaveProgress?.invoke(positionMs, durationMs)
+                    }
+                    if (
+                        !watchedMarked &&
+                        marksWatchedMidPlay(item.itemType, item.isLiveGuide, positionMs, durationMs)
+                    ) {
+                        watchedMarked = true
+                        val atS = positionMs / 1000.0
+                        val lenS = durationMs / 1000.0
+                        scope.launch {
+                            val r = api.markWatched(itemType = item.itemType, itemId = item.itemId)
+                            // a download remembers it; offline, the mark waits for the connection
+                            OfflineSync.noteLocal(item.itemType, item.itemId, atS, lenS, watched = true)
+                            if (r is MusicApiResult.Error && item.streamUrl.startsWith("file:")) {
+                                OfflineSync.queueEvent("watched", item.itemType, item.itemId, atS, lenS)
+                            }
                         }
                     }
                 }
+                delay(400L)
             }
-            delay(400L)
         }
     }
 
     // True immersive fullscreen while video player is open in fullscreen (restores system bars when minimized or closed)
-    DisposableEffect(context, minimized) @DontMemoize {
-        val window = (context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        if (!minimized) {
-            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+    Part {
+        DisposableEffect(context, minimized) @DontMemoize {
+            val window = (context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+            if (!minimized) {
+                controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -1193,12 +1217,14 @@ fun VideoPlayerOverlay(
     val tvParty = remember(item.itemId) { TvPartyPill() }
     // the tv deck's height, so Skip credits sits above it instead of over Ends at
     var tvDeckPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open, reactOpen, shareMomentAt) @DontMemoize {
-        // the controls stay up under the party panel, so its pill is there to take the focus back.
-        // and under the reaction tray: hiding them moved the focus off the tray it held
-        if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !reactOpen && shareMomentAt == null && !showMorePanel && !tvParty.open) {
-            delay(if (isTv) 5000L else 3500L)
-            showHud = false
+    Part {
+        LaunchedEffect(showHud, isPlaying, hudPoke, showTracksSheet, showSyncSheet, minimized, isTv, showMorePanel, tvParty.open, reactOpen, shareMomentAt) @DontMemoize {
+            // the controls stay up under the party panel, so its pill is there to take the focus back.
+            // and under the reaction tray: hiding them moved the focus off the tray it held
+            if (!minimized && showHud && isPlaying && !showTracksSheet && !showSyncSheet && !reactOpen && shareMomentAt == null && !showMorePanel && !tvParty.open) {
+                delay(if (isTv) 5000L else 3500L)
+                showHud = false
+            }
         }
     }
 
@@ -1208,26 +1234,28 @@ fun VideoPlayerOverlay(
     }
 
     if (minimized) {
-        PhoneMiniVideo(
-            exoPlayer, item, positionMs, durationMs, isPlaying,
-            hasNext = !nextVideoTitle.isNullOrBlank(),
-            onExpand = onExpand, onOpenPage = onOpenPage, onOpenChannel = onOpenChannel,
-            onPlayPause = {
-                val pid = item.partyId
-                if (!pid.isNullOrBlank()) {
-                    val wasPlaying = exoPlayer.isPlaying
-                    val posSec = effectivePositionMs() / 1000.0
-                    if (wasPlaying) exoPlayer.pause()
-                    scope.launch {
-                        api.updateWatchPartyState(pid, action = if (wasPlaying) "pause" else "resume", position = posSec)
+        Part {
+            PhoneMiniVideo(
+                exoPlayer, item, positionMs, durationMs, isPlaying,
+                hasNext = !nextVideoTitle.isNullOrBlank(),
+                onExpand = onExpand, onOpenPage = onOpenPage, onOpenChannel = onOpenChannel,
+                onPlayPause = {
+                    val pid = item.partyId
+                    if (!pid.isNullOrBlank()) {
+                        val wasPlaying = exoPlayer.isPlaying
+                        val posSec = effectivePositionMs() / 1000.0
+                        if (wasPlaying) exoPlayer.pause()
+                        scope.launch {
+                            api.updateWatchPartyState(pid, action = if (wasPlaying) "pause" else "resume", position = posSec)
+                        }
+                    } else {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                     }
-                } else {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                }
-            },
-            onNext = onVideoEnded,
-            onStop = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-        )
+                },
+                onNext = onVideoEnded,
+                onStop = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+            )
+        }
         return
     }
 
@@ -1235,13 +1263,15 @@ fun VideoPlayerOverlay(
     // 1) If Audio/Subtitles sheet is open -> close it
     // 2) If HUD is visible -> hide HUD so user keeps watching uninterrupted
     // 3) If HUD is hidden -> close video cleanly & return to previous screen (never trap TV user in a minimized bar)
-    BackHandler(enabled = isTv && !minimized) {
-        when {
-            // the error card's own Back (Close) normally gets it first
-            playbackError != null -> onClose(effectivePositionMs(), effectiveDurationMs())
-            showTracksSheet -> showTracksSheet = false
-            showHud -> showHud = false
-            else -> onClose(effectivePositionMs(), effectiveDurationMs())
+    Part {
+        BackHandler(enabled = isTv && !minimized) {
+            when {
+                // the error card's own Back (Close) normally gets it first
+                playbackError != null -> onClose(effectivePositionMs(), effectiveDurationMs())
+                showTracksSheet -> showTracksSheet = false
+                showHud -> showHud = false
+                else -> onClose(effectivePositionMs(), effectiveDurationMs())
+            }
         }
     }
 
@@ -1281,46 +1311,50 @@ fun VideoPlayerOverlay(
     val releaseUpNextFocus: () -> Unit = {
         if (runCatching { rootFocus.requestFocus() }.isFailure) runCatching { playPauseFocus.requestFocus() }
     }
-    LaunchedEffect(reactOpen) @DontMemoize {
-        if (reactOpen) {
-            trayHadFocus = true
-        } else if (trayHadFocus) {
-            trayHadFocus = false
-            if (isTv) {
-                kotlinx.coroutines.delay(40L)
-                socialFocus.restore(socialFocus.react, playPauseFocus, rootFocus)
+    Part {
+        LaunchedEffect(reactOpen) @DontMemoize {
+            if (reactOpen) {
+                trayHadFocus = true
+            } else if (trayHadFocus) {
+                trayHadFocus = false
+                if (isTv) {
+                    kotlinx.coroutines.delay(40L)
+                    socialFocus.restore(socialFocus.react, playPauseFocus, rootFocus)
+                }
             }
         }
     }
     var skipFeedbackText by remember { mutableStateOf<String?>(null) }
     var skipFeedbackNonce by remember { mutableStateOf(0) }
 
-    LaunchedEffect(skipFeedbackNonce) @DontMemoize {
-        if (skipFeedbackText != null) {
-            delay(900L)
-            skipFeedbackText = null
-        }
-    }
-
-    LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet, playbackError) @DontMemoize {
-        // an error card holds the focus while it's up
-        if (isTv && !showTracksSheet && !showSyncSheet && playbackError == null) {
-            if (showHud) {
-                delay(60L)
-                runCatching { playPauseFocus.requestFocus() }
-                // play/pause may not be there yet (re-buffering after a skip):
-                // once more, so the controls never come up with nothing selected
-                delay(240L)
-                if (rootSelfFocused && showHud) {
-                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
-                }
-            } else {
-                runCatching { rootFocus.requestFocus() }
+    Part {
+        LaunchedEffect(skipFeedbackNonce) @DontMemoize {
+            if (skipFeedbackText != null) {
+                delay(900L)
+                skipFeedbackText = null
             }
         }
-    }
-    LaunchedEffect(Unit) @DontMemoize {
-        if (!isTv) runCatching { rootFocus.requestFocus() }
+
+        LaunchedEffect(showHud, isTv, showTracksSheet, showSyncSheet, playbackError) @DontMemoize {
+            // an error card holds the focus while it's up
+            if (isTv && !showTracksSheet && !showSyncSheet && playbackError == null) {
+                if (showHud) {
+                    delay(60L)
+                    runCatching { playPauseFocus.requestFocus() }
+                    // play/pause may not be there yet (re-buffering after a skip):
+                    // once more, so the controls never come up with nothing selected
+                    delay(240L)
+                    if (rootSelfFocused && showHud) {
+                        if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
+                    }
+                } else {
+                    runCatching { rootFocus.requestFocus() }
+                }
+            }
+        }
+        LaunchedEffect(Unit) @DontMemoize {
+            if (!isTv) runCatching { rootFocus.requestFocus() }
+        }
     }
 
     fun togglePlayPauseAction() {
@@ -1411,532 +1445,879 @@ fun VideoPlayerOverlay(
         resumeAfterShare = false
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .focusRequester(rootFocus)
-            .onFocusChanged {
-                rootSelfFocused = it.isFocused
-                rootHasFocus = it.hasFocus
-            }
-            .focusable()
-            .onFocusChanged { rootFocused = it.isFocused }
-            .playerActivity(onActivity)
-            .onPreviewKeyEvent { ev ->
-                if (MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) return@onPreviewKeyEvent onMediaKey(ev.nativeKeyEvent)
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val code = ev.nativeKeyEvent.keyCode
-                onActivity?.invoke()
-                // "still watching?" is up: its buttons get the keys, nothing seeks or rates under it
-                if (stillWatching) return@onPreviewKeyEvent false
-                // nor under an error card: its buttons are the only way on
-                if (playbackError != null) return@onPreviewKeyEvent false
-                // Keep HUD alive while user is actively navigating with D-pad
-                if (showHud && code in setOf(
-                        android.view.KeyEvent.KEYCODE_DPAD_UP,
-                        android.view.KeyEvent.KEYCODE_DPAD_DOWN,
-                        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
-                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
-                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                        android.view.KeyEvent.KEYCODE_ENTER,
-                    )
-                ) {
-                    hudPoke++
+    Part {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .focusRequester(rootFocus)
+                .onFocusChanged {
+                    rootSelfFocused = it.isFocused
+                    rootHasFocus = it.hasFocus
                 }
-                // the controls are hidden and something is offered over the
-                // picture: Up goes straight to it (skip intro, watch the intro,
-                // up next; then the resume chip and the stars below)
-                if (isTv && !showHud && code == android.view.KeyEvent.KEYCODE_DPAD_UP &&
-                    (skipTarget.take() || undoSkipTarget.take() || upNextTarget.take())
-                ) {
-                    return@onPreviewKeyEvent true
-                }
-                rateFocus.keys(code, showHud)?.let { return@onPreviewKeyEvent it }
-                resumeChip.onRootKey(code, showHud)?.let { return@onPreviewKeyEvent it }
-                // the controls are up but the highlight is on nothing (the picture
-                // holds it): the first arrow or OK puts it on play/pause. a skip
-                // that re-buffered could swallow the hand-off, and every key then
-                // went nowhere until the controls hid and came back (Dec 4)
-                if (isTv && showHud && rootSelfFocused && !showTracksSheet && !showSyncSheet &&
-                    !showMorePanel && !reactOpen && code in TV_NAV_KEYS
-                ) {
-                    if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
-                    hudPoke++
-                    return@onPreviewKeyEvent true
-                }
-                when (code) {
-                    android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                        if (showNextButton) onNextClick()
-                        showNextButton
-                    }
-                    android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                        if (showPrevButton) onPrevClick()
-                        showPrevButton
-                    }
-                    android.view.KeyEvent.KEYCODE_CHANNEL_UP,
-                    android.view.KeyEvent.KEYCODE_PAGE_UP -> {
-                        if (item.isLiveGuide && onSurfChannel != null) {
-                            onSurfChannel(1)
-                            showHud = true
-                            hudPoke++
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
-                    android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
-                        if (item.isLiveGuide && onSurfChannel != null) {
-                            onSurfChannel(-1)
-                            showHud = true
-                            hudPoke++
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        skipBy(10_000L)
-                        skipFeedbackText = "+10s »"
-                        skipFeedbackNonce++
-                        showHud = true
+                .focusable()
+                .onFocusChanged { rootFocused = it.isFocused }
+                .playerActivity(onActivity)
+                .onPreviewKeyEvent { ev ->
+                    if (MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) return@onPreviewKeyEvent onMediaKey(ev.nativeKeyEvent)
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val code = ev.nativeKeyEvent.keyCode
+                    onActivity?.invoke()
+                    // "still watching?" is up: its buttons get the keys, nothing seeks or rates under it
+                    if (stillWatching) return@onPreviewKeyEvent false
+                    // nor under an error card: its buttons are the only way on
+                    if (playbackError != null) return@onPreviewKeyEvent false
+                    // Keep HUD alive while user is actively navigating with D-pad
+                    if (showHud && code in setOf(
+                            android.view.KeyEvent.KEYCODE_DPAD_UP,
+                            android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+                            android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                            android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                            android.view.KeyEvent.KEYCODE_ENTER,
+                        )
+                    ) {
                         hudPoke++
-                        true
                     }
-                    android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        skipBy(-10_000L)
-                        skipFeedbackText = "« -10s"
-                        skipFeedbackNonce++
-                        showHud = true
+                    // the controls are hidden and something is offered over the
+                    // picture: Up goes straight to it (skip intro, watch the intro,
+                    // up next; then the resume chip and the stars below)
+                    if (isTv && !showHud && code == android.view.KeyEvent.KEYCODE_DPAD_UP &&
+                        (skipTarget.take() || undoSkipTarget.take() || upNextTarget.take())
+                    ) {
+                        return@onPreviewKeyEvent true
+                    }
+                    rateFocus.keys(code, showHud)?.let { return@onPreviewKeyEvent it }
+                    resumeChip.onRootKey(code, showHud)?.let { return@onPreviewKeyEvent it }
+                    // the controls are up but the highlight is on nothing (the picture
+                    // holds it): the first arrow or OK puts it on play/pause. a skip
+                    // that re-buffered could swallow the hand-off, and every key then
+                    // went nowhere until the controls hid and came back (Dec 4)
+                    if (isTv && showHud && rootSelfFocused && !showTracksSheet && !showSyncSheet &&
+                        !showMorePanel && !reactOpen && code in TV_NAV_KEYS
+                    ) {
+                        if (runCatching { playPauseFocus.requestFocus() }.isFailure) runCatching { scrubberFocus.requestFocus() }
                         hudPoke++
-                        true
+                        return@onPreviewKeyEvent true
                     }
-                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                    android.view.KeyEvent.KEYCODE_ENTER,
-                    android.view.KeyEvent.KEYCODE_DPAD_UP,
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (!showHud) {
-                            showHud = true
-                            hudPoke++
-                            true
-                        } else {
-                            false
+                    when (code) {
+                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            if (showNextButton) onNextClick()
+                            showNextButton
                         }
-                    }
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (!showHud) {
+                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            if (showPrevButton) onPrevClick()
+                            showPrevButton
+                        }
+                        android.view.KeyEvent.KEYCODE_CHANNEL_UP,
+                        android.view.KeyEvent.KEYCODE_PAGE_UP -> {
+                            if (item.isLiveGuide && onSurfChannel != null) {
+                                onSurfChannel(1)
+                                showHud = true
+                                hudPoke++
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
+                        android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
+                            if (item.isLiveGuide && onSurfChannel != null) {
+                                onSurfChannel(-1)
+                                showHud = true
+                                hudPoke++
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                             skipBy(10_000L)
                             skipFeedbackText = "+10s »"
                             skipFeedbackNonce++
                             showHud = true
                             hudPoke++
                             true
-                        } else {
-                            false
                         }
-                    }
-                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (!showHud) {
+                        android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
                             skipBy(-10_000L)
                             skipFeedbackText = "« -10s"
                             skipFeedbackNonce++
                             showHud = true
                             hudPoke++
                             true
-                        } else {
-                            false
                         }
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                        android.view.KeyEvent.KEYCODE_ENTER,
+                        android.view.KeyEvent.KEYCODE_DPAD_UP,
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (!showHud) {
+                                showHud = true
+                                hudPoke++
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (!showHud) {
+                                skipBy(10_000L)
+                                skipFeedbackText = "+10s »"
+                                skipFeedbackNonce++
+                                showHud = true
+                                hudPoke++
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (!showHud) {
+                                skipBy(-10_000L)
+                                skipFeedbackText = "« -10s"
+                                skipFeedbackNonce++
+                                showHud = true
+                                hudPoke++
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
                     }
-                    else -> false
+                }
+                .then(
+                    if (!isTv) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            showHud = !showHud
+                            hudPoke++
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Part {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = false
+                            this.resizeMode = resizeMode
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { view ->
+                        view.resizeMode = resizeMode
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                if (dimAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = dimAlpha)),
+                    )
+                }
+
+                ServerSubtitleCues(
+                    state = serverSubs,
+                    positionMs = { effectivePositionMs() },
+                    raised = showHud,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+
+                if (isBuffering && playbackError == null) {
+                    VideoBufferingStatus(item.streamUrl, usingTranscode, isBuffering)
+                }
+
+                if (playbackError != null) {
+                    VideoPlaybackErrorCard(
+                        message = playbackError.orEmpty(),
+                        showTranscode = !usingTranscode && canTranscode,
+                        onRetry = {
+                            if (playingConverterHls) {
+                                retryConverterHls()
+                            } else if (usingTranscode) {
+                                startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
+                            } else {
+                                playbackError = null
+                                isBuffering = true
+                                exoPlayer.prepare()
+                                exoPlayer.playWhenReady = true
+                            }
+                        },
+                        onTranscode = {
+                            startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
+                        },
+                        onClose = { onClose(effectivePositionMs(), effectiveDurationMs()) },
+                    )
                 }
             }
-            .then(
-                if (!isTv) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        showHud = !showHud
+
+            var showTvInfo by remember(item.itemId) { mutableStateOf(false) }
+            var showTvReportDialog by remember(item.itemId) { mutableStateOf(false) }
+            TvInfoAndReport(
+                api = api,
+                item = item,
+                showInfo = showTvInfo,
+                showReport = showTvReportDialog,
+                positionMs = currentPositionMs,
+                onDismissInfo = { showTvInfo = false },
+                onDismissReport = { showTvReportDialog = false },
+            )
+            Part {
+                // the controls up with nothing of theirs selected, or the focus off the
+                // player altogether: play/pause (or the picture, controls hidden) takes it
+                if (isTv) {
+                    TvHudFocusKeeper(
+                        move = {
+                            HudFocusRules.decide(
+                                isTv = true,
+                                hudVisible = showHud,
+                                rootHasFocus = rootHasFocus,
+                                rootSelfFocused = rootSelfFocused,
+                                hudHasFocus = hudHasFocus,
+                                layerOpen = playbackError != null || leaving || stillWatching || showTracksSheet || showSyncSheet || showMorePanel || reactOpen ||
+                                    tvParty.open || showChapters || showTvInfo || showTvReportDialog || shareMomentAt != null ||
+                                    net.ssync.app.games.GameHost.request != null,
+                            )
+                        },
+                        controls = playPauseFocus,
+                        timeline = scrubberFocus,
+                        root = rootFocus,
+                    )
+                }
+            }
+
+            // the end strip's callbacks, made out here for the same reason as below
+            val releaseToPlayer: () -> Unit = {
+                val target = if (showHud) playPauseFocus else rootFocus
+                if (runCatching { target.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
+            }
+            val pauseForReview: () -> Unit = { exoPlayer.pause() }
+
+            // the social controls' actions, made here and passed in: the HUD block
+            // below is one huge lambda, and older android (the shield's) refuses
+            // to load a method past its register limit (a VerifyError on play)
+            val onSocialReact: () -> Unit = {
+                reactOpen = !reactOpen
+                reactPoke++
+                hudPoke++
+            }
+            val onSocialSend: () -> Unit = {
+                resumeAfterShare = exoPlayer.isPlaying
+                exoPlayer.pause()
+                shareMomentAt = effectivePositionMs() / 1000.0
+                hudPoke++
+            }
+            val onHeatSeek: (Long) -> Unit = { ms ->
+                seekOrTranscode(ms)
+                hudPoke++
+            }
+            val showSocial = socialPlayback != null && SocialHub.enabled
+            // the tv's pill row, same reason as above: made here, not in the HUD lambda
+            // a new TvPillActions every pass anyway: its lambdas aren't remembered
+            val tvPillActions = TvPillActions(
+                openTracks = @DontMemoize {
+                    tracksMode = "audio"
+                    showTracksSheet = true
+                    hudPoke++
+                },
+                openVideo = @DontMemoize {
+                    tracksMode = "video"
+                    showTracksSheet = true
+                    hudPoke++
+                },
+                openSync = openSyncSheet,
+                cycleSpeed = @DontMemoize {
+                    speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
+                    exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
+                    hudPoke++
+                },
+                openInfo = @DontMemoize {
+                    showTvInfo = true
+                    hudPoke++
+                },
+                openReport = @DontMemoize {
+                    showTvReportDialog = true
+                    hudPoke++
+                },
+                exit = @DontMemoize { onClose(effectivePositionMs(), effectiveDurationMs()) },
+                party = if (!item.partyId.isNullOrBlank()) tvParty else null,
+                social = socialFocus,
+                openChapters = if (chapters.isNotEmpty()) {
+                    @DontMemoize {
+                        showChapters = true
                         hudPoke++
                     }
                 } else {
-                    Modifier
+                    null
                 },
-            ),
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    this.resizeMode = resizeMode
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                }
-            },
-            update = { view ->
-                view.resizeMode = resizeMode
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (dimAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dimAlpha)),
             )
-        }
 
-        ServerSubtitleCues(
-            state = serverSubs,
-            positionMs = { effectivePositionMs() },
-            raised = showHud,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-
-        if (isBuffering && playbackError == null) {
-            VideoBufferingStatus(item.streamUrl, usingTranscode, isBuffering)
-        }
-
-        if (playbackError != null) {
-            VideoPlaybackErrorCard(
-                message = playbackError.orEmpty(),
-                showTranscode = !usingTranscode && canTranscode,
-                onRetry = {
-                    if (playingConverterHls) {
-                        retryConverterHls()
-                    } else if (usingTranscode) {
-                        startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
-                    } else {
-                        playbackError = null
-                        isBuffering = true
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    }
-                },
-                onTranscode = {
-                    startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
-                },
-                onClose = { onClose(effectivePositionMs(), effectiveDurationMs()) },
-            )
-        }
-
-        var showTvInfo by remember(item.itemId) { mutableStateOf(false) }
-        var showTvReportDialog by remember(item.itemId) { mutableStateOf(false) }
-        TvInfoAndReport(
-            api = api,
-            item = item,
-            showInfo = showTvInfo,
-            showReport = showTvReportDialog,
-            positionMs = currentPositionMs,
-            onDismissInfo = { showTvInfo = false },
-            onDismissReport = { showTvReportDialog = false },
-        )
-        // the controls up with nothing of theirs selected, or the focus off the
-        // player altogether: play/pause (or the picture, controls hidden) takes it
-        if (isTv) {
-            TvHudFocusKeeper(
-                move = {
-                    HudFocusRules.decide(
-                        isTv = true,
-                        hudVisible = showHud,
-                        rootHasFocus = rootHasFocus,
-                        rootSelfFocused = rootSelfFocused,
-                        hudHasFocus = hudHasFocus,
-                        layerOpen = playbackError != null || leaving || stillWatching || showTracksSheet || showSyncSheet || showMorePanel || reactOpen ||
-                            tvParty.open || showChapters || showTvInfo || showTvReportDialog || shareMomentAt != null ||
-                            net.ssync.app.games.GameHost.request != null,
-                    )
-                },
-                controls = playPauseFocus,
-                timeline = scrubberFocus,
-                root = rootFocus,
-            )
-        }
-
-        // the end strip's callbacks, made out here for the same reason as below
-        val releaseToPlayer: () -> Unit = {
-            val target = if (showHud) playPauseFocus else rootFocus
-            if (runCatching { target.requestFocus() }.isFailure) runCatching { rootFocus.requestFocus() }
-        }
-        val pauseForReview: () -> Unit = { exoPlayer.pause() }
-
-        // the social controls' actions, made here and passed in: the HUD block
-        // below is one huge lambda, and older android (the shield's) refuses
-        // to load a method past its register limit (a VerifyError on play)
-        val onSocialReact: () -> Unit = {
-            reactOpen = !reactOpen
-            reactPoke++
-            hudPoke++
-        }
-        val onSocialSend: () -> Unit = {
-            resumeAfterShare = exoPlayer.isPlaying
-            exoPlayer.pause()
-            shareMomentAt = effectivePositionMs() / 1000.0
-            hudPoke++
-        }
-        val onHeatSeek: (Long) -> Unit = { ms ->
-            seekOrTranscode(ms)
-            hudPoke++
-        }
-        val showSocial = socialPlayback != null && SocialHub.enabled
-        // the tv's pill row, same reason as above: made here, not in the HUD lambda
-        // a new TvPillActions every pass anyway: its lambdas aren't remembered
-        val tvPillActions = TvPillActions(
-            openTracks = @DontMemoize {
-                tracksMode = "audio"
-                showTracksSheet = true
-                hudPoke++
-            },
-            openVideo = @DontMemoize {
-                tracksMode = "video"
-                showTracksSheet = true
-                hudPoke++
-            },
-            openSync = openSyncSheet,
-            cycleSpeed = @DontMemoize {
-                speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
-                exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
-                hudPoke++
-            },
-            openInfo = @DontMemoize {
-                showTvInfo = true
-                hudPoke++
-            },
-            openReport = @DontMemoize {
-                showTvReportDialog = true
-                hudPoke++
-            },
-            exit = @DontMemoize { onClose(effectivePositionMs(), effectiveDurationMs()) },
-            party = if (!item.partyId.isNullOrBlank()) tvParty else null,
-            social = socialFocus,
-            openChapters = if (chapters.isNotEmpty()) {
-                @DontMemoize {
-                    showChapters = true
-                    hudPoke++
-                }
-            } else {
-                null
-            },
-        )
-
-        // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
-        AnimatedVisibility(
-            // an error card is a choice to make: the controls stay away until it's made
-            visible = showHud && playbackError == null,
-            enter = if (isTv) fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 7 } else fadeIn(tween(180)),
-            exit = if (isTv) fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 7 } else fadeOut(tween(160)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (isTv) {
-                // Flagship 10-Foot Apple TV / Netflix / Plex Bottom-Docked Cinema Deck
-                // Leaves the top 65% of the video completely unobstructed; 2-row D-pad flow (Timeline <-> Action Deck)
-                Box(modifier = Modifier.fillMaxSize().hudFocusWatch { hudHasFocus = it }) {
-                    HudGone { hudHasFocus = false }
-                    // Subtle top vignette for contrast + deep bottom cinema scrim
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(100.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                                ),
-                            ),
-                    )
-                    QualityBadgeRow(
-                        playQuality, usingTranscode, selectedQuality, tv = true,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 40.dp),
-                    )
-                    // the deck steps back while the panel under the picture is up
-                    val deckAlpha by animateFloatAsState(if (showMorePanel) 0f else 1f, tween(180), label = "deckAlpha")
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .graphicsLayer { alpha = deckAlpha }
-                            .onSizeChanged { tvDeckPx = it.height }
-                            // hidden behind the panel the deck is still there: Down in the
-                            // panel jumped onto a button nobody could see. nothing enters it
-                            // while the panel is up (the focus already in it stays)
-                            .closedWhile(showMorePanel)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.28f to Color.Black.copy(alpha = 0.72f),
-                                    0.65f to Color.Black.copy(alpha = 0.90f),
-                                    1.0f to Color.Black.copy(alpha = 0.96f),
-                                ),
+            // Custom Best-in-Class Cinema HUD (Dedicated TV Bottom Deck vs Mobile Touch HUD)
+            AnimatedVisibility(
+                // an error card is a choice to make: the controls stay away until it's made
+                visible = showHud && playbackError == null,
+                enter = if (isTv) fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 7 } else fadeIn(tween(180)),
+                exit = if (isTv) fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 7 } else fadeOut(tween(160)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (isTv) {
+                    // Flagship 10-Foot Apple TV / Netflix / Plex Bottom-Docked Cinema Deck
+                    // Leaves the top 65% of the video completely unobstructed; 2-row D-pad flow (Timeline <-> Action Deck)
+                    Part {
+                        Box(modifier = Modifier.fillMaxSize().hudFocusWatch { hudHasFocus = it }) {
+                            HudGone { hudHasFocus = false }
+                            // Subtle top vignette for contrast + deep bottom cinema scrim
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(100.dp)
+                                    .align(Alignment.TopCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                                        ),
+                                    ),
                             )
-                            .padding(start = 40.dp, end = 40.dp, top = 48.dp, bottom = 30.dp),
-                    ) {
-                        // Row 1: Cinema Title, Live Badge, Up Next & Ends-At Clock (quality badges: top right)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
+                            QualityBadgeRow(
+                                playQuality, usingTranscode, selectedQuality, tv = true,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 40.dp),
+                            )
+                            // the deck steps back while the panel under the picture is up
+                            val deckAlpha by animateFloatAsState(if (showMorePanel) 0f else 1f, tween(180), label = "deckAlpha")
                             Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .graphicsLayer { alpha = deckAlpha }
+                                    .onSizeChanged { tvDeckPx = it.height }
+                                    // hidden behind the panel the deck is still there: Down in the
+                                    // panel jumped onto a button nobody could see. nothing enters it
+                                    // while the panel is up (the focus already in it stays)
+                                    .closedWhile(showMorePanel)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color.Transparent,
+                                            0.28f to Color.Black.copy(alpha = 0.72f),
+                                            0.65f to Color.Black.copy(alpha = 0.90f),
+                                            1.0f to Color.Black.copy(alpha = 0.96f),
+                                        ),
+                                    )
+                                    .padding(start = 40.dp, end = 40.dp, top = 48.dp, bottom = 30.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    if (item.isLiveGuide) {
+                                Part {
+                                    // Row 1: Cinema Title, Live Badge, Up Next & Ends-At Clock (quality badges: top right)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                if (item.isLiveGuide) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(Color(0xFFEF4444).copy(alpha = 0.24f))
+                                                            .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(7.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(0xFFEF4444)),
+                                                        )
+                                                        Text(
+                                                            text = item.channelNumber?.let { "LIVE · CH $it" } ?: "LIVE",
+                                                            color = Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            letterSpacing = 0.6.sp,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = item.title,
+                                                modifier = Modifier.titleOpensItsPage(item, onOpenPage, onOpenChannel),
+                                                color = Color.White,
+                                                fontSize = 26.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = (-0.4).sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (item.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = item.subtitle,
+                                                    color = SoulSyncColors.TextSoft,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+
+                                        Part {
+                                            Column(
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(start = 24.dp),
+                                            ) {
+                                                if (!nextVideoTitle.isNullOrBlank()) {
+                                                    Text(
+                                                        text = "Up Next · $nextVideoTitle",
+                                                        color = SoulSyncColors.TextSoft,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(Color.White.copy(alpha = 0.10f))
+                                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                                                    )
+                                                }
+                                                val remMs = (durationMs - positionMs).coerceAtLeast(0L)
+                                                if (durationMs > 0L && remMs > 0L) {
+                                                    val endsAt = remember(remMs / 60_000L) {
+                                                        val fmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+                                                        fmt.format(java.util.Date(System.currentTimeMillis() + remMs))
+                                                    }
+                                                    Text(
+                                                        text = "Ends at $endsAt",
+                                                        color = SoulSyncColors.TextSecondary,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                // Row 2: the timeline (TvWavyTimeline.kt). Down from it is
+                                // always play/pause; Up is the stars when they're showing
+                                SocialHeat(socialPlayback, durationMs, 18.dp, null)
+                                val tpManifest = trickplayManifest
+                                val tpIdInt = item.itemId.toIntOrNull()
+                                TvWavyTimeline(
+                                    positionMs = positionMs,
+                                    durationMs = durationMs,
+                                    bufferedMs = bufferedMs,
+                                    isPlaying = isPlaying,
+                                    chapters = chapters,
+                                    markers = skipMarkers,
+                                    focusRequester = scrubberFocus,
+                                    onSeek = ::seekOrTranscode,
+                                    onTogglePlay = ::togglePlayPauseAction,
+                                    onDown = tvTimelineDown,
+                                    onUp = rateFocus::up,
+                                    onActivity = tvHudPoke,
+                                    thumbnail = if (tpManifest != null && tpIdInt != null) {
+                                        { ms -> TrickplayPreviewBubble(tpManifest, ms, item.itemType, tpIdInt, api, pinnedHttpClient, trickplayBitmaps) }
+                                    } else {
+                                        null
+                                    },
+                                )
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                Part {
+                                    // Row 3: Unified Horizontal TV Transport & Cinema Action Bar
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            // Down from any button opens the panel under the picture (its
+                                            // row sits centred below, which focus search didn't reach from
+                                            // the pause button at the far left)
+                                            .onPreviewKeyEvent { ev ->
+                                                // Up from any button is the timeline, never a button that
+                                                // happens to sit above it
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                    return@onPreviewKeyEvent runCatching { scrubberFocus.requestFocus() }.isSuccess
+                                                }
+                                                if ((item.itemType == "movie" || item.itemType == "episode") &&
+                                                    ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
+                                                    System.currentTimeMillis() - morePanelClosedAt > 700L
+                                                ) {
+                                                    showMorePanel = true
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Part {
+                                            // Left: Transport controls
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                IconButton(
+                                                    onClick = { togglePlayPauseAction() },
+                                                    modifier = Modifier
+                                                        .size(50.dp)
+                                                        .clip(CircleShape)
+                                                        .focusRequester(playPauseFocus)
+                                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                                        .hudPlayFill(),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                                        tint = Color.Black,
+                                                        modifier = Modifier.size(30.dp),
+                                                    )
+                                                }
+                                                if (showPrevButton) TvHudTrackButton(next = false, onClick = onPrevClick)
+                                                IconButton(
+                                                    onClick = {
+                                                        skipBy(-10_000L)
+                                                        skipFeedbackText = "« -10s"
+                                                        skipFeedbackNonce++
+                                                        hudPoke++
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(42.dp)
+                                                        .clip(CircleShape)
+                                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                                        .hudRoundFill(),
+                                                ) {
+                                                    Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(22.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        skipBy(10_000L)
+                                                        skipFeedbackText = "+10s »"
+                                                        skipFeedbackNonce++
+                                                        hudPoke++
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(42.dp)
+                                                        .clip(CircleShape)
+                                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
+                                                        .hudRoundFill(),
+                                                ) {
+                                                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
+                                                }
+                                                if (showNextButton) TvHudTrackButton(next = true, onClick = onNextClick)
+                                                // previous starts it over past a few seconds: one button, not two
+                                                if (canStartOver && !showPrevButton) StartOverHudButton(onStartOverClick)
+                                                if (item.isLiveGuide && onSurfChannel != null) {
+                                                    CinemaPill(
+                                                        icon = Icons.Default.KeyboardArrowDown,
+                                                        label = "CH −",
+                                                        onClick = {
+                                                            onSurfChannel(-1)
+                                                            hudPoke++
+                                                        },
+                                                    )
+                                                    CinemaPill(
+                                                        icon = Icons.Default.KeyboardArrowUp,
+                                                        label = "CH +",
+                                                        onClick = {
+                                                            onSurfChannel(1)
+                                                            hudPoke++
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Right: Audio/Subs, Sync, Speed, Info, Report, Exit. its own
+                                        // function: this lambda is at the shield's verifier limit
+                                        TvRightPills(
+                                            showSocial = showSocial,
+                                            onReact = onSocialReact,
+                                            onSend = onSocialSend,
+                                            syncMs = if (canAudioSync) audioDelayMs else null,
+                                            speedLabel = "${VIDEO_SPEEDS[speedIndex]}x",
+                                            showInfo = net.ssync.player.ItemInfoTypes.supports(item.itemType),
+                                            actions = tvPillActions,
+                                            trackButtons = showTrackButtons,
+                                        )
+                                    }
+                                }
+                                Part {
+                                    // Down past the buttons: the panel under the picture
+                                    if (item.itemType == "movie" || item.itemType == "episode") {
+                                        var peekFocused by remember { mutableStateOf(false) }
                                         Row(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .padding(top = 12.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (peekFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                                                .onFocusChanged {
+                                                    peekFocused = it.isFocused
+                                                    if (it.isFocused && System.currentTimeMillis() - morePanelClosedAt > 700L) {
+                                                        showMorePanel = true
+                                                    }
+                                                }
+                                                // still loading, the focus is here behind the panel: Up puts it away
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (showMorePanel && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                                        morePanelClosedAt = System.currentTimeMillis()
+                                                        runCatching { playPauseFocus.requestFocus() }
+                                                        showMorePanel = false
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                .focusable()
+                                                .padding(horizontal = 16.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(0xFFEF4444).copy(alpha = 0.24f))
-                                                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp),
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFEF4444)),
-                                            )
+                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                                             Text(
-                                                text = item.channelNumber?.let { "LIVE · CH $it" } ?: "LIVE",
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.6.sp,
+                                                if (item.itemType == "episode") "Episodes, details & cast" else "Details & cast",
+                                                color = Color.White.copy(alpha = 0.7f),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
                                         }
                                     }
                                 }
-                                Text(
-                                    text = item.title,
-                                    modifier = Modifier.titleOpensItsPage(item, onOpenPage, onOpenChannel),
-                                    color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.4).sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (item.subtitle.isNotBlank()) {
-                                    Text(
-                                        text = item.subtitle,
-                                        color = SoulSyncColors.TextSoft,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                            }
+                            Part {
+                                if (showMorePanel) {
+                                    TvPlayerMorePanel(
+                                        item = item,
+                                        api = api,
+                                        onPlay = { next ->
+                                            showMorePanel = false
+                                            onPlayItem?.invoke(next)
+                                        },
+                                        onOpen = { dest ->
+                                            showMorePanel = false
+                                            onOpenPage?.invoke(dest)
+                                        },
+                                        positionMs = { effectivePositionMs() },
+                                        // the item's own clock: a converted stream's player clock starts
+                                        // where the stream did, so a plain seekTo landed in the wrong place
+                                        onSeek = { ms -> seekOrTranscode(ms) },
+                                        chapters = chapters,
+                                        onClose = {
+                                            morePanelClosedAt = System.currentTimeMillis()
+                                            // focus moves to play/pause BEFORE the panel goes: removed with
+                                            // its focused card, the focus fell through the player into the
+                                            // page under it, so OK pressed that page's buttons unseen
+                                            runCatching { playPauseFocus.requestFocus() }
+                                            showMorePanel = false
+                                            hudPoke++
+                                        },
                                     )
                                 }
                             }
-
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(start = 24.dp),
+                        }
+                    }
+                } else {
+                Part {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.36f)),
+                    ) {
+                        QualityBadgeRow(
+                            playQuality, usingTranscode, selectedQuality, tv = false,
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 70.dp, end = 16.dp),
+                        )
+                        Part {
+                            // Top Bar: Minimize + Title (+ clickable Channel/Show subtitle) + Cast + Close
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent),
+                                        ),
+                                    )
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (!nextVideoTitle.isNullOrBlank()) {
-                                    Text(
-                                        text = "Up Next · $nextVideoTitle",
-                                        color = SoulSyncColors.TextSoft,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(Color.White.copy(alpha = 0.10f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                                IconButton(
+                                    onClick = {
+                                        if (!isTv && onMinimize != null) {
+                                            onMinimize(effectivePositionMs(), effectiveDurationMs())
+                                        } else {
+                                            onClose(effectivePositionMs(), effectiveDurationMs())
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .dpadFocusable(CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            isTv -> Icons.AutoMirrored.Filled.ArrowBack
+                                            onMinimize != null -> Icons.Default.KeyboardArrowDown
+                                            else -> Icons.Default.Close
+                                        },
+                                        contentDescription = if (isTv) "Back" else "Minimize video",
+                                        tint = Color.White,
                                     )
                                 }
-                                val remMs = (durationMs - positionMs).coerceAtLeast(0L)
-                                if (durationMs > 0L && remMs > 0L) {
-                                    val endsAt = remember(remMs / 60_000L) {
-                                        val fmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
-                                        fmt.format(java.util.Date(System.currentTimeMillis() + remMs))
+                                Spacer(modifier = Modifier.width(12.dp))
+                                val canJumpToChannel = item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null
+                                HudTitle(item, canJumpToChannel, onOpenChannel, Modifier.weight(1f))
+
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (item.isLiveGuide && onSurfChannel != null) {
+                                    HudSurfPills { delta -> onSurfChannel(delta); hudPoke++ }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                if (!isTv) {
+                                    ItemInfoIconButton(
+                                        api = api,
+                                        itemType = item.itemType,
+                                        itemId = item.itemId,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        artworkUrl = item.artworkUrl,
+                                        size = 40.dp,
+                                        iconSize = 20.dp,
+                                        tint = Color.White,
+                                        background = Color.White.copy(alpha = 0.12f),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                var showReportDialog by remember(item.itemId) { mutableStateOf(false) }
+                                IconButton(
+                                    onClick = {
+                                        showReportDialog = true
+                                        hudPoke++
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .dpadFocusable(CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Flag,
+                                        contentDescription = "Report issue",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                if (showReportDialog) {
+                                    ReportIssueDialog(
+                                        api = api,
+                                        itemType = item.itemType,
+                                        itemId = item.itemId,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        positionSec = (effectivePositionMs() / 1000L).toInt(),
+                                        onDismiss = { showReportDialog = false },
+                                    )
+                                }
+                                if (!isTv) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    IconButton(
+                                        onClick = {
+                                            if (onOpenCast != null) {
+                                                onOpenCast()
+                                            } else {
+                                                runCatching {
+                                                    context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
+                                                }
+                                            }
+                                            hudPoke++
+                                        },
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(if (castConnected) SoulSyncColors.Accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.12f))
+                                            .dpadFocusable(CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (castConnected) Icons.Default.CastConnected else Icons.Default.Cast,
+                                            contentDescription = "Cast",
+                                            tint = if (castConnected) SoulSyncColors.AccentLight else Color.White,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
-                                    Text(
-                                        text = "Ends at $endsAt",
-                                        color = SoulSyncColors.TextSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                IconButton(
+                                    onClick = {
+                                        onClose(effectivePositionMs(), effectiveDurationMs())
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .dpadFocusable(CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Stop and close video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Row 2: the timeline (TvWavyTimeline.kt). Down from it is
-                        // always play/pause; Up is the stars when they're showing
-                        SocialHeat(socialPlayback, durationMs, 18.dp, null)
-                        val tpManifest = trickplayManifest
-                        val tpIdInt = item.itemId.toIntOrNull()
-                        TvWavyTimeline(
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            bufferedMs = bufferedMs,
-                            isPlaying = isPlaying,
-                            chapters = chapters,
-                            markers = skipMarkers,
-                            focusRequester = scrubberFocus,
-                            onSeek = ::seekOrTranscode,
-                            onTogglePlay = ::togglePlayPauseAction,
-                            onDown = tvTimelineDown,
-                            onUp = rateFocus::up,
-                            onActivity = tvHudPoke,
-                            thumbnail = if (tpManifest != null && tpIdInt != null) {
-                                { ms -> TrickplayPreviewBubble(tpManifest, ms, item.itemType, tpIdInt, api, pinnedHttpClient, trickplayBitmaps) }
-                            } else {
-                                null
-                            },
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Row 3: Unified Horizontal TV Transport & Cinema Action Bar
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // Down from any button opens the panel under the picture (its
-                                // row sits centred below, which focus search didn't reach from
-                                // the pause button at the far left)
-                                .onPreviewKeyEvent { ev ->
-                                    // Up from any button is the timeline, never a button that
-                                    // happens to sit above it
-                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                                        return@onPreviewKeyEvent runCatching { scrubberFocus.requestFocus() }.isSuccess
-                                    }
-                                    if ((item.itemType == "movie" || item.itemType == "episode") &&
-                                        ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
-                                        System.currentTimeMillis() - morePanelClosedAt > 700L
-                                    ) {
-                                        showMorePanel = true
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            // Left: Transport controls
+                        Part {
+                            // Center Cinema Transport: -10s / Play-Pause / +10s
                             Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(if (showPrevButton || showNextButton) 18.dp else 28.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                if (showPrevButton) PhoneHudTrackButton(next = false, onClick = onPrevClick)
+                                IconButton(
+                                    onClick = {
+                                        seekOrTranscode(effectivePositionMs() - 10_000L)
+                                        hudPoke++
+                                    },
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                        .dpadFocusable(CircleShape),
+                                ) {
+                                    Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                                }
+
                                 IconButton(
                                     onClick = { togglePlayPauseAction() },
                                     modifier = Modifier
-                                        .size(50.dp)
+                                        .size(72.dp)
                                         .clip(CircleShape)
                                         .focusRequester(playPauseFocus)
                                         .dpadFocusable(CircleShape, scaleOnFocus = true)
@@ -1946,713 +2327,402 @@ fun VideoPlayerOverlay(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = if (isPlaying) "Pause" else "Play",
                                         tint = Color.Black,
-                                        modifier = Modifier.size(30.dp),
+                                        modifier = Modifier.size(40.dp),
                                     )
                                 }
-                                if (showPrevButton) TvHudTrackButton(next = false, onClick = onPrevClick)
-                                IconButton(
-                                    onClick = {
-                                        skipBy(-10_000L)
-                                        skipFeedbackText = "« -10s"
-                                        skipFeedbackNonce++
-                                        hudPoke++
-                                    },
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
-                                        .hudRoundFill(),
-                                ) {
-                                    Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(22.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        skipBy(10_000L)
-                                        skipFeedbackText = "+10s »"
-                                        skipFeedbackNonce++
-                                        hudPoke++
-                                    },
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .dpadFocusable(CircleShape, scaleOnFocus = true)
-                                        .hudRoundFill(),
-                                ) {
-                                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
-                                }
-                                if (showNextButton) TvHudTrackButton(next = true, onClick = onNextClick)
-                                // previous starts it over past a few seconds: one button, not two
-                                if (canStartOver && !showPrevButton) StartOverHudButton(onStartOverClick)
-                                if (item.isLiveGuide && onSurfChannel != null) {
-                                    CinemaPill(
-                                        icon = Icons.Default.KeyboardArrowDown,
-                                        label = "CH −",
-                                        onClick = {
-                                            onSurfChannel(-1)
-                                            hudPoke++
-                                        },
-                                    )
-                                    CinemaPill(
-                                        icon = Icons.Default.KeyboardArrowUp,
-                                        label = "CH +",
-                                        onClick = {
-                                            onSurfChannel(1)
-                                            hudPoke++
-                                        },
-                                    )
-                                }
-                            }
 
-                            // Right: Audio/Subs, Sync, Speed, Info, Report, Exit. its own
-                            // function: this lambda is at the shield's verifier limit
-                            TvRightPills(
-                                showSocial = showSocial,
-                                onReact = onSocialReact,
-                                onSend = onSocialSend,
-                                syncMs = if (canAudioSync) audioDelayMs else null,
-                                speedLabel = "${VIDEO_SPEEDS[speedIndex]}x",
-                                showInfo = net.ssync.player.ItemInfoTypes.supports(item.itemType),
-                                actions = tvPillActions,
-                                trackButtons = showTrackButtons,
-                            )
+                                IconButton(
+                                    onClick = {
+                                        seekOrTranscode(effectivePositionMs() + 10_000L)
+                                        hudPoke++
+                                    },
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                        .dpadFocusable(CircleShape),
+                                ) {
+                                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                                }
+                                if (showNextButton) PhoneHudTrackButton(next = true, onClick = onNextClick)
+                            }
                         }
-                        // Down past the buttons: the panel under the picture
-                        if (item.itemType == "movie" || item.itemType == "episode") {
-                            var peekFocused by remember { mutableStateOf(false) }
-                            Row(
+
+                        Part {
+                            // Bottom Bar: Seek Scrubber + Timestamps + Speed + Subtitles/Audio Tracks
+                            Column(
                                 modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(top = 12.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (peekFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                                    .onFocusChanged {
-                                        peekFocused = it.isFocused
-                                        if (it.isFocused && System.currentTimeMillis() - morePanelClosedAt > 700L) {
-                                            showMorePanel = true
-                                        }
-                                    }
-                                    // still loading, the focus is here behind the panel: Up puts it away
-                                    .onPreviewKeyEvent { ev ->
-                                        if (showMorePanel && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                                            morePanelClosedAt = System.currentTimeMillis()
-                                            runCatching { playPauseFocus.requestFocus() }
-                                            showMorePanel = false
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    .focusable()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
+                                        ),
+                                    )
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
                             ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
-                                Text(
-                                    if (item.itemType == "episode") "Episodes, details & cast" else "Details & cast",
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                    if (showMorePanel) {
-                        TvPlayerMorePanel(
-                            item = item,
-                            api = api,
-                            onPlay = { next ->
-                                showMorePanel = false
-                                onPlayItem?.invoke(next)
-                            },
-                            onOpen = { dest ->
-                                showMorePanel = false
-                                onOpenPage?.invoke(dest)
-                            },
-                            positionMs = { effectivePositionMs() },
-                            // the item's own clock: a converted stream's player clock starts
-                            // where the stream did, so a plain seekTo landed in the wrong place
-                            onSeek = { ms -> seekOrTranscode(ms) },
-                            chapters = chapters,
-                            onClose = {
-                                morePanelClosedAt = System.currentTimeMillis()
-                                // focus moves to play/pause BEFORE the panel goes: removed with
-                                // its focused card, the focus fell through the player into the
-                                // page under it, so OK pressed that page's buttons unseen
-                                runCatching { playPauseFocus.requestFocus() }
-                                showMorePanel = false
-                                hudPoke++
-                            },
-                        )
-                    }
-                }
-            } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.36f)),
-            ) {
-                QualityBadgeRow(
-                    playQuality, usingTranscode, selectedQuality, tv = false,
-                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 70.dp, end = 16.dp),
-                )
-                // Top Bar: Minimize + Title (+ clickable Channel/Show subtitle) + Cast + Close
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent),
-                            ),
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (!isTv && onMinimize != null) {
-                                onMinimize(effectivePositionMs(), effectiveDurationMs())
-                            } else {
-                                onClose(effectivePositionMs(), effectiveDurationMs())
-                            }
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                isTv -> Icons.AutoMirrored.Filled.ArrowBack
-                                onMinimize != null -> Icons.Default.KeyboardArrowDown
-                                else -> Icons.Default.Close
-                            },
-                            contentDescription = if (isTv) "Back" else "Minimize video",
-                            tint = Color.White,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    val canJumpToChannel = item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null
-                    HudTitle(item, canJumpToChannel, onOpenChannel, Modifier.weight(1f))
+                                val fraction = if (scrubbing) scrubValue
+                                else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                else 0f
 
-                    Spacer(modifier = Modifier.width(8.dp))
-                    if (item.isLiveGuide && onSurfChannel != null) {
-                        HudSurfPills { delta -> onSurfChannel(delta); hudPoke++ }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    if (!isTv) {
-                        ItemInfoIconButton(
-                            api = api,
-                            itemType = item.itemType,
-                            itemId = item.itemId,
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            artworkUrl = item.artworkUrl,
-                            size = 40.dp,
-                            iconSize = 20.dp,
-                            tint = Color.White,
-                            background = Color.White.copy(alpha = 0.12f),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    var showReportDialog by remember(item.itemId) { mutableStateOf(false) }
-                    IconButton(
-                        onClick = {
-                            showReportDialog = true
-                            hudPoke++
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Flag,
-                            contentDescription = "Report issue",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    if (showReportDialog) {
-                        ReportIssueDialog(
-                            api = api,
-                            itemType = item.itemType,
-                            itemId = item.itemId,
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            positionSec = (effectivePositionMs() / 1000L).toInt(),
-                            onDismiss = { showReportDialog = false },
-                        )
-                    }
-                    if (!isTv) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
-                            onClick = {
-                                if (onOpenCast != null) {
-                                    onOpenCast()
-                                } else {
-                                    runCatching {
-                                        context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
+                                val mobileTpManifest = trickplayManifest
+                                val mobileTpIdInt = item.itemId.toIntOrNull()
+                                if (mobileTpManifest != null && mobileTpIdInt != null && scrubbing && durationMs > 0L) {
+                                    TrickplayPreviewBubble(
+                                        manifest = mobileTpManifest,
+                                        positionMs = (scrubValue * durationMs).toLong(),
+                                        itemType = item.itemType,
+                                        itemId = mobileTpIdInt,
+                                        api = api,
+                                        httpClient = pinnedHttpClient,
+                                        cache = trickplayBitmaps,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+                                    )
+                                }
+
+                                SocialHeat(socialPlayback, durationMs, 14.dp, onHeatSeek)
+                                var scrubberFocused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .then(
+                                            if (scrubberFocused) {
+                                                Modifier
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .border(2.dp, SoulSyncColors.AccentLight, RoundedCornerShape(10.dp))
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .focusRequester(scrubberFocus)
+                                        .onFocusChanged { scrubberFocused = it.isFocused || it.hasFocus }
+                                        .then(if (isTv) Modifier.focusable() else Modifier)
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            val step = if (ev.nativeKeyEvent.repeatCount > 3) 30_000L else 10_000L
+                                            when (ev.nativeKeyEvent.keyCode) {
+                                                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    skipBy(-step)
+                                                    skipFeedbackText = "« -${step / 1000L}s"
+                                                    skipFeedbackNonce++
+                                                    hudPoke++
+                                                    true
+                                                }
+                                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    skipBy(step)
+                                                    skipFeedbackText = "+${step / 1000L}s »"
+                                                    skipFeedbackNonce++
+                                                    hudPoke++
+                                                    true
+                                                }
+                                                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                                android.view.KeyEvent.KEYCODE_ENTER -> {
+                                                    togglePlayPauseAction()
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        }
+                                        .padding(horizontal = 4.dp),
+                                ) {
+                                    Slider(
+                                        value = fraction,
+                                        onValueChange = { v ->
+                                            scrubbing = true
+                                            scrubValue = v
+                                            hudPoke++
+                                        },
+                                        onValueChangeFinished = {
+                                            if (durationMs > 0L) {
+                                                seekOrTranscode((scrubValue * durationMs).toLong())
+                                            }
+                                            scrubbing = false
+                                            hudPoke++
+                                        },
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = if (scrubberFocused) Color.White else SoulSyncColors.AccentLight,
+                                            activeTrackColor = if (scrubberFocused) SoulSyncColors.AccentLight else SoulSyncColors.Accent,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                val shownPos = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
+                                val remaining = (durationMs - shownPos).coerceAtLeast(0L)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = formatVideoTime(shownPos),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = if (durationMs > 0L) "-${formatVideoTime(remaining)}" else "--:--",
+                                        color = SoulSyncColors.TextSoft,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                // Clean scrollable cinema action bar (never overflows portrait or landscape)
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (showSocial) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SocialPills(onSocialReact, onSocialSend) } }
+                                    if (canStartOver) item { StartOverPill(onStartOverClick) }
+                                    item {
+                                        CinemaPill(
+                                            icon = Icons.Default.Speed,
+                                            label = "${VIDEO_SPEEDS[speedIndex]}x",
+                                            onClick = {
+                                                speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
+                                                exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
+                                                hudPoke++
+                                            },
+                                        )
+                                    }
+                                    item {
+                                        CinemaPill(
+                                            icon = Icons.Default.Subtitles,
+                                            label = "Audio",
+                                            onClick = {
+                                                tracksMode = "audio"
+                                                showTracksSheet = true
+                                                hudPoke++
+                                            },
+                                        )
+                                    }
+                                    item {
+                                        // quality and brightness
+                                        CinemaPill(
+                                            icon = Icons.Default.Tune,
+                                            label = "Video",
+                                            onClick = {
+                                                tracksMode = "video"
+                                                showTracksSheet = true
+                                                hudPoke++
+                                            },
+                                        )
+                                    }
+                                    if (chapters.isNotEmpty()) item {
+                                        CinemaPill(
+                                            icon = Icons.Default.VideoLibrary,
+                                            label = "Chapters",
+                                            onClick = {
+                                                showChapters = true
+                                                hudPoke++
+                                            },
+                                        )
+                                    }
+                                    if (canAudioSync) item { SyncPill(audioDelayMs, openSyncSheet) }
+                                    if (!isTv) item {
+                                        CinemaPill(
+                                            icon = Icons.Default.AspectRatio,
+                                            label = displayPrefs.pictureFit.replaceFirstChar { it.uppercase() },
+                                            onClick = {
+                                                val order = listOf("fit", "fill", "stretch")
+                                                val next = order[(order.indexOf(displayPrefs.pictureFit) + 1) % order.size]
+                                                PlayerDevicePrefs.update { it.copy(pictureFit = next) }
+                                                hudPoke++
+                                            },
+                                        )
+                                    }
+                                    if (item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null) {
+                                        item {
+                                            CinemaPill(
+                                                icon = Icons.Default.PlayArrow,
+                                                label = "Channel",
+                                                onClick = { onOpenChannel(item.parentId) },
+                                            )
+                                        }
                                     }
                                 }
-                                hudPoke++
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(if (castConnected) SoulSyncColors.Accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.12f))
-                                .dpadFocusable(CircleShape),
-                        ) {
-                            Icon(
-                                imageVector = if (castConnected) Icons.Default.CastConnected else Icons.Default.Cast,
-                                contentDescription = "Cast",
-                                tint = if (castConnected) SoulSyncColors.AccentLight else Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            onClose(effectivePositionMs(), effectiveDurationMs())
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .dpadFocusable(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Stop and close video",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
                 }
-
-                // Center Cinema Transport: -10s / Play-Pause / +10s
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(if (showPrevButton || showNextButton) 18.dp else 28.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showPrevButton) PhoneHudTrackButton(next = false, onClick = onPrevClick)
-                    IconButton(
-                        onClick = {
-                            seekOrTranscode(effectivePositionMs() - 10_000L)
-                            hudPoke++
-                        },
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                            .dpadFocusable(CircleShape),
-                    ) {
-                        Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-
-                    IconButton(
-                        onClick = { togglePlayPauseAction() },
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .focusRequester(playPauseFocus)
-                            .dpadFocusable(CircleShape, scaleOnFocus = true)
-                            .hudPlayFill(),
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            seekOrTranscode(effectivePositionMs() + 10_000L)
-                            hudPoke++
-                        },
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                            .dpadFocusable(CircleShape),
-                    ) {
-                        Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-                    if (showNextButton) PhoneHudTrackButton(next = true, onClick = onNextClick)
                 }
+            }
 
-                // Bottom Bar: Seek Scrubber + Timestamps + Speed + Subtitles/Audio Tracks
-                Column(
+            Part {
+                // Crisp skip feedback pill ("« -10s" / "+10s »") when seeking with TV remote
+                AnimatedVisibility(
+                    visible = skipFeedbackText != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
-                            ),
-                        )
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .align(Alignment.TopCenter)
+                        .padding(top = 84.dp),
                 ) {
-                    val fraction = if (scrubbing) scrubValue
-                    else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    else 0f
-
-                    val mobileTpManifest = trickplayManifest
-                    val mobileTpIdInt = item.itemId.toIntOrNull()
-                    if (mobileTpManifest != null && mobileTpIdInt != null && scrubbing && durationMs > 0L) {
-                        TrickplayPreviewBubble(
-                            manifest = mobileTpManifest,
-                            positionMs = (scrubValue * durationMs).toLong(),
-                            itemType = item.itemType,
-                            itemId = mobileTpIdInt,
-                            api = api,
-                            httpClient = pinnedHttpClient,
-                            cache = trickplayBitmaps,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
-                        )
-                    }
-
-                    SocialHeat(socialPlayback, durationMs, 14.dp, onHeatSeek)
-                    var scrubberFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .then(
-                                if (scrubberFocused) {
-                                    Modifier
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(2.dp, SoulSyncColors.AccentLight, RoundedCornerShape(10.dp))
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .focusRequester(scrubberFocus)
-                            .onFocusChanged { scrubberFocused = it.isFocused || it.hasFocus }
-                            .then(if (isTv) Modifier.focusable() else Modifier)
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                val step = if (ev.nativeKeyEvent.repeatCount > 3) 30_000L else 10_000L
-                                when (ev.nativeKeyEvent.keyCode) {
-                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                        skipBy(-step)
-                                        skipFeedbackText = "« -${step / 1000L}s"
-                                        skipFeedbackNonce++
-                                        hudPoke++
-                                        true
-                                    }
-                                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                        skipBy(step)
-                                        skipFeedbackText = "+${step / 1000L}s »"
-                                        skipFeedbackNonce++
-                                        hudPoke++
-                                        true
-                                    }
-                                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                                    android.view.KeyEvent.KEYCODE_ENTER -> {
-                                        togglePlayPauseAction()
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }
-                            .padding(horizontal = 4.dp),
-                    ) {
-                        Slider(
-                            value = fraction,
-                            onValueChange = { v ->
-                                scrubbing = true
-                                scrubValue = v
-                                hudPoke++
-                            },
-                            onValueChangeFinished = {
-                                if (durationMs > 0L) {
-                                    seekOrTranscode((scrubValue * durationMs).toLong())
-                                }
-                                scrubbing = false
-                                hudPoke++
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = if (scrubberFocused) Color.White else SoulSyncColors.AccentLight,
-                                activeTrackColor = if (scrubberFocused) SoulSyncColors.AccentLight else SoulSyncColors.Accent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    val shownPos = if (scrubbing && durationMs > 0L) (scrubValue * durationMs).toLong() else positionMs
-                    val remaining = (durationMs - shownPos).coerceAtLeast(0L)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.82f))
+                            .border(1.5.dp, SoulSyncColors.AccentLight, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            text = formatVideoTime(shownPos),
+                            text = skipFeedbackText.orEmpty(),
                             color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
                         )
-                        Text(
-                            text = if (durationMs > 0L) "-${formatVideoTime(remaining)}" else "--:--",
-                            color = SoulSyncColors.TextSoft,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Clean scrollable cinema action bar (never overflows portrait or landscape)
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (showSocial) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SocialPills(onSocialReact, onSocialSend) } }
-                        if (canStartOver) item { StartOverPill(onStartOverClick) }
-                        item {
-                            CinemaPill(
-                                icon = Icons.Default.Speed,
-                                label = "${VIDEO_SPEEDS[speedIndex]}x",
-                                onClick = {
-                                    speedIndex = (speedIndex + 1) % VIDEO_SPEEDS.size
-                                    exoPlayer.playbackParameters = PlaybackParameters(VIDEO_SPEEDS[speedIndex])
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        item {
-                            CinemaPill(
-                                icon = Icons.Default.Subtitles,
-                                label = "Audio",
-                                onClick = {
-                                    tracksMode = "audio"
-                                    showTracksSheet = true
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        item {
-                            // quality and brightness
-                            CinemaPill(
-                                icon = Icons.Default.Tune,
-                                label = "Video",
-                                onClick = {
-                                    tracksMode = "video"
-                                    showTracksSheet = true
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        if (chapters.isNotEmpty()) item {
-                            CinemaPill(
-                                icon = Icons.Default.VideoLibrary,
-                                label = "Chapters",
-                                onClick = {
-                                    showChapters = true
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        if (canAudioSync) item { SyncPill(audioDelayMs, openSyncSheet) }
-                        if (!isTv) item {
-                            CinemaPill(
-                                icon = Icons.Default.AspectRatio,
-                                label = displayPrefs.pictureFit.replaceFirstChar { it.uppercase() },
-                                onClick = {
-                                    val order = listOf("fit", "fill", "stretch")
-                                    val next = order[(order.indexOf(displayPrefs.pictureFit) + 1) % order.size]
-                                    PlayerDevicePrefs.update { it.copy(pictureFit = next) }
-                                    hudPoke++
-                                },
-                            )
-                        }
-                        if (item.itemType == "youtube" && !item.parentId.isNullOrBlank() && onOpenChannel != null) {
-                            item {
-                                CinemaPill(
-                                    icon = Icons.Default.PlayArrow,
-                                    label = "Channel",
-                                    onClick = { onOpenChannel(item.parentId) },
-                                )
-                            }
-                        }
                     }
                 }
             }
-            }
-        }
 
-        // Crisp skip feedback pill ("« -10s" / "+10s »") when seeking with TV remote
-        AnimatedVisibility(
-            visible = skipFeedbackText != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 84.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.Black.copy(alpha = 0.82f))
-                    .border(1.5.dp, SoulSyncColors.AccentLight, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = skipFeedbackText.orEmpty(),
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+            Part {
+                // up next, in the same corner when no skip button is up
+                if (!minimized && !inPip) {
+                    UpNextLayer(
+                        next = nextVideo,
+                        itemType = item.itemType,
+                        rootFocused = rootFocused,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        ended = endedHere,
+                        autoplay = playerSettings.autoplayNext,
+                        live = item.isLiveGuide,
+                        skipMarkers = skipMarkers,
+                        hudVisible = showHud,
+                        onPlayNow = playUpNext,
+                        onReleaseFocus = releaseUpNextFocus,
+                        target = upNextTarget,
+                    )
+                }
+
+                // skip intro / recap / credits, bottom right over the picture
+                if (skipMarkers.isNotEmpty() && !minimized) {
+                    VideoSkipLayer(
+                        markers = skipMarkers,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        settings = playerSettings,
+                        hudVisible = showHud,
+                        isTv = isTv,
+                        deckPx = tvDeckPx,
+                        onSeek = seekToMs,
+                        onPoke = tvHudPoke,
+                        onReleaseFocus = releaseChipFocus,
+                        skipTarget = skipTarget,
+                        undoTarget = undoSkipTarget,
+                    )
+                }
+
+                // "how was it?": small stars at the credits or the end, never over the last scene
+                if (!minimized && !inPip) {
+                    RateAtEndLayer(
+                        api = api,
+                        item = item,
+                        markers = skipMarkers,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isPlaying = isPlaying,
+                        hudVisible = showHud,
+                        focus = rateFocus,
+                        onReleaseFocus = releaseToPlayer,
+                        onWriteReview = pauseForReview,
+                    )
+                }
+
+                // resumed on its own: "resumed from 4:10 · start over" for a few seconds
+                if (!minimized && item.resumedFromMs > 0L) ResumedChip(item.resumedFromMs, hasRenderedFirstFrame, showHud, resumeChip, onStartOverClick, releaseChipFocus)
+
+                // reactions rising over the picture, and the tray to make one
+                socialPlayback?.let { sp ->
+                    VideoReactionLayer(
+                        sp = sp,
+                        trayOpen = reactOpen,
+                        isTv = isTv,
+                        scope = scope,
+                        positionMs = currentPositionMs,
+                        onPicked = onReactionPicked,
+                        onCloseTray = closeReactionTray,
+                    )
+                }
+                shareMomentAt?.let { at ->
+                    VideoShareMoment(api, item, at, onDismissShare)
+                }
+            }
+
+            Part {
+                // Fullscreen Watch Party Curtain Unfurl, Live Sync, Pee Break Alert, 5s Resume Countdown & Dual-Side Emoji Reactions
+                if (!item.partyId.isNullOrBlank()) {
+                    WatchPartyFullscreenReactions(
+                        partyId = item.partyId,
+                        movieTitle = item.title,
+                        playingItemId = item.itemId,
+                        api = api,
+                        exoPlayer = exoPlayer,
+                        currentPositionMs = currentPositionMs,
+                        onSeekMs = seekToMs,
+                        hudVisible = showHud,
+                        onInteract = tvHudPoke,
+                        tvParty = if (isTv) tvParty else null,
+                        playerKeys = ::onMediaKey,
+                        returnFocus = releaseChipFocus,
+                        onLeaveParty = {
+                            val pid = item.partyId
+                            scope.launch {
+                                api.leaveWatchParty(pid)
+                            }
+                            onLeaveParty?.invoke()
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // "are you still watching?", over everything in the picture
+                StillWatchingPrompt(
+                    visible = stillWatching && !minimized,
+                    nextTitle = nextVideo?.title,
+                    onKeepWatching = keepWatchingNow,
+                    onDone = doneWatching,
                 )
             }
-        }
 
-        // up next, in the same corner when no skip button is up
-        if (!minimized && !inPip) {
-            UpNextLayer(
-                next = nextVideo,
-                itemType = item.itemType,
-                rootFocused = rootFocused,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                ended = endedHere,
-                autoplay = playerSettings.autoplayNext,
-                live = item.isLiveGuide,
-                skipMarkers = skipMarkers,
-                hudVisible = showHud,
-                onPlayNow = playUpNext,
-                onReleaseFocus = releaseUpNextFocus,
-                target = upNextTarget,
-            )
-        }
-
-        // skip intro / recap / credits, bottom right over the picture
-        if (skipMarkers.isNotEmpty() && !minimized) {
-            VideoSkipLayer(
-                markers = skipMarkers,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                settings = playerSettings,
-                hudVisible = showHud,
-                isTv = isTv,
-                deckPx = tvDeckPx,
-                onSeek = seekToMs,
-                onPoke = tvHudPoke,
-                onReleaseFocus = releaseChipFocus,
-                skipTarget = skipTarget,
-                undoTarget = undoSkipTarget,
-            )
-        }
-
-        // "how was it?": small stars at the credits or the end, never over the last scene
-        if (!minimized && !inPip) {
-            RateAtEndLayer(
-                api = api,
-                item = item,
-                markers = skipMarkers,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                isPlaying = isPlaying,
-                hudVisible = showHud,
-                focus = rateFocus,
-                onReleaseFocus = releaseToPlayer,
-                onWriteReview = pauseForReview,
-            )
-        }
-
-        // resumed on its own: "resumed from 4:10 · start over" for a few seconds
-        if (!minimized && item.resumedFromMs > 0L) ResumedChip(item.resumedFromMs, hasRenderedFirstFrame, showHud, resumeChip, onStartOverClick, releaseChipFocus)
-
-        // reactions rising over the picture, and the tray to make one
-        socialPlayback?.let { sp ->
-            VideoReactionLayer(
-                sp = sp,
-                trayOpen = reactOpen,
-                isTv = isTv,
-                scope = scope,
-                positionMs = currentPositionMs,
-                onPicked = onReactionPicked,
-                onCloseTray = closeReactionTray,
-            )
-        }
-        shareMomentAt?.let { at ->
-            VideoShareMoment(api, item, at, onDismissShare)
-        }
-
-        // Fullscreen Watch Party Curtain Unfurl, Live Sync, Pee Break Alert, 5s Resume Countdown & Dual-Side Emoji Reactions
-        if (!item.partyId.isNullOrBlank()) {
-            WatchPartyFullscreenReactions(
-                partyId = item.partyId,
-                movieTitle = item.title,
-                playingItemId = item.itemId,
-                api = api,
-                exoPlayer = exoPlayer,
-                currentPositionMs = currentPositionMs,
-                onSeekMs = seekToMs,
-                hudVisible = showHud,
-                onInteract = tvHudPoke,
-                tvParty = if (isTv) tvParty else null,
-                playerKeys = ::onMediaKey,
-                returnFocus = releaseChipFocus,
-                onLeaveParty = {
-                    val pid = item.partyId
-                    scope.launch {
-                        api.leaveWatchParty(pid)
-                    }
-                    onLeaveParty?.invoke()
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        // "are you still watching?", over everything in the picture
-        StillWatchingPrompt(
-            visible = stillWatching && !minimized,
-            nextTitle = nextVideo?.title,
-            onKeepWatching = keepWatchingNow,
-            onDone = doneWatching,
-        )
-
-        if (showChapters && chapters.isNotEmpty()) {
-            ChaptersSheet(
-                chapters = chapters,
-                positionMs = effectivePositionMs(),
-                onSeek = { ms ->
-                    seekOrTranscode(ms)
-                    hudPoke++
-                },
-                onDismiss = { showChapters = false },
-            )
-        }
-        if (showTracksSheet) {
-            AudioSubsSheet(
-                player = exoPlayer,
-                api = api,
-                serverSubs = serverSubs,
-                itemType = item.itemType,
-                itemId = item.itemId,
-                qualities = if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null) hlsQualities else emptyList(),
-                selectedQuality = selectedQuality,
-                usingTranscode = usingTranscode,
-                audioIndex = audioIndex,
-                syncMs = audioDelayMs,
-                actions = audioSubsActions,
-                mode = tracksMode,
-            )
-        }
-        if (showSyncSheet) {
-            AudioSyncSheet(applied = audioDelayMs, steps = audioDelaySteps, onDismiss = closeSyncSheet)
+            Part {
+                if (showChapters && chapters.isNotEmpty()) {
+                    ChaptersSheet(
+                        chapters = chapters,
+                        positionMs = effectivePositionMs(),
+                        onSeek = { ms ->
+                            seekOrTranscode(ms)
+                            hudPoke++
+                        },
+                        onDismiss = { showChapters = false },
+                    )
+                }
+                if (showTracksSheet) {
+                    AudioSubsSheet(
+                        player = exoPlayer,
+                        api = api,
+                        serverSubs = serverSubs,
+                        itemType = item.itemType,
+                        itemId = item.itemId,
+                        qualities = if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null) hlsQualities else emptyList(),
+                        selectedQuality = selectedQuality,
+                        usingTranscode = usingTranscode,
+                        audioIndex = audioIndex,
+                        syncMs = audioDelayMs,
+                        actions = audioSubsActions,
+                        mode = tracksMode,
+                    )
+                }
+                if (showSyncSheet) {
+                    AudioSyncSheet(applied = audioDelayMs, steps = audioDelaySteps, onDismiss = closeSyncSheet)
+                }
+            }
         }
     }
 }
@@ -3926,7 +3996,7 @@ private fun BoxScope.PartyCurtain(curtainMounted: Boolean, curtainOpen: Boolean,
 }
 
 /** the hud's title and subtitle (its own function: VideoPlayerOverlay's body
- *  must stay under ART's compile limit on the shield, ~20k code units) */
+ *  must stay under ART's compile limit, 10k code units: Part.kt) */
 @Composable
 private fun HudTitle(
     item: ActivePlayable,

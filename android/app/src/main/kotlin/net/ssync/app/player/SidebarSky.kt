@@ -101,8 +101,21 @@ internal fun SidebarSkyUpdater(api: PlayerApiClient, profileKey: Any?) {
     }
 }
 
-/** seconds between frames on mobile/tv: matches LITE_FRAME_GAP in sidebar-weather.ts */
-private const val LITE_FRAME_GAP = 1.0 / 31.0
+/** between steps of the sidebar's clock: matches LITE_FRAME_GAP in sidebar-weather.ts */
+private const val LITE_FRAME_GAP_NS = 1_000_000_000L / 31L
+
+/** the drawer comes in first: the sky and the decorations start moving after it */
+private const val SKY_WAITS_MS = 400L
+
+/**
+ * the one clock of the sky and its decorations, about thirty steps a second.
+ * each prop had its own sixty-a-second animation: any of them moving draws the
+ * whole screen again, the page under the drawer too. it only counts the time
+ * the sidebar is open, so everything goes on from where it was.
+ */
+internal object SidebarClock {
+    val ms = mutableLongStateOf(0L)
+}
 
 internal fun isReducedMotion(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -145,14 +158,31 @@ internal fun SidebarSky(
     // tv the drawer opens and closes all the time, and rebuilding baked every
     // sprite and blurred every cloud again on each open
     val weather = SidebarSkyState.weather.value
+    val context = LocalContext.current
+    val reducedMotion = remember(context) { isReducedMotion(context) }
+    val runs = weather != null && enabled && !reducedMotion
+    LaunchedEffect(runs) {
+        if (!runs) return@LaunchedEffect
+        delay(SKY_WAITS_MS)
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last == 0L) last = now
+                val gone = now - last
+                if (gone >= LITE_FRAME_GAP_NS) {
+                    last = now
+                    SidebarClock.ms.longValue += (gone / 1_000_000L).coerceAtMost(100L)
+                }
+            }
+        }
+    }
     Box(modifier) {
         if (weather != null) {
-            SkySceneLayer(
-                weather = weather,
-                enabled = enabled,
-                skyTopDp = skyTopDp,
-                modifier = Modifier.matchParentSize(),
-            )
+            if (net.ssync.pairing.ui.LocalIsTv.current) {
+                TvSkyLayer(weather, enabled, skyTopDp, Modifier.matchParentSize())
+            } else {
+                SkySceneLayer(weather, enabled, skyTopDp, Modifier.matchParentSize())
+            }
         }
         content()
     }
@@ -180,7 +210,7 @@ internal fun SidebarWeatherLabel(
 }
 
 private class SceneClockHolder {
-    var dt: Double = 0.0
+    var at: Long = -1L
     var t: Double = 0.0
     var lastW: Double = -1.0
     var lastH: Double = -1.0
@@ -188,11 +218,18 @@ private class SceneClockHolder {
     var lastDpr: Double = -1.0
 }
 
-private val SKY_SCRIM_BRUSH = Brush.verticalGradient(
+internal val SKY_SCRIM_BRUSH = Brush.verticalGradient(
     0.0f to Color.Transparent,
     0.45f to Color.Black.copy(alpha = 0.05f),
     1.0f to Color.Black.copy(alpha = 0.16f),
 )
+
+internal fun buildSky(weather: SidebarWeather, canvas: SceneCanvas, nowMs: Long = System.currentTimeMillis()): WeatherSceneEngine {
+    val cond: SceneConditions = weather.sceneConditions(nowMs)
+    val rng = Random.Default
+    val layer = weather.holidaySky(nowMs)?.let { createHolidaySky(canvas, cond, rng, it) }
+    return createWeatherScene(canvas, cond, rng, weather.sceneExtras(nowMs, layer = layer, light = false))
+}
 
 @Composable
 private fun SkySceneLayer(
@@ -201,19 +238,9 @@ private fun SkySceneLayer(
     skyTopDp: Float,
     modifier: Modifier,
 ) {
-    val context = LocalContext.current
-    val reducedMotion = remember(context) { isReducedMotion(context) }
-
     val bundle = remember(weather) {
-        val nowMs = System.currentTimeMillis()
         val canvas = AndroidSceneCanvas()
-        val cond: SceneConditions = weather.sceneConditions(nowMs)
-        val rng = Random.Default
-        val hSky = weather.holidaySky(nowMs)
-        val layer = hSky?.let { createHolidaySky(canvas, cond, rng, it) }
-        val extras = weather.sceneExtras(nowMs, layer = layer, light = false)
-        val engine = createWeatherScene(canvas, cond, rng, extras)
-        Triple(canvas, engine, SceneClockHolder())
+        Triple(canvas, buildSky(weather, canvas), SceneClockHolder())
     }
     val (sceneCanvas, engine, clock) = bundle
 
@@ -222,41 +249,9 @@ private fun SkySceneLayer(
         onDispose { sceneCanvas.dispose() }
     }
 
-    // read only inside Canvas.onDraw so advancing frames never triggers recomposition
-    val frameTick = remember(engine) { mutableLongStateOf(0L) }
-
-    LaunchedEffect(engine, enabled, reducedMotion) {
-        if (!enabled) return@LaunchedEffect
-        if (reducedMotion) {
-            // one still frame at t = 0, then stop
-            clock.dt = 0.0
-            clock.t = 0.0
-            frameTick.longValue = 1L
-            return@LaunchedEffect
-        }
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (lastNanos == 0L) {
-                    lastNanos = nanos
-                    clock.dt = 0.0
-                    frameTick.longValue = frameTick.longValue + 1L
-                    return@withFrameNanos
-                }
-                val elapsed = (nanos - lastNanos) / 1_000_000_000.0
-                if (elapsed < LITE_FRAME_GAP) return@withFrameNanos
-                val dt = elapsed.coerceIn(0.0, 0.1)
-                lastNanos = nanos
-                clock.dt = dt
-                clock.t += dt
-                frameTick.longValue = frameTick.longValue + 1L
-            }
-        }
-    }
-
     Canvas(modifier = modifier) {
-        // subscribe to the frame ticker in the draw phase only
-        frameTick.longValue
+        // read here, in the draw phase only: a step never recomposes
+        val now = SidebarClock.ms.longValue
         if (!enabled) return@Canvas
         val dpr = density.toDouble()
         val wDp = (size.width / density).toDouble()
@@ -279,8 +274,9 @@ private fun SkySceneLayer(
             engine.resize(wDp, hDp, dpr, topDp)
         }
 
-        val dt = clock.dt
-        clock.dt = 0.0
+        val dt = if (clock.at < 0L) 0.0 else ((now - clock.at) / 1000.0).coerceIn(0.0, 0.1)
+        clock.at = now
+        clock.t += dt
         drawIntoCanvas { composeCanvas ->
             sceneCanvas.beginFrame(composeCanvas.nativeCanvas, density)
             try {

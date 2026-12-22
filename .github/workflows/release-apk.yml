@@ -53,9 +53,9 @@ jobs:
           echo "signed with $GOT"
           test "$GOT" = "7be2ae16b4aa6fc22c9f3fe41361f3c04eb1fb67863427d008de4902c4f080e2"
 
-      # a method past ~20k code units runs interpreted on the shield (0.9.4's video player)
+      # a method over 10,000 code units is never compiled and runs interpreted
       - name: Check no method is too big for the Shield's compiler
-        run: python3 android/scripts/check_dex_method_sizes.py android/app/build/outputs/apk/prod/release/app-prod-release.apk --limit 18000
+        run: python3 android/scripts/check_dex_method_sizes.py android/app/build/outputs/apk/prod/release/app-prod-release.apk --limit 9500
 
       - name: Rename APK for release
         run: |

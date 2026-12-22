@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """fail when an app method gets too big for the shield's compiler.
 
-the shield's ART won't compile a method past ~20k dex code units ahead of
-time ("exceeds compiler instruction limit"), so it runs interpreted: 0.9.4's
-VideoPlayerOverlay was 20539 and the whole video player ran slow. this reads
-every classes*.dex in the apk with dexdump and fails past the limit.
+Android's compiler skips every method over 10,000 dex code units, on every
+device, and says nothing ("huge method" in ART): it runs interpreted, always.
+Home at 10,450 took 330 ms to come back to on the shield (Dec 21). the message
+at ~20k ("exceeds compiler instruction limit") is a second, later limit, and
+going by that one let Home, the guide and the video player through. this reads
+every classes*.dex in the apk with dexdump and fails past the limit. to split a
+page, wrap a stretch of it in Part { } (Part.kt).
 
-usage: check_dex_method_sizes.py <apk> [--limit 18000] [--dexdump path] [--workdir dir]
+usage: check_dex_method_sizes.py <apk> [--limit 9500] [--dexdump path] [--workdir dir]
 dexdump defaults to $ANDROID_HOME/build-tools/<latest>/dexdump
 """
 import argparse
@@ -51,7 +54,7 @@ def methods(dexdump, dex):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("apk")
-    ap.add_argument("--limit", type=int, default=18000)
+    ap.add_argument("--limit", type=int, default=9500)
     ap.add_argument("--dexdump")
     ap.add_argument("--workdir", help="where the dex files are unpacked (default: a temp dir)")
     a = ap.parse_args()
