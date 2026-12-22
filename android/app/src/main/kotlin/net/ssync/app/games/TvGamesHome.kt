@@ -294,14 +294,18 @@ private fun GamesShelves(
     DisposableEffect(Unit) { onDispose { TvGamesKept.scroll = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset } }
     val target = remember { FocusRequester() }
     val surprise = remember { FocusRequester() }
-    val landed = remember { booleanArrayOf(false) }
+    // the first card has had the focus. until then "Surprise me" can't take it:
+    // it's the page's first button, so whatever asked before the rows were
+    // there landed on it
+    val landed = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        repeat(14) { turn ->
+        repeat(40) { turn ->
             withFrameNanos { }
             runCatching { target.requestFocus() }
-            if (landed[0]) return@LaunchedEffect
+            if (landed.value) return@LaunchedEffect
             if (turn == 5) runCatching { listState.scrollToItem(spot.first) }
         }
+        landed.value = true
     }
     // the title of the row stays above it, as on Home
     val rowsSpec = rememberShelfSpec(38.dp)
@@ -333,7 +337,7 @@ private fun GamesShelves(
                                 .then(if (at == 0) Modifier.focusProperties { up = surprise } else Modifier)
                                 .then(if (here) Modifier.focusRequester(target) else Modifier),
                             onFocused = {
-                                if (here) landed[0] = true
+                                landed.value = true
                                 TvFocusMemory.save(SCREEN, at, i, tile.key)
                                 onFocus(tile.hero(cat))
                             },
@@ -362,7 +366,7 @@ private fun GamesShelves(
                         val pool = cat.games.filter { it.playSeconds == 0L }.ifEmpty { cat.games.sortedBy { it.playSeconds }.take(12) }
                         onOpenGame(pool.random())
                     },
-                    modifier = Modifier.align(Alignment.TopStart).focusRequester(surprise),
+                    modifier = Modifier.align(Alignment.TopStart).focusRequester(surprise).focusProperties { canFocus = landed.value },
                 )
             }
             HeroNow(hero, Modifier.align(Alignment.BottomStart).fillMaxWidth(0.56f))
@@ -660,7 +664,7 @@ private fun SystemPage(code: String, name: String, games: List<PlayerGame>, onFo
             Row(Modifier.padding(start = START, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 orders.forEach { o ->
                     TvCinemaPillTab(
-                        o.label, selected = o == by, onClick = { by = o; TvGamesKept.order = o },
+                        o.label, selected = o == by, onClick = { by = o; TvGamesKept.order = o; on.value = TvGames.ordered(games, o).firstOrNull() },
                         modifier = if (o == by) Modifier.focusRequester(pill) else Modifier,
                     )
                 }
