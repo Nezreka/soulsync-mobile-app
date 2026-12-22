@@ -4,11 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -23,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,16 +30,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -97,6 +96,22 @@ private fun rememberMood(enabled: Boolean): Pair<SidebarHolidayMood?, Boolean> {
     return mood to reduced
 }
 
+/** the season's few pictures, read once: the tv's drawer is made again on every open, and read them again each time */
+private val propPictures = HashMap<Int, ImageBitmap>()
+
+@Composable
+private fun propPainter(@DrawableRes id: Int): Painter {
+    val picture = propPictures[id] ?: ImageBitmap.imageResource(id).also { propPictures[id] = it }
+    return remember(picture) { BitmapPainter(picture) }
+}
+
+/** 0..1 through a cycle that never ends, there and back when it reverses */
+internal fun sidebarCycle(ms: Long, durationMillis: Int, reverse: Boolean, offsetMillis: Int = 0): Float {
+    val t = (ms - offsetMillis).coerceAtLeast(0L)
+    val at = (t % durationMillis).toFloat() / durationMillis
+    return if (reverse && (t / durationMillis) % 2L == 1L) 1f - at else at
+}
+
 @Composable
 private fun animateCycleOrStatic(
     animate: Boolean,
@@ -106,20 +121,14 @@ private fun animateCycleOrStatic(
     repeatMode: RepeatMode = RepeatMode.Restart,
     offsetMillis: Int = 0,
     easing: androidx.compose.animation.core.Easing = LinearEasing,
-    label: String,
 ): State<Float> {
     if (!animate) return remember(initialValue) { mutableFloatStateOf(initialValue) }
-    val transition = rememberInfiniteTransition(label = label)
-    return transition.animateFloat(
-        initialValue = initialValue,
-        targetValue = targetValue,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMillis, easing = easing),
-            repeatMode = repeatMode,
-            initialStartOffset = StartOffset(offsetMillis),
-        ),
-        label = label,
-    )
+    return remember(initialValue, targetValue, durationMillis, repeatMode, offsetMillis, easing) {
+        derivedStateOf {
+            val at = easing.transform(sidebarCycle(SidebarClock.ms.longValue, durationMillis, repeatMode == RepeatMode.Reverse, offsetMillis))
+            initialValue + (targetValue - initialValue) * at
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -144,7 +153,6 @@ internal fun SidebarHolidayHeaderProps(
         durationMillis = if (mood.id == HolidayId.HALLOWEEN && mood.night) 3100 else 7000,
         repeatMode = if (mood.id == HolidayId.HALLOWEEN && mood.night) RepeatMode.Restart else RepeatMode.Reverse,
         easing = FastOutSlowInEasing,
-        label = "headerTint",
     )
 
     Box(modifier = modifier) {
@@ -212,7 +220,6 @@ private fun CobwebProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         durationMillis = 6000,
         repeatMode = RepeatMode.Reverse,
         easing = FastOutSlowInEasing,
-        label = "cobweb",
     )
     val webPath = remember { Path() }
     val strokeColor = if (night) Color(255, 214, 186, (0.26f * 255).roundToInt())
@@ -256,12 +263,11 @@ private fun SleighProp(modifier: Modifier) {
         targetValue = 1f,
         durationMillis = 40_000,
         easing = LinearEasing,
-        label = "sleigh",
     )
     BoxWithConstraints(modifier = modifier) {
         val wPx = constraints.maxWidth.toFloat()
         Image(
-            painter = painterResource(R.drawable.holiday_sleigh),
+            painter = propPainter(R.drawable.holiday_sleigh),
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
             colorFilter = NIGHT_DIM_FILTER,
@@ -322,6 +328,7 @@ internal fun SidebarHolidayDividerProps(
         HolidayId.CHRISTMAS -> {
             val swayDeg = (2.2 + mood.wind * 8.0).toFloat()
             val swayMs = ((4.6 - mood.wind * 2.4) * 1000.0).roundToInt()
+            // at the row's right end: on the left they hung over its icon and words
             Box(modifier = modifier.fillMaxWidth().zeroHeightOverlay()) {
                 HangingProp(
                     drawableRes = R.drawable.holiday_ornament_red,
@@ -335,7 +342,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 0,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 11.dp),
                 )
                 HangingProp(
                     drawableRes = R.drawable.holiday_ornament_blue,
@@ -349,7 +356,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 1700,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 50.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 37.dp),
                 )
             }
         }
@@ -379,7 +386,7 @@ internal fun SidebarHolidayDividerProps(
                     swayMs = swayMs,
                     offsetMs = 0,
                     animate = animate,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 56.dp),
                 )
                 HangingProp(
                     drawableRes = R.drawable.holiday_lantern_2,
@@ -410,7 +417,6 @@ private fun SpiderProp(animate: Boolean, modifier: Modifier) {
         targetValue = 1f,
         durationMillis = 19_000,
         easing = LinearEasing,
-        label = "spider",
     )
     val legPath = remember { Path() }
 
@@ -506,7 +512,6 @@ private fun HangingProp(
         repeatMode = RepeatMode.Reverse,
         offsetMillis = offsetMs,
         easing = FastOutSlowInEasing,
-        label = "sway",
     )
     val glowPulse = animateCycleOrStatic(
         animate = animate && night,
@@ -516,7 +521,6 @@ private fun HangingProp(
         repeatMode = RepeatMode.Reverse,
         offsetMillis = offsetMs,
         easing = FastOutSlowInEasing,
-        label = "lanternGlow",
     )
 
     Column(
@@ -556,7 +560,7 @@ private fun HangingProp(
                 )
             }
             Image(
-                painter = painterResource(drawableRes),
+                painter = propPainter(drawableRes),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 // lanterns glow on their own at night; ornaments dim slightly like other art
@@ -584,7 +588,6 @@ private fun GarlandProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         targetValue = 1f,
         durationMillis = 2800,
         easing = LinearEasing,
-        label = "garland",
     )
     val wirePath = remember { Path() }
 
@@ -724,7 +727,6 @@ private fun SpillLightProp(
         durationMillis = if (isFlame) 2600 else 3400,
         repeatMode = if (isFlame) RepeatMode.Restart else RepeatMode.Reverse,
         easing = if (isFlame) LinearEasing else FastOutSlowInEasing,
-        label = "spill",
     )
 
     Canvas(modifier = modifier) {
@@ -793,7 +795,6 @@ private fun PumpkinProp(
         targetValue = 1f,
         durationMillis = 2600,
         easing = LinearEasing,
-        label = "candle",
     )
     val soft = animateCycleOrStatic(
         animate = animate && carved,
@@ -802,12 +803,11 @@ private fun PumpkinProp(
         durationMillis = 900,
         repeatMode = RepeatMode.Reverse,
         easing = FastOutSlowInEasing,
-        label = "candleSoft",
     )
 
     Box(modifier = modifier.width(width)) {
         Image(
-            painter = painterResource(drawableRes),
+            painter = propPainter(drawableRes),
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
             colorFilter = if (night && !carved) NIGHT_DIM_FILTER else null,
@@ -852,7 +852,6 @@ private fun TurkeyProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         targetValue = 1f,
         durationMillis = 28_000,
         easing = LinearEasing,
-        label = "turkeyStrut",
     )
     val step = animateCycleOrStatic(
         animate = animate,
@@ -861,7 +860,6 @@ private fun TurkeyProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         durationMillis = 550,
         repeatMode = RepeatMode.Reverse,
         easing = FastOutSlowInEasing,
-        label = "turkeyStep",
     )
     val filter = if (night) NIGHT_DIM_FILTER else null
 
@@ -896,7 +894,7 @@ private fun TurkeyProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         ) {
             // faces right for 0..44% and 94..100%, faces left for 44..94%
             Image(
-                painter = painterResource(R.drawable.holiday_turkey_right),
+                painter = propPainter(R.drawable.holiday_turkey_right),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 colorFilter = filter,
@@ -906,7 +904,7 @@ private fun TurkeyProp(night: Boolean, animate: Boolean, modifier: Modifier) {
                 },
             )
             Image(
-                painter = painterResource(R.drawable.holiday_turkey_left),
+                painter = propPainter(R.drawable.holiday_turkey_left),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 colorFilter = filter,
@@ -978,7 +976,6 @@ private fun TreeProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         targetValue = 1f,
         durationMillis = 2400,
         easing = LinearEasing,
-        label = "treeTwinkle",
     )
     val starGlow = animateCycleOrStatic(
         animate = animate && night,
@@ -987,12 +984,11 @@ private fun TreeProp(night: Boolean, animate: Boolean, modifier: Modifier) {
         durationMillis = 3000,
         repeatMode = RepeatMode.Reverse,
         easing = FastOutSlowInEasing,
-        label = "treeStar",
     )
 
     Box(modifier = modifier.width(38.dp)) {
         Image(
-            painter = painterResource(R.drawable.holiday_tree),
+            painter = propPainter(R.drawable.holiday_tree),
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
             colorFilter = if (night) TREE_NIGHT_FILTER else null,

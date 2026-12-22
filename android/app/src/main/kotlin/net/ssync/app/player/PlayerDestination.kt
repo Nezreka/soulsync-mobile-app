@@ -83,6 +83,9 @@ sealed interface PlayerDestination {
     /** the profile's games: continue playing, live now, favorites, a row per console */
     data object Games : PlayerDestination
     data class GameDetail(val gameId: Int) : PlayerDestination
+
+    /** one console's games, all of them (tv) */
+    data class GameSystem(val code: String) : PlayerDestination
     data object Search : PlayerDestination
     data class SearchQuery(val query: String) : PlayerDestination
     data object Settings : PlayerDestination

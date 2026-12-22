@@ -221,7 +221,16 @@ class GameInput {
         /** the controllers plugged in or paired right now */
         fun connectedControllers(): List<InputDevice> = InputDevice.getDeviceIds().toList()
             .mapNotNull { InputDevice.getDevice(it) }
-            .filter { !it.isVirtual && isGameController(it, it.sources) }
+            .filter { !it.isVirtual && isGameController(it, it.sources) && !builtIn(it) }
+
+        /**
+         * the Shield lists a "virtual-search" gamepad of its own, always there:
+         * the app took it for a controller, and never said to pair one. a real
+         * one has sticks (or a d-pad that reads as one), or is plugged in or paired
+         */
+        private fun builtIn(it: InputDevice): Boolean =
+            it.sources and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK &&
+                android.os.Build.VERSION.SDK_INT >= 29 && !it.isExternal
     }
 }
 

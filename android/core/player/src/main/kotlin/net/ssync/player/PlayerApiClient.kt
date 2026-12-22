@@ -1881,6 +1881,23 @@ class PlayerApiClient(
         }
     }
 
+    /** the one-time links this profile made; refused when it may not make any (ShareLinks.allowed) */
+    suspend fun fetchShareLinks(): MusicApiResult<Unit> = getJson("$base/api/share-links") { }
+
+    suspend fun createShareLink(ask: ShareLinkAsk): MusicApiResult<ShareLinkMade> = withContext(Dispatchers.IO) {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("kind", kotlinx.serialization.json.JsonPrimitive(ask.kind))
+            put("id", kotlinx.serialization.json.JsonPrimitive(ask.id))
+            ask.season?.let { put("season", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }.toString()
+        val req = Request.Builder().url("$base/api/share-links").post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+        executeSaying(req) { b -> json.decodeFromString<ShareLinkMade>(b) }
+    }
+
+    suspend fun endShareLink(id: Int): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
+        executeSaying(Request.Builder().url("$base/api/share-links/$id").delete().build()) { }
+    }
+
     /** what people sent this profile and it hasn't played through yet */
     suspend fun fetchShareInbox(all: Boolean = false): MusicApiResult<List<Share>> =
         getJson("$base/api/player/social/inbox" + if (all) "?all=1" else "") { body ->
@@ -2116,7 +2133,7 @@ class PlayerApiClient(
                                 name = s("name").orEmpty(),
                                 avatarColor = s("avatar_color"),
                                 avatarUrl = s("avatar_url"),
-                                active = true,
+                                needs = "password", active = true,
                                 guest = s("guest")?.toBooleanStrictOrNull() ?: false,
                             ),
                         )
@@ -2164,7 +2181,9 @@ class PlayerApiClient(
                     val avatar = (prof?.get("avatar_url") as? kotlinx.serialization.json.JsonPrimitive)
                         ?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
                     val guest = (prof?.get("guest") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
-                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, active = true, guest = guest))
+                    // what it took to get in: the server asks on every pick, so none means none is set
+                    val asked = if (!pin.isNullOrBlank()) "pin" else if (!password.isNullOrBlank()) "password" else null
+                    MusicApiResult.Success(DeviceProfileInfo(id = id, name = name, avatarColor = color, avatarUrl = avatar, needs = asked, active = true, guest = guest))
                 } else {
                     val msg = (root?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
                         ?: (root?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content

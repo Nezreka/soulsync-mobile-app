@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.tvReturnTarget
 import net.ssync.app.R
 import net.ssync.app.player.LocalSoulSyncImageLoader
 import net.ssync.pairing.theme.SoulSyncColors
@@ -101,7 +102,7 @@ private fun remoteDot(host: RemoteHost, state: RemoteState?): Color = when {
  * admin shared with this profile. Nothing at all otherwise.
  */
 @Composable
-internal fun RemotePlayRow(games: GamesApiClient, pad: Dp) {
+internal fun RemotePlayRow(games: GamesApiClient, pad: Dp, onFocused: (RemoteHost, RemoteState?) -> Unit = { _, _ -> }) {
     var list by remember { mutableStateOf(RemoteHosts.last) }
     var states by remember { mutableStateOf(RemoteHosts.states) }
     var picking by remember { mutableStateOf<RemoteHost?>(null) }
@@ -115,14 +116,15 @@ internal fun RemotePlayRow(games: GamesApiClient, pad: Dp) {
         }
     }
     if (list.hosts.isEmpty()) return
+    val isTv = LocalIsTv.current
     Column {
         Text(
-            "Remote play", color = Color.White, fontSize = if (LocalIsTv.current) 20.sp else 17.sp, fontWeight = FontWeight.Bold,
+            "Remote play", color = Color.White, fontSize = if (isTv) 14.5.sp else 17.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = pad, bottom = 10.dp),
         )
         LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             items(list.hosts, key = { it.id }) { h ->
-                RemoteHostCard(games, h, states[h.id]) {
+                RemoteHostCard(games, h, states[h.id], onFocused = { onFocused(h, states[h.id]) }, modifier = if (isTv) Modifier.tvReturnTarget("games", -1, "host-${h.id}") else Modifier) {
                     when {
                         h.playing?.me == false -> busy = h
                         !h.canPlay -> Unit
@@ -156,15 +158,17 @@ internal object RemoteHosts {
 
 /** the machine itself in its own light, its name, and what it's doing */
 @Composable
-private fun RemoteHostCard(games: GamesApiClient, host: RemoteHost, state: RemoteState?, onClick: () -> Unit) {
+private fun RemoteHostCard(games: GamesApiClient, host: RemoteHost, state: RemoteState?, onFocused: () -> Unit, modifier: Modifier, onClick: () -> Unit) {
     val isTv = LocalIsTv.current
     var focused by remember { mutableStateOf(false) }
     val tint = if (host.isPlayStation) Color(0xFF0070D1) else Color(0xFF22A559)
-    val shape = RoundedCornerShape(16.dp)
-    val height = if (isTv) 170.dp else 156.dp
+    val shape = RoundedCornerShape(if (isTv) 12.dp else 16.dp)
+    val height = 156.dp
+    // on it, and again when it wakes or starts something: the page says what it's doing
+    LaunchedEffect(focused, state) { if (focused) onFocused() }
     Box(
-        Modifier
-            .width(if (isTv) 340.dp else 290.dp)
+        modifier
+            .width(290.dp)
             .height(height)
             .scale(if (focused) 1.05f else 1f)
             .onFocusChanged { focused = it.isFocused }
@@ -184,7 +188,7 @@ private fun RemoteHostCard(games: GamesApiClient, host: RemoteHost, state: Remot
                 contentScale = if (tall) ContentScale.FillWidth else ContentScale.Fit,
                 alignment = if (tall) Alignment.TopCenter else Alignment.Center,
                 modifier = if (tall) Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 30.dp).width(84.dp).height(height)
-                else Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).width(if (isTv) 168.dp else 140.dp),
+                else Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).width(140.dp),
             )
         } else {
             PcArt(games, host, state, Modifier.align(Alignment.CenterEnd))
@@ -194,7 +198,7 @@ private fun RemoteHostCard(games: GamesApiClient, host: RemoteHost, state: Remot
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(host.model.ifBlank { "PC" }, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(host.name, color = Color.White, fontSize = if (isTv) 21.sp else 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(host.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = remoteLine(host, state)
             if (line.isNotBlank()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {

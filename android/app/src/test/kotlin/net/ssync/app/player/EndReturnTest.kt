@@ -68,7 +68,12 @@ class EndReturnTest {
     @Test
     fun theOverlaySaysWhenItEndedAndTheShellWaits() {
         val overlay = src("VideoPlayerOverlay.kt")
-        assertTrue(overlay.contains("if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) {\n            latestOnEndWait?.invoke(0L)"))
+        assertTrue(
+            // however deep it's indented
+            overlay.replace(Regex("\\s+"), " ").contains(
+                "if (!endedHere || !net.ssync.player.VideoEndReturn.returns(latestHasNext, latestItem.isLiveGuide, latestItem.itemType, minimized, PipState.inPip)) { latestOnEndWait?.invoke(0L)",
+            ),
+        )
         assertTrue(overlay.contains("latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())"))
         val shell = src("PlayerShell.kt")
         assertTrue(shell.contains("onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },"))

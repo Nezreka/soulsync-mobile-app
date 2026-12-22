@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SendToMobile
@@ -105,6 +106,8 @@ data class MediaContextItem(
     // and the page saves it (the menu's own scope ends when it closes)
     val watched: Boolean? = null,
     val onSetWatched: ((Boolean) -> Unit)? = null,
+    // what a one-time link to it is, when its type and id don't say (a season)
+    val shareAs: net.ssync.player.ShareLinkAsk? = null,
 )
 
 /** "Mark watched" / "Mark unwatched" for a card the page knows the state of */
@@ -210,6 +213,11 @@ fun MediaContextMenuSheet(
     var shareOpen by remember { mutableStateOf(false) }
     var rateOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { SocialHub.ensure(api) }
+    // a one-time link for someone with no account: a phone's to send on, a tv has no way to
+    val linkAsk = item.shareAs ?: if (item.owned) net.ssync.player.ShareLinks.ask(item.itemType, item.itemId) else null
+    val mayLink = !isTv && !LocalIsGuest.current && !LocalVisiting.current && linkAsk != null
+    var linkOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(mayLink) { if (mayLink) ShareLinksHub.ensure(api) }
     // the tvs this phone can drive (play on): play it there, or up next there
     var screens by remember { mutableStateOf<List<net.ssync.player.RemoteTarget>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -259,7 +267,7 @@ fun MediaContextMenuSheet(
     val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
-    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen) AdaptiveTvSheet(
+    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen && !linkOpen) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
         containerColor = SoulSyncColors.Panel2,
         contentColor = Color.White,
@@ -715,6 +723,15 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // or a link that opens once, for someone with no account
+            if (mayLink && ShareLinksHub.allowed == true) {
+                ContextMenuRow(
+                    icon = Icons.Default.Link,
+                    label = "Share a one-time link",
+                    onClick = { linkOpen = true },
+                )
+            }
+
             // at a friend's: have your own server copy it (an admin, when the friend lets them)
             val copyHome = LocalCopyHome.current
             if (copyHome != null && !item.actionsOnly && item.owned && copyHome.offers(item.itemType)) {
@@ -835,6 +852,19 @@ fun MediaContextMenuSheet(
             ),
             onDismiss = {
                 shareOpen = false
+                onDismiss()
+            },
+        )
+    }
+    if (linkOpen && linkAsk != null) {
+        ShareLinkSheet(
+            api = api,
+            ask = linkAsk,
+            title = item.title,
+            subtitle = item.subtitle,
+            artwork = item.artworkUrl,
+            onDismiss = {
+                linkOpen = false
                 onDismiss()
             },
         )

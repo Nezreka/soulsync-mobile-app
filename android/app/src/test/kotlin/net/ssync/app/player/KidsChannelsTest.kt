@@ -40,5 +40,8 @@ class KidsChannelsTest {
         assertFalse(isKidsChannel(ch("HBO", ChannelKind.NETWORK)))
         assertTrue(isKidsChannel(ch("Kids", ChannelKind.GENRE)))
         assertFalse(isKidsChannel(ch("Animation", ChannelKind.GENRE)))
+        // a holiday's channels: only the one made for kids
+        assertTrue(isKidsChannel(ch("Christmas for kids", ChannelKind.SEASON).copy(id = "season-christmas-kids")))
+        assertFalse(isKidsChannel(ch("Christmas movies", ChannelKind.SEASON).copy(id = "season-christmas-movies")))
     }
 }

@@ -100,6 +100,55 @@ internal class StickPointer(private val pxPerSecond: Float) {
     }
 }
 
+/** a TV remote's arrows as a pointer: a tap nudges it, holding one carries it across the screen */
+internal class RemotePointer {
+    private val down = LinkedHashSet<Pair<Int, Int>>()
+    private var heldFor = 0f
+    private var x = 0f
+    private var y = 0f
+
+    @Synchronized fun hold(arrow: Pair<Int, Int>, pressed: Boolean) {
+        if (!pressed) down -= arrow
+        else if (down.add(arrow)) {
+            // moved at once: a quick press can be over before the next step looks
+            x += arrow.first * NUDGE
+            y += arrow.second * NUDGE
+        }
+    }
+
+    @Synchronized fun letGo() {
+        down.clear()
+        x = 0f
+        y = 0f
+    }
+
+    @Synchronized fun step(seconds: Float): Pair<Int, Int> {
+        if (down.isEmpty()) {
+            heldFor = 0f
+            val left = x.toInt() to y.toInt()
+            x = 0f
+            y = 0f
+            return left
+        }
+        heldFor += seconds
+        val far = (SLOW + GAIN * heldFor).coerceAtMost(FAST) * seconds
+        x += down.sumOf { it.first } * far
+        y += down.sumOf { it.second } * far
+        val dx = x.toInt()
+        val dy = y.toInt()
+        x -= dx
+        y -= dy
+        return dx to dy
+    }
+
+    companion object {
+        const val NUDGE = 8f
+        const val SLOW = 150f
+        const val GAIN = 1100f
+        const val FAST = 1500f
+    }
+}
+
 /**
  * A streamed PC's mouse and keyboard: a real one over Bluetooth or USB, a
  * controller standing in for a mouse ([mouseMode]), the on-screen keyboard
@@ -144,6 +193,9 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
     // the channel doesn't resend what's lost, or keep order: a release is said
     // three times over, and one never leaves a key held on the PC
     private val held = ConcurrentHashMap<String, Int>()
+    private val remote = RemotePointer()
+    /** when the remote's OK went down (uptime); 0: it isn't, or it already right-clicked */
+    @Volatile private var okSince = 0L
     private val scope = scope
     private var stamp = 0
 
@@ -182,6 +234,8 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
 
     /** nothing stays held on the PC: the menu, a stream ending, a mode changing */
     fun letGo() {
+        remote.letGo()
+        okSince = 0L
         for (id in held.keys.toList()) {
             val n = id.drop(1).toInt()
             if (id[0] == 'k') key(n, false) else button(n, false)
@@ -225,8 +279,9 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
 
     // ── a real keyboard ─────────────────────────────────────────────────
     fun onKey(event: KeyEvent): Boolean {
-        val vk = Vk.of(event.keyCode) ?: return false
         val full = event.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC && event.device?.isVirtual == false
+        if (!full && mouseMode && !keyboardOpen && onRemoteMouse(event)) return true
+        val vk = Vk.of(event.keyCode) ?: return false
         if (!full) {
             // a TV remote: its arrows and OK. on the on-screen keyboard, or as the PC's arrows and Enter
             val arrow = ARROWS[event.keyCode]
@@ -246,6 +301,24 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> key(vk, true, mods)
             KeyEvent.ACTION_UP -> key(vk, false, mods)
+        }
+        return true
+    }
+
+    // ── a TV remote as the mouse ────────────────────────────────────────
+    /** the arrows move, OK clicks (held: a right click), rewind and fast forward scroll */
+    private fun onRemoteMouse(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val arrow = ARROWS[event.keyCode]
+        when {
+            arrow != null -> remote.hold(arrow, down)
+            event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER -> when {
+                down -> if (event.repeatCount == 0) okSince = android.os.SystemClock.uptimeMillis()
+                okSince != 0L -> { okSince = 0L; click(LEFT) }
+            }
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) wheel(0, 120)
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) wheel(0, -120)
+            else -> return false
         }
         return true
     }
@@ -310,6 +383,12 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
             val slow = !keyboardOpen && mask and bit(GameInput.RETRO_L) != 0
             pointer.move(axes[0], axes[1], seconds, if (slow) 0.35f else 1f).let { (dx, dy) -> move(dx, dy) }
             scroll.move(axes[2], axes[3], seconds).let { (dx, dy) -> wheel(dx, -dy) }
+            remote.step(seconds).let { (dx, dy) -> move(dx, dy) }
+            val ok = okSince
+            if (ok != 0L && android.os.SystemClock.uptimeMillis() - ok >= OK_HOLD_MS) {
+                okSince = 0L
+                click(RIGHT)
+            }
             val changed = mask xor before
             for (b in 0..GameInput.RETRO_R3) if (changed and bit(b) != 0) pressed(b, mask and bit(b) != 0)
             // a held arrow walks the on-screen keyboard; a held backspace keeps deleting
@@ -362,6 +441,8 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
 
     companion object {
         const val LEFT = 1
+        /** OK held this long is a right click */
+        private const val OK_HOLD_MS = 500L
         const val MIDDLE = 2
         const val RIGHT = 3
         private fun bit(b: Int) = 1 shl b

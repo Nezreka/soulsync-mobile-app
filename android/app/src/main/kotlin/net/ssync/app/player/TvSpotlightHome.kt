@@ -90,6 +90,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.CatalogMovie
 import net.ssync.player.CatalogShow
 import net.ssync.player.DiscoverPlaylistSummary
+import net.ssync.player.FriendPlace
 import net.ssync.player.HomeLayout
 import net.ssync.player.HomeLibraries
 import net.ssync.player.HomeVideo
@@ -184,7 +185,6 @@ internal fun TvSpotlightHome(
     books: List<OwnedBook>,
     homeLayout: HomeLayout,
     liveGuideHighlights: List<HomeLiveHighlight>,
-    logos: Map<String, String?>,
     onNavigate: (PlayerDestination) -> Unit,
     /** home's On this day clips */
     memories: List<HomeVideo> = emptyList(),
@@ -193,43 +193,23 @@ internal fun TvSpotlightHome(
     favoriteChannels: List<HomeLiveHighlight> = emptyList(),
 ) {
     val context = LocalContext.current
-    val openFriend = LocalOpenFriendTitle.current
     val imageLoader = LocalSoulSyncImageLoader.current
-    val moviesById = remember(catalog.movies) { catalog.movies.associateBy { it.id } }
-    val showsById = remember(catalog.shows) { catalog.shows.associateBy { it.id } }
-    val recentEpById = remember(catalog.recentEpisodes) { catalog.recentEpisodes.associateBy { it.id } }
-    val showsByTitle = remember(catalog.shows) {
-        catalog.shows.associateBy { it.title.trim().lowercase(Locale.US) }
+    // looked up while the rows are built, off the drawing thread (each on first
+    // use): made here they read every episode of every show on each visit
+    val look = remember(catalog) { TvHomeLookups(catalog) }
+    // the rows are kept between visits, so their cards ask for a page through
+    // here, never through the shell of the visit they were built in
+    val openNow = onNavigate
+    val openFriendNow = LocalOpenFriendTitle.current
+    androidx.compose.runtime.SideEffect {
+        TvHomeKept.navigate = openNow
+        TvHomeKept.navigateFriend = openFriendNow
     }
-    val showsByEpisodeId = remember(catalog.shows, catalog.recentEpisodes) {
-        buildMap<Int, CatalogShow> {
-            catalog.recentEpisodes.forEach { ep ->
-                showsById[ep.showId]?.let { put(ep.id, it) }
-            }
-            catalog.shows.forEach { s ->
-                s.episodes.forEach { arr ->
-                    val epId = arr.getOrNull(0)?.let { el ->
-                        runCatching { el.toString().trim('"').toInt() }.getOrNull()
-                    }
-                    if (epId != null) putIfAbsent(epId, s)
-                }
-            }
-        }
-    }
-    val youtubeById = remember(catalog.youtube) { catalog.youtube.associateBy { it.id } }
-    val youtubeAvatarByChannel = remember(catalog.youtube) {
-        buildMap<String, String> {
-            catalog.youtube.forEach { yt ->
-                val ch = yt.channelTitle?.trim()?.lowercase(Locale.US)
-                val av = yt.channelAvatar?.takeIf { it.isNotBlank() }
-                if (!ch.isNullOrBlank() && av != null) putIfAbsent(ch, av)
-            }
-        }
-    }
-    // one card per title across libraries on the rows built from the whole catalog
-    val copies = remember(catalog) { TitleCopies.of(catalog) }
-    fun movie4k(id: Int): String? = if (copies.movieHas4k(id)) "4K" else null
-    fun show4k(id: Int): String? = if (copies.showHas4k(id)) "4K" else null
+    val openFriend = TvHomeKept.openFriend
+    @Suppress("NAME_SHADOWING")
+    val onNavigate = TvHomeKept.open
+    fun movie4k(id: Int): String? = if (look.copies.movieHas4k(id)) "4K" else null
+    fun show4k(id: Int): String? = if (look.copies.showHas4k(id)) "4K" else null
 
     fun formatRuntime(seconds: Int?): String? {
         if (seconds == null || seconds <= 60) return null
@@ -329,7 +309,7 @@ internal fun TvSpotlightHome(
         return when (item.itemType) {
             "movie" -> {
                 val id = item.itemId.toIntOrNull()
-                val m = id?.let { moviesById[it] }
+                val m = id?.let { look.moviesById[it] }
                 if (m != null) {
                     movieCard(prefix, m, progress = frac)
                 } else {
@@ -346,16 +326,16 @@ internal fun TvSpotlightHome(
             }
             "episode" -> {
                 val epId = item.itemId.toIntOrNull()
-                val recentEp = epId?.let { recentEpById[it] }
+                val recentEp = epId?.let { look.recentEpById[it] }
                 val rawParentId = item.meta?.parentId?.toIntOrNull() ?: recentEp?.showId
-                val show = rawParentId?.let { showsById[it] }
-                    ?: epId?.let { showsByEpisodeId[it] }
+                val show = rawParentId?.let { look.showsById[it] }
+                    ?: epId?.let { look.showsByEpisodeId[it] }
                     ?: listOfNotNull(
                         item.meta?.parentTitle,
                         item.meta?.subtitle?.substringBefore("•")?.substringBefore("·"),
                         item.meta?.title?.substringBefore("•")?.substringBefore("·"),
                     ).firstNotNullOfOrNull { cand ->
-                        showsByTitle[cand.trim().lowercase(Locale.US)]
+                        look.showsByTitle[cand.trim().lowercase(Locale.US)]
                     }
                 val showId = show?.id ?: rawParentId
                 val epLine = listOfNotNull(
@@ -427,7 +407,7 @@ internal fun TvSpotlightHome(
                 }
             }
             "youtube" -> {
-                val yt = youtubeById[item.itemId]
+                val yt = look.youtubeById[item.itemId]
                 val channelName = yt?.channelTitle ?: item.meta?.subtitle
                 val videoThumb = api.artwork.resolve(yt?.thumbnailUrl ?: item.meta?.backdrop ?: item.meta?.artwork)
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
@@ -436,7 +416,7 @@ internal fun TvSpotlightHome(
                 // about which video this was, so it's only the fallback now
                 val channelCover = api.artwork.resolve(
                     yt?.channelAvatar
-                        ?: channelName?.trim()?.lowercase(Locale.US)?.let { youtubeAvatarByChannel[it] }
+                        ?: channelName?.trim()?.lowercase(Locale.US)?.let { look.youtubeAvatarByChannel[it] }
                         ?: yt?.seasonPoster,
                 ) ?: videoThumb
                 val ytChips = buildList {
@@ -524,6 +504,19 @@ internal fun TvSpotlightHome(
         albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient, favoriteChannels,
     ) {
         val built = withContext(Dispatchers.Default) {
+            val from = TvShelfInputs(
+                same = listOf(catalog, api, coordinator, context, liveGuideHighlights),
+                equal = listOf(
+                    continueItems, watchlist, studioCollections, discoverPlaylists, albums, podcasts, books,
+                    homeLayout, memories, homeClient != null, favoriteChannels, visiting, java.time.LocalDate.now(),
+                ),
+            )
+            // back on Home with nothing changed: the rows it left are the rows
+            if (HomeWarmCache.tvShelves.isNotEmpty() && from.matches(HomeWarmCache.tvShelvesFrom)) return@withContext null
+            val moviesById = look.moviesById
+            val showsById = look.showsById
+            val youtubeAvatarByChannel = look.youtubeAvatarByChannel
+            val copies = look.copies
             val out = mutableListOf<TvSpotlightShelf>()
         val enabledRows = homeLayout.rows.filter { it.on && !(visiting && VisitNav.hidesRow(it.id)) }
 
@@ -1034,10 +1027,11 @@ internal fun TvSpotlightHome(
                 }
             }
         }
-            out
-        }
-        shelves = built
-        HomeWarmCache.tvShelves = built
+            from to out
+        } ?: return@LaunchedEffect
+        shelves = built.second
+        HomeWarmCache.tvShelves = built.second
+        HomeWarmCache.tvShelvesFrom = built.first
     }
 
     val defaultCard = shelves.firstOrNull()?.items?.firstOrNull()
@@ -1066,7 +1060,7 @@ internal fun TvSpotlightHome(
                 if (kind != null && tid != null) "$kind:$tid" else null
             }
             .distinct()
-            .filter { !prefetchedLogos.containsKey(it) && logos[it].isNullOrBlank() }
+            .filter { !prefetchedLogos.containsKey(it) }
             .take(30)
         if (allKeys.isNotEmpty()) {
             (api.fetchLogos(allKeys) as? MusicApiResult.Success)?.data?.forEach { (k, raw) ->
@@ -1109,7 +1103,7 @@ internal fun TvSpotlightHome(
                 delay(220L)
                 var overview: String? = null
                 var castLine: String? = null
-                var logoUrl: String? = card.tmdbId?.let { logos["$kind:$it"] }?.let { api.artwork.resolve(it) }
+                var logoUrl: String? = card.tmdbId?.let { prefetchedLogos["$kind:$it"] }
                 if (kind == "movie") {
                     (api.fetchMovieDetail(id) as? MusicApiResult.Success)?.data?.let { d ->
                         overview = d.overview?.takeIf { it.isNotBlank() }
@@ -1138,25 +1132,29 @@ internal fun TvSpotlightHome(
         label = "tvSpotlightAmbient",
     )
 
-    // Remember last focused shelf/card so Back from a detail screen lands right where you left off
+    // where you left off, so Back lands on that card, with the rows where they were
     val savedAnchor = remember { TvFocusMemory.get("home") }
-    val targetShelfIdx = remember(shelves, savedAnchor) {
-        if (savedAnchor != null && savedAnchor.shelfIdx in shelves.indices &&
-            savedAnchor.cardIdx in shelves[savedAnchor.shelfIdx].items.indices
-        ) savedAnchor.shelfIdx else 0
+    val target = remember(shelves, savedAnchor) { tvReturnSpot(shelves, savedAnchor) }
+    val targetShelfIdx = target.first
+    val targetCardIdx = target.second
+    val leftAt = remember { TvHomeKept.scroll.takeIf { savedAnchor != null && shelves.isNotEmpty() } }
+    // the list's first item is what friends sent you, then the rows
+    val shelfListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = leftAt?.first ?: if (targetShelfIdx > 0) targetShelfIdx + 1 else 0,
+        initialFirstVisibleItemScrollOffset = leftAt?.second ?: 0,
+    )
+    DisposableEffect(shelfListState) {
+        onDispose {
+            TvHomeKept.scroll = shelfListState.firstVisibleItemIndex to shelfListState.firstVisibleItemScrollOffset
+        }
     }
-    val targetCardIdx = remember(shelves, savedAnchor, targetShelfIdx) {
-        if (savedAnchor != null && savedAnchor.shelfIdx == targetShelfIdx &&
-            savedAnchor.cardIdx in (shelves.getOrNull(targetShelfIdx)?.items?.indices ?: IntRange.EMPTY)
-        ) savedAnchor.cardIdx else 0
-    }
-    val shelfListState = rememberLazyListState(initialFirstVisibleItemIndex = targetShelfIdx)
     val firstCardFocus = remember { FocusRequester() }
     // the sidebar's Home (HomeTop): back to the first card of the first row,
     // even from Home scrolled down. that row's scroll is kept out here so it
     // can be put back to its start too
     val topCardFocus = remember { FocusRequester() }
-    val topRowState = rememberLazyListState(initialFirstVisibleItemIndex = if (targetShelfIdx == 0) targetCardIdx else 0)
+    val topStart = remember { tvRowStart(TvHomeKept.rows[shelves.firstOrNull()?.id], targetCardIdx.takeIf { targetShelfIdx == 0 }) }
+    val topRowState = rememberLazyListState(topStart.first, topStart.second)
     val topAsks by HomeTop.asks
     LaunchedEffect(topAsks) {
         if (topAsks == 0 || shelves.isEmpty()) return@LaunchedEffect
@@ -1173,13 +1171,19 @@ internal fun TvSpotlightHome(
     // sits above the first cards, so plain focus search picked it. left at the
     // start of a row and back still open the sidebar.
     val bellFocus = remember { FocusRequester() }
-    LaunchedEffect(shelves.isNotEmpty(), targetShelfIdx, targetCardIdx) {
-        if (shelves.isNotEmpty()) {
-            if (targetShelfIdx > 0 && shelfListState.firstVisibleItemIndex != targetShelfIdx) {
-                runCatching { shelfListState.scrollToItem(targetShelfIdx) }
-            }
-            delay(100L)
+    // once a visit: a row added above later must not pull the focus back
+    var placed by remember { mutableStateOf(false) }
+    val landed = remember { booleanArrayOf(false) }
+    LaunchedEffect(shelves.isNotEmpty()) {
+        if (shelves.isEmpty() || placed) return@LaunchedEffect
+        placed = true
+        // the row and its card have to be laid out before they can take the
+        // focus. asked too early nothing happens, and the page's first card got it
+        repeat(12) { turn ->
+            androidx.compose.runtime.withFrameNanos { }
             runCatching { firstCardFocus.requestFocus() }
+            if (landed[0]) return@LaunchedEffect
+            if (turn == 4) runCatching { shelfListState.scrollToItem(if (targetShelfIdx > 0) targetShelfIdx + 1 else 0) }
         }
     }
 
@@ -1319,7 +1323,7 @@ internal fun TvSpotlightHome(
                     val enriched = enrichKey?.let { enrichmentCache[it] }
                     val preloadedLogo = if (activeCard.detailKind != null && activeCard.tmdbId != null) {
                         val lKey = "${activeCard.detailKind}:${activeCard.tmdbId}"
-                        prefetchedLogos[lKey] ?: logos[lKey]?.let { api.artwork.resolve(it) }
+                        prefetchedLogos[lKey]
                     } else null
                     val logoUrl = enriched?.logoUrl ?: preloadedLogo
                     val overview = activeCard.overview ?: enriched?.overview
@@ -1498,10 +1502,18 @@ internal fun TvSpotlightHome(
                                     )
                                 }
                             }
-                            val ownRowState = rememberLazyListState(
-                                initialFirstVisibleItemIndex = if (shelfIdx == targetShelfIdx) targetCardIdx else 0,
-                            )
+                            val rowStart = remember { tvRowStart(TvHomeKept.rows[shelf.id], targetCardIdx.takeIf { shelfIdx == targetShelfIdx }) }
+                            val ownRowState = rememberLazyListState(rowStart.first, rowStart.second)
                             val rowState = if (shelfIdx == 0) topRowState else ownRowState
+                            DisposableEffect(rowState, shelf.id) {
+                                onDispose {
+                                    TvHomeKept.rows[shelf.id] = TvRowScroll(
+                                        rowState.firstVisibleItemIndex,
+                                        rowState.firstVisibleItemScrollOffset,
+                                        rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: rowState.firstVisibleItemIndex,
+                                    )
+                                }
+                            }
                             CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
                                 LazyRow(
                                     state = rowState,
@@ -1524,6 +1536,7 @@ internal fun TvSpotlightHome(
                                                 )
                                                 .then(if (shelfIdx == 0 && cardIdx == 0) Modifier.focusRequester(topCardFocus) else Modifier),
                                             onFocused = {
+                                                if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) landed[0] = true
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
                                                 heroPreview.onFocus(card, shelf.id)
                                                 settleFocus(card)
@@ -1886,6 +1899,85 @@ internal fun Modifier.tvReturnTarget(screenKey: String, shelfIdx: Int, cardKey: 
     return this.focusRequester(requester)
 }
 
+/** what the tv's Home keeps between visits besides its rows (HomeWarmCache) */
+internal object TvHomeKept {
+    var navigate: (PlayerDestination) -> Unit = {}
+    val open: (PlayerDestination) -> Unit = { navigate(it) }
+    var navigateFriend: (FriendPlace, PlayerDestination?) -> Unit = { _, _ -> }
+    val openFriend: (FriendPlace, PlayerDestination?) -> Unit = { place, dest -> navigateFriend(place, dest) }
+
+    /** the rows' scroll as Home was left: (first item, offset) */
+    var scroll: Pair<Int, Int>? = null
+
+    /** each row's own, by its id */
+    val rows = HashMap<String, TvRowScroll>()
+}
+
+/** a row's scroll as it was left: the first card, how far into it, and the last one on screen */
+internal class TvRowScroll(val first: Int, val offset: Int, val last: Int)
+
+/** (card, offset) a row starts at: where it was, unless [card] (the one to come back to) isn't on screen there */
+internal fun tvRowStart(left: TvRowScroll?, card: Int?): Pair<Int, Int> = when {
+    left != null && (card == null || card in left.first..left.last) -> left.first to left.offset
+    else -> (card ?: 0) to 0
+}
+
+/** what the rows were built from: the big things by identity, the rest by value */
+internal class TvShelfInputs(private val same: List<Any?>, private val equal: List<Any?>) {
+    fun matches(other: TvShelfInputs?): Boolean = other != null &&
+        same.size == other.same.size && same.indices.all { same[it] === other.same[it] } &&
+        equal == other.equal
+}
+
+/** (row, card) of the card you left, wherever it is now; its old place when it's gone, else the first */
+internal fun tvReturnSpot(shelves: List<TvSpotlightShelf>, left: TvFocusAnchor?): Pair<Int, Int> =
+    if (left == null) 0 to 0 else tvReturnSpotIn(shelves.map { s -> s.items.map { it.key } }, left)
+
+/** the same, for a page with rows of its own kind: each row's card keys */
+internal fun tvReturnSpotIn(rows: List<List<String>>, left: TvFocusAnchor?): Pair<Int, Int> {
+    if (left == null) return 0 to 0
+    val there = rows.getOrNull(left.shelfIdx)
+    if (there?.getOrNull(left.cardIdx) == left.cardKey) return left.shelfIdx to left.cardIdx
+    // a row above came or went, or its row was put in another order
+    rows.forEachIndexed { row, keys ->
+        val at = keys.indexOf(left.cardKey)
+        if (at >= 0) return row to at
+    }
+    if (there.isNullOrEmpty()) return 0 to 0
+    return left.shelfIdx to left.cardIdx.coerceIn(there.indices)
+}
+
+/** the catalogue by id and name, each map made the first time it's asked for */
+internal class TvHomeLookups(private val catalog: VideoCatalog) {
+    val moviesById by lazy { catalog.movies.associateBy { it.id } }
+    val showsById by lazy { catalog.shows.associateBy { it.id } }
+    val recentEpById by lazy { catalog.recentEpisodes.associateBy { it.id } }
+    val showsByTitle by lazy { catalog.shows.associateBy { it.title.trim().lowercase(Locale.US) } }
+    val showsByEpisodeId by lazy {
+        buildMap<Int, CatalogShow> {
+            catalog.recentEpisodes.forEach { ep -> showsById[ep.showId]?.let { put(ep.id, it) } }
+            catalog.shows.forEach { s ->
+                s.episodes.forEach { arr ->
+                    val epId = arr.getOrNull(0)?.let { el -> runCatching { el.toString().trim('"').toInt() }.getOrNull() }
+                    if (epId != null) putIfAbsent(epId, s)
+                }
+            }
+        }
+    }
+    val youtubeById by lazy { catalog.youtube.associateBy { it.id } }
+    val youtubeAvatarByChannel by lazy {
+        buildMap<String, String> {
+            catalog.youtube.forEach { yt ->
+                val ch = yt.channelTitle?.trim()?.lowercase(Locale.US)
+                val av = yt.channelAvatar?.takeIf { it.isNotBlank() }
+                if (!ch.isNullOrBlank() && av != null) putIfAbsent(ch, av)
+            }
+        }
+    }
+    // one card per title across libraries on the rows built from the whole catalog
+    val copies by lazy { TitleCopies.of(catalog) }
+}
+
 internal object TvFocusMemory {
     private val anchors = mutableMapOf<String, TvFocusAnchor>()
 
@@ -1899,6 +1991,8 @@ internal object TvFocusMemory {
     /** another profile, or another server: its pages start at the top */
     fun forget() {
         anchors.clear()
+        TvHomeKept.scroll = null
+        TvHomeKept.rows.clear()
         TvReturnFocus.lastKey = null
     }
 }
