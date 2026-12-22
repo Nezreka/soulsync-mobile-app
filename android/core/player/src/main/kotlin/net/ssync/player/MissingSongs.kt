@@ -81,12 +81,13 @@ class MissingSongFinder(private val http: Call.Factory, private val now: () -> L
     }
     private val asking = HashMap<String, FutureTask<Reply<FoundSong>>>()
 
-    /** [again]: it's already playing (a seek), so the address it plays from does, however old */
+    /** [again]: it's already playing (a seek), so the address it plays from does, while it lasts:
+     *  one paused overnight is looked up once more and goes on where it was */
     fun find(base: String, song: MissingSong, again: Boolean = false): Reply<FoundSong> {
         if (MissingSongs.closed) return Reply.Refused(403)
         val key = "$base ${song.id}"
         val task = synchronized(this) {
-            answers[key]?.takeIf { again || now() - it.at < KEPT_MS }?.let { return it.reply }
+            answers[key]?.takeIf { now() - it.at < if (again) SIGNED_MS else KEPT_MS }?.let { return it.reply }
             asking.getOrPut(key) { FutureTask { ask(base, song) } }
         }
         // runs it here, or does nothing when another thread already is: then this one waits
@@ -123,11 +124,15 @@ class MissingSongFinder(private val http: Call.Factory, private val now: () -> L
         /** the server looks for up to 18 seconds before the clip stands in */
         const val WAIT_MS = 25_000L
         const val KEPT_MS = 10 * 60_000L
+        /** a signed address lasts six hours (api/player_stream.py); less, so a song can still end on it */
+        const val SIGNED_MS = 5 * 3_600_000L
         private const val MOST_KEPT = 100
 
         internal fun parse(base: String, body: String): FoundSong {
             val o = lenient.parseToJsonElement(body).jsonObject
-            val url = requireNotNull(o["url"]?.jsonPrimitive?.contentOrNull)
+            // the signed one, which plays by what's in it (the client leaves its token off those).
+            // the plain one wants the token, and is all there is when the server signs none
+            val url = requireNotNull(o["stream_url"]?.jsonPrimitive?.contentOrNull ?: o["url"]?.jsonPrimitive?.contentOrNull)
             return FoundSong(
                 key = o["key"]?.jsonPrimitive?.contentOrNull ?: url,
                 url = if (url.startsWith("/")) base + url else url,

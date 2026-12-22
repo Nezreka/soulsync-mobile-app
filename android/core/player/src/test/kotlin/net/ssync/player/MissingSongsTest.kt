@@ -53,18 +53,32 @@ class MissingSongsTest {
     }
 
     @Test
-    fun anAnswerIsKeptForTenMinutesAndLongerWhileItPlays() {
+    fun itPlaysFromTheSignedAddressWhenThereIsOne() {
+        val signed = "/api/player/token-stream/missing/s7?ct=a.b"
+        val body = """{"success": true, "key": "s7", "url": "/api/player/music/missing/s7", "clip": false, "mime": "audio/mp4", "stream_url": %s}"""
+        assertEquals("$base$signed", MissingSongFinder.parse(base, body.format("\"$signed\"")).url)
+        assertEquals("$base/api/player/music/missing/s7", MissingSongFinder.parse(base, body.format("null")).url)
+    }
+
+    @Test
+    fun anAnswerIsKeptForTenMinutesAndForHoursWhileItPlays() {
         var now = 0L
         val finder = MissingSongFinder(http) { now }
         server.enqueue(found())
         finder.find(base, song)
         now = MissingSongFinder.KEPT_MS + 1
-        // a seek: the same address, however old
+        // a seek: the same address
         assertTrue(finder.find(base, song, again = true) is Reply.Ok)
         assertEquals(1, server.requestCount)
+        // paused overnight: a signed address has ended by then
+        now = MissingSongFinder.SIGNED_MS + 1
+        server.enqueue(found())
+        assertTrue(finder.find(base, song, again = true) is Reply.Ok)
+        assertEquals(2, server.requestCount)
+        now += MissingSongFinder.KEPT_MS + 1
         server.enqueue(found(clip = true))
         assertEquals(true, finder.find(base, song).orNull()?.clip)
-        assertEquals(2, server.requestCount)
+        assertEquals(3, server.requestCount)
         assertEquals(true, MissingSongs.clips.value[song.id])
     }
 
