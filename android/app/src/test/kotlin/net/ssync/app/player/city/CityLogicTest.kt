@@ -15,6 +15,14 @@ import org.junit.Test
  * pack index the server serves, and which renderer a saver gets.
  */
 class CityLogicTest {
+    @Test fun atmosphereUsesFractionalFramesAndKeepsPhaseOnSeek() {
+        val path = CityPack.Accent("sky","sky","glint",true,0.0,0.0,36.0,36.0,
+            12.0,.25,DoubleArray(75) { it.toDouble() })
+        assertEquals(6.0,path.position(120.0),1e-8)
+        assertEquals(21.5,path.sample(path.position(.25),2),1e-8)
+        assertEquals(0.0,path.position(9.0),1e-8)
+    }
+
     @Test fun visitorsLeaveBeforeTheNextLightChange() {
         val motion = CityMotion()
         for (t in listOf(0.0,46.0,92.0)) {
