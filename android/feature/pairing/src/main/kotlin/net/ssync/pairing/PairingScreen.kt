@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.semantics.contentDescription
@@ -628,6 +630,13 @@ private fun ShortCodeCard(
             now = System.currentTimeMillis()
             delay(1000L)
         }
+    }
+    // the code is good for ten minutes and typed on another device: a fire tv's
+    // screensaver covered it after five. let go once there's no code to show
+    val view = LocalView.current
+    DisposableEffect(view, state.stopped) {
+        view.keepScreenOn = !state.stopped
+        onDispose { view.keepScreenOn = false }
     }
     val secondsLeft = ((state.expiresAtMillis - now) / 1000L).coerceAtLeast(0L)
     val primaryFocus = remember { FocusRequester() }

@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import net.ssync.network.isFireTv
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.dpadFocusable
 
@@ -689,7 +690,8 @@ fun rememberCastController(): SoulSyncCastController {
     val context = LocalContext.current
     val controller = remember(context) { SoulSyncCastController(context.applicationContext) }
     DisposableEffect(controller) {
-        controller.startDiscovery()
+        // casting runs on google play services, which a fire tv doesn't have (and a tv has nothing to cast to)
+        if (!context.isFireTv()) controller.startDiscovery()
         onDispose { controller.stopDiscovery() }
     }
     LaunchedEffect(controller.isConnected) {

@@ -38,8 +38,10 @@ import net.ssync.connect.PairingLink
 import net.ssync.connect.PairingLinkDecision
 import net.ssync.connect.DeviceCodeClient
 import net.ssync.connect.RendezvousClient
+import net.ssync.network.isFireTv
 import net.ssync.pairing.PairingScreen
 import net.ssync.pairing.PairingViewModel
+import net.ssync.pairing.pairingDeviceName
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.theme.SoulSyncTheme
 import net.ssync.pairing.ui.LocalIsTv
@@ -59,8 +61,12 @@ class MainActivity : ComponentActivity() {
         // a key while the screensaver is up only wakes the app
         if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
         net.ssync.app.player.Screensaver.noteActivity()
-        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event)
+        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event) ||
+            (fireTv && FireTvMenu.handle(event, window.decorView) { super.dispatchKeyEvent(it) })
     }
+
+    // the one remote here with a Menu button
+    private val fireTv by lazy { isFireTv() }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
         net.ssync.app.player.Screensaver.noteActivity()
@@ -263,6 +269,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         // sign in with a code (DESIGN-CONNECT 11), offered when the service has it
                         deviceCodes = DeviceCodeClient(baseUrl = BuildConfig.CONNECT_BASE_URL),
                         appVersion = BuildConfig.VERSION_NAME,
+                        deviceName = pairingDeviceName(context),
                     )
                 }
                 LaunchedEffect(pairingViewModel, linkToPair) {

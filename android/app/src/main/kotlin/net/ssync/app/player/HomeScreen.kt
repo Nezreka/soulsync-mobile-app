@@ -2039,6 +2039,7 @@ private fun HeroVideoBackdrop(
     LaunchedEffect(exoPlayer, muted) {
         exoPlayer.volume = if (muted) 0f else 0.85f
     }
+    FreeDecoderWhenAway(exoPlayer, onReturn = { exoPlayer.prepare() })
 
     var textureViewRef by remember(streamUrl) { mutableStateOf<TextureView?>(null) }
 

@@ -49,8 +49,9 @@ class ContinueWatchingWidget : AppWidgetProvider() {
         /** the app's nudge: progress moved, or home just read the list */
         fun refresh(context: Context) {
             val app = context.applicationContext
-            val ids = AppWidgetManager.getInstance(app)
-                .getAppWidgetIds(ComponentName(app, ContinueWatchingWidget::class.java))
+            // a tv box can have no widgets at all, and then no service to ask
+            val manager: AppWidgetManager = AppWidgetManager.getInstance(app) ?: return
+            val ids = manager.getAppWidgetIds(ComponentName(app, ContinueWatchingWidget::class.java))
             if (ids.isEmpty()) return
             load(app, null)
         }
@@ -125,7 +126,7 @@ class ContinueWatchingWidget : AppWidgetProvider() {
         }
 
         private fun render(context: Context, rows: List<ProgressRow>, art: List<Bitmap?>) {
-            val manager = AppWidgetManager.getInstance(context)
+            val manager: AppWidgetManager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, ContinueWatchingWidget::class.java))
             if (ids.isEmpty()) return
             val views = RemoteViews(context.packageName, R.layout.widget_continue_watching)
