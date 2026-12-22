@@ -120,7 +120,7 @@ class TvTrackRowKeysTest {
             return s.substringAfter(start).substringBefore(end)
         }
         val rows = mapOf(
-            "MusicTrackRow (tracks tab, playlists, mixes, liked)" to body("MusicScreens.kt", "private fun MusicTrackRow(", "private fun PlaylistListRow("),
+            "MusicTrackRow (tracks tab, playlists, mixes, liked)" to body("MusicScreens.kt", "internal fun MusicTrackRow(", "private fun PlaylistListRow("),
             "album page songs" to body("CinemaMusicDetailScreens.kt", "// 3. Track Rows", "album-server-reviews"),
             "artist page popular tracks" to body("CinemaMusicDetailScreens.kt", "itemsIndexed(topTracks.take(8)", "// 4. Discography Rails"),
             "search songs" to body("GuideWatchlistWatchingScreens.kt", "private fun SearchSongRow(", "private data class SearchTopCandidate("),

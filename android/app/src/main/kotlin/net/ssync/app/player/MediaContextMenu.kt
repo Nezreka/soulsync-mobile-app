@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -245,6 +244,8 @@ fun MediaContextMenuSheet(
         "season" -> "Season"
         "episode" -> "Episode"
         "album" -> "Album"
+        "artist" -> "Artist"
+        "playlist" -> "Playlist"
         "track" -> "Track"
         "audiobook" -> "Audiobook"
         "podcast" -> "Podcast"
@@ -482,31 +483,8 @@ fun MediaContextMenuSheet(
                 )
             }
 
-            // 3b. Start radio (a library song): the songs that sound like it
-            if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
-                ContextMenuRow(
-                    icon = Icons.Default.Radio,
-                    label = "Start radio",
-                    onClick = {
-                        val seed = item.streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                            ActivePlayable(
-                                itemType = "track",
-                                itemId = item.itemId,
-                                title = item.title,
-                                subtitle = item.subtitle,
-                                artworkUrl = item.artworkUrl,
-                                streamUrl = url,
-                                parentId = item.parentId,
-                            )
-                        }
-                        scope.launch {
-                            val line = TrackRadioStarter.start(api, coordinator, item.itemId.toInt(), seed)
-                            android.widget.Toast.makeText(appContext, line, android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }
-                    },
-                )
-            }
+            // 3b. Start radio: the songs that sound like it
+            StartRadioMenuRow(item, api, coordinator, onDone = onDismiss)
 
             // 3c. Sonic adventure (a library song): from here to a song you pick
             if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {

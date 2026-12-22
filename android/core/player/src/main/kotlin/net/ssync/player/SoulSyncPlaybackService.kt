@@ -107,6 +107,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private var equalizer: AudioEqualizer? = null
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
+    /** goes on with more songs when the queue runs low (MusicKeeper.kt) */
+    private var keeper: MusicKeeper? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
@@ -168,7 +170,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
 
-        val prefs = applicationContext.getSharedPreferences("soulsync_player_device_prefs", Context.MODE_PRIVATE)
+        val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
 
         // the equalizer shapes both decks, so a crossfade doesn't jump between
         // an equalized song and a flat one. a deck can move to a new audio
@@ -196,6 +198,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             // of them in a row stops after a few, so a dead server doesn't spin
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val next = SkipOnError.decide(error.errorCode, player.hasNextMediaItem(), skippedInARow)
+                keeper?.stuck = !next && SkipOnError.decide(error.errorCode, hasNext = true, skippedInARow)
                 if (next) {
                     skippedInARow++
                     android.util.Log.w("SoulSyncPlayback", "skipping a song that won't play: ${error.errorCodeName}")
@@ -227,6 +230,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         })
 
+        keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         // the lock screen and the media notification: the song, its artist and its
@@ -753,6 +757,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         activeFadeJob?.cancel()
         prefetchJob?.cancel()
         serviceScope.cancel()
+        keeper?.release()
+        keeper = null
         equalizer?.release()
         equalizer = null
         fadeOutPlayer?.release()

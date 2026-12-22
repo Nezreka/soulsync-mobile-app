@@ -813,11 +813,6 @@ data class ArtistTopTrack(
 )
 
 /**
- * a radio from one song (GET /api/player/music/radio/<id>). [kind] is
- * "sonic" (the songs that sound like it), "artist" (the analysis hasn't
- * reached it, so the artist's songs) or "none"; the seed is never in [tracks]
- */
-/**
  * a chapter of a video (GET /api/player/chapters/<type>/<id>): where it
  * starts and ends, its name, and its picture once the server has made one
  */
@@ -828,6 +823,12 @@ data class VideoChapter(
     val thumbUrl: String?,
 )
 
+/**
+ * a radio from a song (GET /api/player/music/radio/<id>) or from an album,
+ * artist or playlist. [kind] is "sonic" (the songs that sound like it),
+ * "artist" (the analysis hasn't reached it, so the artist's songs) or "none".
+ * [seed] is the song it opens with, never in [tracks]
+ */
 data class TrackRadio(
     val kind: String,
     val seed: ArtistTopTrack?,
@@ -1843,6 +1844,10 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("ask_resume") val askResume: Boolean? = null,
+    /** when the queue runs out, go on with songs like the last ones; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("keep_music_going") val keepMusicGoing: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")

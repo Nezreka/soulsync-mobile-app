@@ -383,6 +383,7 @@ private fun TvLobbyMusic(
                         artworkUrl = api.artwork.resolve(lt.artwork) ?: api.artwork.albumArtwork(lt.albumId),
                         streamUrl = api.streamUrl("track", lt.trackId),
                         resumePositionMs = (lt.livePosition * 1000.0).toLong().coerceAtLeast(0L),
+                        partyId = p.id,
                     ),
                 )
             }

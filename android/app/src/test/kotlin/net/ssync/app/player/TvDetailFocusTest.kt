@@ -25,14 +25,14 @@ class TvDetailFocusTest {
         // a key press stops the page pulling focus back
         assertTrue(music.contains("if (it.type == KeyEventType.KeyDown) albumUserActed = true; false"))
         assertTrue(music.contains("if (it.type == KeyEventType.KeyDown) artistUserActed = true; false"))
-        val playlists = src("MusicScreens.kt")
-        assertTrue(playlists.contains("if (isTvPage) FocusOnOpen(playlistId, playlistPlayFocus, holds = { playlistPlayFocused }, userActed = { playlistUserActed })"))
-        assertTrue(playlists.contains(".focusRequester(playlistPlayFocus)"))
+        val playlists = src("PlaylistPages.kt")
+        assertTrue(playlists.contains("if (LocalIsTv.current) FocusOnOpen(pageKey, playFocus, holds = { playFocused }, userActed = { userActed })"))
+        assertTrue(playlists.contains(".focusRequester(playFocus)"))
     }
 
     @Test
     fun onlyTheFocusedButtonIsWhiteOnATv() {
-        val pill = src("CinemaMusicDetailScreens.kt").substringAfter("private fun CinemaMusicActionPill(").substringBefore("\n}\n")
+        val pill = src("CinemaMusicDetailScreens.kt").substringAfter("internal fun CinemaMusicActionPill(").substringBefore("\n}\n")
         assertTrue(pill.contains("primary && tvLook -> SoulSyncColors.Accent"))
         assertTrue(pill.contains("focused && tvLook) TV_FOCUS_RING"))
         val hero = src("TvDetailParts.kt").substringAfter("internal fun TvHeroButton(").substringBefore("\n}\n")
@@ -58,7 +58,7 @@ class TvDetailFocusTest {
     @Test
     fun theFocusWorkStaysOutOfTheVideoHud() {
         val overlay = src("VideoPlayerOverlay.kt")
-        for (name in listOf("FocusOnOpen(", "TV_FOCUS_RING", "LyricTranslationSwitch", "PlaylistQueueButton")) {
+        for (name in listOf("FocusOnOpen(", "TV_FOCUS_RING", "LyricTranslationSwitch", "PlaylistButton")) {
             assertFalse(name, overlay.contains(name))
         }
     }

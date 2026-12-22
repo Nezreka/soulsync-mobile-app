@@ -45,6 +45,7 @@ import net.ssync.player.LibSong
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SonicAdventure
+import net.ssync.player.orNull
 
 /** the words a sonic adventure answers with: pure, so they're tested */
 internal object SonicAdventureText {
@@ -139,7 +140,7 @@ internal fun SonicAdventureSheet(
                                 busy = true
                                 note = null
                                 scope.launch {
-                                    val adv = (api.fetchSonicAdventure(fromId, song.id) as? MusicApiResult.Success)?.data
+                                    val adv = api.next.adventure(fromId, song.id).orNull()
                                     val line = SonicAdventureText.result(adv, song.title)
                                     busy = false
                                     if (adv != null && SonicAdventureText.playable(adv)) {

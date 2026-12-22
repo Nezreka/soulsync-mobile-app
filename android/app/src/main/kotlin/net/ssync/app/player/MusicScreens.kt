@@ -115,7 +115,7 @@ private enum class MusicSubTab(val label: String) {
     PLAYLISTS("Playlists"),
 }
 
-private fun formatTrackDuration(raw: Long?): String? {
+internal fun formatTrackDuration(raw: Long?): String? {
     if (raw == null || raw <= 0L) return null
     val totalSec = if (raw > 10_000L) raw / 1000L else raw
     val m = totalSec / 60L
@@ -619,6 +619,7 @@ fun MusicScreen(
                                     ?: api.artwork.albumArtwork(album.id),
                                 tracksPresent = album.tracksPresent,
                                 trackCount = album.trackCount,
+                                contextItem = album.menu(api.artwork.resolve(album.imageUrl) ?: api.artwork.albumArtwork(album.id)),
                                 onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                             )
                         }
@@ -694,8 +695,7 @@ fun MusicScreen(
                     ) {
                         items(artists, key = { it.id }) { artist ->
                             ArtistCircleTile(
-                                name = artist.name,
-                                subtitle = formatArtistMeta(artist.albumCount, artist.trackCount),
+                                artist = artist,
                                 artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
                                 onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
                             )
@@ -2219,7 +2219,7 @@ private fun AlbumListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pressOrMenu(album.menu(artworkUrl), onClick),
     ) {
         Row(
             modifier = Modifier
@@ -2298,8 +2298,7 @@ private fun AlbumListRow(
 
 @Composable
 private fun ArtistCircleTile(
-    name: String,
-    subtitle: String,
+    artist: LibArtist,
     artworkUrl: String?,
     onClick: () -> Unit,
 ) {
@@ -2307,7 +2306,7 @@ private fun ArtistCircleTile(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .tvArtFocus(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .pressOrMenu(artist.menu(artworkUrl), onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -2321,14 +2320,14 @@ private fun ArtistCircleTile(
         ) {
             SoulSyncArtwork(
                 url = artworkUrl,
-                contentDescription = name,
+                contentDescription = artist.name,
                 fallbackIcon = Icons.Default.Person,
                 modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = name,
+            text = artist.name,
             color = SoulSyncColors.TextPrimary,
             fontSize = 13.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2338,7 +2337,7 @@ private fun ArtistCircleTile(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = subtitle,
+            text = formatArtistMeta(artist.albumCount, artist.trackCount),
             color = SoulSyncColors.TextSecondary,
             fontSize = 11.sp,
             textAlign = TextAlign.Center,
@@ -2358,7 +2357,7 @@ private fun ArtistListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+            .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pressOrMenu(artist.menu(artworkUrl), onClick),
     ) {
         Row(
             modifier = Modifier
@@ -2422,7 +2421,7 @@ private fun ArtistListRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MusicTrackRow(
+internal fun MusicTrackRow(
     title: String,
     subtitle: String,
     artworkUrl: String?,
@@ -3506,425 +3505,6 @@ private fun AlbumTrackRow(
                 color = SoulSyncColors.Line.copy(alpha = 0.48f),
             )
         }
-    }
-}
-
-// ── Playlist Detail Screen ───────────────────────────────────────────────────
-
-@Composable
-fun PlaylistDetailScreen(
-    playlistId: Int,
-    api: PlayerApiClient,
-    coordinator: PlaybackCoordinator,
-    onDeviceRevoked: () -> Unit,
-) {
-    var playlist by remember { mutableStateOf<PlaylistDetail?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    val likedState = rememberLikedTracksState(api)
-
-    LaunchedEffect(playlistId, api) {
-        isLoading = true
-        when (val r = api.fetchPlaylistDetail(playlistId)) {
-            is MusicApiResult.Success -> playlist = r.data
-            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-            is MusicApiResult.Error -> Unit
-        }
-        isLoading = false
-    }
-
-    val pl = playlist
-    if (isLoading) {
-        LoadingBox()
-        return
-    }
-    if (pl == null) {
-        EmptyBox("Playlist not found.")
-        return
-    }
-
-    val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // something playing: the songs can go next or at the end of its queue (held while focused, for the tv)
-    var queueRowFocused by remember { mutableStateOf(false) }
-    // a tv opens the playlist on play, not the sidebar; a key press stops it pulling focus
-    val isTvPage = LocalIsTv.current
-    val playlistPlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    var playlistPlayFocused by remember(playlistId) { mutableStateOf(false) }
-    var playlistUserActed by remember(playlistId) { mutableStateOf(false) }
-    if (isTvPage) FocusOnOpen(playlistId, playlistPlayFocus, holds = { playlistPlayFocused }, userActed = { playlistUserActed })
-    val playable = pl.tracks.filter { it.trackId != null }.map { item ->
-        ActivePlayable(
-            itemType = "track",
-            itemId = item.trackId.toString(),
-            title = item.title,
-            subtitle = item.artist,
-            artworkUrl = api.artwork.albumArtwork(item.albumId),
-            streamUrl = api.streamUrl("track", item.trackId.toString()),
-            playlistId = playlistId,
-        )
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp),
-        modifier = Modifier.onPreviewKeyEvent {
-            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) playlistUserActed = true
-            false
-        },
-    ) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                Text(
-                    text = pl.name,
-                    color = SoulSyncColors.TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (!pl.description.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = pl.description.orEmpty(),
-                        color = SoulSyncColors.TextSecondary,
-                        fontSize = 13.5.sp,
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${pl.tracks.size} tracks",
-                    color = SoulSyncColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvAwareButton(
-                        onClick = {
-                            if (playable.isNotEmpty()) coordinator.playAudio(playable.first(), playable.drop(1))
-                        },
-                        enabled = playable.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SoulSyncColors.Accent,
-                            contentColor = SoulSyncColors.OnAccent,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .focusRequester(playlistPlayFocus)
-                            .onFocusChanged { playlistPlayFocused = it.isFocused || it.hasFocus }
-                            .dpadFocusable(),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Play", fontWeight = FontWeight.SemiBold)
-                    }
-                    TvAwareOutlinedButton(
-                        onClick = {
-                            val shuffled = playable.shuffled()
-                            if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
-                        },
-                        enabled = playable.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, SoulSyncColors.Line),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = SoulSyncColors.Card,
-                            contentColor = SoulSyncColors.TextPrimary,
-                        ),
-                        modifier = Modifier.weight(1f).height(44.dp).dpadFocusable(),
-                    ) {
-                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Shuffle", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                if (playable.isNotEmpty() && (AudioQueueEdit.showsPlaylistQueueActions(playable.size, coordinator.activeItem) || queueRowFocused)) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.onFocusChanged { queueRowFocused = it.hasFocus },
-                    ) {
-                        PlaylistQueueButton(
-                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                            label = "Play next",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                coordinator.playAudioNext(playable)
-                                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(playable.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                        PlaylistQueueButton(
-                            icon = Icons.AutoMirrored.Filled.QueueMusic,
-                            label = "Add to queue",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                coordinator.enqueueAudio(playable)
-                                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(playable.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                    }
-                }
-                if (playable.isEmpty() && pl.tracks.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    NothingToDownload("None of these songs are in your library yet, so there is nothing to download.")
-                }
-                if (playable.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
-                    GroupDownloadButton(
-                        api = api,
-                        target = DownloadTarget(
-                            type = "playlist",
-                            id = (if (pl.kind == "yours") "user:" else "mirror:") + pl.id,
-                            title = pl.name,
-                            subtitle = "${playable.size} songs",
-                            artwork = relativeArt(pl.imageUrl),
-                            groupTitle = pl.name,
-                        ),
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-        itemsIndexed(pl.tracks) { idx, item ->
-            val isPlayable = item.trackId != null
-            val songRef = SongRefPayload(
-                title = item.title,
-                artist = item.artist,
-                album = item.album,
-                durationMs = item.durationMs,
-                lib2TrackId = item.trackId,
-            )
-            val pItem = ActivePlayable(
-                itemType = "track",
-                itemId = item.trackId.toString(),
-                title = item.title,
-                subtitle = item.artist,
-                artworkUrl = api.artwork.albumArtwork(item.albumId),
-                streamUrl = api.streamUrl("track", item.trackId.toString()),
-            )
-            MusicTrackRow(
-                title = item.title,
-                subtitle = listOfNotNull(item.artist, item.album).joinToString(" · "),
-                artworkUrl = api.artwork.albumArtwork(item.albumId),
-                duration = formatTrackDuration(item.durationMs),
-                isActive = isPlayable && activeTrackId == item.trackId?.toString(),
-                showDivider = idx < pl.tracks.lastIndex,
-                playable = isPlayable,
-                contextItem = if (isPlayable) pItem.toContextItem(songRef) else null,
-                trailingActions = if (isPlayable) {
-                    {
-                        TrackRowActionIcons(
-                            song = songRef,
-                            playable = pItem,
-                            likedState = likedState,
-                        )
-                    }
-                } else {
-                    null
-                },
-                onClick = {
-                    val pIdx = playable.indexOfFirst { it.itemId == item.trackId?.toString() }
-                    if (pIdx >= 0) coordinator.playAudio(playable[pIdx], playable.drop(pIdx + 1))
-                },
-            )
-        }
-    }
-}
-
-/** a playlist's play next / add to queue, styled like its shuffle button */
-@Composable
-private fun PlaylistQueueButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    TvAwareOutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, SoulSyncColors.Line),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = SoulSyncColors.Card,
-            contentColor = SoulSyncColors.TextPrimary,
-        ),
-        modifier = modifier.height(44.dp).dpadFocusable(),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-/**
- * one of soulsync's own playlists (a daily mix, a mood, fresh tape, flow,
- * listenbrainz): play it, shuffle it, or download it (send to a phone on a
- * tv). the songs not in the library stay listed, dimmed.
- */
-@Composable
-fun DiscoverPlaylistDetailScreen(
-    key: String,
-    title: String,
-    api: PlayerApiClient,
-    coordinator: PlaybackCoordinator,
-    onDeviceRevoked: () -> Unit,
-) {
-    var playlist by remember { mutableStateOf<DiscoverPlaylistDetail?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    val likedState = rememberLikedTracksState(api)
-
-    LaunchedEffect(key, api) {
-        isLoading = true
-        when (val r = api.fetchDiscoverPlaylistDetail(key)) {
-            is MusicApiResult.Success -> playlist = r.data
-            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
-            is MusicApiResult.Error -> Unit
-        }
-        isLoading = false
-    }
-
-    val pl = playlist
-    if (isLoading) {
-        LoadingBox()
-        return
-    }
-    if (pl == null) {
-        EmptyBox("Playlist not found.")
-        return
-    }
-    val name = pl.name.ifBlank { title }
-    val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
-    val playable = pl.songs.filter { it.trackId != null }.map { item ->
-        ActivePlayable(
-            itemType = "track",
-            itemId = item.trackId.toString(),
-            title = item.title,
-            subtitle = item.artist,
-            artworkUrl = api.artwork.albumArtwork(item.albumId),
-            streamUrl = api.streamUrl("track", item.trackId.toString()),
-        )
-    }
-
-    LazyColumn(contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp)) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                Text(text = name, color = SoulSyncColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                if (!pl.blurb.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = pl.blurb.orEmpty(), color = SoulSyncColors.TextSecondary, fontSize = 13.5.sp)
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = listOfNotNull(
-                        "${pl.songs.size} songs",
-                        (pl.songs.size - playable.size).takeIf { it > 0 }?.let { "$it not in your library" },
-                    ).joinToString(" · "),
-                    color = SoulSyncColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvAwareButton(
-                        onClick = { if (playable.isNotEmpty()) coordinator.playAudio(playable.first(), playable.drop(1)) },
-                        enabled = playable.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SoulSyncColors.Accent,
-                            contentColor = SoulSyncColors.OnAccent,
-                        ),
-                        modifier = Modifier.weight(1f).height(44.dp).dpadFocusable(),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Play", fontWeight = FontWeight.SemiBold)
-                    }
-                    TvAwareOutlinedButton(
-                        onClick = {
-                            val shuffled = playable.shuffled()
-                            if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
-                        },
-                        enabled = playable.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, SoulSyncColors.Line),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = SoulSyncColors.Card,
-                            contentColor = SoulSyncColors.TextPrimary,
-                        ),
-                        modifier = Modifier.weight(1f).height(44.dp).dpadFocusable(),
-                    ) {
-                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Shuffle", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                if (playable.isNotEmpty()) {
-                    // the same key the web player sends: discover:<key>
-                    GroupDownloadButton(
-                        api = api,
-                        target = DownloadTarget(
-                            type = "playlist",
-                            id = "discover:$key",
-                            title = name,
-                            subtitle = "${playable.size} songs",
-                            groupTitle = name,
-                        ),
-                    )
-                } else if (pl.songs.isNotEmpty()) {
-                    NothingToDownload("None of these are in your library yet, so there is nothing to download.")
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-        itemsIndexed(pl.songs) { idx, item ->
-            val isPlayable = item.trackId != null
-            val songRef = SongRefPayload(
-                title = item.title,
-                artist = item.artist,
-                album = item.album,
-                durationMs = item.durationMs,
-                lib2TrackId = item.trackId,
-            )
-            val pItem = ActivePlayable(
-                itemType = "track",
-                itemId = item.trackId.toString(),
-                title = item.title,
-                subtitle = item.artist,
-                artworkUrl = api.artwork.albumArtwork(item.albumId),
-                streamUrl = api.streamUrl("track", item.trackId.toString()),
-            )
-            MusicTrackRow(
-                title = item.title,
-                subtitle = listOfNotNull(item.artist, item.album).joinToString(" · "),
-                artworkUrl = api.artwork.albumArtwork(item.albumId),
-                duration = formatTrackDuration(item.durationMs),
-                isActive = isPlayable && activeTrackId == item.trackId?.toString(),
-                showDivider = idx < pl.songs.lastIndex,
-                playable = isPlayable,
-                contextItem = if (isPlayable) pItem.toContextItem(songRef) else null,
-                trailingActions = if (isPlayable) {
-                    {
-                        TrackRowActionIcons(
-                            song = songRef,
-                            playable = pItem,
-                            likedState = likedState,
-                        )
-                    }
-                } else {
-                    null
-                },
-                onClick = {
-                    val pIdx = playable.indexOfFirst { it.itemId == item.trackId?.toString() }
-                    if (pIdx >= 0) coordinator.playAudio(playable[pIdx], playable.drop(pIdx + 1))
-                },
-            )
-        }
-    }
-}
-
-/** a download button that can't do anything yet, saying why */
-@Composable
-private fun NothingToDownload(why: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Default.Download, contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(16.dp))
-        Text(why, color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp)
     }
 }
 

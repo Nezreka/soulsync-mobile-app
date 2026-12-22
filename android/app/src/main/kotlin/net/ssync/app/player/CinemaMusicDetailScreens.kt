@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +101,7 @@ import net.ssync.player.LibTrack
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.RadioSet
 import net.ssync.player.SongRefPayload
 
 private fun fmtMusicBytes(bytes: Long): String? {
@@ -207,7 +207,7 @@ internal const val TV_FOCUS_SCALE = 1.08f
 internal val TV_FOCUS_RING = 2.5.dp
 
 @Composable
-private fun CinemaMusicActionPill(
+internal fun CinemaMusicActionPill(
     label: String,
     icon: ImageVector,
     primary: Boolean = false,
@@ -434,38 +434,38 @@ fun CinemaArtistDetailScreen(
         }
     }
 
-    fun startArtistRadio() {
-        scope.launch {
-            val pool = mutableListOf<ActivePlayable>()
-            topTracks.forEach { t ->
+    // an older server has no radio from an artist: their songs with a few that share their genre
+    val olderArtistRadio: suspend () -> String = {
+        val pool = mutableListOf<ActivePlayable>()
+        topTracks.forEach { t ->
+            pool += ActivePlayable(
+                itemType = "track",
+                itemId = t.id.toString(),
+                title = t.title,
+                subtitle = t.artist.ifBlank { a.name },
+                artworkUrl = api.artwork.resolve(t.imageUrl) ?: t.albumId?.let { api.artwork.albumArtwork(it) } ?: heroUrl,
+                streamUrl = api.streamUrl("track", t.id.toString()),
+                parentId = t.albumId?.toString(),
+            )
+        }
+        similarAlbums.take(4).forEach { sim ->
+            val det = (api.fetchAlbumDetail(sim.id) as? MusicApiResult.Success)?.data ?: return@forEach
+            val cover = api.artwork.resolve(det.imageUrl) ?: api.artwork.albumArtwork(det.id)
+            det.tracks.filter { it.isOwned }.take(3).forEach { tr ->
                 pool += ActivePlayable(
                     itemType = "track",
-                    itemId = t.id.toString(),
-                    title = t.title,
-                    subtitle = t.artist.ifBlank { a.name },
-                    artworkUrl = api.artwork.resolve(t.imageUrl) ?: t.albumId?.let { api.artwork.albumArtwork(it) } ?: heroUrl,
-                    streamUrl = api.streamUrl("track", t.id.toString()),
-                    parentId = t.albumId?.toString(),
+                    itemId = tr.id.toString(),
+                    title = tr.title,
+                    subtitle = det.primaryArtist?.name ?: sim.artistName.orEmpty(),
+                    artworkUrl = cover,
+                    streamUrl = api.streamUrl("track", tr.id.toString()),
+                    parentId = det.id.toString(),
                 )
             }
-            similarAlbums.take(4).forEach { sim ->
-                val det = (api.fetchAlbumDetail(sim.id) as? MusicApiResult.Success)?.data ?: return@forEach
-                val cover = api.artwork.resolve(det.imageUrl) ?: api.artwork.albumArtwork(det.id)
-                det.tracks.filter { it.isOwned }.take(3).forEach { tr ->
-                    pool += ActivePlayable(
-                        itemType = "track",
-                        itemId = tr.id.toString(),
-                        title = tr.title,
-                        subtitle = det.primaryArtist?.name ?: sim.artistName.orEmpty(),
-                        artworkUrl = cover,
-                        streamUrl = api.streamUrl("track", tr.id.toString()),
-                        parentId = det.id.toString(),
-                    )
-                }
-            }
-            val shuffled = pool.distinctBy { it.itemId }.shuffled()
-            if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
         }
+        val shuffled = pool.distinctBy { it.itemId }.shuffled()
+        if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
+        if (shuffled.isEmpty()) "No radio from ${a.name} yet" else "Radio from ${a.name}"
     }
 
     val viewportSpec = rememberCinemaViewportSpec()
@@ -635,11 +635,7 @@ fun CinemaArtistDetailScreen(
                                         icon = Icons.Default.Shuffle,
                                         onClick = { playArtistTracks(shuffle = true) },
                                     )
-                                    CinemaMusicActionPill(
-                                        label = "Artist Radio",
-                                        icon = Icons.Default.Radio,
-                                        onClick = { startArtistRadio() },
-                                    )
+                                    RadioPill(RadioSet.ARTIST, artistId, a.name, api, coordinator, label = "Artist Radio", older = olderArtistRadio)
                                 }
                             }
                         }
@@ -708,11 +704,7 @@ fun CinemaArtistDetailScreen(
                                     icon = Icons.Default.Shuffle,
                                     onClick = { playArtistTracks(shuffle = true) },
                                 )
-                                CinemaMusicActionPill(
-                                    label = "Radio",
-                                    icon = Icons.Default.Radio,
-                                    onClick = { startArtistRadio() },
-                                )
+                                RadioPill(RadioSet.ARTIST, artistId, a.name, api, coordinator, older = olderArtistRadio)
                             }
                         }
                     }
@@ -1575,6 +1567,7 @@ fun CinemaAlbumDetailScreen(
                                                 coordinator.playAudio(s.first(), s.drop(1))
                                             },
                                         )
+                                        RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
                                     }
                                     AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                     if (artistRefId != null) {
@@ -1666,9 +1659,11 @@ fun CinemaAlbumDetailScreen(
                                     CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.SearchQuery(g)) })
                                 }
                             }
-                            Row(
+                            // five buttons don't fit a narrow phone: they wrap
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (playableTracks.isNotEmpty()) {
                                     CinemaMusicActionPill(
@@ -1685,6 +1680,7 @@ fun CinemaAlbumDetailScreen(
                                             coordinator.playAudio(s.first(), s.drop(1))
                                         },
                                     )
+                                    RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
                                     AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                 }
                                 if (unrequestedMissing.isNotEmpty()) {

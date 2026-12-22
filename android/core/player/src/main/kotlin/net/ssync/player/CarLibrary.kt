@@ -144,30 +144,10 @@ internal class CarLibrary(private val context: Context) {
         }
     }
 
-    /** what the player plays: the same shape the app queues (PlaybackCoordinator) */
-    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?, playlistId: Int? = null): MediaItem {
-        val art = albumId?.let { PlayerArtwork.full(api.artwork.albumArtwork(it)) }
-        val meta = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setIsPlayable(true)
-            .setIsBrowsable(false)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setExtras(
-                Bundle().apply {
-                    putString("itemType", "track")
-                    playlistId?.let { putInt("playlistId", it) }
-                },
-            )
-            .apply { art?.let { runCatching { setArtworkUri(android.net.Uri.parse(it)) } } }
-            .build()
-        return MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(api.streamUrl("track", id.toString()))
-            .setCustomCacheKey("track:$id")
-            .setMediaMetadata(meta)
-            .build()
-    }
+    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?, playlistId: Int? = null): MediaItem =
+        songItem(api.baseUrl.trimEnd('/'), id, title, artist, albumId) {
+            playlistId?.let { putInt(QueueMarks.PLAYLIST, it) }
+        }
 
     /** an album cover the car can read (ArtworkProvider) */
     private fun cover(albumId: Int): android.net.Uri =

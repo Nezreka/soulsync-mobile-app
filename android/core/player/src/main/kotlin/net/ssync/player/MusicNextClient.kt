@@ -1,0 +1,191 @@
+package net.ssync.player
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Request
+
+/** an answer that keeps the server's no apart from no answer: a 404 is how an
+ *  older server says it doesn't know a route, a 403 that this device or
+ *  profile may not use it */
+sealed interface Reply<out T> {
+    data class Ok<T>(val data: T) : Reply<T>
+    data class Refused(val code: Int, val error: String = "") : Reply<Nothing>
+    data object Unreachable : Reply<Nothing>
+}
+
+fun <T> Reply<T>.orNull(): T? = (this as? Reply.Ok<T>)?.data
+
+/** what a radio can start from, besides a song */
+enum class RadioSet(val path: String) { ALBUM("album"), ARTIST("artist"), PLAYLIST("playlist") }
+
+/**
+ * a shuffle over more songs than a queue holds, and where it goes on. the
+ * server hands them out a batch at a time, each once; [after] null: every song
+ * had its turn, a new round is next
+ */
+data class ShuffleSpot(
+    /** the songs it goes through, as the songs list filters them (search, letter, artist ...) */
+    val view: Map<String, String>,
+    val seed: String,
+    val after: String?,
+)
+
+data class ShuffleBatch(val songs: List<LibSong>, val spot: ShuffleSpot)
+
+/**
+ * what plays next, asked of the server: radios (api/player.py music radio
+ * routes), a sonic adventure, and a shuffle that never repeats. it takes any
+ * call factory, so the playback service asks over the client it streams on.
+ */
+class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
+    private val base = baseUrl.trimEnd('/')
+
+    /**
+     * the songs that sound like [trackId], or its artist's while the analysis
+     * hasn't reached it. [recent]: the songs heard last, newest first, so a
+     * long radio drifts. [exclude]: songs it already had
+     */
+    suspend fun radio(
+        trackId: Int,
+        recent: List<Int> = emptyList(),
+        exclude: List<Int> = emptyList(),
+        count: Int = RADIO_SONGS,
+    ): Reply<TrackRadio> = get("/api/player/music/radio/$trackId" + radioQuery(count, recent, exclude), ::parseRadio)
+
+    /** a radio from a whole album, artist or playlist. its seed is the song that opens it */
+    suspend fun radio(set: RadioSet, id: Int, count: Int = RADIO_SONGS): Reply<TrackRadio> =
+        get("/api/player/music/radio/${set.path}/$id" + radioQuery(count, emptyList(), emptyList()), ::parseRadio)
+
+    /**
+     * a path of [steps] songs from [fromId] to [toId], each the nearest to that
+     * point of the way. [avoid]: songs of earlier tries, for another way there
+     */
+    suspend fun adventure(fromId: Int, toId: Int, steps: Int = 12, avoid: List<Int> = emptyList()): Reply<SonicAdventure> =
+        get(
+            "/api/player/music/adventure?from=$fromId&to=$toId&steps=$steps" +
+                if (avoid.isEmpty()) "" else "&avoid=" + avoid.takeLast(MOST_AVOIDED).joinToString(","),
+            ::parseAdventure,
+        )
+
+    /**
+     * the first songs of a shuffle over everything [view] matches. null: a
+     * server that only knows the short shuffle, which would ignore the filters
+     */
+    suspend fun startShuffle(view: Map<String, String> = emptyMap(), count: Int = SHUFFLE_FIRST): Reply<ShuffleBatch?> =
+        batch(view, seed = "", after = "0", count = count)
+
+    /** the songs after those. an empty batch: there are none at all any more */
+    suspend fun moreShuffled(spot: ShuffleSpot, count: Int = SHUFFLE_MORE): Reply<ShuffleBatch?> {
+        val after = spot.after ?: return batch(spot.view, seed = "", after = "0", count = count)
+        val next = batch(spot.view, spot.seed, after, count)
+        // the round had ended on the last song it gave
+        if (next is Reply.Ok && next.data?.songs?.isEmpty() == true) return batch(spot.view, seed = "", after = "0", count = count)
+        return next
+    }
+
+    private suspend fun batch(view: Map<String, String>, seed: String, after: String, count: Int): Reply<ShuffleBatch?> {
+        val query = buildString {
+            append("?count=").append(count).append("&after=").append(seg(after))
+            if (seed.isNotEmpty()) append("&seed=").append(seg(seed))
+            view.forEach { (k, v) -> if (v.isNotBlank()) append('&').append(k).append('=').append(seg(v)) }
+        }
+        return get("/api/library/v2/songs/shuffle$query") { parseShuffle(it, view) }
+    }
+
+    private fun radioQuery(count: Int, recent: List<Int>, exclude: List<Int>) = buildString {
+        append("?count=").append(count)
+        if (recent.isNotEmpty()) append("&recent=").append(recent.take(MOST_RECENT).joinToString(","))
+        if (exclude.isNotEmpty()) append("&exclude=").append(exclude.takeLast(MOST_EXCLUDED).joinToString(","))
+    }
+
+    private suspend fun <T> get(path: String, parse: (String) -> T): Reply<T> =
+        withContext(Dispatchers.IO) { http.reply(Request.Builder().url(base + path).get().build(), parse) }
+
+    companion object {
+        const val RADIO_SONGS = 50
+        const val SHUFFLE_FIRST = 100
+        const val SHUFFLE_MORE = 50
+        const val MOST_RECENT = 5
+        const val MOST_EXCLUDED = 250
+        const val MOST_AVOIDED = 200
+
+        internal fun parseRadio(body: String): TrackRadio {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            return TrackRadio(
+                kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
+                seed = topTrackFrom(root["seed"] as? JsonObject),
+                tracks = songRows(root),
+            )
+        }
+
+        internal fun parseAdventure(body: String): SonicAdventure {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            return SonicAdventure(
+                kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
+                reason = root["reason"]?.jsonPrimitive?.contentOrNull,
+                tracks = songRows(root),
+            )
+        }
+
+        /** null when the answer has no seed: an older server's plain shuffle */
+        internal fun parseShuffle(body: String, view: Map<String, String>): ShuffleBatch? {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            val seed = root["seed"]?.jsonPrimitive?.contentOrNull ?: return null
+            val next = root["next"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val songs = lenient.decodeFromString<SongsEnvelope>(body).songs
+            return ShuffleBatch(songs, ShuffleSpot(view, seed, next))
+        }
+
+        private fun songRows(root: JsonObject): List<ArtistTopTrack> =
+            (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty()
+    }
+}
+
+internal val lenient = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    isLenient = true
+}
+
+internal fun seg(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+/** one call, blocking: the answer, the server's no, or nothing at all */
+internal fun <T> Call.Factory.reply(request: Request, parse: (String) -> T): Reply<T> = try {
+    newCall(request).answer(parse)
+} catch (_: Exception) {
+    Reply.Unreachable
+}
+
+internal fun <T> Call.answer(parse: (String) -> T): Reply<T> = execute().use { r ->
+    val body = r.body?.string().orEmpty()
+    if (r.isSuccessful) Reply.Ok(parse(body)) else {
+        val error = runCatching { lenient.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        Reply.Refused(r.code, error.orEmpty())
+    }
+}
+
+/** a row of an artist's top songs, a radio or an adventure: the same shape */
+internal fun topTrackFrom(o: JsonObject?): ArtistTopTrack? {
+    if (o == null) return null
+    val id = (o["track_id"] ?: o["id"])?.jsonPrimitive?.intOrNull ?: return null
+    val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+    return ArtistTopTrack(
+        id = id,
+        title = title,
+        artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        album = o["album"]?.jsonPrimitive?.contentOrNull,
+        albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
+        durationMs = (o["duration_ms"] ?: o["duration"])?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+        playCount = (o["play_count"] ?: o["plays"])?.jsonPrimitive?.intOrNull ?: 0,
+        imageUrl = (o["image_url"] ?: o["artwork"] ?: o["thumb_url"])?.jsonPrimitive?.contentOrNull,
+    )
+}

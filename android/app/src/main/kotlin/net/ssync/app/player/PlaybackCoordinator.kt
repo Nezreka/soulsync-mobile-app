@@ -14,7 +14,9 @@ import kotlinx.coroutines.launch
 import net.ssync.player.GuideOnAir
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.QueueMarks
 import net.ssync.player.ResumeRules
+import net.ssync.player.ShuffleSpot
 import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
@@ -47,6 +49,12 @@ data class ActivePlayable(
     val resumedFromMs: Long = 0L,
     /** the playlist it was started from: one set to "don't count plays" keeps it out of history */
     val playlistId: Int? = null,
+    /** the daily mix or discover playlist it was started from */
+    val mixKey: String? = null,
+    /** in the queue on its own: part of a radio, or put there when the music ran out (QueueMarks) */
+    val added: String? = null,
+    /** a shuffle over more songs than the queue holds, and where it goes on */
+    val shuffle: ShuffleSpot? = null,
 )
 
 /** a start waiting on the Resume / Start over sheet (Settings > ask to resume) */
@@ -1135,11 +1143,11 @@ class PlaybackCoordinator(
     private fun fromMediaItem(mediaItem: MediaItem): ActivePlayable {
         val meta = mediaItem.mediaMetadata
         val extras = meta.extras
-        val itemType = extras?.getString("itemType")?.takeIf { it.isNotBlank() } ?: "track"
-        val parentId = extras?.getString("parentId")?.takeIf { it.isNotBlank() }
-        val artUrl = extras?.getString("artworkUrl")?.takeIf { it.isNotBlank() }
+        val itemType = extras?.getString(QueueMarks.TYPE)?.takeIf { it.isNotBlank() } ?: "track"
+        val parentId = extras?.getString(QueueMarks.PARENT)?.takeIf { it.isNotBlank() }
+        val artUrl = extras?.getString(QueueMarks.ART)?.takeIf { it.isNotBlank() }
             ?: meta.artworkUri?.toString()?.takeIf { it.isNotBlank() }
-        val stream = mediaItem.localConfiguration?.uri?.toString().orEmpty()
+        val stream = mediaItem.localConfiguration?.uri?.toString() ?: extras?.getString(QueueMarks.STREAM).orEmpty()
         return ActivePlayable(
             itemType = itemType,
             itemId = mediaItem.mediaId,
@@ -1149,7 +1157,10 @@ class PlaybackCoordinator(
             streamUrl = stream,
             isVideo = false,
             parentId = parentId,
-            playlistId = extras?.getInt("playlistId", 0)?.takeIf { it > 0 },
+            playlistId = extras?.getInt(QueueMarks.PLAYLIST, 0)?.takeIf { it > 0 },
+            mixKey = extras?.getString(QueueMarks.MIX),
+            added = extras?.getString(QueueMarks.ADDED),
+            shuffle = QueueMarks.readShuffle(extras?.getString(QueueMarks.SHUFFLE)),
         )
     }
 
@@ -1171,18 +1182,9 @@ class PlaybackCoordinator(
 
         if (cur == null && !playingOrReady) return
 
-        // Rebuild queue if empty or out of sync with MediaController's live playlist
-        val count = controller.mediaItemCount
-        if (count > 0 && (queue.isEmpty() || queue.none { it.itemId == currentMedia.mediaId })) {
-            val rebuilt = buildList(count) {
-                for (i in 0 until count) {
-                    val mi = controller.getMediaItemAt(i)
-                    val existing = queue.firstOrNull { it.itemId == mi.mediaId }
-                    add(existing ?: fromMediaItem(mi))
-                }
-            }
-            if (rebuilt.isNotEmpty()) queue = rebuilt
-        }
+        // the player's own list is the queue: the service adds songs to it and lets old ones go
+        val ids = (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it).mediaId }
+        AudioQueueEdit.mirror(queue, ids) { fromMediaItem(controller.getMediaItemAt(it)) }?.let { queue = it }
 
         val resolved = queue.firstOrNull { it.itemId == currentMedia.mediaId } ?: fromMediaItem(currentMedia)
         val prevItemId = activeItem?.itemId
@@ -1337,10 +1339,16 @@ class PlaybackCoordinator(
 
     private fun toMediaItem(item: ActivePlayable): MediaItem {
         val extras = android.os.Bundle().apply {
-            putString("itemType", item.itemType)
-            if (!item.parentId.isNullOrBlank()) putString("parentId", item.parentId)
-            if (!item.artworkUrl.isNullOrBlank()) putString("artworkUrl", item.artworkUrl)
-            item.playlistId?.let { putInt("playlistId", it) }
+            putString(QueueMarks.TYPE, item.itemType)
+            putString(QueueMarks.STREAM, item.streamUrl)
+            if (!item.parentId.isNullOrBlank()) putString(QueueMarks.PARENT, item.parentId)
+            if (!item.artworkUrl.isNullOrBlank()) putString(QueueMarks.ART, item.artworkUrl)
+            item.playlistId?.let { putInt(QueueMarks.PLAYLIST, it) }
+            item.mixKey?.let { putString(QueueMarks.MIX, it) }
+            item.added?.let { putString(QueueMarks.ADDED, it) }
+            item.shuffle?.let { putString(QueueMarks.SHUFFLE, QueueMarks.write(it)) }
+            // a music channel has its own songs to come, a watch party its host's
+            if (item.isLiveGuide || !item.partyId.isNullOrBlank()) putBoolean(QueueMarks.CLOSED, true)
         }
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(item.title)

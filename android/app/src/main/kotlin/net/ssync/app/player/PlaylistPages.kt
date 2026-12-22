@@ -1,0 +1,391 @@
+package net.ssync.app.player
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.DiscoverPlaylistDetail
+import net.ssync.player.MusicApiResult
+import net.ssync.player.PlayerApiClient
+import net.ssync.player.PlaylistDetail
+import net.ssync.player.PlaylistTrackItem
+import net.ssync.player.RadioSet
+import net.ssync.player.SongRefPayload
+
+/** a playlist's page, whoever made it: yours, a mirrored one, a daily mix */
+internal class PlaylistPage(
+    val name: String,
+    val about: String?,
+    val songs: List<PlaylistTrackItem>,
+    val download: DownloadTarget,
+    /** the playlist a radio can start from; a mix has none */
+    val radioFrom: Int? = null,
+    val playlistId: Int? = null,
+    val mixKey: String? = null,
+) {
+    /** what its Play plays: each song that plays, and where it sits on the page */
+    fun queue(api: PlayerApiClient): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
+        song.playable(api)?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
+    }
+
+    /** the queue from the row at [row] on, and the song it starts with */
+    fun from(row: Int, queue: List<Pair<Int, ActivePlayable>>): List<ActivePlayable> =
+        queue.filter { it.first >= row }.map { it.second }.takeIf { queue.any { q -> q.first == row } }.orEmpty()
+}
+
+@Composable
+fun PlaylistDetailScreen(
+    playlistId: Int,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    onDeviceRevoked: () -> Unit,
+) {
+    var playlist by remember { mutableStateOf<PlaylistDetail?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(playlistId, api) {
+        isLoading = true
+        when (val r = api.fetchPlaylistDetail(playlistId)) {
+            is MusicApiResult.Success -> playlist = r.data
+            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+            is MusicApiResult.Error -> Unit
+        }
+        isLoading = false
+    }
+    val pl = playlist
+    if (isLoading) return LoadingBox()
+    if (pl == null) return EmptyBox("Playlist not found.")
+    val page = remember(pl) {
+        PlaylistPage(
+            name = pl.name,
+            about = pl.description,
+            songs = pl.tracks,
+            download = DownloadTarget(
+                type = "playlist",
+                id = (if (pl.kind == "yours") "user:" else "mirror:") + pl.id,
+                title = pl.name,
+                artwork = relativeArt(pl.imageUrl),
+                groupTitle = pl.name,
+            ),
+            radioFrom = playlistId,
+            playlistId = playlistId,
+        )
+    }
+    PlaylistBody(page, "playlist:$playlistId", api, coordinator)
+}
+
+/**
+ * one of soulsync's own playlists (a daily mix, a mood, fresh tape, flow,
+ * listenbrainz)
+ */
+@Composable
+fun DiscoverPlaylistDetailScreen(
+    key: String,
+    title: String,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    onDeviceRevoked: () -> Unit,
+) {
+    var playlist by remember { mutableStateOf<DiscoverPlaylistDetail?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(key, api) {
+        isLoading = true
+        when (val r = api.fetchDiscoverPlaylistDetail(key)) {
+            is MusicApiResult.Success -> playlist = r.data
+            MusicApiResult.DeviceRevoked -> onDeviceRevoked()
+            is MusicApiResult.Error -> Unit
+        }
+        isLoading = false
+    }
+    val pl = playlist
+    if (isLoading) return LoadingBox()
+    if (pl == null) return EmptyBox("Playlist not found.")
+    val page = remember(pl) {
+        val name = pl.name.ifBlank { title }
+        PlaylistPage(
+            name = name,
+            about = pl.blurb,
+            songs = pl.songs,
+            // the same key the web player sends: discover:<key>
+            download = DownloadTarget(type = "playlist", id = "discover:$key", title = name, groupTitle = name),
+            mixKey = key,
+        )
+    }
+    PlaylistBody(page, "mix:$key", api, coordinator)
+}
+
+@Composable
+private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+    val likedState = rememberLikedTracksState(api)
+    val queue = remember(page, api) { page.queue(api) }
+    val playingId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
+    // a tv opens the playlist on play, not the sidebar; a key press stops it pulling focus
+    val playFocus = remember { FocusRequester() }
+    var playFocused by remember(pageKey) { mutableStateOf(false) }
+    var userActed by remember(pageKey) { mutableStateOf(false) }
+    if (LocalIsTv.current) FocusOnOpen(pageKey, playFocus, holds = { playFocused }, userActed = { userActed })
+    val playFrom: (Int) -> Unit = remember(page, queue, coordinator) {
+        { row ->
+            val songs = page.from(row, queue)
+            if (songs.isNotEmpty()) coordinator.playAudio(songs.first(), songs.drop(1))
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp),
+        modifier = Modifier.onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) userActed = true
+            false
+        },
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                PlaylistTitle(page, queue.size)
+                Spacer(modifier = Modifier.height(14.dp))
+                PlaylistButtons(
+                    page = page,
+                    songs = queue.map { it.second },
+                    api = api,
+                    coordinator = coordinator,
+                    playModifier = Modifier
+                        .focusRequester(playFocus)
+                        .onFocusChanged { playFocused = it.isFocused || it.hasFocus },
+                )
+                PlaylistQueueRow(queue.map { it.second }, coordinator)
+                PlaylistDownload(page, queue.size, api)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+        itemsIndexed(page.songs) { idx, song ->
+            PlaylistSongRow(song, api, likedState, playing = playingId, last = idx == page.songs.lastIndex, onPlay = { playFrom(idx) })
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTitle(page: PlaylistPage, plays: Int) {
+    Text(text = page.name, color = SoulSyncColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    if (!page.about.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = page.about, color = SoulSyncColors.TextSecondary, fontSize = 13.5.sp)
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(text = PlaylistText.count(page.songs.size, plays), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+}
+
+/** a playlist's words, pure so they're tested */
+internal object PlaylistText {
+    /** "24 songs · 3 not in your library" */
+    fun count(songs: Int, plays: Int): String = listOfNotNull(
+        AudioQueueEdit.songCount(songs),
+        (songs - plays).takeIf { it > 0 }?.let { "$it not in your library" },
+    ).joinToString(" · ")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaylistButtons(
+    page: PlaylistPage,
+    songs: List<ActivePlayable>,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    playModifier: Modifier,
+) {
+    // three buttons with words don't fit a phone side by side: the last one wraps
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        maxItemsInEachRow = if (LocalIsTv.current) 3 else 2,
+    ) {
+        TvAwareButton(
+            onClick = { if (songs.isNotEmpty()) coordinator.playAudio(songs.first(), songs.drop(1)) },
+            enabled = songs.isNotEmpty(),
+            shape = RoundedCornerShape(999.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SoulSyncColors.Accent,
+                contentColor = SoulSyncColors.OnAccent,
+            ),
+            modifier = playModifier.weight(1f).height(44.dp).dpadFocusable(),
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Play", fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        PlaylistButton(
+            icon = Icons.Default.Shuffle,
+            label = "Shuffle",
+            modifier = Modifier.weight(1f),
+            enabled = songs.isNotEmpty(),
+            onClick = {
+                val shuffled = songs.shuffled()
+                if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
+            },
+        )
+        if (page.radioFrom != null && songs.isNotEmpty() && !LocalVisiting.current) {
+            PlaylistRadioButton(page.radioFrom, page.name, api, coordinator, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRadioButton(id: Int, name: String, api: PlayerApiClient, coordinator: PlaybackCoordinator, modifier: Modifier) {
+    val start = rememberRadioStarter()
+    var busy by remember(id) { mutableStateOf(false) }
+    PlaylistButton(
+        icon = Icons.Default.Radio,
+        label = if (busy) "Starting…" else "Start radio",
+        modifier = modifier,
+        onClick = {
+            if (!busy) {
+                busy = true
+                start({ busy = false }) { TrackRadioStarter.start(api, coordinator, RadioSet.PLAYLIST, id, name) }
+            }
+        },
+    )
+}
+
+/** something playing: the songs can go next or at the end of its queue (held while focused, for the tv) */
+@Composable
+private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackCoordinator) {
+    val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    if (songs.isEmpty() || !(AudioQueueEdit.showsPlaylistQueueActions(songs.size, coordinator.activeItem) || focused)) return
+    Spacer(modifier = Modifier.height(10.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.onFocusChanged { focused = it.hasFocus },
+    ) {
+        PlaylistButton(
+            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+            label = "Play next",
+            modifier = Modifier.weight(1f),
+            onClick = {
+                coordinator.playAudioNext(songs)
+                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+        PlaylistButton(
+            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            label = "Add to queue",
+            modifier = Modifier.weight(1f),
+            onClick = {
+                coordinator.enqueueAudio(songs)
+                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClient) {
+    if (page.songs.isEmpty()) return
+    Spacer(modifier = Modifier.height(10.dp))
+    if (plays == 0) {
+        NothingToDownload("None of these songs are in your library yet, so there is nothing to download.")
+    } else {
+        // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
+        GroupDownloadButton(api = api, target = page.download.copy(subtitle = "$plays songs"))
+    }
+}
+
+@Composable
+private fun PlaylistSongRow(
+    song: PlaylistTrackItem,
+    api: PlayerApiClient,
+    likedState: LikedTracksState,
+    playing: String?,
+    last: Boolean,
+    onPlay: () -> Unit,
+) {
+    val playable = song.playable(api)
+    val ref = SongRefPayload(
+        title = song.title,
+        artist = song.artist,
+        album = song.album,
+        durationMs = song.durationMs,
+        lib2TrackId = song.trackId,
+    )
+    MusicTrackRow(
+        title = song.title,
+        subtitle = listOfNotNull(song.artist, song.album).joinToString(" · "),
+        artworkUrl = api.artwork.albumArtwork(song.albumId),
+        duration = formatTrackDuration(song.durationMs),
+        isActive = playable != null && playing == playable.itemId,
+        showDivider = !last,
+        playable = playable != null,
+        contextItem = playable?.toContextItem(ref),
+        trailingActions = playable?.let { p -> { TrackRowActionIcons(song = ref, playable = p, likedState = likedState) } },
+        onClick = onPlay,
+    )
+}
+
+/** a playlist's second buttons: shuffle, a radio, play next, add to queue */
+@Composable
+private fun PlaylistButton(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    TvAwareOutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, SoulSyncColors.Line),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = SoulSyncColors.Card,
+            contentColor = SoulSyncColors.TextPrimary,
+        ),
+        modifier = modifier.height(44.dp).dpadFocusable(),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** a download button that can't do anything yet, saying why */
+@Composable
+private fun NothingToDownload(why: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Default.Download, contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(16.dp))
+        Text(why, color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp)
+    }
+}
