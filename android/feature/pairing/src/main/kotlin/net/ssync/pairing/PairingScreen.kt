@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1336,6 +1338,9 @@ private fun ProfileCredentialDialog(
 ) {
     var secret by remember(profile.idString) { mutableStateOf("") }
     val firstDigitFocus = remember { FocusRequester() }
+    // a tv is 540dp tall and this stood 570: the last row, cancel and unlock, was
+    // squashed flat. tighter there, and it scrolls on anything shorter still
+    val tight = LocalConfiguration.current.screenHeightDp < 620
 
     LaunchedEffect(profile.idString, profile.requiresPin) {
         if (profile.requiresPin) {
@@ -1396,7 +1401,8 @@ private fun ProfileCredentialDialog(
                         else -> false
                     }
                 }
-                .padding(horizontal = 26.dp, vertical = 24.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 26.dp, vertical = if (tight) 16.dp else 24.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1405,7 +1411,7 @@ private fun ProfileCredentialDialog(
                 // Mini avatar badge
                 Box(
                     modifier = Modifier
-                        .size(62.dp)
+                        .size(if (tight) 52.dp else 62.dp)
                         .clip(CircleShape)
                         .background(Brush.linearGradient(gradientColors))
                         .border(2.dp, Color.White.copy(alpha = 0.28f), CircleShape),
@@ -1414,7 +1420,7 @@ private fun ProfileCredentialDialog(
                     ProfileFace(profile, picture, 26.sp)
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(if (tight) 8.dp else 12.dp))
 
                 Text(
                     text = profile.name,
@@ -1429,7 +1435,7 @@ private fun ProfileCredentialDialog(
                     fontSize = 13.sp,
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(if (tight) 12.dp else 18.dp))
 
                 if (profile.requiresPin) {
                     // Plex-style glowing PIN dots
@@ -1464,7 +1470,7 @@ private fun ProfileCredentialDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(if (tight) 14.dp else 20.dp))
 
                     // D-pad & touch friendly 3x4 Cinema Numeric Keypad
                     val rows = listOf(
@@ -1473,7 +1479,7 @@ private fun ProfileCredentialDialog(
                         listOf("7", "8", "9"),
                         listOf("CLR", "0", "DEL"),
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (tight) 8.dp else 10.dp)) {
                         rows.forEachIndexed { rIdx, row ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1488,6 +1494,7 @@ private fun ProfileCredentialDialog(
                                     PinPadKey(
                                         label = key,
                                         enabled = !isBusy,
+                                        size = if (tight) 52.dp else 64.dp,
                                         modifier = keyModifier,
                                         onClick = {
                                             when (key) {
@@ -1606,13 +1613,14 @@ private fun ProfileCredentialDialog(
 private fun PinPadKey(
     label: String,
     enabled: Boolean,
+    size: Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val isAction = label == "CLR" || label == "DEL"
     Box(
         modifier = modifier
-            .size(64.dp)
+            .size(size)
             .clip(CircleShape)
             .background(if (isAction) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.11f))
             .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
