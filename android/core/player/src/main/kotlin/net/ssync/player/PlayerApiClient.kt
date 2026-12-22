@@ -247,6 +247,23 @@ class PlayerApiClient(
     suspend fun fetchFriends(): MusicApiResult<List<FriendPlace>> =
         getJson("$base/api/friends") { body -> json.decodeFromString<FriendsResponse>(body).friends }
 
+    /** what a friend lets this server copy (an admin's profile only). asked of your own server */
+    suspend fun fetchCopying(friend: Int): MusicApiResult<CopyingHere> =
+        getJson("$base/api/friend-servers/$friend/copies") { body -> json.decodeFromString<CopyingHere>(body) }
+
+    /** your server copies a friend's movie, episode, track, show (or one [season]) or album. [kind] and [id] are theirs */
+    suspend fun copyFromFriend(friend: Int, kind: String, id: String, season: Int? = null): MusicApiResult<CopyOutcome> =
+        withContext(Dispatchers.IO) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("kind", kotlinx.serialization.json.JsonPrimitive(kind))
+                put("id", kotlinx.serialization.json.JsonPrimitive(id))
+                if (season != null) put("season", kotlinx.serialization.json.JsonPrimitive(season))
+            }
+            val req = Request.Builder().url("$base/api/friend-servers/$friend/copies")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+            executeSaying(req) { json.decodeFromString<CopyOutcome>(it) }
+        }
+
     /** what a friend's server has for this profile. asked on a visit's own client */
     suspend fun fetchSharedHere(): MusicApiResult<SharedHere> = withContext(Dispatchers.IO) {
         runCatching {

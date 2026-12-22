@@ -437,6 +437,7 @@ internal fun TvCinemaMovieDetail(
                                 onClick = { showVersions = true },
                             )
                         }
+                        TvCopyHomeButton(CopyAsk("movie", movie.id.toString(), movie.title))
                         // a guest watches and keeps nothing
                         val guest = LocalIsGuest.current
                         if (!guest) {
@@ -1053,6 +1054,7 @@ internal fun TvCinemaShowDetail(
                         trailerAction?.let { play ->
                             TvHeroButton(label = "Trailer", icon = Icons.Default.Theaters, onClick = play)
                         }
+                        if (firstPlayable != null) TvCopyHomeButton(CopyAsk("show", show.id.toString(), show.title))
                         val guest = LocalIsGuest.current
                         if (!guest) {
                         TvHeroButton(

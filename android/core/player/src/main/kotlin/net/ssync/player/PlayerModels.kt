@@ -35,6 +35,23 @@ data class FriendPlace(val id: Int, val name: String = "", val online: Boolean =
 @Serializable
 data class FriendsResponse(val friends: List<FriendPlace> = emptyList())
 
+/** may titles be copied from a friend's server to yours: off, ask (they say yes each time) or auto */
+@Serializable
+data class CopyingHere(val copies: String = "off", val kinds: List<String> = emptyList()) {
+    val on get() = copies != "off"
+
+    /** a show comes as its episodes, an album as its songs */
+    fun offers(kind: String): Boolean = when (kind) {
+        "show", "season" -> "episode"
+        "album" -> "track"
+        else -> kind
+    } in kinds
+}
+
+/** what came of asking, counted in movies, episodes or songs. [have]: here already */
+@Serializable
+data class CopyOutcome(val asked: Int = 0, val started: Int = 0, val refused: Int = 0, val have: Int = 0)
+
 @Serializable
 data class SharedHere(val movies: Boolean = false, val tv: Boolean = false, val music: Boolean = false)
 

@@ -414,6 +414,7 @@ fun PlayerShell(
         backStack = listOfNotNull(PlayerDestination.Home, open)
     }
     VisitKeeper(homeApi, api.takeIf { friendPlace != null }, onEnd = { visit(null) })
+    val copyHome = rememberCopyHome(homeApi, friendPlace)
 
     fun navigateTo(dest: PlayerDestination, clearToRoot: Boolean = false) {
         // offline: say why the page won't open rather than quietly showing downloads again
@@ -725,6 +726,7 @@ fun PlayerShell(
         // at a friend's place nothing is yours to keep, rate or ask for: as a guest there
         LocalIsGuest provides (isGuest || friendPlace != null),
         LocalVisiting provides (friendPlace != null),
+        LocalCopyHome provides copyHome,
         LocalMediaContextMenu provides { contextMenuItem = it },
         // a friend's title on your own home opens at their place
         LocalOpenFriendTitle provides { place, dest -> visit(place, dest) },
@@ -1426,6 +1428,7 @@ fun PlayerShell(
             // auto quality: converting a 4K file asks first (FourKDialog.kt)
             FourKDialogHost(api)
 
+            CopyHomeHost(copyHome)
             contextMenuItem?.let { item ->
                 MediaContextMenuSheet(
                     item = item,

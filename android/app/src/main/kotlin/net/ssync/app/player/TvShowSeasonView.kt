@@ -729,6 +729,15 @@ internal fun TvSeasonButtons(
                 onClick = { onToggleWatched(ep) },
             )
         }
+        if (ep.owned) TvCopyHomeButton(CopyAsk("episode", ep.id.toString(), "${show.title} S${season.seasonNumber}E${ep.episodeNumber}"))
+        val copySeason = LocalCopyHome.current?.takeIf { it.offers("show") }?.let { copy ->
+            val what = CopyAsk("show", show.id.toString(), "${show.title} · ${seasonLabel(season)}", season.seasonNumber)
+            listOf(
+                ContextExtraAction(Icons.Default.Download, copy.words[what.key] ?: "Copy ${seasonLabel(season).lowercase()} to our server") {
+                    copy.ask(what)
+                },
+            )
+        }.orEmpty()
         val openContext = LocalMediaContextMenu.current
         TvHeroButton(
             label = "More",
@@ -750,7 +759,7 @@ internal fun TvSeasonButtons(
                             ep.id,
                             "${show.title} · S${season.seasonNumber}E${ep.episodeNumber}${ep.title?.let { " · $it" } ?: ""}",
                         ),
-                        extraActions = if (guest) emptyList() else listOf(
+                        extraActions = copySeason + if (guest) emptyList() else listOf(
                             ContextExtraAction(
                                 if (seasonWatched) Icons.Default.Visibility else Icons.Default.CheckCircle,
                                 if (seasonWatched) "Mark ${seasonLabel(season).lowercase()} unwatched" else "Mark ${seasonLabel(season).lowercase()} watched",

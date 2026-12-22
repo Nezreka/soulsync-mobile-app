@@ -715,6 +715,21 @@ fun MediaContextMenuSheet(
                 )
             }
 
+            // at a friend's: have your own server copy it (an admin, when the friend lets them)
+            val copyHome = LocalCopyHome.current
+            if (copyHome != null && !item.actionsOnly && item.owned && copyHome.offers(item.itemType)) {
+                val what = CopyAsk(item.itemType, item.itemId, item.title)
+                val word = copyHome.words[what.key]
+                ContextMenuRow(
+                    icon = if (word != null) Icons.Default.CheckCircle else Icons.Default.Download,
+                    label = word ?: "Copy to our server",
+                    onClick = {
+                        onDismiss()
+                        copyHome.ask(what)
+                    },
+                )
+            }
+
             // 8. Info: metadata and file details
             if (!visiting && net.ssync.player.ItemInfoTypes.supports(item.itemType)) {
                 ContextMenuRow(

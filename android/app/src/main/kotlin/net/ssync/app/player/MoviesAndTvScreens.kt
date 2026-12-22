@@ -106,6 +106,7 @@ fun MovieDetailScreen(
     onDeviceRevoked: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val visitCopy = LocalCopyHome.current
     val cachedDetail = remember(movieId) { HomeWarmCache.movieDetails[movieId] }
     val cachedExtras = remember(movieId) { HomeWarmCache.titleExtras["movie:$movieId"] }
     var detail by remember(movieId) { mutableStateOf(cachedDetail) }
@@ -375,6 +376,9 @@ fun MovieDetailScreen(
                     ) {
                         Text("🍿 Watch Party", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+                if (visitCopy?.offers("movie") == true) {
+                    item { CopyHomeButton(CopyAsk("movie", movie.id.toString(), movie.title)) }
                 }
                 item {
                     val movieScope = rememberCoroutineScope()
@@ -1028,6 +1032,7 @@ fun ShowDetailScreen(
     highlightEpisodeId: Int? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val visitCopy = LocalCopyHome.current
     val cachedShow = remember(showId) { HomeWarmCache.showDetails[showId] }
     val cachedShowExtras = remember(showId) { HomeWarmCache.titleExtras["show:$showId"] }
     var detail by remember(showId) { mutableStateOf(cachedShow) }
@@ -1348,6 +1353,9 @@ fun ShowDetailScreen(
                             Text("🍿 Watch Party", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+                if (visitCopy?.offers("show") == true) {
+                    item { CopyHomeButton(CopyAsk("show", show.id.toString(), show.title), label = "Copy the show") }
                 }
                 item {
                     TvAwareOutlinedButton(
@@ -2536,6 +2544,7 @@ fun EpisodeDetailScreen(
     onDeviceRevoked: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val visitCopy = LocalCopyHome.current
     var detail by remember { mutableStateOf<ShowDetail?>(null) }
     var notes by remember { mutableStateOf<List<PlayerNote>>(emptyList()) }
     var noteDraft by remember { mutableStateOf("") }
@@ -2737,6 +2746,9 @@ fun EpisodeDetailScreen(
                         ),
                         modifier = Modifier.dpadFocusable(),
                     )
+                }
+                if (ep.owned && visitCopy?.offers("episode") == true) {
+                    item { CopyHomeButton(CopyAsk("episode", ep.id.toString(), "${show.title} · $code")) }
                 }
                 item { PhoneRateButton(api, RateTarget("episode", ep.id.toString()), ep.title ?: "Episode ${ep.episodeNumber}", show.title, null) }
                 item {

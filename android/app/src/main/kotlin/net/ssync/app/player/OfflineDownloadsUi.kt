@@ -337,7 +337,18 @@ fun GroupDownloadButton(
     target: DownloadTarget,
     modifier: Modifier = Modifier,
 ) {
-    if (LocalVisiting.current) return
+    // a friend's: not for this phone, but your own server may copy it
+    if (LocalVisiting.current) {
+        when (target.type) {
+            "season" -> CopyHomeButton(
+                CopyAsk("show", target.id.substringBefore(':'), "${target.title} · ${target.subtitle}", target.id.substringAfter(':').toIntOrNull()),
+                label = "Copy season",
+                modifier = modifier,
+            )
+            "album" -> CopyHomeButton(CopyAsk("album", target.id, target.title), modifier = modifier)
+        }
+        return
+    }
     val context = LocalContext.current
     val isTv = LocalIsTv.current
     LaunchedEffect(context) { OfflineDownloads.init(context) }
