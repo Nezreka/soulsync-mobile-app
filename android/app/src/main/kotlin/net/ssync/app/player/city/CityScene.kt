@@ -117,6 +117,17 @@ class CityScene(
                     if (kind == "rooms") sprite(prefix + ((frame+1)%8))
                     val alpha = if (step==0) 1-blend else blend
                     put(canvas,b,k*pack.tile-scroll-2*sp.ax,-2*sp.ay,sp.w*2,sp.h*2,alpha)
+                    // A missing frame can fall back to the previous panel while loading.
+                    // Never draw the new occupant over that older, still dark room.
+                    if (kind == "rooms" && frame % 2 == 0 && sp == pack.sprites[prefix + frame]) {
+                        sprite("${glassPrefix}guests-$tile-$frame")?.let { (guest, silhouette) ->
+                            val progress = motion.guestProgress(t, frame)
+                            val dx = 4 * progress - 2
+                            val opacity = minOf(1.0, 5 * progress, 5 * (1 - progress))
+                            put(canvas, silhouette, k * pack.tile - scroll - 2 * guest.ax + dx,
+                                -2 * guest.ay, guest.w * 2, guest.h * 2, opacity)
+                        }
+                    }
                 }
             }
         }
@@ -470,9 +481,9 @@ class CityScene(
                     }
                     val gx = CityLogic.coveCabin(x, plan.speed)
                     val track = plan.rail.track
-                    sprite("cove")?.let { (sp, b) ->
+                    sprite(landmark("cove"))?.let { (sp, b) ->
                         put(canvas, b, gx - 192, track + 6 - sp.h, sp.w, sp.h)
-                        illuminate(canvas,"cove",t,gx-192,track+6-sp.h,sp.w,sp.h)
+                        illuminate(canvas,landmark("cove"),t,gx-192,track+6-sp.h,sp.w,sp.h)
                         plume(canvas,t,gx-39,track-203.0,.78,12.0)
                     }
                     put(canvas, art.effect("glow"), gx - 31, track - 194 - 31, 62.0, 62.0, 0.33, 0xFFB661)
