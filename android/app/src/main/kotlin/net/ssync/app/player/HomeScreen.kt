@@ -171,6 +171,7 @@ internal object HomeWarmCache {
      * it, by name: what was left out turned up on the next one's home (your
      * playlists at a friend's). WarmCacheForgetTest holds this to the fields */
     fun forgetProfile() {
+        TvFocusMemory.forget()
         baseUrl = null
         continueItems = emptyList()
         catalog = VideoCatalog()

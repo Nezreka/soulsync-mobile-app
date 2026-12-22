@@ -1895,4 +1895,10 @@ internal object TvFocusMemory {
     }
 
     fun get(screenKey: String): TvFocusAnchor? = anchors[screenKey]
+
+    /** another profile, or another server: its pages start at the top */
+    fun forget() {
+        anchors.clear()
+        TvReturnFocus.lastKey = null
+    }
 }

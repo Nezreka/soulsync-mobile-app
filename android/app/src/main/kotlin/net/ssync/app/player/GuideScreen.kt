@@ -55,6 +55,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2509,10 +2511,18 @@ fun GuideScreen(
     val tuneInFocus = remember { FocusRequester() }
     val firstChannelId = groupedSections.firstOrNull()?.channels?.firstOrNull()?.id
 
+    // the first row takes the highlight and keeps it while the guide settles: its
+    // rows are drawn again as they load, which threw it to the notification bell.
+    // the first key pressed in here ends that
+    var guideHasFocus by remember { mutableStateOf(false) }
+    var guideTouched by remember { mutableStateOf(false) }
     LaunchedEffect(isTv, firstChannelId) {
-        if (isTv && firstChannelId != null && picked == null) {
-            delay(120L)
-            runCatching { firstChannelFocus.requestFocus() }
+        if (!isTv || firstChannelId == null) return@LaunchedEffect
+        delay(120L)
+        repeat(30) {
+            if (guideTouched || picked != null) return@LaunchedEffect
+            if (!guideHasFocus) runCatching { firstChannelFocus.requestFocus() }
+            delay(130L)
         }
     }
     LaunchedEffect(picked, isTv) {
@@ -2522,7 +2532,11 @@ fun GuideScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .onFocusChanged { guideHasFocus = it.hasFocus }
+            .onPreviewKeyEvent { guideTouched = true; false },
+    ) {
         // Header + Grid / On now switcher + Desktop-parity filter pills
         Column(
             modifier = Modifier
