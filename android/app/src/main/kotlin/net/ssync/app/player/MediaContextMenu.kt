@@ -270,7 +270,7 @@ fun MediaContextMenuSheet(
     val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
-    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen && !linkOpen) AdaptiveTvSheet(
+    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen && !linkOpen && !showAdventure) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
         containerColor = SoulSyncColors.Panel2,
         contentColor = Color.White,
