@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.ssync.app.afterHeldOk
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 
@@ -317,6 +318,7 @@ internal fun SmartFilterStrip(
                 if (asking) {
                     AlertDialog(
                         onDismissRequest = { asking = false },
+                        modifier = Modifier.afterHeldOk(),
                         containerColor = SoulSyncColors.PanelSolid,
                         title = { Text("Remove “${s.name}”?", color = Color.White) },
                         text = { Text(s.filter.summary(), color = SoulSyncColors.TextSecondary) },

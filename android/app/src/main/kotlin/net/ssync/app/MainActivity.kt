@@ -61,9 +61,12 @@ class MainActivity : ComponentActivity() {
         // a key while the screensaver is up only wakes the app
         if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
         net.ssync.app.player.Screensaver.noteActivity()
-        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } || super.dispatchKeyEvent(event) ||
+        return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } ||
+            (tv && HeldOk.handle(event, window.decorView)) || super.dispatchKeyEvent(event) ||
             (fireTv && FireTvMenu.handle(event, window.decorView) { super.dispatchKeyEvent(it) })
     }
+
+    private val tv by lazy { isAndroidTv() }
 
     // the one remote here with a Menu button
     private val fireTv by lazy { isFireTv() }
@@ -258,7 +261,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().tvBack()) {
         if (loaded) {
             val activeRecord = pairedRecord
             if (activeRecord == null || repairing) {
