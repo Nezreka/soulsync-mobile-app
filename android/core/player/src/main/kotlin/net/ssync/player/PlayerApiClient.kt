@@ -51,13 +51,13 @@ class PlayerApiClient(
     /** ratings and reviews, over the same pinned client */
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
-    /** radios, sonic adventures and the shuffle that never repeats */
     /** pinned playlists and the person's own order of them */
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
     /** what the recommendations aren't learned from */
     val taste: TasteClient by lazy { TasteClient(base, pinnedAuthenticatedClient) }
 
+    /** radios, sonic adventures and the shuffle that never repeats */
     val next: MusicNextClient by lazy { MusicNextClient(base, pinnedAuthenticatedClient) }
 
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
