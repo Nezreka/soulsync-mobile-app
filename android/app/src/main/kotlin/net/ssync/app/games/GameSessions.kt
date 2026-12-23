@@ -109,9 +109,11 @@ internal class OtherPlayers(
     fun sees(session: GameSession) {
         if (sessionId == session.id) return
         sessionId = session.id
+        val seats = localSeats(session)
+        input.reseat(seats)
         synchronized(spare) {
             spare.clear()
-            spare += localSeats(session).filter { input.padOf(it) == null }
+            spare += seats.filter { input.padOf(it) == null }
         }
     }
 

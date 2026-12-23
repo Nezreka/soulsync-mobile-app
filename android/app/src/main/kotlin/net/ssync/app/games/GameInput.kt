@@ -179,6 +179,13 @@ class GameInput(
         return freed
     }
 
+    /** another game, or this one started anew: only the seats in [kept] are still there, the others ask again */
+    fun reseat(kept: Set<Int>) {
+        seats.entries.removeAll { it.value != ASKED && it.value !in kept }
+        sharing.clear()
+        onChange?.invoke()
+    }
+
     /** every controller plays as this screen's player again; the slots they had */
     fun shareAll(): List<Int> {
         val had = seats.values.filter { it != ASKED }

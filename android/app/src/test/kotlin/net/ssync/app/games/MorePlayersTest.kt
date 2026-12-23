@@ -102,6 +102,22 @@ class MorePlayersTest {
         assertTrue(g.others().isEmpty())
     }
 
+    @Test fun `a game started anew has seats to ask for again`() {
+        val g = input()
+        g.press(7, RETRO_B, true)
+        g.press(9, RETRO_A, true)
+        g.seat(9, 2)
+        g.press(9, RETRO_A, false)
+        g.reseat(setOf(2)) // it went on with everyone in it
+        assertEquals(9, g.padOf(2))
+        g.reseat(emptySet()) // it's a new one, with player 1 only
+        assertNull(g.padOf(2))
+        g.press(9, RETRO_A, true)
+        assertEquals(listOf(9, 9), asked)
+        g.seat(9, 2)
+        assertEquals(bit(RETRO_A), g.others().single().mask)
+    }
+
     @Test fun `sharing puts every controller back on player 1`() {
         val g = input()
         g.press(7, RETRO_B, true)
