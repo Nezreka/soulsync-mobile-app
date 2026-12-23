@@ -265,9 +265,23 @@ class CityLogicTest {
         assertEquals(SaverPath.Path.WAIT, SaverPath.choose("city", SaverPath.Pack.UNKNOWN))
         // the other scenes stay the server's page
         for (p in SaverPath.Pack.values()) {
-            assertEquals(SaverPath.Path.WEB, SaverPath.choose("sea", p))
+            assertEquals(SaverPath.Path.WEB, SaverPath.choose("toybox", p))
+            // a choice saved before Toybox: the server's page opens Toybox for it
             assertEquals(SaverPath.Path.WEB, SaverPath.choose("voyage", p))
         }
+    }
+
+    @Test
+    fun aRetiredSceneShowsAsToyboxInSettings() {
+        val now = listOf("city", "toybox")
+        assertEquals("toybox", SaverPath.offered("sea", now))
+        assertEquals("toybox", SaverPath.offered("voyage", now))
+        assertEquals("city", SaverPath.offered("city", now))
+        assertNull(SaverPath.offered(null, now))
+        assertNull(SaverPath.offered("gone", now))
+        // a server that still has them keeps the choice
+        assertEquals("voyage", SaverPath.offered("voyage", listOf("city", "sea", "voyage")))
+        assertNull(SaverPath.offered("voyage", listOf("city")))
     }
 
     @Test
