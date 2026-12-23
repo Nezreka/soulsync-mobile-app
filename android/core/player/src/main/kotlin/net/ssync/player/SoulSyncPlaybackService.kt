@@ -85,6 +85,8 @@ object SoulSyncAudioCache {
  */
 private const val ACTION_LIKE = "net.ssync.player.LIKE"
 private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
+/** a song plays this long before the ones after it are loaded */
+private const val PREFETCH_AFTER_MS = 1_000L
 
 class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
@@ -566,6 +568,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         prefetchJob?.cancel()
         prefetchJob = serviceScope.launch(Dispatchers.IO) {
+            // someone skipping through songs isn't where they want to be yet
+            delay(PREFETCH_AFTER_MS)
             for (item in upcoming) {
                 if (!isActive) break
                 val uri = item.localConfiguration?.uri ?: continue
@@ -577,7 +581,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         .setKey(key)
                         .build()
                     val ds = cacheDataSourceFactory.createDataSource()
-                    CacheWriter(ds, dataSpec, null, null).cache()
+                    val download = CacheWriter(ds, dataSpec, null, null)
+                    stoppable(stop = download::cancel) { download.cache() }
                 }.onFailure {
                     prefetchedKeys.remove(key)
                 }
