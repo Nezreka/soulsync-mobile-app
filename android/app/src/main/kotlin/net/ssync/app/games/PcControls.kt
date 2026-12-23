@@ -154,8 +154,11 @@ internal class RemotePointer {
  * controller standing in for a mouse ([mouseMode]), the on-screen keyboard
  * ([keyboard]) and a phone's screen as a trackpad. It sends what the web player
  * sends (mouse_move, mouse_btn, mouse_wheel, key).
+ *
+ * An emulated game that can be typed in gets the same keys without a [mouse]:
+ * its host plugs a keyboard into the console (services/emu_host game_keyboard.hpp).
  */
-internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
+internal class PcControls(private val input: GameInput, scope: CoroutineScope, val mouse: Boolean = true) {
     /** where messages go; null between streams */
     @Volatile var send: ((String) -> Unit)? = null
 
@@ -164,6 +167,9 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
     var keyboardOpen by mutableStateOf(false)
         private set
     val keyboard = PcKeyboard(this)
+
+    /** a real keyboard's keys are wanted: always on a PC, in an emulated game only when it takes one */
+    var listening by mutableStateOf(mouse)
 
     /** the menu is up: nothing goes to the PC */
     @Volatile var paused = false
@@ -181,6 +187,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
         keyboardOpen = open
         if (!open) keyboard.reset()
         follow()
+        if (!mouse) send?.invoke("{\"type\":\"keyboard\",\"open\":$open}")
     }
 
     private fun follow() {
@@ -220,16 +227,17 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
     fun key(vk: Int, down: Boolean, mods: Int = 0) =
         press("k$vk", { "{\"type\":\"key\",\"vk\":$vk,\"down\":$it,\"mods\":${Vk.mods(vk, mods)}}" }, down)
 
-    fun button(button: Int, down: Boolean) =
-        press("b$button", { "{\"type\":\"mouse_btn\",\"button\":$button,\"down\":$it}" }, down)
+    fun button(button: Int, down: Boolean) {
+        if (mouse) press("b$button", { "{\"type\":\"mouse_btn\",\"button\":$button,\"down\":$it}" }, down)
+    }
 
     fun move(dx: Int, dy: Int) {
-        if (dx != 0 || dy != 0) send?.invoke("{\"type\":\"mouse_move\",\"dx\":$dx,\"dy\":$dy}")
+        if (mouse && (dx != 0 || dy != 0)) send?.invoke("{\"type\":\"mouse_move\",\"dx\":$dx,\"dy\":$dy}")
     }
 
     /** 120 is one notch; up and right are positive */
     fun wheel(dx: Int, dy: Int) {
-        if (dx != 0 || dy != 0) send?.invoke("{\"type\":\"mouse_wheel\",\"dx\":$dx,\"dy\":$dy}")
+        if (mouse && (dx != 0 || dy != 0)) send?.invoke("{\"type\":\"mouse_wheel\",\"dx\":$dx,\"dy\":$dy}")
     }
 
     /** nothing stays held on the PC: the menu, a stream ending, a mode changing */
@@ -280,6 +288,8 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
     // ── a real keyboard ─────────────────────────────────────────────────
     fun onKey(event: KeyEvent): Boolean {
         val full = event.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC && event.device?.isVirtual == false
+        // a game without a keyboard of its own: what isn't for the one on screen is the app's
+        if (!mouse && !(full && listening) && !keyboardOpen) return false
         if (!full && mouseMode && !keyboardOpen && onRemoteMouse(event)) return true
         val vk = Vk.of(event.keyCode) ?: return false
         if (!full) {
@@ -329,6 +339,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope) {
     private var buttons = 0
 
     fun onMouse(event: MotionEvent): Boolean {
+        if (!mouse) return false
         val captured = event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         if (!captured && !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
         if (captured) {

@@ -39,10 +39,9 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import kotlin.math.roundToInt
 
-/** the menu's rows for a PC: the keyboard closes the menu and stays up until it's closed */
+/** the menu's rows for a PC (its keyboard has one of its own, GameMenu) */
 @Composable
 internal fun PcMenuItems(pc: PcControls, close: () -> Unit) {
-    MenuItem("Keyboard", null) { pc.setKeyboard(true); close() }
     MenuItem(if (pc.mouseMode) "Mouse mode: on" else "Mouse mode: off", null) { pc.setMouse(!pc.mouseMode); close() }
 }
 
