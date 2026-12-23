@@ -547,6 +547,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     var stoppedShown by remember { mutableStateOf(false) }
     val leaveStopped = remember { mutableStateOf<(() -> Unit)?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var savedState by remember(session?.id) { mutableStateOf<Int?>(null) }
     var hasPad by remember { mutableStateOf(GameInput.connectedControllers().isNotEmpty()) }
     var touchOn by remember { mutableStateOf(!isTv && !hasPad) }
     val slot = (request as? GameRequest.Coop)?.slot ?: 1
@@ -1053,8 +1054,20 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 touchOn = touchOn,
                 pad = if (isTv) null else PadTuning(prefs.touchPadSize, prefs.touchPadOpacity, turnFree),
                 onResume = { menuOpen = false },
-                onSave = { session?.id?.let { id -> scope.launch { notice = if (games.saveState(id) is GamesResult.Ok) "Saved" else "Couldn't save" } }; menuOpen = false },
-                onLoad = { session?.id?.let { id -> scope.launch { notice = if (games.loadState(id) is GamesResult.Ok) "Loaded" else "Nothing saved yet" } }; menuOpen = false },
+                onSave = {
+                    session?.id?.let { id ->
+                        scope.launch {
+                            val r = games.saveState(id)
+                            if (r is GamesResult.Ok) savedState = r.data
+                            notice = if (r is GamesResult.Ok) "Saved" else "Couldn't save"
+                        }
+                    }
+                    menuOpen = false
+                },
+                onLoad = {
+                    session?.id?.let { id -> scope.launch { notice = loadedWords(games.loadState(id, stateId = savedState)) } }
+                    menuOpen = false
+                },
                 onNextDisc = {
                     val s = session
                     if (s != null && s.discCount > 1) {

@@ -155,11 +155,22 @@ class GamesApiClient(
     suspend fun swapDisc(sessionId: String, discIndex: Int): GamesResult<Unit> =
         post("/api/games/sessions/${seg(sessionId)}/disc", buildJsonObject { put("disc_index", discIndex) }) { }
 
-    suspend fun saveState(sessionId: String, slot: Int = 0): GamesResult<Unit> =
-        post("/api/games/sessions/${seg(sessionId)}/save-state", buildJsonObject { put("slot", slot) }) { }
+    /** the id it was saved under, for [loadState] */
+    suspend fun saveState(sessionId: String, slot: Int = 0): GamesResult<Int?> =
+        post("/api/games/sessions/${seg(sessionId)}/save-state", buildJsonObject { put("slot", slot) }) {
+            json.decodeFromString<SavedStateEnvelope>(it).state?.id
+        }
 
-    suspend fun loadState(sessionId: String, slot: Int = 0): GamesResult<Unit> =
-        post("/api/games/sessions/${seg(sessionId)}/load-state", buildJsonObject { put("slot", slot) }) { }
+    /** what the slot holds, into the running game. [stateId]: the one saved from here last,
+     *  an older server doesn't know slots and loads by nothing else */
+    suspend fun loadState(sessionId: String, slot: Int = 0, stateId: Int? = null): GamesResult<LoadedState> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/load-state",
+            buildJsonObject {
+                put("slot", slot)
+                stateId?.let { put("state_id", it) }
+            },
+        ) { json.decodeFromString(it) }
 
     suspend fun telemetry(sessionId: String, body: JsonObject): GamesResult<GameTelemetry> =
         post("/api/games/sessions/${seg(sessionId)}/telemetry", body) { json.decodeFromString(it) }
@@ -348,6 +359,16 @@ private data class SessionList(val sessions: List<GameSession> = emptyList())
 
 @Serializable
 private data class SessionEnvelope(val session: GameSession? = null)
+
+@Serializable
+private data class SavedState(val id: Int)
+
+@Serializable
+private data class SavedStateEnvelope(val state: SavedState? = null)
+
+/** [loaded] only when the game took it, else the server's words for why not */
+@Serializable
+data class LoadedState(val loaded: Boolean = false, val toast: String? = null, val error: String? = null)
 
 @Serializable
 data class GameStart(

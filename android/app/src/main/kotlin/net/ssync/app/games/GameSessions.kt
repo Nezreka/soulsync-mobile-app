@@ -29,6 +29,7 @@ import net.ssync.player.GameSession
 import net.ssync.player.GameStart
 import net.ssync.player.GamesApiClient
 import net.ssync.player.GamesResult
+import net.ssync.player.LoadedState
 
 /** what a game's session needs around the picture: starting it, waiting for you, and who else plays on this screen */
 
@@ -54,6 +55,17 @@ internal fun hasGuests(session: GameSession): Boolean =
 
 /** the server answered, and it's a no. an older one has no such call at all, and says that in several ways */
 internal fun saidNo(r: GamesResult.Failed): Boolean = r.code in 400..499
+
+/** what Load did, in words: the game may not take a state another version of its emulator saved */
+internal fun loadedWords(r: GamesResult<LoadedState>): String = when (r) {
+    is GamesResult.Ok -> if (r.data.loaded) "Loaded" else r.data.toast ?: r.data.error ?: "Couldn't load"
+    is GamesResult.Failed -> when (r.code) {
+        404 -> "Nothing saved yet"
+        400 -> "Nothing saved since the game started" // an older server can't look any further back
+        else -> r.message
+    }
+    GamesResult.Revoked -> "Couldn't load"
+}
 
 /** the game waits while the app is off the screen: it ran on with nobody at it */
 internal class GameAway(private val games: GamesApiClient) {

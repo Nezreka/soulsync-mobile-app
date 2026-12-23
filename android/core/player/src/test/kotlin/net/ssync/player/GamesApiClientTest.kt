@@ -81,6 +81,19 @@ class GamesApiClientTest {
         assertEquals("/api/games/sessions/abc/resume", server.takeRequest().path)
     }
 
+    @Test fun `load asks for the slot, and names what was saved here last`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"state":{"id":41,"slot":0,"core_id":"bsnes","size":9}}"""))
+        assertEquals(41, (api.saveState("abc") as GamesResult.Ok).data)
+        assertEquals("""{"slot":0}""", server.takeRequest().body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"loaded":true,"skipped_version_mismatch":false}"""))
+        assertTrue((api.loadState("abc", stateId = 41) as GamesResult.Ok).data.loaded)
+        assertEquals("""{"slot":0,"state_id":41}""", server.takeRequest().body.readUtf8())
+        // a state the game didn't take is no error to an older server
+        server.enqueue(MockResponse().setBody("""{"loaded":false,"error":"The game couldn't load this state, and went on as it was."}"""))
+        assertEquals(false, (api.loadState("abc") as GamesResult.Ok).data.loaded)
+        assertEquals("""{"slot":0}""", server.takeRequest().body.readUtf8())
+    }
+
     @Test fun `a refusal reads as the server's own words`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"This game exceeds this profile's maximum age rating."}"""))
         val r = api.watchJoin("abc", "android_tv") as GamesResult.Failed
