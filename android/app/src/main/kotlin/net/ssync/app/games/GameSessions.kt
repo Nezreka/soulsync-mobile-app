@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,6 +52,9 @@ internal fun localSeats(session: GameSession): Set<Int> = session.slots.mapNotNu
 internal fun hasGuests(session: GameSession): Boolean =
     session.driverProfileId != session.hostProfileId || session.slots.keys.mapNotNull { it.toIntOrNull() }.any { it > 1 && it !in localSeats(session) }
 
+/** the server answered, and it's a no. an older one has no such call at all, and says that in several ways */
+internal fun saidNo(r: GamesResult.Failed): Boolean = r.code in 400..499
+
 /** the game waits while the app is off the screen: it ran on with nobody at it */
 internal class GameAway(private val games: GamesApiClient) {
     private var asked: Deferred<Unit>? = null
@@ -65,11 +70,17 @@ internal class GameAway(private val games: GamesApiClient) {
     suspend fun back(sessionId: String): Boolean {
         (asked ?: return true).await()
         asked = null
-        val r = games.resume(sessionId)
-        if (r !is GamesResult.Failed || (r.code != 404 && r.code != 409)) return true
-        // put away meanwhile, or a server that can't: its Instant Resume was just made
-        games.park(sessionId)
-        return false
+        repeat(3) {
+            val r = games.resume(sessionId)
+            if (r !is GamesResult.Failed) return true
+            if (saidNo(r)) {
+                // put away meanwhile, or a server from before it could: its Instant Resume was just made
+                games.park(sessionId)
+                return false
+            }
+            delay(1000) // the network may only just be back, and a game still paused has no picture
+        }
+        return true
     }
 }
 
@@ -87,6 +98,8 @@ internal class OtherPlayers(
     private val say: (String) -> Unit,
 ) {
     @Volatile private var sessionId: String? = null
+    /** the PC's bridge tells controllers apart. one from before says each is the first, and two fought over it */
+    private val manyPlayers = MutableStateFlow<Boolean?>(null)
     /** seats this screen has with nobody in them: its controllers', from before the app was away */
     private val spare = sortedSetOf<Int>()
 
@@ -100,6 +113,11 @@ internal class OtherPlayers(
             spare.clear()
             spare += localSeats(session).filter { input.padOf(it) == null }
         }
+    }
+
+    /** the other end answered, and reads input packets of [version] */
+    fun answered(version: Int) {
+        manyPlayers.value = version >= 2
     }
 
     fun set(apart: Boolean) {
@@ -116,9 +134,11 @@ internal class OtherPlayers(
 
     private fun ask(device: Int) {
         if (request is GameRequest.Remote) {
-            val slot = (2..4).firstOrNull { input.padOf(it) == null }
-            input.seat(device, slot)
-            if (slot != null) scope.launch { say("Controller $slot connected") }
+            scope.launch {
+                val slot = if (manyPlayers.first { it != null } == true) (2..4).firstOrNull { input.padOf(it) == null } else null
+                input.seat(device, slot)
+                if (slot != null) say("Controller $slot connected")
+            }
             return
         }
         scope.launch {

@@ -2,12 +2,17 @@ package net.ssync.app.games
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import net.ssync.app.games.GameInput.Companion.RETRO_A
 import net.ssync.app.games.GameInput.Companion.RETRO_B
 import net.ssync.app.games.GameInput.Companion.RETRO_L2
 import net.ssync.player.GameSession
+import net.ssync.player.GamesApiClient
+import net.ssync.player.RemoteHost
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,6 +118,33 @@ class MorePlayersTest {
         assertArrayEquals(intArrayOf(255, 0), g.triggers())
         g.press(7, RETRO_L2, false)
         assertArrayEquals(intArrayOf(0, 0), g.triggers())
+    }
+
+    /** two controllers on a PC stream, once its bridge reads packets of [version] */
+    private fun onAPc(version: Int): GameInput {
+        val g = GameInput(null, here = { true })
+        val pc = GameRequest.Remote(RemoteHost(id = "pc", kind = "moonlight"))
+        val others = OtherPlayers(GamesApiClient("http://localhost", OkHttpClient()), pc, g, "android_tv", CoroutineScope(Dispatchers.Unconfined)) {}
+        others.set(true)
+        g.press(7, RETRO_B, true)
+        g.press(9, RETRO_A, true)
+        // nobody knows yet which bridge it is
+        assertTrue(g.others().isEmpty())
+        assertEquals(bit(RETRO_B), g.mask())
+        others.answered(version)
+        return g
+    }
+
+    @Test fun `a second controller on a PC is its own, when the bridge can tell them apart`() {
+        val g = onAPc(2)
+        assertEquals(2, g.others().single().slot)
+        assertEquals(bit(RETRO_B), g.mask())
+    }
+
+    @Test fun `with a bridge from before both controllers play as one`() {
+        val g = onAPc(1)
+        assertTrue(g.others().isEmpty())
+        assertEquals(bit(RETRO_B) or bit(RETRO_A), g.mask())
     }
 
     private fun session(driver: Int, vararg slots: Pair<String, Boolean>) = GameSession(

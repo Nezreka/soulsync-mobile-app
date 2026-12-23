@@ -811,6 +811,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
+            it.onAnswer = others::answered
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s

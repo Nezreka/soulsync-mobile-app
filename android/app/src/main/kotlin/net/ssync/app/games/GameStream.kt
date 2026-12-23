@@ -115,6 +115,8 @@ class GameStream(
     @Volatile var slot = 1
     @Volatile var epoch = 1
     @Volatile var rumbleEnabled = true
+    /** told which input packets the other end reads, each time it answers */
+    @Volatile var onAnswer: ((Int) -> Unit)? = null
 
     /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
     private val remote = GamesApiClient.isRemotePlay(sessionId)
@@ -261,6 +263,7 @@ class GameStream(
                 return if (again) End.Lost else failed(answer.error ?: "The game host didn't answer")
             }
             packets = remote || answer.inputVersion >= 2
+            onAnswer?.invoke(answer.inputVersion)
             hint = answer.networkHint
             val fits = use { setRemote(it, SessionDescription(SessionDescription.Type.ANSWER, answerFor(answer.sdp.orEmpty()))) }
             if (fits?.await() != true) return failed("The game host's answer didn't fit")
@@ -523,7 +526,9 @@ class GameStream(
         else to.send("{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[${axes.joinToString(",")}],\"seq\":$next,\"epoch\":$epoch}")
         // not connected yet, or not any more: it's still to say
         if (!sent) return
-        if (changed && slot == this.slot) latency.noteSent(next, now)
+        // the first word of a connection is "nothing is held", not a press: timed,
+        // it was the start of the stream, and the menu said 474 ms until someone played
+        if (changed && s.atNs != 0L && slot == this.slot) latency.noteSent(next, now)
         s.again = changed
         s.mask = mask
         s.axes = axes
