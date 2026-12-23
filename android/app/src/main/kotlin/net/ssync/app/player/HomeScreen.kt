@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -77,6 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -149,6 +151,8 @@ internal object HomeWarmCache {
     var layoutShared: Boolean = true
     var liveGuideHighlights: List<HomeLiveHighlight> = emptyList()
     var liveGuideFrom: HomeLiveFrom? = null
+    /** when the server last gave the live row (HomeLiveRow) */
+    var liveGuideAtMs: Long = 0L
     /** home's Favorite channels row (FavoriteChannelsRow.kt) */
     var favoriteChannels: List<HomeLiveHighlight> = emptyList()
     var hasLoadedOnce: Boolean = false
@@ -193,6 +197,7 @@ internal object HomeWarmCache {
         books = emptyList()
         liveGuideHighlights = emptyList()
         liveGuideFrom = null
+        liveGuideAtMs = 0L
         favoriteChannels = emptyList()
         layoutShared = true
         homeLayout = HomeLayout()
@@ -520,29 +525,62 @@ fun HomeScreen(
         mutableStateOf(if (warmHit) HomeWarmCache.liveGuideHighlights else emptyList())
     }
     var homePremieres by remember(api.baseUrl) { mutableStateOf<List<HomePremiere>>(emptyList()) }
-    // each builds a guide out of the whole catalogue: only for a row that's on
-    // (the tv has no premieres row), and not again on every return to Home
     val wantsLive = !visiting && homeLayout.rows.any { it.on && it.id == "live-guide" }
     val wantsPremieres = !isTv && !visiting && homeLayout.rows.any { it.on && it.id == "premieres" }
-    LaunchedEffect(catalog, studioCollections, api, wantsLive, wantsPremieres) {
+    // On Live TV right now, out of the server's own guide (HomeLiveRow says why
+    // it isn't built here): asked again so the cards stay on what's airing
+    var buildsLiveHere by remember(api.baseUrl) { mutableStateOf(false) }
+    LaunchedEffect(api.baseUrl, wantsLive) {
+        if (!wantsLive) return@LaunchedEffect
+        // back on Home with the row from moments ago: it's asked again when it's due
+        if (liveGuideHighlights.isNotEmpty()) {
+            val due = HomeWarmCache.liveGuideAtMs + HomeLiveRow.EVERY_MS - System.currentTimeMillis()
+            delay(due.coerceIn(0L, HomeLiveRow.EVERY_MS))
+        }
+        while (!buildsLiveHere) {
+            snapshotFlow { onScreen.value }.first { it }
+            when (val got = HomeLiveRow.load(api)) {
+                is HomeLiveRow.Answer.Row -> {
+                    liveGuideHighlights = got.cards
+                    HomeWarmCache.liveGuideHighlights = got.cards
+                    HomeWarmCache.liveGuideAtMs = System.currentTimeMillis()
+                    delay(HomeLiveRow.EVERY_MS)
+                }
+                HomeLiveRow.Answer.BuildHere -> buildsLiveHere = true
+                HomeLiveRow.Answer.NotNow -> delay(HomeLiveRow.AGAIN_MS)
+            }
+        }
+    }
+    // an older server has no guide to give: each of these builds one out of the
+    // whole catalogue, only for a row that's on (the tv has no premieres row),
+    // and not again on every return to Home
+    LaunchedEffect(catalog, studioCollections, api, wantsLive, buildsLiveHere, wantsPremieres) {
         if (catalog.movies.isEmpty() && catalog.shows.isEmpty()) return@LaunchedEffect
-        val liveKept = HomeWarmCache.liveGuideFrom?.keeps(catalog, studioCollections, System.currentTimeMillis()) == true
+        val liveKept = !buildsLiveHere ||
+            HomeWarmCache.liveGuideFrom?.keeps(catalog, studioCollections, System.currentTimeMillis()) == true
         if (!wantsPremieres && (!wantsLive || liveKept)) return@LaunchedEffect
         if (warmHit) delay(HOME_SETTLES_MS)
         // what's new and when it airs, first: the live row below airs premieres too
         if (wantsPremieres) {
             homePremieres = withContext(Dispatchers.Default) {
-                runCatching { loadHomePremieres(catalog, studioCollections, api) }.getOrDefault(emptyList())
+                try {
+                    loadHomePremieres(catalog, studioCollections, api)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
         } else if (wantsLive && !liveKept) {
             runCatching { warmGuidePremieres(api) }
         }
         if (!wantsLive || liveKept) return@LaunchedEffect
-        val built = withContext(Dispatchers.Default) {
+        val built = GuideBuilds.one { stillWanted ->
             buildHomeLiveGuideHighlights(
                 catalog = catalog,
                 studioCollections = studioCollections,
                 api = api,
+                stillWanted = stillWanted,
             )
         }
         liveGuideHighlights = built
@@ -2026,6 +2064,7 @@ private fun HeroVideoBackdrop(
         val dataSourceFactory = OkHttpDataSource.Factory(pinnedHttpClient)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(PlayerMemory.previewLoad())
             .build()
             .apply {
                 volume = 0f

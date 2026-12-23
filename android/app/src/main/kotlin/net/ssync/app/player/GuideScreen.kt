@@ -885,6 +885,8 @@ internal fun buildDesktopParityChannels(
     commercialsConfig: CommercialsConfig? = null,
     // what's new and when it airs, from the server: the same on every device
     premieres: List<GuidePremiere> = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.premieres else emptyList(),
+    // GuideBuilds' check: throws once nobody waits for this build any more
+    stillWanted: () -> Unit = {},
 ): List<EpgChannel> {
     // the guide the server scheduled, the web guide's own: the same on every
     // screen. built here only when there is none (an older server)
@@ -894,6 +896,7 @@ internal fun buildDesktopParityChannels(
     val monthAgoMs = startOfLocalDayMs(nowMs) - 30L * 86_400_000L
 
     fun addChannel(c: RawChannel) {
+        stillWanted()
         val playable = c.pool.filter { it.seconds >= 60 }
         if (hasEnoughPool(playable)) {
             raw += c.copy(pool = playable)
@@ -904,6 +907,10 @@ internal fun buildDesktopParityChannels(
     val shows = catalog.shows
     val youtube = catalog.youtube
     val episodesByShow = shows.associate { it.id to showEpisodePoolItems(it, api) }
+    // a film's item is made once and shared by every channel it's on (its
+    // genres, its decade, its studio...): it was made again for each
+    val filmItems = HashMap<Int, PoolItem>(movies.size * 2)
+    fun film(m: CatalogMovie): PoolItem = filmItems.getOrPut(m.id) { moviePoolItem(m, api) }
 
     // 1. Everything (type): Movies, TV, YouTube, Music
     addChannel(
@@ -912,7 +919,7 @@ internal fun buildDesktopParityChannels(
             name = "Movies",
             kind = ChannelKind.TYPE,
             blurb = "every film you own",
-            pool = movies.map { moviePoolItem(it, api) },
+            pool = movies.map { film(it) },
         ),
     )
     addChannel(
@@ -984,7 +991,7 @@ internal fun buildDesktopParityChannels(
                     name = genreName,
                     kind = ChannelKind.GENRE,
                     blurb = blurb,
-                    pool = gm.map { moviePoolItem(it, api) } + gs.flatMap { episodesByShow[it.id].orEmpty() },
+                    pool = gm.map { film(it) } + gs.flatMap { episodesByShow[it.id].orEmpty() },
                 ),
             )
         }
@@ -1022,7 +1029,7 @@ internal fun buildDesktopParityChannels(
                     name = "${decadeLabel(dec)} movies",
                     kind = ChannelKind.DECADE,
                     blurb = "${list.size} films from the ${dec}s",
-                    pool = list.map { moviePoolItem(it, api) },
+                    pool = list.map { film(it) },
                 ),
             )
         }
@@ -1034,7 +1041,7 @@ internal fun buildDesktopParityChannels(
             name = "Top rated",
             kind = ChannelKind.PICK,
             blurb = "films and shows scored 8 or better",
-            pool = movies.filter { (it.rating ?: 0.0) >= 8.0 }.map { moviePoolItem(it, api) } +
+            pool = movies.filter { (it.rating ?: 0.0) >= 8.0 }.map { film(it) } +
                 shows.filter { (it.rating ?: 0.0) >= 8.0 }.flatMap { episodesByShow[it.id].orEmpty() },
         ),
     )
@@ -1044,7 +1051,7 @@ internal fun buildDesktopParityChannels(
             name = "New arrivals",
             kind = ChannelKind.PICK,
             blurb = "added in the last month",
-            pool = movies.filter { (parseIsoEpochMs(it.addedAt) ?: 0L) >= monthAgoMs }.map { moviePoolItem(it, api) } +
+            pool = movies.filter { (parseIsoEpochMs(it.addedAt) ?: 0L) >= monthAgoMs }.map { film(it) } +
                 shows.filter { (parseIsoEpochMs(it.addedAt) ?: 0L) >= monthAgoMs }.flatMap { episodesByShow[it.id].orEmpty() },
         ),
     )
@@ -1054,7 +1061,7 @@ internal fun buildDesktopParityChannels(
             name = "Classics",
             kind = ChannelKind.PICK,
             blurb = "films before 1980, scored 7 or better",
-            pool = movies.filter { (it.year ?: 9999) < 1980 && (it.rating ?: 0.0) >= 7.0 }.map { moviePoolItem(it, api) },
+            pool = movies.filter { (it.year ?: 9999) < 1980 && (it.rating ?: 0.0) >= 7.0 }.map { film(it) },
         ),
     )
     addChannel(
@@ -1075,7 +1082,7 @@ internal fun buildDesktopParityChannels(
             blurb = "horror and thrillers",
             pool = movies.filter { m ->
                 m.genres.any { it.equals("horror", ignoreCase = true) || it.equals("thriller", ignoreCase = true) }
-            }.map { moviePoolItem(it, api) },
+            }.map { film(it) },
         ),
     )
 
@@ -1088,7 +1095,7 @@ internal fun buildDesktopParityChannels(
             name = "Kids",
             kind = ChannelKind.KIDS,
             blurb = "rated G, PG, TV-Y to TV-PG",
-            pool = kidMovies.map { moviePoolItem(it, api) } + kidShows.flatMap { episodesByShow[it.id].orEmpty() },
+            pool = kidMovies.map { film(it) } + kidShows.flatMap { episodesByShow[it.id].orEmpty() },
         ),
     )
     addChannel(
@@ -1097,7 +1104,7 @@ internal fun buildDesktopParityChannels(
             name = "Little ones",
             kind = ChannelKind.KIDS,
             blurb = "rated TV-Y, TV-Y7 and G",
-            pool = movies.filter { isLittleKidSafe(it.contentRating) }.map { moviePoolItem(it, api) } +
+            pool = movies.filter { isLittleKidSafe(it.contentRating) }.map { film(it) } +
                 shows.filter { isLittleKidSafe(it.contentRating) }.flatMap { episodesByShow[it.id].orEmpty() },
         ),
     )
@@ -1107,7 +1114,7 @@ internal fun buildDesktopParityChannels(
             name = "Cartoons",
             kind = ChannelKind.KIDS,
             blurb = "animation for kids",
-            pool = kidMovies.filter { m -> m.genres.any { it.equals("animation", ignoreCase = true) } }.map { moviePoolItem(it, api) } +
+            pool = kidMovies.filter { m -> m.genres.any { it.equals("animation", ignoreCase = true) } }.map { film(it) } +
                 kidShows.filter { s -> s.genres.any { it.equals("animation", ignoreCase = true) } }.flatMap { episodesByShow[it.id].orEmpty() },
         ),
     )
@@ -1126,7 +1133,7 @@ internal fun buildDesktopParityChannels(
             name = "Family movies",
             kind = ChannelKind.KIDS,
             blurb = "G and PG films for everyone",
-            pool = kidMovies.map { moviePoolItem(it, api) },
+            pool = kidMovies.map { film(it) },
         ),
     )
 
@@ -1146,7 +1153,7 @@ internal fun buildDesktopParityChannels(
                     name = studio,
                     kind = ChannelKind.STUDIO,
                     blurb = "${list.size} films",
-                    pool = list.map { moviePoolItem(it, api) },
+                    pool = list.map { film(it) },
                 ),
             )
         }
@@ -1166,7 +1173,7 @@ internal fun buildDesktopParityChannels(
                     name = col.replace(COLLECTION_SUFFIX, ""),
                     kind = ChannelKind.COLLECTION,
                     blurb = "${list.size} films, in order",
-                    pool = inOrder.map { moviePoolItem(it, api) },
+                    pool = inOrder.map { film(it) },
                     ordered = true,
                 ),
             )
@@ -1184,7 +1191,7 @@ internal fun buildDesktopParityChannels(
                 col.members
                     .mapNotNull { moviesById[it] }
                     .sortedBy { it.year ?: 0 }
-                    .map { moviePoolItem(it, api) }
+                    .map { film(it) }
             } else {
                 col.members
                     .mapNotNull { showsById[it] }
@@ -1299,6 +1306,7 @@ internal fun buildDesktopParityChannels(
     val numbered = lined.withIndex()
         .sortedWith(compareBy<IndexedValue<RawChannel>> { it.value.kind.ordinal }.thenBy { it.index })
         .mapIndexed { idx, (_, c) ->
+            stillWanted()
             val num = 101 + idx
             val mosaic = c.pool.mapNotNull { it.posterUrl }.distinct().take(4)
             val progs = if (c.isMusic) {
@@ -1481,22 +1489,30 @@ internal suspend fun loadHomePremieres(
     val list = warmGuidePremieres(api) ?: return emptyList()
     if (list.isEmpty() || (catalog.movies.isEmpty() && catalog.shows.isEmpty())) return emptyList()
     val nowSec = nowMs / 1000L
-    val channels = buildDesktopParityChannels(
-        catalog = catalog,
-        musicPoolSongs = emptyList(),
-        playlists = emptyList(),
-        musicChannels = emptyList(),
-        savedChannels = emptyList(),
-        lineup = emptyList(),
-        studioCollections = studioCollections,
-        api = api,
-        windowStartSec = nowSec,
-        windowEndSec = nowSec + 60L,
-        premieres = emptyList(),
-    ).filter { !it.isMusic }.associateBy { it.id }
-    return list
+    val soon = list
         .filter { it.seconds > 0 && it.at + it.seconds * 1000L > nowMs && it.at <= nowMs + 24L * 3600_000L }
         .sortedBy { it.at }
+    if (soon.isEmpty()) return emptyList()
+    // the server's guide says which channels those are; an older one's are built here
+    val known = HomeLiveRow.named(api, soon.flatMap { it.homes }, nowSec)?.values
+        ?: GuideBuilds.one { stillWanted ->
+            buildDesktopParityChannels(
+                catalog = catalog,
+                musicPoolSongs = emptyList(),
+                playlists = emptyList(),
+                musicChannels = emptyList(),
+                savedChannels = emptyList(),
+                lineup = emptyList(),
+                studioCollections = studioCollections,
+                api = api,
+                windowStartSec = nowSec,
+                windowEndSec = nowSec + 60L,
+                premieres = emptyList(),
+                stillWanted = stillWanted,
+            )
+        }
+    val channels = known.filter { !it.isMusic }.associateBy { it.id }
+    return soon
         .mapNotNull { p ->
             val ch = p.homes.firstNotNullOfOrNull { channels[it] } ?: return@mapNotNull null
             val show = p.kind == "episode"
@@ -1530,6 +1546,7 @@ internal fun buildHomeLiveGuideHighlights(
     studioCollections: List<StudioCollection>,
     api: PlayerApiClient,
     nowSec: Long = System.currentTimeMillis() / 1000L,
+    stillWanted: () -> Unit = {},
 ): List<HomeLiveHighlight> {
     if (catalog.movies.isEmpty() && catalog.shows.isEmpty()) return emptyList()
     val windowStart = nowSec - 1800L
@@ -1546,6 +1563,7 @@ internal fun buildHomeLiveGuideHighlights(
         windowStartSec = windowStart,
         windowEndSec = windowEnd,
         commercialsConfig = if (GuideWarmCache.baseUrl == api.baseUrl) GuideWarmCache.commercialsConfig else null,
+        stillWanted = stillWanted,
     ).filter { !it.isMusic && it.programs.isNotEmpty() }
 
     val preferred = listOf("type-movies", "type-tv", "pick-top", "pick-comfort", "pick-new", "pick-late")
@@ -1840,8 +1858,9 @@ internal object GuidePreload {
         val we = ws + 240L * 60L
         val f = fetch(api, ws, we) { } ?: return
         val src = f.sources
-        val built = withContext(Dispatchers.Default) {
+        val built = GuideBuilds.one { stillWanted ->
             buildDesktopParityChannels(
+                stillWanted = stillWanted,
                 catalog = src.catalog,
                 musicPoolSongs = src.musicPoolSongs.orEmpty(),
                 playlists = src.playlistDetails,
@@ -2230,8 +2249,9 @@ fun GuideScreen(
     var builtWindow by remember(api.baseUrl) { mutableLongStateOf(if (warmHit) windowStartSec else -1L) }
     val latestWindow = androidx.compose.runtime.rememberUpdatedState(windowStartSec to windowEndSec)
 
-    suspend fun buildFor(start: Long, end: Long): List<EpgChannel> = withContext(Dispatchers.Default) {
+    suspend fun buildFor(start: Long, end: Long): List<EpgChannel> = GuideBuilds.one { stillWanted ->
         buildDesktopParityChannels(
+            stillWanted = stillWanted,
             catalog = catalog,
             musicPoolSongs = musicPoolSongs,
             playlists = playlistDetails,

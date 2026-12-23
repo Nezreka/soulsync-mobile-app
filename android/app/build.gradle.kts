@@ -12,8 +12,8 @@ android {
         applicationId = "net.ssync.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 74
-        versionName = "1.0.18"
+        versionCode = 75
+        versionName = "1.0.19"
     }
 
     // releases are signed with one key so an installed app updates in place.
@@ -100,6 +100,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     // android's org.json is a stub on the jvm: the real one, for tests of what the app saves
     testImplementation("org.json:json:20240303")
 }

@@ -415,6 +415,7 @@ private fun HeroClipPlayer(
     val player = remember(source) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setLoadControl(PlayerMemory.previewLoad())
             .build()
             .apply {
                 volume = 0f

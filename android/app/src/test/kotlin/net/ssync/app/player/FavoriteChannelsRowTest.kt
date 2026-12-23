@@ -1,8 +1,12 @@
 package net.ssync.app.player
 
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.serialization.json.Json
 import net.ssync.player.GuideScheduleAnswer
+import net.ssync.player.PlayerApiClient
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +50,37 @@ class FavoriteChannelsRowTest {
         assertTrue(cards(answer("""{"success":true,"building":true,"channels":[]}"""), base).isEmpty())
         // after everything in the window: nothing on now, no card
         assertTrue(cards(three, base + 10_000).isEmpty())
+    }
+
+    @Test
+    fun channelUpAndDownStayInTheRowItWasTunedFrom() {
+        val now = System.currentTimeMillis() / 1000L
+        fun channel(id: String) =
+            """{"id":"$id","number":3,"name":"$id","kind":"type","art":[],"programs":[
+               [-60,3000,"movie","1",1,"On $id","",null,0],[3000,6000,"movie","2",2,"Next on $id","",null,0]]}"""
+        val live = HomeFavoriteChannels.channels(
+            answer(
+                """{"success":true,"base_s":"$now","channels":[
+                   ${channel("type-movies")},${channel("pick-top")},${channel("season-christmas")}]}""",
+            ),
+        ) { it }
+        val api = PlayerApiClient(baseUrl = "http://test.invalid", pinnedAuthenticatedClient = OkHttpClient())
+        // nobody to report to: only what's tuned matters here
+        val coordinator = PlaybackCoordinator(api, CoroutineScope(Job().apply { cancel() }), { null })
+        tuneRowChannel(live.first(), api, coordinator) { live }
+        assertEquals("type-movies", coordinator.activeItem?.channelId)
+        assertEquals("On type-movies", coordinator.activeItem?.title)
+        assertTrue(coordinator.positionMs >= 60_000L)
+        assertEquals("Next on type-movies", coordinator.videoQueue[1].title)
+        coordinator.surfLiveChannel(1)
+        assertEquals("pick-top", coordinator.activeItem?.channelId)
+        coordinator.surfLiveChannel(-2)
+        assertEquals("season-christmas", coordinator.activeItem?.channelId)
+        // the queue refills from the same row while the guide has nothing
+        assertEquals(
+            listOf("On pick-top", "Next on pick-top"),
+            coordinator.liveChannelRefiller?.invoke("pick-top")?.map { it.title },
+        )
     }
 
     @Test
