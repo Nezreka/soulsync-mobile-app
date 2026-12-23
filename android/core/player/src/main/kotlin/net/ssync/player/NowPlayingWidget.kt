@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * the Now Playing home screen widget: the cover, the song or video and who
@@ -68,18 +69,36 @@ class NowPlayingWidget : AppWidgetProvider() {
         const val SHUFFLE_LINK = "/player/shuffle-library"
         private val BUTTONS = setOf(ACTION_TOGGLE, ACTION_NEXT, ACTION_PREV)
 
+        /** the saving and the drawing, off the main thread. the disk of a busy
+         * tv box takes seconds, and songs being skipped waited for it */
+        private val desk = LatestOnly<Pair<Context, WidgetSong<Bitmap>>>(
+            thread = Executors.newSingleThreadExecutor { Thread(it, "now-playing-widget").apply { isDaemon = true } },
+            merge = { before, now -> now.first to now.second.after(before.second) },
+            work = { (context, song) ->
+                save(context, song)
+                render(context)
+            },
+        )
+
         /** the service says what's playing. art null keeps the last cover
          * when it's the same item (the cover arrives a moment later) */
-        fun push(context: Context, key: String?, title: String?, subtitle: String?, playing: Boolean, art: Bitmap?) {
+        fun push(context: Context, key: String?, title: String?, subtitle: String?, playing: Boolean, art: Bitmap?) =
+            desk.put(context.applicationContext to WidgetSong(key, title, subtitle, playing, art))
+
+        // commit, not apply: android makes the main thread wait for every
+        // apply that isn't on the disk yet, each time a service is started
+        @android.annotation.SuppressLint("ApplySharedPref")
+        private fun save(context: Context, song: WidgetSong<Bitmap>) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val sameItem = key != null && key == prefs.getString("key", null)
+            val sameItem = song.key != null && song.key == prefs.getString("key", null)
             prefs.edit()
-                .putString("key", key)
-                .putString("title", title)
-                .putString("subtitle", subtitle)
-                .putBoolean("playing", playing)
-                .apply()
+                .putString("key", song.key)
+                .putString("title", song.title)
+                .putString("subtitle", song.subtitle)
+                .putBoolean("playing", song.playing)
+                .commit()
             val file = File(context.cacheDir, ART_FILE)
+            val art = song.art
             if (art != null) {
                 runCatching {
                     // small: a widget's whole update has to fit one binder call
@@ -89,7 +108,6 @@ class NowPlayingWidget : AppWidgetProvider() {
             } else if (!sameItem) {
                 file.delete()
             }
-            render(context)
         }
 
         fun render(context: Context) {
