@@ -31,7 +31,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * The screensaver: the server's own (Soul City, Sea, Voyage and any scene
+ * The screensaver: the server's own (Soul City, Toybox '98 and any scene
  * added later). Soul City is drawn natively (player/city, the roku's
  * renderer and the art pack it draws from) when the server has the pack;
  * every other scene, and a server without the pack, is the web player's

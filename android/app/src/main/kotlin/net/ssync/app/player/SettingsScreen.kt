@@ -1325,7 +1325,7 @@ fun SettingsScreen(
                     SettingsDivider()
                 }
 
-                // the server's screensaver (Soul City, Sea, Voyage...), started after a quiet while
+                // the server's screensaver (Soul City, Toybox '98...), started after a quiet while
                 val saverContext = androidx.compose.ui.platform.LocalContext.current
                 val saverIsTv = net.ssync.pairing.ui.LocalIsTv.current
                 var saverMinutes by remember { mutableStateOf(Screensaver.idleMinutes(saverContext, saverIsTv)) }
@@ -1358,7 +1358,7 @@ fun SettingsScreen(
                     if (saverScenes.isNotEmpty()) {
                         SegmentedPillRow(
                             options = listOf<Pair<String?, String>>(null to "Any") + saverScenes.map { (id, name) -> id to name },
-                            selected = saverScene,
+                            selected = net.ssync.app.player.city.SaverPath.offered(saverScene, saverScenes.map { it.first }),
                             onSelect = { id ->
                                 saverScene = id
                                 Screensaver.setScene(saverContext, id)

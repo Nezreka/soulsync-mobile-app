@@ -243,6 +243,14 @@ object SaverPath {
     enum class Path { NATIVE, WEB, WAIT }
     enum class Pack { UNKNOWN, PRESENT, ABSENT }
 
+    /** the saved scene as the server offers it now: Sea and Voyage became
+     *  Toybox (the server opens it for them), and a scene it no longer has is Any */
+    fun offered(saved: String?, ids: List<String>): String? = when {
+        saved in ids -> saved
+        (saved == "sea" || saved == "voyage") && "toybox" in ids -> "toybox"
+        else -> null
+    }
+
     fun wantsCity(sceneId: String?): Boolean = sceneId == null || sceneId == "city"
 
     /**
