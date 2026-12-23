@@ -200,8 +200,8 @@ class GameStream(
         private val using = Any()
         @Volatile private var gone = false
         private val closing = Any()
-        /** the host reads how far a trigger is pulled */
-        @Volatile private var packets = remote
+        /** the host reads how far a trigger is pulled. null until it answered */
+        @Volatile private var packets: Boolean? = if (remote) true else null
         @Volatile private var hint: String? = null
         @Volatile private var hungUp = false
         private var away: Job? = null
@@ -317,8 +317,8 @@ class GameStream(
         /** [what] on the connection, or null once it's let go */
         private fun <T> use(what: (PeerConnection) -> T): T? = synchronized(using) { if (gone) null else conn?.let(what) }
 
-        /** the input packets it takes: v2, or the words every host reads */
-        val takesPackets get() = packets
+        /** the input packets it takes: v2, or the words every host reads. null: it hasn't said yet */
+        val takesPackets: Boolean? get() = packets
 
         fun send(data: ByteArray, binary: Boolean): Boolean = synchronized(using) {
             val ch = channel?.takeIf { !gone && it.state() == DataChannel.State.OPEN } ?: return false
@@ -524,7 +524,7 @@ class GameStream(
             now - s.atNs >= HEARTBEAT_NS -> ++seq
             else -> return
         }
-        val sent = if (to.takesPackets) to.send(RemoteInput.packet(slot, mask, axes, next, epoch, pull).array(), true)
+        val sent = if (to.takesPackets == true) to.send(RemoteInput.packet(slot, mask, axes, next, epoch, pull).array(), true)
         else to.send("{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[${axes.joinToString(",")}],\"seq\":$next,\"epoch\":$epoch}")
         // not connected yet, or not any more: it's still to say
         if (!sent) return
@@ -692,10 +692,12 @@ class GameStream(
          * an older host counts a game's input through every connection to it: back
          * from the home screen, or on another device, the new count started at 1 and
          * all of it was "late". from the clock it's always past the last one. a host
-         * that reads packets starts over with each connection (and has 32 bits)
+         * that reads packets starts over with each connection, and has 32 bits: a
+         * count from the clock doesn't fit, and the time from press to picture goes
+         * by it. so not before the host said which it is (null)
          */
-        internal fun firstSeq(seq: Long, openedAt: Long, readsPackets: Boolean): Long =
-            if (readsPackets) seq else maxOf(seq, openedAt)
+        internal fun firstSeq(seq: Long, openedAt: Long, readsPackets: Boolean?): Long =
+            if (readsPackets == false) maxOf(seq, openedAt) else seq
 
         private const val TICK_MS = 8L
         private const val HEARTBEAT_NS = 50_000_000L

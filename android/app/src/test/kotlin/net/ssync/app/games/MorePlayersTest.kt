@@ -223,7 +223,10 @@ class PadFingersTest {
         assertTrue(back > played)
         // the count itself goes on from there
         assertEquals(back + 7, GameStream.firstSeq(back + 7, openedAt = 1_060_000, readsPackets = false))
-        // one that reads packets starts over with each connection, and has 32 bits for it
-        assertEquals(0, GameStream.firstSeq(0, openedAt = System.currentTimeMillis(), readsPackets = true))
+        // one that reads packets starts over with each connection, and has 32 bits for it.
+        // the loop runs before the host said which it is: nothing is counted from the clock yet
+        val now = System.currentTimeMillis()
+        val early = GameStream.firstSeq(0, openedAt = now, readsPackets = null) + 300
+        assertEquals(300, GameStream.firstSeq(early, openedAt = now, readsPackets = true))
     }
 }
