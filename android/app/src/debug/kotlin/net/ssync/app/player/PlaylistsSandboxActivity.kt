@@ -1,0 +1,145 @@
+package net.ssync.app.player
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import coil.ImageLoader
+import kotlinx.coroutines.MainScope
+import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.player.DiscoverPlaylistSummary
+import net.ssync.player.MusicPlaylist
+import net.ssync.player.PlayerApiClient
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.ByteArrayOutputStream
+
+/**
+ * debug only: the playlists hub, a playlist's page, a mix's page and the sonic
+ * adventure against canned answers (no server, nothing paired), for screenshots.
+ * `adb shell am start -n net.ssync.app.staging/net.ssync.app.player.PlaylistsSandboxActivity
+ * --es mode hub|playlist|mix|adventure [--ez tv true]`
+ */
+class PlaylistsSandboxActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val mode = intent.getStringExtra("mode") ?: "hub"
+        val tv = intent.getBooleanExtra("tv", false)
+        val http = OkHttpClient.Builder().addInterceptor(CannedPlaylists).build()
+        val api = PlayerApiClient("http://sandbox.local", http)
+        val loader = ImageLoader.Builder(this).okHttpClient(http).build()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalSoulSyncImageLoader provides loader, LocalIsTv provides tv) {
+                    val coordinator = remember { PlaybackCoordinator(api, MainScope(), { null }) }
+                    Box(Modifier.fillMaxSize().background(Color(0xFF07070A)).statusBarsPadding()) {
+                        when (mode) {
+                            "playlist" -> PlaylistDetailScreen(1, api, coordinator, onDeviceRevoked = {})
+                            "mix" -> DiscoverPlaylistDetailScreen("daily_mix_1", "Daily Mix 1", api, coordinator, onDeviceRevoked = {})
+                            "adventure" -> SonicAdventureSheet(100, "Glass Rivers", api, coordinator, onDismiss = {})
+                            else -> Hub(api, coordinator)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun Hub(api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+    // the page's own list scrolls
+    PlaylistsHub(CannedPlaylists.yours(), CannedPlaylists.mixes(), api, coordinator, onNavigate = {}, onChanged = {})
+}
+
+private object CannedPlaylists : Interceptor {
+    private val names = listOf(
+        "Glass Rivers", "Paper Lanterns", "North of Nowhere", "Slow Neon", "The Long Way Back to the House by the Sea",
+        "Copper Sky", "Static Bloom", "Half Moon Diner", "Velvet Machine", "Cold Coffee, Warm Hands", "Afterglow", "Tidewater",
+    )
+    private val artists = listOf("Mara Vale", "The Quiet Engines", "Juno & the Harbour Lights", "Okada", "Low Tide Radio")
+
+    private fun covers(from: Int) = (0..3).map { "http://sandbox.local/api/library/v2/artwork/album/${from + it}?size=thumb" }
+
+    fun yours(): List<MusicPlaylist> = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(
+        """[
+          {"id":1,"name":"Liked Songs","liked":true,"track_count":412,"pinned":true,"position":0,"cover_tiles":${tiles(1)}},
+          {"id":2,"name":"Sunday Kitchen","track_count":38,"pinned":true,"position":1,"cover_tiles":${tiles(5)}},
+          {"id":3,"name":"Songs for the very long drive up the coast","track_count":126,"pinned":false,"cover_tiles":${tiles(9)}},
+          {"id":4,"name":"Added this month","smart":true,"kind":"mirrored","track_count":54,"pinned":false,"cover_tiles":${tiles(13)}},
+          {"id":5,"name":"Discover Weekly","kind":"mirrored","track_count":30,"pinned":false,"cover_tiles":${tiles(17)}},
+          {"id":6,"name":"Road Trip","kind":"mirrored","track_count":80,"pinned":false,"cover_tiles":${tiles(21)},"source_problem":{"kind":"gone","text":"Couldn't update","detail":"This playlist isn't on its source any more."}},
+          {"id":7,"name":"Party","shared_by":"Ada","track_count":65,"pinned":false,"cover_tiles":${tiles(25)}}
+        ]""",
+    )
+
+    private fun tiles(from: Int) = covers(from).joinToString(",", "[", "]") { "\"$it\"" }
+
+    fun mixes(): List<DiscoverPlaylistSummary> = listOf(
+        mix("daily_mix_1", "Daily Mix 1", "Mara Vale, Okada and more", "Made for you", "made", 30),
+        mix("daily_mix_2", "Daily Mix 2", "Low Tide Radio and more", "Made for you", "made", 34),
+        mix("daily_mix_3", "Daily Mix 3", "The Quiet Engines and more", "Made for you", "made", 38),
+        mix("fresh_tape", "Fresh Tape", "New songs from artists you play", "Fresh", "fresh", 42),
+        mix("mood_calm", "Calm", "Easy on the ears", "Moods", "moods", 46),
+        mix("listenbrainz_weekly", "Weekly Jams", "From ListenBrainz", "ListenBrainz", "listenbrainz", 50),
+    )
+
+    private fun mix(key: String, title: String, under: String, label: String, section: String, from: Int) =
+        DiscoverPlaylistSummary(key, title, under, 50, null, covers(from), label, section)
+
+    private fun song(i: Int) = """{"title":"${names[i % names.size]}","artist":"${artists[i % artists.size]}","album":"Album ${i % 7}",
+        "duration_ms":${180_000 + i * 7_000}""" + if (i % 6 == 4) ""","unplayable":"missing"}""" else ""","track_id":${100 + i},"album_id":${1 + i}}"""
+
+    private val songs = (0..23).joinToString(",", "[", "]") { song(it) }
+
+    private fun body(path: String): String = when {
+        path.startsWith("/api/player/playlists/") ->
+            """{"playlist":{"id":1,"name":"Songs for the very long drive up the coast","description":"Windows down, no hurry.","songs":$songs}}"""
+        path.startsWith("/api/player/discover-playlists/") ->
+            """{"playlist":{"key":"daily_mix_1","name":"Daily Mix 1","blurb":"Mara Vale, Okada and more","songs":$songs}}"""
+        path.startsWith("/api/library/v2/quick-search") -> (0..11).joinToString(",", """{"artists":[],"albums":[],"songs":[""", "]}") {
+            """{"id":${200 + it},"title":"${names[it]}","artist_name":"${artists[it % artists.size]}","album_title":"Album $it","album_id":${1 + it},"duration":200000}"""
+        }
+        path.startsWith("/api/player/music/adventure") -> (0..11).joinToString(",", """{"kind":"sonic","tracks":[""", "]}") {
+            """{"track_id":${100 + it},"title":"${names[it]}","artist":"${artists[it % artists.size]}","album":"Album $it","album_id":${1 + it},"duration_ms":200000}"""
+        }
+        else -> "{}"
+    }
+
+    /** a cover drawn from its number, so every album has its own colours */
+    private fun cover(n: Int): ByteArray {
+        val size = 200
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val a = android.graphics.Color.HSVToColor(floatArrayOf((n * 47f) % 360f, 0.65f, 0.85f))
+        val b = android.graphics.Color.HSVToColor(floatArrayOf((n * 47f + 70f) % 360f, 0.8f, 0.35f))
+        val paint = Paint().apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), a, b, Shader.TileMode.CLAMP) }
+        Canvas(bmp).drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+        return ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val url = chain.request().url
+        val art = url.encodedPath.startsWith("/api/library/v2/artwork/")
+        val bytes = if (art) cover(url.pathSegments.last().toIntOrNull() ?: 0) else body(url.encodedPath).toByteArray()
+        return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(bytes.toResponseBody((if (art) "image/png" else "application/json").toMediaType())).build()
+    }
+}

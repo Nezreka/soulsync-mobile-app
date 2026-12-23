@@ -99,6 +99,7 @@ object OfflineDownloads {
             if (dir != null) return
             val app = context.applicationContext
             appContext = app
+            net.ssync.player.SongFiles.find = { localUri("track", it) }
             val d = File(app.filesDir, "soulsync_offline").apply { mkdirs() }
             dir = d
             val sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

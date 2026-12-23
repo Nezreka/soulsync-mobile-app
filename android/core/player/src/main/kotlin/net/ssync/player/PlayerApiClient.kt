@@ -51,6 +51,15 @@ class PlayerApiClient(
     /** ratings and reviews, over the same pinned client */
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
+    /** pinned playlists and the person's own order of them */
+    val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
+
+    /** what the recommendations aren't learned from */
+    val taste: TasteClient by lazy { TasteClient(base, pinnedAuthenticatedClient) }
+
+    /** radios, sonic adventures and the shuffle that never repeats */
+    val next: MusicNextClient by lazy { MusicNextClient(base, pinnedAuthenticatedClient) }
+
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     /** the last catalog answer's fingerprint: the same answer hands back the same object */
     @Volatile private var cachedVideoCatalogPrint: Long = 0L
@@ -1139,6 +1148,8 @@ class PlayerApiClient(
         paused: Boolean = false,
         live: Boolean = false,
         channel: PresenceChannelRef? = null,
+        playlistId: Int? = null,
+        mixKey: String? = null,
     ): MusicApiResult<Unit> = withContext(Dispatchers.IO) {
         val payload = PresenceHeartbeatRequest(
             session = presenceSessionId,
@@ -1156,6 +1167,7 @@ class PlayerApiClient(
                 backdrop = artwork?.takeIf { it.isNotBlank() },
             ),
             buffering = StallSignal.consume(),
+            context = SongPlaysClient.contextOf(playlistId, mixKey),
         )
         val req = Request.Builder()
             .url("$base/api/player/presence")
@@ -1939,7 +1951,7 @@ class PlayerApiClient(
         getJson("$base/api/player/discover-playlists") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val out = mutableListOf<DiscoverPlaylistSummary>()
-            fun parseItem(obj: JsonObject, secLabel: String = ""): DiscoverPlaylistSummary? {
+            fun parseItem(obj: JsonObject, secLabel: String = "", section: String = ""): DiscoverPlaylistSummary? {
                 val key = obj["key"]?.jsonPrimitive?.contentOrNull ?: return null
                 val title = obj["name"]?.jsonPrimitive?.contentOrNull
                     ?: obj["title"]?.jsonPrimitive?.contentOrNull
@@ -1959,6 +1971,7 @@ class PlayerApiClient(
                     coverUrl = coverUrl ?: tiles.firstOrNull(),
                     coverTiles = tiles,
                     sectionLabel = secLabel,
+                    section = section,
                 )
             }
             val sections = root["sections"] as? JsonArray
@@ -1966,9 +1979,10 @@ class PlayerApiClient(
                 for (sec in sections) {
                     val secObj = sec as? JsonObject ?: continue
                     val secLabel = secObj["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val section = secObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val pls = secObj["playlists"] as? JsonArray ?: continue
                     for (p in pls) {
-                        (p as? JsonObject)?.let { parseItem(it, secLabel) }?.let { out += it }
+                        (p as? JsonObject)?.let { parseItem(it, secLabel, section) }?.let { out += it }
                     }
                 }
             } else {
@@ -2631,32 +2645,6 @@ class PlayerApiClient(
             (root["tracks"] as? JsonArray)?.mapNotNull { el -> topTrackFrom(el as? JsonObject) }.orEmpty()
         }
 
-    /** a row of an artist's top songs, or of a radio: the same shape */
-    private fun topTrackFrom(o: JsonObject?): ArtistTopTrack? {
-        if (o == null) return null
-        val id = (o["track_id"] ?: o["id"])?.jsonPrimitive?.intOrNull ?: return null
-        val title = (o["title"] ?: o["name"])?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
-        return ArtistTopTrack(
-            id = id,
-            title = title,
-            artist = o["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            album = o["album"]?.jsonPrimitive?.contentOrNull,
-            albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
-            durationMs = (o["duration_ms"] ?: o["duration"])?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
-            playCount = (o["play_count"] ?: o["plays"])?.jsonPrimitive?.intOrNull ?: 0,
-            imageUrl = (o["image_url"] ?: o["artwork"] ?: o["thumb_url"])?.jsonPrimitive?.contentOrNull,
-        )
-    }
-
-    /**
-     * a radio from one song: the songs that sound like it (the server's sonic
-     * index), or the artist's songs while the analysis hasn't reached it.
-     * an older server without the route answers 404: a failure, and the
-     * caller falls back to what it did before
-     */
-    suspend fun fetchTrackRadio(trackId: Int, count: Int = 50): MusicApiResult<TrackRadio> =
-        getJson("$base/api/player/music/radio/$trackId?count=$count") { body -> parseTrackRadio(body) }
-
     /**
      * a video's chapters, plex's chapter picker. the server never reads the
      * file for this (only what the player and its worker already know), so
@@ -2680,32 +2668,6 @@ class PlayerApiClient(
                 thumbUrl = artwork.resolve(o["thumb"]?.jsonPrimitive?.contentOrNull),
             )
         }?.sortedBy { it.startMs }.orEmpty()
-    }
-
-    /**
-     * plexamp's sonic adventure: a path of songs from [fromId] to [toId], each
-     * the song nearest that point between them, only ones this profile may
-     * play. an older server without the route answers 404: a failure
-     */
-    suspend fun fetchSonicAdventure(fromId: Int, toId: Int, steps: Int = 12): MusicApiResult<SonicAdventure> =
-        getJson("$base/api/player/music/adventure?from=$fromId&to=$toId&steps=$steps") { body -> parseSonicAdventure(body) }
-
-    internal fun parseSonicAdventure(body: String): SonicAdventure {
-        val root = json.parseToJsonElement(body).jsonObject
-        return SonicAdventure(
-            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
-            reason = root["reason"]?.jsonPrimitive?.contentOrNull,
-            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
-        )
-    }
-
-    internal fun parseTrackRadio(body: String): TrackRadio {
-        val root = json.parseToJsonElement(body).jsonObject
-        return TrackRadio(
-            kind = root["kind"]?.jsonPrimitive?.contentOrNull ?: "none",
-            seed = topTrackFrom(root["seed"] as? JsonObject),
-            tracks = (root["tracks"] as? JsonArray)?.mapNotNull { topTrackFrom(it as? JsonObject) }.orEmpty(),
-        )
     }
 
     suspend fun fetchArtistYourPlays(artistId: Int): MusicApiResult<ArtistListeningStats?> =

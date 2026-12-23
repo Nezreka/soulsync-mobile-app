@@ -135,6 +135,41 @@ class TvWhiteMeansFocusedTest {
     }
 
     @Test
+    fun thePickedPillIsWhiteOnAPhoneOnly() {
+        assertEquals(Color.White, ChoicePillLook.of(on = true, tv = false).fill)
+        assertFalse(TvFocusLook.isLight(ChoicePillLook.of(on = true, tv = true).fill))
+        // still told from the ones that aren't picked
+        assertTrue(ChoicePillLook.of(on = true, tv = true) != ChoicePillLook.of(on = false, tv = true))
+        // the playlists', the watchlist's and the adventure's own copies rested white on a tv
+        val copies = dir.listFiles { f -> f.name.endsWith(".kt") }!!.filter { "onLightSurface = on)" in it.readText() }
+        assertEquals(emptyList<String>(), copies.map { it.name })
+    }
+
+    @Test
+    fun theTopPlaylistsBadgeLeavesTheCardItsRing() {
+        // a tvFocusFill inside a card tells the card "i paint the focus": no ring at all
+        val badge = src("PlaylistsHub.kt").substringAfter("private fun PlaylistHeroOpen() {").substringBefore("\n}\n")
+        assertFalse(badge.contains(".tvFocusFill("))
+        assertTrue(badge.contains("if (tv) TvFocusLook.PrimaryRest else Color.White"))
+    }
+
+    @Test
+    fun aMusicCardsRingIsOutsideItsClip() {
+        // drawn inside the clip, the ring and the lift are cut off at the edge: only a grey wash was left
+        val ring = Regex("""\.(?:tvArtFocus|tvRowArtFocus)\(""")
+        val misses = mutableListOf<String>()
+        for (name in listOf("PlaylistsHub.kt", "SonicAdventureUi.kt", "MusicScreens.kt", "AudioNowPlayingSheet.kt")) {
+            val s = src(name)
+            for (m in ring.findAll(s)) {
+                val before = s.substring(0, m.range.first)
+                val chain = before.substring(Regex("""\b[mM]odifier\s*\.|\b[mM]odifier\n""").findAll(before).last().range.first)
+                if (".clip(" in chain) misses += "$name:${before.count { it == '\n' } + 1}"
+            }
+        }
+        assertEquals(emptyList<String>(), misses)
+    }
+
+    @Test
     fun theSharedTvButtonsNeverRestWhite() {
         val hero = src("TvDetailParts.kt").substringAfter("internal fun TvHeroButton(").substringBefore("\n}\n")
         assertFalse(hero.contains("primary -> Color.White.copy(alpha = 0.92f)"))

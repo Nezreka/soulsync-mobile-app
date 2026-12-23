@@ -38,6 +38,21 @@ class AudioQueueEditTest {
     }
 
     @Test
+    fun theQueueFollowsThePlayersOwnList() {
+        val made = mutableListOf<Int>()
+        val make = { i: Int -> made += i; song("new$i") }
+        val q = listOf(song("a").copy(subtitle = "Mitski"), song("b"), song("c"))
+        // the same songs: nothing to do
+        assertEquals(null, AudioQueueEdit.mirror(q, listOf("a", "b", "c"), make))
+        assertEquals(null, AudioQueueEdit.mirror(q, emptyList(), make))
+        // the service added two and let the first go: what is known of the others is kept
+        val got = AudioQueueEdit.mirror(listOf(song("z")) + q, listOf("a", "b", "c", "d", "e"), make)!!
+        assertEquals(listOf("a", "b", "c", "new3", "new4"), got.map { it.itemId })
+        assertEquals("Mitski", got[0].subtitle)
+        assertEquals(listOf(3, 4), made)
+    }
+
+    @Test
     fun theOnePlayingIsThePlayersIndexWhenTheyAgree() {
         val q = listOf(song("a"), song("b"), song("a"))
         assertEquals(2, AudioQueueEdit.currentIndex(q, "track", "a", 2))
@@ -59,15 +74,13 @@ class AudioQueueEditTest {
 
     @Test
     fun thePlaylistPageWiresBothButtonsToTheLibrarySongs() {
-        val src = File("src/main/kotlin/net/ssync/app/player/MusicScreens.kt").readText().replace("\r\n", "\n")
-        val page = src.substringAfter("fun PlaylistDetailScreen(").substringBefore("fun DiscoverPlaylistDetailScreen(")
-        // only the songs in the library, in the playlist's order
-        assertTrue(page.contains("val playable = pl.tracks.filter { it.trackId != null }.map { item ->"))
-        assertTrue(page.contains("AudioQueueEdit.showsPlaylistQueueActions(playable.size, coordinator.activeItem) || queueRowFocused"))
-        assertTrue(page.contains("coordinator.playAudioNext(playable)"))
-        assertTrue(page.contains("coordinator.enqueueAudio(playable)"))
+        val src = File("src/main/kotlin/net/ssync/app/player/PlaylistPages.kt").readText().replace("\r\n", "\n")
+        val row = src.substringAfter("private fun PlaylistQueueRow(").substringBefore("\n}\n")
+        assertTrue(row.contains("AudioQueueEdit.showsPlaylistQueueActions(songs.size, coordinator.activeItem) || focused"))
+        assertTrue(row.contains("coordinator.playAudioNext(songs)"))
+        assertTrue(row.contains("coordinator.enqueueAudio(songs)"))
         // the row stays while it holds the tv focus
-        assertTrue(page.contains("Modifier.onFocusChanged { queueRowFocused = it.hasFocus }"))
+        assertTrue(row.contains("Modifier.onFocusChanged { focused = it.hasFocus }"))
     }
 
     @Test

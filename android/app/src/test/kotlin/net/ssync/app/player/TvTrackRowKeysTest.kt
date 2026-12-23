@@ -102,6 +102,21 @@ class TvTrackRowKeysTest {
     }
 
     @Test
+    fun aWideRowIsLiftedNoFurtherThanACard() {
+        // a poster keeps its lift, a row across the screen grows a few dp a side
+        assertEquals(1.028f, DpadFocusLook.lift(1.028f, 300, 12f), 0f)
+        assertEquals(12f, (DpadFocusLook.lift(1.028f, 1780, 12f) - 1f) * 1780 / 2, 0.01f)
+        assertEquals(1f, DpadFocusLook.lift(1f, 1780, 12f), 0f)
+        assertEquals(1.028f, DpadFocusLook.lift(1.028f, 0, 12f), 0f)
+    }
+
+    @Test
+    fun theAdventuresFieldLetsTheRemoteDown() {
+        val field = java.io.File("src/main/kotlin/net/ssync/app/player/SonicAdventureUi.kt").readText()
+        assertTrue(field.contains("e.key == Key.DirectionDown && focusManager.moveFocus(FocusDirection.Down)"))
+    }
+
+    @Test
     fun aRowArtFocusRingsOnlyForTheRowItself() {
         // tvRowArtFocus (MusicTrackRow, search songs): no ring and lift while a
         // button inside has the focus; plain art focus keeps lighting for a child
@@ -120,7 +135,7 @@ class TvTrackRowKeysTest {
             return s.substringAfter(start).substringBefore(end)
         }
         val rows = mapOf(
-            "MusicTrackRow (tracks tab, playlists, mixes, liked)" to body("MusicScreens.kt", "private fun MusicTrackRow(", "private fun PlaylistListRow("),
+            "MusicTrackRow (tracks tab, playlists, mixes, liked)" to body("MusicScreens.kt", "internal fun MusicTrackRow(", "private fun PlaylistListRow("),
             "album page songs" to body("CinemaMusicDetailScreens.kt", "// 3. Track Rows", "album-server-reviews"),
             "artist page popular tracks" to body("CinemaMusicDetailScreens.kt", "itemsIndexed(topTracks.take(8)", "// 4. Discography Rails"),
             "search songs" to body("GuideWatchlistWatchingScreens.kt", "private fun SearchSongRow(", "private data class SearchTopCandidate("),

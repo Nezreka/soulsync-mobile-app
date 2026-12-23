@@ -1,5 +1,8 @@
 package net.ssync.player
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -53,13 +56,23 @@ class SongListen {
 
 /** the two calls behind it. [base] is where the song streams from: a friend's song is logged through the visit */
 class SongPlaysClient(private val http: Call.Factory) {
-    /** the play's number, or null when it wasn't kept (a private session, the guest, no connection) */
-    fun log(base: String, id: String, title: String, artist: String, durationMs: Long, playlistId: Int?): Long? = runCatching {
-        val track = JSONObject().put("id", id).put("title", title).put("artist", artist)
-        id.toLongOrNull()?.let { track.put("lib2_track_id", it) }
+    /** the play's number, or null when it wasn't kept (a private session, the guest, no connection).
+     *  [id] null: a song that isn't in the library, known by its name and [album] */
+    fun log(
+        base: String,
+        id: String?,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        playlistId: Int?,
+        album: String? = null,
+        mixKey: String? = null,
+    ): Long? = runCatching {
+        val track = JSONObject().put("id", id ?: JSONObject.NULL).put("title", title).put("artist", artist)
+        id?.toLongOrNull()?.let { track.put("lib2_track_id", it) }
+        album?.let { track.put("album", it) }
         val body = JSONObject().put("track", track).put("duration_ms", durationMs.coerceAtLeast(0L))
-        // a playlist set to "don't count plays" is the server's to honour, once it knows
-        if (playlistId != null) body.put("context", JSONObject().put("type", "playlist").put("id", playlistId))
+        contextOf(playlistId, mixKey)?.let { body.put("context", JSONObject(it.toString())) }
         post("$base/api/library/log-play", body)?.optLong("play_id", 0L)?.takeIf { it > 0L }
     }.getOrNull()
 
@@ -74,6 +87,20 @@ class SongPlaysClient(private val http: Call.Factory) {
 
         /** a song's line can carry more than who it's by: "Artist · Album", "Artist · CH 5 Rock" */
         fun artistOf(line: String?): String = line.orEmpty().substringBefore(" · ").trim()
+
+        /** where a song was started from. a playlist set to "don't count plays" is the server's to
+         *  honour, once it knows, and so is one, or a mix, that recommendations aren't learned from */
+        fun contextOf(playlistId: Int?, mixKey: String?): JsonObject? {
+            val (type, id) = when {
+                playlistId != null -> "playlist" to JsonPrimitive(playlistId)
+                mixKey != null -> "mix" to JsonPrimitive(mixKey)
+                else -> return null
+            }
+            return buildJsonObject {
+                put("type", JsonPrimitive(type))
+                put("id", id)
+            }
+        }
     }
 
     private fun post(url: String, body: JSONObject): JSONObject? {

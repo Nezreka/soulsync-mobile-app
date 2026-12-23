@@ -813,11 +813,6 @@ data class ArtistTopTrack(
 )
 
 /**
- * a radio from one song (GET /api/player/music/radio/<id>). [kind] is
- * "sonic" (the songs that sound like it), "artist" (the analysis hasn't
- * reached it, so the artist's songs) or "none"; the seed is never in [tracks]
- */
-/**
  * a chapter of a video (GET /api/player/chapters/<type>/<id>): where it
  * starts and ends, its name, and its picture once the server has made one
  */
@@ -828,6 +823,12 @@ data class VideoChapter(
     val thumbUrl: String?,
 )
 
+/**
+ * a radio from a song (GET /api/player/music/radio/<id>) or from an album,
+ * artist or playlist. [kind] is "sonic" (the songs that sound like it),
+ * "artist" (the analysis hasn't reached it, so the artist's songs) or "none".
+ * [seed] is the song it opens with, never in [tracks]
+ */
 data class TrackRadio(
     val kind: String,
     val seed: ArtistTopTrack?,
@@ -905,7 +906,17 @@ data class PlaylistTrackItem(
     val albumId: Int? = null,
     @SerialName("duration_ms")
     val durationMs: Long? = null,
-)
+    /** why it has no [trackId]: "missing", or "explicit" when this profile hides those */
+    val unplayable: String? = null,
+    /** its cover from where the playlist is from, when it isn't in the library */
+    @SerialName("image_url")
+    val imageUrl: String? = null,
+) {
+    /** looked for and played when its turn comes. never one the profile hides */
+    val missing: MissingSong?
+        get() = if (trackId != null || unplayable == "explicit" || title.isBlank() || artist.isBlank()) null
+        else MissingSong(title, artist, album?.takeIf { it.isNotBlank() }, durationMs ?: 0L)
+}
 
 @Serializable
 data class PlaylistDetail(
@@ -918,6 +929,15 @@ data class PlaylistDetail(
     val imageUrl: String? = null,
     @SerialName("songs")
     val tracks: List<PlaylistTrackItem> = emptyList(),
+    val smart: Boolean = false,
+    /** where a mirrored one comes from: "spotify", "youtube_music" */
+    val source: String? = null,
+    /** yours, or shared with you: "owner", "editor", "viewer" */
+    val role: String = "owner",
+    @SerialName("shared_by")
+    val sharedBy: String? = null,
+    @SerialName("source_problem")
+    val sourceProblem: SourceProblem? = null,
 )
 
 @Serializable
@@ -1843,6 +1863,14 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("ask_resume") val askResume: Boolean? = null,
+    /** when the queue runs out, go on with songs like the last ones; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("keep_music_going") val keepMusicGoing: Boolean? = null,
+    /** a playlist's songs that aren't in the library are found and played; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("play_missing_songs") val playMissingSongs: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -2681,6 +2709,8 @@ data class DiscoverPlaylistSummary(
     @SerialName("cover_tiles")
     val coverTiles: List<String> = emptyList(),
     val sectionLabel: String = "",
+    /** the shelf's name for the app: "made", "fresh", "listenbrainz" ... */
+    val section: String = "",
 )
 
 @Serializable
@@ -2837,6 +2867,9 @@ internal data class PresenceHeartbeatRequest(
     val meta: ProgressMeta? = null,
     /** a real stall since the last beat: heavy background work steps aside */
     val buffering: Boolean = false,
+    /** where a song was started from, as the play log has it: a playlist that doesn't count
+     *  plays isn't shown to last.fm as playing either */
+    val context: JsonObject? = null,
 )
 
 @Serializable

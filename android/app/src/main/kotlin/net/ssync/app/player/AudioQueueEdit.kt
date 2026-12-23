@@ -15,6 +15,18 @@ internal object AudioQueueEdit {
         return queue.indexOfFirst { it.itemType == itemType && it.itemId == itemId }
     }
 
+    /**
+     * the queue as the player has it ([ids], in its order): the playback
+     * service adds songs to the end and lets old ones go. what the app knows
+     * of a song is kept, [make] reads the rest. null: it already agrees
+     */
+    fun mirror(queue: List<ActivePlayable>, ids: List<String>, make: (Int) -> ActivePlayable): List<ActivePlayable>? {
+        if (ids.isEmpty()) return null
+        if (queue.size == ids.size && ids.indices.all { queue[it].itemId == ids[it] }) return null
+        val known = queue.associateBy { it.itemId }
+        return ids.mapIndexed { i, id -> known[id] ?: make(i) }
+    }
+
     /** [items] in their order right after [at]; at -1 they go on the end */
     fun <T> insertAfter(queue: List<T>, at: Int, items: List<T>): List<T> {
         if (at !in queue.indices) return queue + items

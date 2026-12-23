@@ -14,7 +14,10 @@ import kotlinx.coroutines.launch
 import net.ssync.player.GuideOnAir
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.QueueMarks
 import net.ssync.player.ResumeRules
+import net.ssync.player.ShuffleSpot
+import net.ssync.player.SongPlaysClient
 import net.ssync.player.StartIntent
 import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
@@ -47,6 +50,12 @@ data class ActivePlayable(
     val resumedFromMs: Long = 0L,
     /** the playlist it was started from: one set to "don't count plays" keeps it out of history */
     val playlistId: Int? = null,
+    /** the daily mix or discover playlist it was started from */
+    val mixKey: String? = null,
+    /** in the queue on its own: part of a radio, or put there when the music ran out (QueueMarks) */
+    val added: String? = null,
+    /** a shuffle over more songs than the queue holds, and where it goes on */
+    val shuffle: ShuffleSpot? = null,
 )
 
 /** a start waiting on the Resume / Start over sheet (Settings > ask to resume) */
@@ -446,7 +455,7 @@ class PlaybackCoordinator(
             isPlaying = true
         }
 
-        if (item.itemType == "track") {
+        if (item.itemType == "track" && item.inLibrary) {
             scope.launch {
                 val res = apiFor(item).fetchTrackLyrics(item.itemId)
                 if (res is MusicApiResult.Success) {
@@ -1135,11 +1144,11 @@ class PlaybackCoordinator(
     private fun fromMediaItem(mediaItem: MediaItem): ActivePlayable {
         val meta = mediaItem.mediaMetadata
         val extras = meta.extras
-        val itemType = extras?.getString("itemType")?.takeIf { it.isNotBlank() } ?: "track"
-        val parentId = extras?.getString("parentId")?.takeIf { it.isNotBlank() }
-        val artUrl = extras?.getString("artworkUrl")?.takeIf { it.isNotBlank() }
+        val itemType = extras?.getString(QueueMarks.TYPE)?.takeIf { it.isNotBlank() } ?: "track"
+        val parentId = extras?.getString(QueueMarks.PARENT)?.takeIf { it.isNotBlank() }
+        val artUrl = extras?.getString(QueueMarks.ART)?.takeIf { it.isNotBlank() }
             ?: meta.artworkUri?.toString()?.takeIf { it.isNotBlank() }
-        val stream = mediaItem.localConfiguration?.uri?.toString().orEmpty()
+        val stream = mediaItem.localConfiguration?.uri?.toString() ?: extras?.getString(QueueMarks.STREAM).orEmpty()
         return ActivePlayable(
             itemType = itemType,
             itemId = mediaItem.mediaId,
@@ -1149,7 +1158,10 @@ class PlaybackCoordinator(
             streamUrl = stream,
             isVideo = false,
             parentId = parentId,
-            playlistId = extras?.getInt("playlistId", 0)?.takeIf { it > 0 },
+            playlistId = extras?.getInt(QueueMarks.PLAYLIST, 0)?.takeIf { it > 0 },
+            mixKey = extras?.getString(QueueMarks.MIX),
+            added = extras?.getString(QueueMarks.ADDED),
+            shuffle = QueueMarks.readShuffle(extras?.getString(QueueMarks.SHUFFLE)),
         )
     }
 
@@ -1171,25 +1183,16 @@ class PlaybackCoordinator(
 
         if (cur == null && !playingOrReady) return
 
-        // Rebuild queue if empty or out of sync with MediaController's live playlist
-        val count = controller.mediaItemCount
-        if (count > 0 && (queue.isEmpty() || queue.none { it.itemId == currentMedia.mediaId })) {
-            val rebuilt = buildList(count) {
-                for (i in 0 until count) {
-                    val mi = controller.getMediaItemAt(i)
-                    val existing = queue.firstOrNull { it.itemId == mi.mediaId }
-                    add(existing ?: fromMediaItem(mi))
-                }
-            }
-            if (rebuilt.isNotEmpty()) queue = rebuilt
-        }
+        // the player's own list is the queue: the service adds songs to it and lets old ones go
+        val ids = (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it).mediaId }
+        AudioQueueEdit.mirror(queue, ids) { fromMediaItem(controller.getMediaItemAt(it)) }?.let { queue = it }
 
         val resolved = queue.firstOrNull { it.itemId == currentMedia.mediaId } ?: fromMediaItem(currentMedia)
         val prevItemId = activeItem?.itemId
         if (prevItemId != resolved.itemId) {
             activeItem = resolved
             lyricsText = null
-            if (resolved.itemType == "track") {
+            if (resolved.itemType == "track" && resolved.inLibrary) {
                 scope.launch {
                     val res = apiFor(resolved).fetchTrackLyrics(resolved.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == resolved.itemId) {
@@ -1249,7 +1252,7 @@ class PlaybackCoordinator(
             item = next
             lyricsText = null
             notePlayStart(next)
-            if (next.itemType == "track") {
+            if (next.itemType == "track" && next.inLibrary) {
                 scope.launch {
                     val res = apiFor(next).fetchTrackLyrics(next.itemId)
                     if (res is MusicApiResult.Success && activeItem?.itemId == next.itemId) lyricsText = res.data
@@ -1308,8 +1311,8 @@ class PlaybackCoordinator(
         overridePositionMs: Long? = null,
         overrideDurationMs: Long? = null,
     ) {
-        // a friend's title isn't one of this server's: nobody here could open it
-        if (item.itemType == "trailer" || isFriends(item)) return
+        // a friend's title isn't one of this server's: nobody here could open it. nor is a song that isn't in the library
+        if (item.itemType == "trailer" || isFriends(item) || !item.inLibrary) return
         val posMs = (overridePositionMs ?: positionMs.takeIf { it > 0L } ?: item.resumePositionMs).coerceAtLeast(0L)
         val durMs = (overrideDurationMs ?: durationMs.takeIf { it > 0L } ?: item.durationMs).coerceAtLeast(0L)
         val channelRef = item.channelId?.takeIf { it.isNotBlank() }?.let { cid ->
@@ -1324,23 +1327,32 @@ class PlaybackCoordinator(
                 itemType = item.itemType,
                 itemId = item.itemId,
                 title = item.title,
-                subtitle = item.subtitle.ifBlank { null },
+                // the server tells last.fm who a song is by from this
+                subtitle = item.subtitle.let { if (item.itemType == "track") SongPlaysClient.artistOf(it) else it }.ifBlank { null },
                 artwork = toRelativeArtwork(item.artworkUrl, item),
                 positionSeconds = posMs / 1000.0,
                 durationSeconds = durMs.takeIf { it > 0L }?.let { it / 1000.0 },
                 paused = paused,
                 live = item.isLiveGuide,
                 channel = channelRef,
+                playlistId = item.playlistId,
+                mixKey = item.mixKey,
             )
         }
     }
 
     private fun toMediaItem(item: ActivePlayable): MediaItem {
         val extras = android.os.Bundle().apply {
-            putString("itemType", item.itemType)
-            if (!item.parentId.isNullOrBlank()) putString("parentId", item.parentId)
-            if (!item.artworkUrl.isNullOrBlank()) putString("artworkUrl", item.artworkUrl)
-            item.playlistId?.let { putInt("playlistId", it) }
+            putString(QueueMarks.TYPE, item.itemType)
+            putString(QueueMarks.STREAM, item.streamUrl)
+            if (!item.parentId.isNullOrBlank()) putString(QueueMarks.PARENT, item.parentId)
+            if (!item.artworkUrl.isNullOrBlank()) putString(QueueMarks.ART, item.artworkUrl)
+            item.playlistId?.let { putInt(QueueMarks.PLAYLIST, it) }
+            item.mixKey?.let { putString(QueueMarks.MIX, it) }
+            item.added?.let { putString(QueueMarks.ADDED, it) }
+            item.shuffle?.let { putString(QueueMarks.SHUFFLE, QueueMarks.write(it)) }
+            // a music channel has its own songs to come, a watch party its host's
+            if (item.isLiveGuide || !item.partyId.isNullOrBlank()) putBoolean(QueueMarks.CLOSED, true)
         }
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(item.title)

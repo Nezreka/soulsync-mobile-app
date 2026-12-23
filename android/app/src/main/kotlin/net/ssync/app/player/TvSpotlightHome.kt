@@ -1991,6 +1991,7 @@ internal object TvFocusMemory {
     /** another profile, or another server: its pages start at the top */
     fun forget() {
         anchors.clear()
+        PlaylistsLeft.place = null
         TvHomeKept.scroll = null
         TvHomeKept.rows.clear()
         TvReturnFocus.lastKey = null

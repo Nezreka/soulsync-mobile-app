@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -106,6 +105,8 @@ data class MediaContextItem(
     // and the page saves it (the menu's own scope ends when it closes)
     val watched: Boolean? = null,
     val onSetWatched: ((Boolean) -> Unit)? = null,
+    // what a download calls it, when that isn't its id ("user:3", a playlist of yours)
+    val downloadId: String? = null,
     // what a one-time link to it is, when its type and id don't say (a season)
     val shareAs: net.ssync.player.ShareLinkAsk? = null,
 )
@@ -200,7 +201,7 @@ fun MediaContextMenuSheet(
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val downloads by OfflineDownloads.tasks.collectAsState()
-    val dlKey = net.ssync.player.offlineKey(item.itemType, item.itemId)
+    val dlKey = net.ssync.player.offlineKey(item.itemType, item.downloadId ?: item.itemId)
     val savedDownload = downloads.firstOrNull { it.key == dlKey }
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
     var dlSheet by remember { mutableStateOf(false) }
@@ -245,6 +246,9 @@ fun MediaContextMenuSheet(
         "season" -> "Season"
         "episode" -> "Episode"
         "album" -> "Album"
+        "artist" -> "Artist"
+        "playlist" -> "Playlist"
+        "mix" -> "Mix"
         "track" -> "Track"
         "audiobook" -> "Audiobook"
         "podcast" -> "Podcast"
@@ -267,7 +271,7 @@ fun MediaContextMenuSheet(
     val canDownload = !guest && item.owned &&
         item.itemType in setOf("movie", "episode", "track", "youtube", "home", "audiobook", "podcast", "podcast_episode", "show", "season", "album", "artist", "playlist")
 
-    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen && !linkOpen) AdaptiveTvSheet(
+    if (!dlSheet && !infoSheet && !reportOpen && !showVideoPlaylistSheet && !rateOpen && !linkOpen && !showAdventure) AdaptiveTvSheet(
         onDismissRequest = onDismiss,
         containerColor = SoulSyncColors.Panel2,
         contentColor = Color.White,
@@ -482,31 +486,8 @@ fun MediaContextMenuSheet(
                 )
             }
 
-            // 3b. Start radio (a library song): the songs that sound like it
-            if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
-                ContextMenuRow(
-                    icon = Icons.Default.Radio,
-                    label = "Start radio",
-                    onClick = {
-                        val seed = item.streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                            ActivePlayable(
-                                itemType = "track",
-                                itemId = item.itemId,
-                                title = item.title,
-                                subtitle = item.subtitle,
-                                artworkUrl = item.artworkUrl,
-                                streamUrl = url,
-                                parentId = item.parentId,
-                            )
-                        }
-                        scope.launch {
-                            val line = TrackRadioStarter.start(api, coordinator, item.itemId.toInt(), seed)
-                            android.widget.Toast.makeText(appContext, line, android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }
-                    },
-                )
-            }
+            // 3b. Start radio: the songs that sound like it
+            StartRadioMenuRow(item, api, coordinator, onDone = onDismiss)
 
             // 3c. Sonic adventure (a library song): from here to a song you pick
             if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
@@ -580,6 +561,9 @@ fun MediaContextMenuSheet(
                     },
                 )
             }
+
+            // 5a. a song, artist or playlist the recommendations aren't learned from
+            TasteMenuRow(item, api)
 
             // 5b. Watched or not (a guest keeps no watch state)
             if (!guest) WatchedMenuRow(item, onDismiss)
@@ -797,7 +781,7 @@ fun MediaContextMenuSheet(
             api = api,
             target = DownloadTarget(
                 type = item.itemType,
-                id = item.itemId,
+                id = item.downloadId ?: item.itemId,
                 title = item.title,
                 subtitle = item.subtitle,
                 artwork = relativeArt(item.artworkUrl),

@@ -95,6 +95,13 @@ internal class CarLibrary(private val context: Context) {
     suspend fun resolve(mediaId: String): Pair<List<MediaItem>, Int>? {
         val api = client() ?: return null
         if (mediaId == SHUFFLE) {
+            // one that goes on through the whole library (KeepGoing); an older server's short one
+            api.next.startShuffle().orNull()?.takeIf { it.songs.isNotEmpty() }?.let { batch ->
+                val spot = QueueMarks.write(batch.spot).takeIf { batch.spot.after != null }
+                return batch.songs.map { s ->
+                    songItem(api.baseUrl.trimEnd('/'), s.id, s.title, s.artistName, s.albumId) { spot?.let { putString(QueueMarks.SHUFFLE, it) } }
+                } to 0
+            }
             val songs = (api.fetchLibraryShuffle() as? MusicApiResult.Success)?.data.orEmpty()
             return songs.map { playableTrack(api, it.id, it.title, it.artistName, it.albumId) } to 0
         }
@@ -144,30 +151,10 @@ internal class CarLibrary(private val context: Context) {
         }
     }
 
-    /** what the player plays: the same shape the app queues (PlaybackCoordinator) */
-    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?, playlistId: Int? = null): MediaItem {
-        val art = albumId?.let { PlayerArtwork.full(api.artwork.albumArtwork(it)) }
-        val meta = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setIsPlayable(true)
-            .setIsBrowsable(false)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setExtras(
-                Bundle().apply {
-                    putString("itemType", "track")
-                    playlistId?.let { putInt("playlistId", it) }
-                },
-            )
-            .apply { art?.let { runCatching { setArtworkUri(android.net.Uri.parse(it)) } } }
-            .build()
-        return MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(api.streamUrl("track", id.toString()))
-            .setCustomCacheKey("track:$id")
-            .setMediaMetadata(meta)
-            .build()
-    }
+    private fun playableTrack(api: PlayerApiClient, id: Int, title: String?, artist: String?, albumId: Int?, playlistId: Int? = null): MediaItem =
+        songItem(api.baseUrl.trimEnd('/'), id, title, artist, albumId) {
+            playlistId?.let { putInt(QueueMarks.PLAYLIST, it) }
+        }
 
     /** an album cover the car can read (ArtworkProvider) */
     private fun cover(albumId: Int): android.net.Uri =

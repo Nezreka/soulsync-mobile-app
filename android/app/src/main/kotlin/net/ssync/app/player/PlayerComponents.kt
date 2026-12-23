@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import net.ssync.app.afterHeldOk
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadCardFocusable
@@ -126,12 +129,14 @@ fun MediaRail(
     title: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val isTv = LocalIsTv.current
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = if (isTv) 10.dp else 8.dp)) {
         SectionHeader(title = title, actionLabel = actionLabel, onAction = onAction)
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(
                 horizontal = if (isTv) 24.dp else 18.dp,
                 vertical = if (isTv) 10.dp else 0.dp,
@@ -1009,6 +1014,7 @@ fun AdaptiveTvSheet(
         ) {
             Box(
                 modifier = Modifier
+                    .afterHeldOk()
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.56f)),
                 contentAlignment = Alignment.CenterEnd,

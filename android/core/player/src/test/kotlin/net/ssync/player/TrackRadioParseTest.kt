@@ -1,14 +1,11 @@
 package net.ssync.player
 
-import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** the radio from one song, as the server sends it (api/player.py music_track_radio) */
 class TrackRadioParseTest {
-    private val client = PlayerApiClient("https://box", OkHttpClient())
-
     @Test
     fun aSonicRadioReadsTheSeedAndTheSongsInOrder() {
         val body = """{"success": true, "kind": "sonic",
@@ -17,7 +14,7 @@ class TrackRadioParseTest {
               {"track_id": 9, "title": "Kyoto", "artist": "Phoebe Bridgers", "duration_ms": 184000, "album_id": 4, "album": "Punisher", "artist_id": 2},
               {"track_id": 10, "title": "ICU", "artist": "Phoebe Bridgers", "duration_ms": 200000, "album_id": 4, "album": "Punisher", "artist_id": 2}
             ]}"""
-        val r = client.parseTrackRadio(body)
+        val r = MusicNextClient.parseRadio(body)
         assertEquals("sonic", r.kind)
         assertEquals("Geyser", r.seed?.title)
         assertEquals(listOf(9, 10), r.tracks.map { it.id })
@@ -27,7 +24,7 @@ class TrackRadioParseTest {
 
     @Test
     fun anEmptyRadioHasNoSeedAndNoSongs() {
-        val r = client.parseTrackRadio("""{"success": true, "kind": "none", "seed": null, "tracks": []}""")
+        val r = MusicNextClient.parseRadio("""{"success": true, "kind": "none", "seed": null, "tracks": []}""")
         assertEquals("none", r.kind)
         assertNull(r.seed)
         assertEquals(0, r.tracks.size)
@@ -35,7 +32,7 @@ class TrackRadioParseTest {
 
     @Test
     fun aRowWithoutAnIdOrTitleIsSkipped() {
-        val r = client.parseTrackRadio("""{"kind": "artist", "tracks": [{"title": "no id"}, {"track_id": 3, "title": ""}, {"track_id": 4, "title": "ok"}]}""")
+        val r = MusicNextClient.parseRadio("""{"kind": "artist", "tracks": [{"title": "no id"}, {"track_id": 3, "title": ""}, {"track_id": 4, "title": "ok"}]}""")
         assertEquals("artist", r.kind)
         assertEquals(listOf(4), r.tracks.map { it.id })
     }

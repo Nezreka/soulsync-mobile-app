@@ -17,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -84,6 +85,8 @@ object SoulSyncAudioCache {
  */
 private const val ACTION_LIKE = "net.ssync.player.LIKE"
 private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
+/** a song plays this long before the ones after it are loaded */
+private const val PREFETCH_AFTER_MS = 1_000L
 
 class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
@@ -107,6 +110,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private var equalizer: AudioEqualizer? = null
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
+    /** songs nobody has, passed over back to back (MissingSongs.kt) */
+    private var passedInARow = 0
+    /** goes on with more songs when the queue runs low (MusicKeeper.kt) */
+    private var keeper: MusicKeeper? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
@@ -134,7 +141,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // a downloaded song is a file:// uri, which OkHttp can't open ("Malformed
         // URL"): DefaultDataSource sends files to the file reader and the rest
         // through the pinned, cached http source
-        val playbackDataSourceFactory = DefaultDataSource.Factory(this, cacheDataSourceFactory)
+        // a song that isn't in the library is found first, then streamed like the rest
+        val finder = MissingSongFinder(httpClient)
+        val playbackDataSourceFactory = DefaultDataSource.Factory(
+            this,
+            ResolvingDataSource.Factory(cacheDataSourceFactory, MissingSongResolver(finder)),
+        )
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -168,7 +180,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
 
-        val prefs = applicationContext.getSharedPreferences("soulsync_player_device_prefs", Context.MODE_PRIVATE)
+        val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
 
         // the equalizer shapes both decks, so a crossfade doesn't jump between
         // an equalized song and a flat one. a deck can move to a new audio
@@ -195,9 +207,14 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             // plexamp does, instead of the whole queue stopping on it. a run
             // of them in a row stops after a few, so a dead server doesn't spin
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                val next = SkipOnError.decide(error.errorCode, player.hasNextMediaItem(), skippedInARow)
+                val missing = NobodyHasIt.why(error)
+                fun skips(hasNext: Boolean) =
+                    if (missing?.sure == true) SkipOnError.passesOver(hasNext, passedInARow, player.mediaItemCount)
+                    else SkipOnError.decide(error.errorCode, hasNext, skippedInARow, late = missing != null)
+                val next = skips(player.hasNextMediaItem())
+                keeper?.stuck = !next && skips(hasNext = true)
                 if (next) {
-                    skippedInARow++
+                    if (missing?.sure == true) passedInARow++ else skippedInARow++
                     android.util.Log.w("SoulSyncPlayback", "skipping a song that won't play: ${error.errorCodeName}")
                     player.seekToNextMediaItem()
                     player.prepare()
@@ -206,7 +223,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) skippedInARow = 0
+                if (isPlaying) {
+                    skippedInARow = 0
+                    passedInARow = 0
+                }
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -227,6 +247,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         })
 
+        keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
+        player.addListener(MissingSongAhead(player, finder, serviceScope))
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         // the lock screen and the media notification: the song, its artist and its
@@ -546,6 +568,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         prefetchJob?.cancel()
         prefetchJob = serviceScope.launch(Dispatchers.IO) {
+            // someone skipping through songs isn't where they want to be yet
+            delay(PREFETCH_AFTER_MS)
             for (item in upcoming) {
                 if (!isActive) break
                 val uri = item.localConfiguration?.uri ?: continue
@@ -557,7 +581,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         .setKey(key)
                         .build()
                     val ds = cacheDataSourceFactory.createDataSource()
-                    CacheWriter(ds, dataSpec, null, null).cache()
+                    val download = CacheWriter(ds, dataSpec, null, null)
+                    stoppable(stop = download::cancel) { download.cache() }
                 }.onFailure {
                     prefetchedKeys.remove(key)
                 }
@@ -592,6 +617,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val meta = item.mediaMetadata
                 if (meta.extras?.getString("itemType") != "track") continue
                 val uri = item.localConfiguration?.uri ?: continue
+                val missing = MissingSong.read(uri.toString())
+                // thirty seconds of a song isn't a listen
+                if (missing != null && MissingSongs.clips.value[item.mediaId] != false) continue
                 val durationMs = player.duration.takeIf { it > 0L } ?: 0L
                 when (listen.hear("$run:${item.mediaId}", 1_000L, durationMs, playId)) {
                     SongListen.Mark.NONE -> Unit
@@ -601,16 +629,17 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         val title = meta.title?.toString().orEmpty()
                         val artist = SongPlaysClient.artistOf(meta.artist?.toString())
                         val playlist = meta.extras?.getInt("playlistId", 0)?.takeIf { it > 0 }
+                        val mix = meta.extras?.getString(QueueMarks.MIX)?.takeIf { it.isNotBlank() }
                         launch(Dispatchers.IO) {
-                            val base = SongPlaysClient.baseOf(uri.toString()) ?: homeBase() ?: return@launch
-                            val id = client.log(base, item.mediaId, title, artist, durationMs, playlist)
+                            val base = missing?.first ?: SongPlaysClient.baseOf(uri.toString()) ?: homeBase() ?: return@launch
+                            val id = client.log(base, item.mediaId.takeIf { missing == null }, title, artist, durationMs, playlist, missing?.second?.album, mix)
                             launch(Dispatchers.Main) { if (run == mine) playId = id }
                         }
                     }
                     SongListen.Mark.COUNTED -> {
                         val id = playId ?: continue
                         launch(Dispatchers.IO) {
-                            (SongPlaysClient.baseOf(uri.toString()) ?: homeBase())?.let { client.counted(it, id) }
+                            (missing?.first ?: SongPlaysClient.baseOf(uri.toString()) ?: homeBase())?.let { client.counted(it, id) }
                         }
                     }
                 }
@@ -753,6 +782,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         activeFadeJob?.cancel()
         prefetchJob?.cancel()
         serviceScope.cancel()
+        keeper?.release()
+        keeper = null
         equalizer?.release()
         equalizer = null
         fadeOutPlayer?.release()

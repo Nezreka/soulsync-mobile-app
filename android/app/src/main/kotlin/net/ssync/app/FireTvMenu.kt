@@ -54,24 +54,25 @@ internal object FireTvMenu {
         }
         return true
     }
+}
 
-    /** the held-OK action of the highlighted control, as a screen reader would find it */
-    private fun focusedMenu(root: View): (() -> Boolean)? {
-        for (compose in composeRoots(root)) {
-            val focused = compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
-                .filter { it.config.getOrNull(SemanticsProperties.Focused) == true }
-            // the innermost one: a row and a button in it can both say they're focused
-            menuOf(focused.lastOrNull())?.let { return it }
-        }
-        return null
+/** the held-OK action ([HeldOk]) of the highlighted control, as a screen reader would find it */
+internal fun focusedMenu(root: View): (() -> Boolean)? {
+    for (compose in composeRoots(root)) {
+        val focused = compose.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+            .filter { it.config.getOrNull(SemanticsProperties.Focused) == true }
+        // the innermost one: a row and a button in it can both say they're focused
+        menuOf(focused.lastOrNull())?.let { return it }
     }
+    return null
+}
 
-    private fun menuOf(node: SemanticsNode?): (() -> Boolean)? =
-        node?.config?.getOrNull(SemanticsActions.OnLongClick)?.action
+// a text field has a long press too: that one selects a word
+private fun menuOf(node: SemanticsNode?): (() -> Boolean)? =
+    node?.config?.takeIf { it.getOrNull(SemanticsActions.SetText) == null }?.getOrNull(SemanticsActions.OnLongClick)?.action
 
-    private fun composeRoots(view: View): List<ViewRootForTest> = when (view) {
-        is ViewRootForTest -> listOf(view)
-        is ViewGroup -> (0 until view.childCount).flatMap { composeRoots(view.getChildAt(it)) }
-        else -> emptyList()
-    }
+private fun composeRoots(view: View): List<ViewRootForTest> = when (view) {
+    is ViewRootForTest -> listOf(view)
+    is ViewGroup -> (0 until view.childCount).flatMap { composeRoots(view.getChildAt(it)) }
+    else -> emptyList()
 }

@@ -1038,6 +1038,7 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                 }
+                MusicSettingRows(profileSettings, enabled = loadedProfile, onChange = { saveProfile(it) })
                 // skip intro, recap and credits: a button, on its own, or never
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
