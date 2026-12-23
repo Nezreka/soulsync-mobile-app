@@ -1345,6 +1345,7 @@ fun GameWatchOverlay(
             val factory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(pinnedClient)
             androidx.media3.exoplayer.ExoPlayer.Builder(context)
                 .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(factory))
+                .setLoadControl(net.ssync.app.player.PlayerMemory.videoLoad())
                 .build().apply {
                     setMediaItem(
                         androidx.media3.common.MediaItem.Builder()

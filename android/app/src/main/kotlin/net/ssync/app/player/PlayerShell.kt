@@ -106,6 +106,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -649,6 +650,9 @@ fun PlayerShell(
         }
         // home's own work first: the preload never competes with its first paint
         delay(4_000L)
+        // nor with a video that's loading: the guide can't be opened over one,
+        // so it can wait
+        snapshotFlow { coordinator.activeItem?.isVideo == true }.first { !it }
         if ("/player/guide" !in PlayerNavPrefs.hidden.value) runCatching { GuidePreload.warm(api) }
     }
 

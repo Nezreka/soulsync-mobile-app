@@ -73,7 +73,7 @@ internal object HomeFavoriteChannels {
             val chans = channels(answer) { api.artwork.resolve(it) }
             latest = chans
             return highlights(chans, System.currentTimeMillis() / 1000L) { ch ->
-                { coord -> tuneFavoriteChannel(ch, api, coord) }
+                { coord -> tuneRowChannel(ch, api, coord) { latest } }
             }
         }
     }
@@ -96,10 +96,16 @@ private fun favoritePlayable(ch: EpgChannel, p: EpgProgram, api: PlayerApiClient
         channelNumber = ch.number,
     )
 
-/** tune a favorite in at the minute it's on, as the live row does: what's
- *  airing from where it is, the rest of the window after it; channel up and
- *  down go through the favorites, and the queue refills from the guide */
-internal fun tuneFavoriteChannel(ch: EpgChannel, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+/** tune a card of home's Favorite channels or On Live TV right now in at the
+ *  minute it's on: what's airing from where it is, the rest of the window
+ *  after it; channel up and down go through [row], the row it's in, and the
+ *  queue refills from the guide */
+internal fun tuneRowChannel(
+    ch: EpgChannel,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    row: () -> List<EpgChannel>,
+) {
     val nowSec = System.currentTimeMillis() / 1000L
     val active = ch.programs.firstOrNull { nowSec in it.startEpochSec until it.endEpochSec }
         ?: ch.programs.firstOrNull() ?: return
@@ -112,14 +118,14 @@ internal fun tuneFavoriteChannel(ch: EpgChannel, api: PlayerApiClient, coordinat
         return
     }
     coordinator.liveChannelSurfer = { curId, delta ->
-        val video = HomeFavoriteChannels.latest.filter { !it.isMusic && it.programs.isNotEmpty() }
+        val video = row().filter { !it.isMusic && it.programs.isNotEmpty() }
         val idx = video.indexOfFirst { it.id == curId }
-        if (idx >= 0 && video.size > 1) tuneFavoriteChannel(video[(idx + delta + video.size) % video.size], api, coordinator)
+        if (idx >= 0 && video.size > 1) tuneRowChannel(video[(idx + delta + video.size) % video.size], api, coordinator, row)
     }
     coordinator.liveChannelRefiller = { chId ->
         val now = System.currentTimeMillis() / 1000L
         val fresh = ServerGuide.channelsFor(api.baseUrl, now, now + 8L * 3600L)?.firstOrNull { it.id == chId }
-            ?: HomeFavoriteChannels.latest.firstOrNull { it.id == chId }
+            ?: row().firstOrNull { it.id == chId }
         if (fresh == null || fresh.isMusic) {
             emptyList()
         } else {

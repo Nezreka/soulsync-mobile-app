@@ -76,7 +76,7 @@ fun createPinnedImageLoader(
         .callFactory(routingFactory)
         .memoryCache {
             MemoryCache.Builder(context)
-                .maxSizePercent(0.28)
+                .maxSizeBytes(PlayerMemory.pictureBytes(context))
                 .build()
         }
         .diskCache {

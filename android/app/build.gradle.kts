@@ -100,6 +100,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     // android's org.json is a stub on the jvm: the real one, for tests of what the app saves
     testImplementation("org.json:json:20240303")
 }
