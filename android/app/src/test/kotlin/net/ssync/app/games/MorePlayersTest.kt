@@ -215,4 +215,15 @@ class PadFingersTest {
         assertEquals(Offset(0f, 0f), f.stick(finger)!!.at(Offset(130f, 100f)))
         assertEquals(1f, f.stick(finger)!!.at(Offset(300f, 100f)).x, 0.001f)
     }
+
+    @Test fun `an older host never takes a new connection's presses for late ones`() {
+        // it goes by the highest count it has seen, whoever sent it
+        val played = GameStream.firstSeq(0, openedAt = 1_000_000, readsPackets = false) + 5_000
+        val back = GameStream.firstSeq(0, openedAt = 1_060_000, readsPackets = false)
+        assertTrue(back > played)
+        // the count itself goes on from there
+        assertEquals(back + 7, GameStream.firstSeq(back + 7, openedAt = 1_060_000, readsPackets = false))
+        // one that reads packets starts over with each connection, and has 32 bits for it
+        assertEquals(0, GameStream.firstSeq(0, openedAt = System.currentTimeMillis(), readsPackets = true))
+    }
 }

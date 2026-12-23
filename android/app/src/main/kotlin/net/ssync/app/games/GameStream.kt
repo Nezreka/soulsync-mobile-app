@@ -492,11 +492,13 @@ class GameStream(
 
     private val said = HashMap<Int, Said>()
     private var seq = 0L
+    private val openedAt = System.currentTimeMillis()
 
     /** the input now; [change] gives it a new seq that's timed press to screen */
     private fun sendInput(change: Boolean) {
         val to = link ?: return
         synchronized(sendLock) {
+            seq = firstSeq(seq, openedAt, to.takesPackets)
             say(to, slot, input.mask(), input.axes(), input.triggers(), change)
             val others = input.others()
             for (p in others) say(to, p.slot, p.mask, p.axes, p.triggers, change)
@@ -686,6 +688,15 @@ class GameStream(
     }
 
     companion object {
+        /**
+         * an older host counts a game's input through every connection to it: back
+         * from the home screen, or on another device, the new count started at 1 and
+         * all of it was "late". from the clock it's always past the last one. a host
+         * that reads packets starts over with each connection (and has 32 bits)
+         */
+        internal fun firstSeq(seq: Long, openedAt: Long, readsPackets: Boolean): Long =
+            if (readsPackets) seq else maxOf(seq, openedAt)
+
         private const val TICK_MS = 8L
         private const val HEARTBEAT_NS = 50_000_000L
         private const val REMOTE_ASK_MS = 3_000L
