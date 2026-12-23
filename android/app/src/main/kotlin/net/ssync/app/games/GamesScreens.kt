@@ -529,8 +529,8 @@ private fun controllerHint(isTv: Boolean): String {
 // ── playing ─────────────────────────────────────────────────────────────
 /**
  * A game, full screen: the stream, the controller (or the touch pad on a
- * phone with none), and the in-game menu on Back. Leaving keeps the game's
- * Instant Resume; Quit ends it.
+ * phone with none), and the in-game menu on Back. Leaving puts the game away,
+ * Quit ends it: the server keeps its Instant Resume either way.
  */
 @Composable
 fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Unit) {
@@ -1238,8 +1238,8 @@ private fun GameMenu(
                 run = onLeave,
             ),
             if (!isCoop && remote?.playStation != true) HudAction(
-                "Quit", Icons.Default.PowerSettingsNew, if (remote != null) "Closes the game on the PC." else "Ends the game without keeping your place.",
-                twice = "Press OK again to quit. Anything the game hasn't saved is lost.", run = onQuit,
+                "Quit", Icons.Default.PowerSettingsNew, if (remote != null) "Closes the game on the PC." else "Ends the game. Your place is still kept.",
+                twice = if (remote != null) "Press OK again to quit. Anything the game hasn't saved is lost." else "Press OK again to end the game.", run = onQuit,
             ) else null,
         )
         val settings = listOfNotNull(
