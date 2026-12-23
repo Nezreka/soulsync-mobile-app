@@ -1396,7 +1396,8 @@ fun PlayerShell(
                     }
                 }
             }
-            LaunchedEffect(homeApi) { net.ssync.app.games.GameHost.refresh(homeApi) }
+            net.ssync.app.games.GameFocusReturn({ contentFocusNow[0] }, contentFocusRequester)
+            LaunchedEffect(homeApi) { net.ssync.app.games.GameHost.findOut(homeApi) }
             // the sides the server turned off: at sign-in and on every resume
             ServerSidesWatcher(homeApi)
 

@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -103,6 +104,11 @@ internal fun TouchPad(
         }
     }
     DisposableEffect(engine) { onDispose { engine.release() } }
+    // read as they are at each touch. the touches themselves carry on: started
+    // over (the window or the picture changing shape), they let go of a held stick
+    val regsNow = rememberUpdatedState(regs)
+    val feelNow = rememberUpdatedState(feel)
+    val turboNow = rememberUpdatedState(turbo)
     val haptic: () -> Unit = remember(view, feel.haptics) {
         {
             when (feel.haptics) {
@@ -112,11 +118,14 @@ internal fun TouchPad(
             }
         }
     }
+    val hapticNow = rememberUpdatedState(haptic)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(regs, feel, turbo) {
-                trackFingers(regs, engine, feel, turbo, haptic) { pressed = it.copy(clicked = pressed.clicked) }
+            .pointerInput(engine) {
+                trackFingers({ regsNow.value }, engine, { feelNow.value }, { turboNow.value }, { hapticNow.value() }) {
+                    pressed = it.copy(clicked = pressed.clicked)
+                }
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -178,28 +187,61 @@ internal class PadEngine(private val input: GameInput) {
     }
 }
 
-/** where a thumb on a stick began, and how far it has gone */
-private class StickTouch(val stick: Region.Stick, val anchor: Offset, val downAt: Long) {
+/** where a thumb on a stick began ([from]), what it's measured against ([anchor]), and how far it has gone */
+internal class StickTouch(val stick: Region.Stick, val anchor: Offset, val from: Offset, val downAt: Long) {
     var travel = 0f
+        private set
+
+    fun at(p: Offset): Offset {
+        travel = maxOf(travel, (p - from).getDistance())
+        return Offset(((p.x - anchor.x) / stick.radius).coerceIn(-1f, 1f), ((p.y - anchor.y) / stick.radius).coerceIn(-1f, 1f))
+    }
+}
+
+/**
+ * the fingers a stick or the d-pad has: each keeps its own until it lifts,
+ * wherever it goes, and whatever happens to the layout meanwhile
+ */
+internal class PadFingers {
+    private val sticks = mutableMapOf<PointerId, StickTouch>()
+    private val dpads = mutableSetOf<PointerId>()
+
+    fun down(id: PointerId, hit: Region?, p: Offset, now: Long, floating: Boolean) {
+        if (hit is Region.Stick) sticks[id] = StickTouch(hit, if (floating) p else hit.center, p, now)
+        if (hit is Region.Dpad) dpads += id
+    }
+
+    fun stick(id: PointerId): StickTouch? = sticks[id]
+
+    /** what a finger is on: the d-pad it came down on, else whatever is under it */
+    fun under(id: PointerId, regs: List<Region>, p: Offset): Region? =
+        (if (id in dpads) regs.firstOrNull { it is Region.Dpad } else null) ?: hitRegion(regs, p)
+
+    fun up(id: PointerId): StickTouch? {
+        dpads -= id
+        return sticks.remove(id)
+    }
 }
 
 /** every finger on the pad, to the bits and axes the game reads */
 private suspend fun PointerInputScope.trackFingers(
-    regs: List<Region>,
+    regsNow: () -> List<Region>,
     engine: PadEngine,
-    feel: PadFeel,
-    turbo: Set<String>,
+    feelNow: () -> PadFeel,
+    turboNow: () -> Set<String>,
     haptic: () -> Unit,
     onPressed: (PadPressed) -> Unit,
 ) {
-    // a finger that started on a stick keeps it until it lifts, wherever it goes
-    val sticks = mutableMapOf<PointerId, StickTouch>()
+    val fingers = PadFingers()
     var lastDpad = 0
-    var lastHeld = emptySet<Region>()
+    var lastHeld = emptySet<String>()
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent()
             val now = android.os.SystemClock.uptimeMillis()
+            val regs = regsNow()
+            val feel = feelNow()
+            val turbo = turboNow()
             var mask = 0
             var turboMask = 0
             var dpad = 0
@@ -211,7 +253,7 @@ private suspend fun PointerInputScope.trackFingers(
             for (c in event.changes) {
                 val p = c.position
                 if (!c.pressed) {
-                    sticks.remove(c.id)?.let { st ->
+                    fingers.up(c.id)?.let { st ->
                         if (st.stick.clicks && isStickTap(now - st.downAt, st.travel, st.stick.radius)) {
                             engine.click(stickClickBit(st.stick.right), now)
                             haptic()
@@ -219,30 +261,22 @@ private suspend fun PointerInputScope.trackFingers(
                     }
                     continue
                 }
-                var owned = sticks[c.id]
-                if (owned == null && !c.previousPressed) {
-                    val hit = hitRegion(regs, p)
-                    if (hit is Region.Stick) {
-                        val anchor = if (feel.floatingSticks) p else hit.center
-                        owned = StickTouch(hit, anchor, now).also { sticks[c.id] = it }
-                    }
-                }
+                if (!c.previousPressed) fingers.down(c.id, hitRegion(regs, p), p, now, feel.floatingSticks)
+                val owned = fingers.stick(c.id)
                 if (owned != null) {
                     val st = owned.stick
-                    val dx = ((p.x - owned.anchor.x) / st.radius).coerceIn(-1f, 1f)
-                    val dy = ((p.y - owned.anchor.y) / st.radius).coerceIn(-1f, 1f)
-                    owned.travel = maxOf(owned.travel, kotlin.math.hypot(p.x - owned.anchor.x, p.y - owned.anchor.y))
+                    val tilt = owned.at(p)
                     val base = if (st.right) 2 else 0
-                    axes[base] = GameInput.quantize(dx)
-                    axes[base + 1] = GameInput.quantize(dy)
+                    axes[base] = GameInput.quantize(tilt.x)
+                    axes[base + 1] = GameInput.quantize(tilt.y)
                     axesTouched = true
-                    knobs[st.right] = Offset(dx, dy)
+                    knobs[st.right] = tilt
                     if (feel.floatingSticks) anchors[st.right] = owned.anchor
-                    held += st
+                    held += regs.firstOrNull { it.id == st.id } ?: st
                     c.consume()
                     continue
                 }
-                when (val hit = hitRegion(regs, p)) {
+                when (val hit = fingers.under(c.id, regs, p)) {
                     is Region.Button -> for (b in faceButtonsAt(regs, p, hit)) {
                         if (b.id in turbo) turboMask = turboMask or (1 shl b.bit) else mask = mask or (1 shl b.bit)
                         held += b
@@ -261,10 +295,10 @@ private suspend fun PointerInputScope.trackFingers(
                 c.consume()
             }
             // a new press, or a new dpad direction, ticks
-            val newPress = held.any { (it is Region.Button || it is Region.CButton) && it !in lastHeld }
+            val newPress = held.any { (it is Region.Button || it is Region.CButton) && it.id !in lastHeld }
             if (newPress || (dpad and lastDpad.inv()) != 0) haptic()
             lastDpad = dpad
-            lastHeld = held
+            lastHeld = held.mapTo(HashSet()) { it.id }
             engine.set(mask or dpad, turboMask, if (axesTouched) axes else null)
             onPressed(PadPressed(held, dpad, knobs, anchors))
         }

@@ -66,9 +66,10 @@ class GamesApiClient(
 
     /** wakes it if it sleeps (a PS5 takes up to 35 s) and starts the stream.
      *  [loginPin]: the console user's passcode, kept by the server with the pairing.
-     *  [takeOver]: an admin's, ends whoever is playing on it */
+     *  [takeOver]: an admin's, ends whoever is playing on it.
+     *  [fps]: the most this screen shows (a PC goes above 60 when the server's settings let it) */
     suspend fun remoteStart(
-        hostId: String, app: RemoteApp? = null, loginPin: String? = null, takeOver: Boolean = false,
+        hostId: String, app: RemoteApp? = null, loginPin: String? = null, takeOver: Boolean = false, fps: Int = 60,
     ): GamesResult<RemoteSession> =
         post(
             "/api/games/remote/hosts/${seg(hostId)}/sessions",
@@ -77,6 +78,7 @@ class GamesApiClient(
                 app?.let { put("app_id", it.id); put("app_title", it.title) }
                 loginPin?.let { put("login_pin", it) }
                 if (takeOver) put("take_over", true)
+                if (fps > 60) put("fps", fps)
             },
             with = waking,
         ) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
@@ -147,6 +149,9 @@ class GamesApiClient(
     suspend fun end(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/end") { }
     suspend fun pause(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/pause") { }
 
+    /** a paused game goes on. refused (409) once the server put it away: [start] brings it back */
+    suspend fun resume(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/resume") { }
+
     suspend fun swapDisc(sessionId: String, discIndex: Int): GamesResult<Unit> =
         post("/api/games/sessions/${seg(sessionId)}/disc", buildJsonObject { put("disc_index", discIndex) }) { }
 
@@ -175,6 +180,16 @@ class GamesApiClient(
         post(
             "/api/games/sessions/${seg(sessionId)}/coop/join",
             buildJsonObject { put("client_kind", clientKind) },
+        ) { json.decodeFromString(it) }
+
+    /** another controller on the screen the game is played on: its own player */
+    suspend fun coopAdd(sessionId: String, clientKind: String): GamesResult<CoopJoin> =
+        post(
+            "/api/games/sessions/${seg(sessionId)}/coop/join",
+            buildJsonObject {
+                put("client_kind", clientKind)
+                put("local", true)
+            },
         ) { json.decodeFromString(it) }
 
     suspend fun coopLeave(sessionId: String, slot: Int): GamesResult<Unit> =
@@ -373,6 +388,10 @@ data class WebRtcAnswer(
     val simulated: Boolean = false,
     val reason: String? = null,
     val error: String? = null,
+    /** the input packets the host reads: 2 has how far a trigger is pulled. an older host says nothing */
+    @SerialName("input_version") val inputVersion: Int = 1,
+    /** what's likely in the way when the stream can't connect */
+    @SerialName("network_hint") val networkHint: String? = null,
 )
 
 @Serializable
@@ -432,6 +451,7 @@ data class RemoteSession(
     @SerialName("quit_reason") val quitReason: String? = null,
     @SerialName("quit_reason_code") val quitCode: String? = null,
     @SerialName("upstream_connected") val upstreamConnected: Boolean? = null,
+    val fps: Int = 60,
 ) {
     /** the console wants its user's passcode (null: it doesn't); true: the one sent was wrong */
     val passcodeWrong: Boolean?

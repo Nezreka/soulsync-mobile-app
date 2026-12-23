@@ -3,6 +3,7 @@ package net.ssync.app.games
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -17,16 +18,51 @@ import kotlin.math.roundToInt
  * A Bluetooth or wired controller comes in through [onKey] / [onMotion];
  * the touch pad writes [touchMask] and [touchAxes]. Both are merged into
  * what's sent, so a phone can use either, or both.
+ *
+ * [firstPad] plays as the player of this screen, and so does the touch pad.
+ * Another controller asks for a player of its own ([onAnother]) the first
+ * time a button on it is pressed, and [seat] says which one it got.
  */
-class GameInput {
-    private val padMask = AtomicInteger(0)
-    /** dpad from a hat axis (most controllers send the dpad that way) */
-    private val hatMask = AtomicInteger(0)
-    /** analog triggers pressed past half (L2 / R2) */
-    private val triggerMask = AtomicInteger(0)
+class GameInput(
+    /** the controller the game was picked with, when it was one */
+    firstPad: Int? = null,
+    /** is this controller still connected? */
+    private val here: (Int) -> Boolean = { it < 0 || InputDevice.getDevice(it) != null },
+) {
+    /** what one controller holds down right now */
+    private class PadHold {
+        val keys = AtomicInteger(0)
+        /** dpad from a hat axis (most controllers send the dpad that way) */
+        @Volatile var hat = 0
+        /** analog triggers pressed past half (L2 / R2) */
+        @Volatile var trigger = 0
+        /** how far each trigger is pulled, 0-255 (a PS5 or PC game reads every step) */
+        @Volatile var pull = STILL_PULL
+        @Volatile var axes = STILL
+
+        fun mask() = keys.get() or hat or trigger
+        fun letGo() {
+            keys.set(0)
+            hat = 0
+            trigger = 0
+            pull = STILL_PULL
+            axes = STILL
+        }
+    }
+
+    /** by the controller's device id */
+    private val holds = ConcurrentHashMap<Int, PadHold>()
+    /** the controllers with a player of their own: its slot, or [ASKED] until that's known */
+    private val seats = ConcurrentHashMap<Int, Int>()
+    /** the ones that play along as this screen's player: the game has no more */
+    private val sharing: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    @Volatile private var first: Int? = firstPad
+
+    /** a second controller was picked up (its device id); null: they all play as this screen's player */
+    @Volatile var onAnother: ((Int) -> Unit)? = null
+
     val touchMask = AtomicInteger(0)
 
-    @Volatile private var padAxes = intArrayOf(0, 0, 0, 0)
     /** the touch sticks; a stick being held wins over the controller's */
     @Volatile var touchAxes: IntArray? = null
 
@@ -53,41 +89,118 @@ class GameInput {
     /** a button the pad on hand doesn't have (PS, the touchpad's click), pressed from the menu */
     private val pulseMask = AtomicInteger(0)
 
-    /** how far the controller's own triggers are pulled, 0-255 (a PS5 or PC game reads every step) */
-    @Volatile private var pull = intArrayOf(0, 0)
-
     /** what Select sends: itself, or a PlayStation's touchpad click, which most pads have no button for */
     @Volatile var selectSends = RETRO_SELECT
 
     /** the controller is standing in for a PC's mouse, or typing: the game sees nothing of it (PcControls) */
     @Volatile var muted = false
 
-    fun rawMask(): Int = padMask.get() or hatMask.get() or triggerMask.get()
-    fun rawAxes(): IntArray = padAxes
+    /** what every controller without a player of its own holds */
+    fun rawMask(): Int {
+        var m = 0
+        for ((id, h) in holds) if (!seats.containsKey(id)) m = m or h.mask()
+        return m
+    }
+
+    fun rawAxes(): IntArray {
+        var out = STILL
+        for ((id, h) in holds) if (!seats.containsKey(id)) {
+            val a = h.axes
+            out = if (out === STILL) a else IntArray(4) { if (abs(a[it]) > abs(out[it])) a[it] else out[it] }
+        }
+        return out
+    }
+
+    private fun rawPull(): IntArray {
+        var out = STILL_PULL
+        for ((id, h) in holds) if (!seats.containsKey(id)) {
+            val p = h.pull
+            out = if (out === STILL_PULL) p else intArrayOf(maxOf(p[0], out[0]), maxOf(p[1], out[1]))
+        }
+        return out
+    }
 
     fun mask(): Int {
         if (muted) return pulseMask.get()
-        val m = padMask.get() or hatMask.get() or triggerMask.get() or touchMask.get()
+        val m = rawMask() or touchMask.get()
         val sel = 1 shl RETRO_SELECT
         return (if (selectSends != RETRO_SELECT && m and sel != 0) (m and sel.inv()) or (1 shl selectSends) else m) or pulseMask.get()
     }
 
     /** L2 and R2, 0-255: the pull when the controller has one, else all or nothing */
-    fun triggers(): IntArray {
-        val m = mask()
-        val p = if (muted) STILL else pull
-        return intArrayOf(
-            if (p[0] > 0) p[0] else if (m and (1 shl RETRO_L2) != 0) 255 else 0,
-            if (p[1] > 0) p[1] else if (m and (1 shl RETRO_R2) != 0) 255 else 0,
-        )
-    }
+    fun triggers(): IntArray = pulls(mask(), if (muted) STILL_PULL else rawPull())
+
+    private fun pulls(m: Int, p: IntArray) = intArrayOf(
+        if (p[0] > 0) p[0] else if (m and (1 shl RETRO_L2) != 0) 255 else 0,
+        if (p[1] > 0) p[1] else if (m and (1 shl RETRO_R2) != 0) 255 else 0,
+    )
 
     fun hold(bit: Int, down: Boolean) {
         pulseMask.updateAndGet { if (down) it or (1 shl bit) else it and (1 shl bit).inv() }
         onChange?.invoke()
     }
 
-    fun axes(): IntArray = if (muted) STILL else touchAxes ?: padAxes
+    fun axes(): IntArray = if (muted) STILL else touchAxes ?: rawAxes()
+
+    // ── more players on this screen ─────────────────────────────────────
+    /** the players other controllers here have, by slot: what each holds */
+    fun others(): List<Player> = seats.entries.mapNotNull { (id, slot) ->
+        val h = holds[id] ?: return@mapNotNull null
+        if (slot == ASKED) null else h.mask().let { Player(slot, it, h.axes, pulls(it, h.pull)) }
+    }
+
+    /** the answer to [onAnother]: the player [device] got, or null: it plays along as this screen's */
+    fun seat(device: Int, slot: Int?) {
+        if (seats[device] != ASKED) return // it left before the answer came
+        if (slot == null) {
+            sharing += device
+            seats.remove(device)
+        } else {
+            seats[device] = slot
+        }
+        onChange?.invoke()
+    }
+
+    /** the controller playing as [slot] (null: this screen's own player's) */
+    fun padOf(slot: Int?): Int? =
+        if (slot == null) first?.takeIf(here) else seats.entries.firstOrNull { it.value == slot }?.key
+
+    /** the players whose controllers went away: their seats are free again */
+    fun dropGone(): List<Int> {
+        val freed = mutableListOf<Int>()
+        for (id in holds.keys + seats.keys) {
+            if (here(id)) continue
+            holds.remove(id)
+            sharing -= id
+            seats.remove(id)?.takeIf { it != ASKED }?.let { freed += it }
+            if (first == id) first = null
+        }
+        if (freed.isNotEmpty()) onChange?.invoke()
+        return freed
+    }
+
+    /** every controller plays as this screen's player again; the slots they had */
+    fun shareAll(): List<Int> {
+        val had = seats.values.filter { it != ASKED }
+        seats.clear()
+        sharing.clear()
+        onChange?.invoke()
+        return had
+    }
+
+    /** a button on it went down: whose is it? */
+    private fun claim(id: Int) {
+        val p1 = first
+        if (p1 == id || seats.containsKey(id) || id in sharing) return
+        if (p1 == null || !here(p1)) {
+            // nobody's yet, or it went to sleep and came back as a new device
+            first = id
+            return
+        }
+        val ask = onAnother ?: return
+        seats[id] = ASKED
+        ask(id)
+    }
 
     /**
      * the controller went away: forget it was seen (so a phone's touch pad
@@ -96,15 +209,13 @@ class GameInput {
      */
     fun padGone() {
         padSeen = false
-        padMask.set(0); hatMask.set(0); triggerMask.set(0)
-        pull = intArrayOf(0, 0)
-        padAxes = intArrayOf(0, 0, 0, 0)
+        first = null
+        holds.clear()
     }
 
     fun clear() {
-        padMask.set(0); hatMask.set(0); triggerMask.set(0); touchMask.set(0); pulseMask.set(0)
-        pull = intArrayOf(0, 0)
-        padAxes = intArrayOf(0, 0, 0, 0)
+        holds.values.forEach { it.letGo() }
+        touchMask.set(0); pulseMask.set(0)
         touchAxes = null
     }
 
@@ -114,13 +225,19 @@ class GameInput {
         val bit = KEY_TO_RETRO_BIT[event.keyCode] ?: return false
         padSeen = true
         padAt = android.os.SystemClock.uptimeMillis()
-        val before = padMask.get()
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> padMask.updateAndGet { it or (1 shl bit) }
-            KeyEvent.ACTION_UP -> padMask.updateAndGet { it and (1 shl bit).inv() }
-        }
-        if (padMask.get() != before) onChange?.invoke()
+        press(event.deviceId, bit, event.action != KeyEvent.ACTION_UP)
         return true
+    }
+
+    /** a button on the controller [device] went down or up */
+    internal fun press(device: Int, bit: Int, down: Boolean) {
+        val keys = holds.getOrPut(device) { PadHold() }.keys
+        val before = keys.get()
+        val now = if (down) before or (1 shl bit) else before and (1 shl bit).inv()
+        if (now == before) return
+        if (down) claim(device)
+        keys.set(now)
+        onChange?.invoke()
     }
 
     /** sticks, the hat dpad and analog triggers */
@@ -130,16 +247,14 @@ class GameInput {
         padSeen = true
         padAt = android.os.SystemClock.uptimeMillis()
         val dev = event.device
-        val before = mask()
-        val axesBefore = padAxes
-        val pullBefore = pull
+        val hold = holds.getOrPut(event.deviceId) { PadHold() }
         fun axis(a: Int): Float {
             val range = dev?.getMotionRange(a, event.source)
             val v = event.getAxisValue(a)
             val flat = range?.flat ?: 0f
             return if (abs(v) <= maxOf(flat, deadzone)) 0f else v
         }
-        padAxes = intArrayOf(
+        val axes = intArrayOf(
             quantize(axis(MotionEvent.AXIS_X)),
             quantize(axis(MotionEvent.AXIS_Y)),
             quantize(axis(MotionEvent.AXIS_Z)),
@@ -152,20 +267,31 @@ class GameInput {
         if (hy > 0.5f) hat = hat or (1 shl RETRO_DOWN)
         if (hx < -0.5f) hat = hat or (1 shl RETRO_LEFT)
         if (hx > 0.5f) hat = hat or (1 shl RETRO_RIGHT)
-        hatMask.set(hat)
         val lt = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
         val rt = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
         var trig = 0
         if (lt > 0.5f) trig = trig or (1 shl RETRO_L2)
         if (rt > 0.5f) trig = trig or (1 shl RETRO_R2)
-        triggerMask.set(trig)
-        pull = intArrayOf(pullOf(lt), pullOf(rt))
-        if (mask() != before || !padAxes.contentEquals(axesBefore) || !pull.contentEquals(pullBefore)) onChange?.invoke()
+        val pull = intArrayOf(pullOf(lt), pullOf(rt))
+        if (hat == hold.hat && trig == hold.trigger && axes.contentEquals(hold.axes) && pull.contentEquals(hold.pull)) return true
+        // its d-pad is a press as much as a button is; a stick that drifts isn't
+        if (hat and hold.hat.inv() != 0 || trig and hold.trigger.inv() != 0) claim(event.deviceId)
+        hold.hat = hat
+        hold.trigger = trig
+        hold.axes = axes
+        hold.pull = pull
+        onChange?.invoke()
         return true
     }
 
+    /** what another controller on this screen holds, and the player it is */
+    class Player(val slot: Int, val mask: Int, val axes: IntArray, val triggers: IntArray)
+
     companion object {
         private val STILL = intArrayOf(0, 0, 0, 0)
+        private val STILL_PULL = intArrayOf(0, 0)
+        /** a controller that asked for a player and has no answer yet: nothing it does goes anywhere */
+        private const val ASKED = 0
         const val RETRO_B = 0
         const val RETRO_Y = 1
         const val RETRO_SELECT = 2
@@ -248,9 +374,23 @@ object GameInputHook {
     /** a PC's keyboard and mouse, or an emulated game's keyboard (PcControls) */
     @Volatile internal var pc: PcControls? = null
 
+    /** the last controller used in the app: whoever picks the game with it is player 1 */
+    @Volatile var lastPad: Int? = null
+        private set
+
+    /** a TV remote's keys that move the highlight and press what's under it */
+    private val REMOTE_KEYS = setOf(
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+    )
+
     /** [forward] hands an event on to the app's own handling */
     fun dispatchKey(event: KeyEvent, forward: (KeyEvent) -> Boolean): Boolean {
-        val input = active ?: return false
+        val input = active
+        if (input == null) {
+            if (GameInput.isGameController(event.device, event.source)) lastPad = event.deviceId
+            return false
+        }
         // a mouse's back button comes as Back too: it's the PC's
         if (pc?.mouse == true && event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
         val menuKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_BACK ||
@@ -266,7 +406,9 @@ object GameInputHook {
             }
             return false
         }
-        return input.onKey(event) || pc?.onKey(event) == true
+        // what the game has no use for doesn't reach the page hidden under it:
+        // the remote's arrows and OK pressed Favorite and Start fresh there
+        return input.onKey(event) || pc?.onKey(event) == true || event.keyCode in REMOTE_KEYS
     }
 
     fun dispatchMotion(event: MotionEvent): Boolean =

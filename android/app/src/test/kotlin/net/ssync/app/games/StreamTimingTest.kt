@@ -107,4 +107,32 @@ class StreamTimingTest {
             ),
         )
     }
+
+    private fun video(bytes: Long, decoded: Long, lost: Long, got: Long) = Triple<String, String, Map<String, Any>>(
+        "inbound-rtp", "v",
+        mapOf(
+            "kind" to "video", "bytesReceived" to bytes, "framesPerSecond" to 60.0, "framesDecoded" to decoded, "totalDecodeTime" to decoded * 0.004,
+            "packetsLost" to lost, "packetsReceived" to got, "frameWidth" to 1280L, "frameHeight" to 720L, "jitter" to 0.0021,
+        ),
+    )
+
+    private fun pair(id: String, rtt: Double, nominated: Boolean = false) = Triple<String, String, Map<String, Any>>(
+        "candidate-pair", id, mapOf("state" to "succeeded", "currentRoundTripTime" to rtt, "nominated" to nominated),
+    )
+
+    @Test fun `a second of the stream reads as what happened in it, on the path in use`() {
+        val r = StreamStatsReader()
+        val on = Triple<String, String, Map<String, Any>>("transport", "t", mapOf("selectedCandidatePairId" to "wifi"))
+        val first = r.read(listOf(pair("mobile", 0.2, nominated = true), pair("wifi", 0.004), on, video(1_000_000, 60, 0, 1000)), 1_000_000.0)
+        assertEquals(4, first.rttMs)
+        assertEquals(0, first.bitrateKbps)
+        assertNull(first.decodeMs)
+        val next = r.read(listOf(pair("mobile", 0.2, nominated = true), pair("wifi", 0.004), on, video(2_250_000, 120, 10, 1990)), 2_000_000.0)
+        assertEquals(10_000, next.bitrateKbps)
+        assertEquals(1.0, next.lossPct, 0.001)
+        assertEquals(4.0, next.decodeMs!!, 0.001)
+        assertEquals(2.1, next.jitterMs, 0.001)
+        assertEquals("1280×720", next.resolution)
+        assertEquals(200, r.read(listOf(pair("mobile", 0.2, nominated = true), pair("wifi", 0.004)), 3_000_000.0).rttMs)
+    }
 }

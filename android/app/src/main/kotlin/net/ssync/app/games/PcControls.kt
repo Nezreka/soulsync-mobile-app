@@ -337,6 +337,8 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
     /** the picture in the window (left, top, width, height), for a mouse that isn't captured */
     @Volatile var picture: IntArray? = null
     private var buttons = 0
+    private var restX = 0f
+    private var restY = 0f
 
     fun onMouse(event: MotionEvent): Boolean {
         if (!mouse) return false
@@ -349,7 +351,14 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
                 dx += event.getHistoricalX(i)
                 dy += event.getHistoricalY(i)
             }
-            move(dx.roundToInt(), dy.roundToInt())
+            // what's left of a pixel counts with the next move: a slow aim lost it all
+            dx += restX
+            dy += restY
+            val x = dx.roundToInt()
+            val y = dy.roundToInt()
+            restX = dx - x
+            restY = dy - y
+            if (x != 0 || y != 0) move(x, y)
         } else picture?.let { (left, top, w, h) ->
             if (w > 0 && h > 0) {
                 val x = (event.x - left).roundToInt().coerceIn(0, w)
