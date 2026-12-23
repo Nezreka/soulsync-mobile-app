@@ -28,6 +28,25 @@ object DirectVideo {
     /** where the next decoder draws; null: WebRTC's own way */
     @Volatile var surface: Surface? = null
 
+    /** how many pictures a second it will be asked for: more than 60 has to be said up front */
+    @Volatile var rate: Int = 60
+
+    /**
+     * the chip maker's own words for "hand over each picture at once", from before
+     * Android had one for it (30), and for chips that never learned that one
+     */
+    internal fun makersLowLatency(decoder: String): List<String> {
+        val name = decoder.lowercase()
+        fun by(vararg makers: String) = makers.any { name.startsWith("omx.$it") || name.startsWith("c2.$it") }
+        return when {
+            by("qcom", "qti") -> listOf("vendor.qti-ext-dec-picture-order.enable", "vendor.qti-ext-dec-low-latency.enable")
+            by("exynos") -> listOf("vendor.rtc-ext-dec-low-latency.enable")
+            by("amlogic") -> listOf("vendor.low-latency.enable")
+            by("mtk") -> listOf("vdec-lowlatency")
+            else -> emptyList()
+        }
+    }
+
     /** the last picture's size ("1920×1080"), for the overlay: WebRTC only sees stand-ins */
     @Volatile var size: String? = null
 
@@ -69,30 +88,43 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
         return begin(settings?.width ?: 0, settings?.height ?: 0)
     }
 
-    private fun begin(width: Int, height: Int): VideoCodecStatus = try {
+    private fun begin(width: Int, height: Int): VideoCodecStatus {
+        // with everything asked for first; a chip that won't have it is asked plainly
+        for (plain in listOf(false, true)) {
+            try {
+                open(width, height, plain)
+                return VideoCodecStatus.OK
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "couldn't start" + if (plain) "" else ", once more without the extras", e)
+                shut()
+            }
+        }
+        DirectVideo.onFail?.invoke()
+        return VideoCodecStatus.FALLBACK_SOFTWARE
+    }
+
+    private fun open(width: Int, height: Int, plain: Boolean) {
         broken = false
         fits = width to height
         val c = MediaCodec.createDecoderByType(mime)
+        codec = c // shut() lets it go, whatever happens below
         val t = HandlerThread("game-video", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+        thread = t
         c.setCallback(events, Handler(t.looper))
         val f = MediaFormat.createVideoFormat(mime, width.takeIf { it > 16 } ?: 1920, height.takeIf { it > 16 } ?: 1080)
         f.setInteger(MediaFormat.KEY_PRIORITY, 0)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
-        if (Build.VERSION.SDK_INT >= 30 && runCatching {
-                c.codecInfo.getCapabilitiesForType(mime).isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
-            }.getOrDefault(false)
-        ) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        if (!plain) {
+            if (DirectVideo.rate > 60) f.setInteger(MediaFormat.KEY_OPERATING_RATE, DirectVideo.rate)
+            if (Build.VERSION.SDK_INT >= 30 && runCatching {
+                    c.codecInfo.getCapabilitiesForType(mime).isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+                }.getOrDefault(false)
+            ) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            else if (Build.VERSION.SDK_INT >= 26) DirectVideo.makersLowLatency(c.name).forEach { f.setInteger(it, 1) }
+        }
         c.configure(f, surface, null, 0)
         c.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
         c.start()
-        codec = c
-        thread = t
-        VideoCodecStatus.OK
-    } catch (e: Exception) {
-        android.util.Log.w(TAG, "couldn't start", e)
-        shut()
-        DirectVideo.onFail?.invoke()
-        VideoCodecStatus.FALLBACK_SOFTWARE
     }
 
     override fun decode(frame: EncodedImage?, info: VideoDecoder.DecodeInfo?): VideoCodecStatus {

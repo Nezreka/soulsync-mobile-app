@@ -664,7 +664,15 @@ private fun SystemPage(code: String, name: String, games: List<PlayerGame>, onFo
             Row(Modifier.padding(start = START, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 orders.forEach { o ->
                     TvCinemaPillTab(
-                        o.label, selected = o == by, onClick = { by = o; TvGamesKept.order = o; on.value = TvGames.ordered(games, o).firstOrNull() },
+                        o.label, selected = o == by, onClick = {
+                            val top = TvGames.ordered(games, o).firstOrNull()
+                            by = o
+                            TvGamesKept.order = o
+                            on.value = top
+                            if (top != null) TvGamesKept.game[code] = top.id
+                            // from the top: the grid held on to the box it was at, wherever that went
+                            grid.requestScrollToItem(0)
+                        },
                         modifier = if (o == by) Modifier.focusRequester(pill) else Modifier,
                     )
                 }

@@ -108,8 +108,10 @@ internal fun RemotePlayRow(games: GamesApiClient, pad: Dp, onFocused: (RemoteHos
     var picking by remember { mutableStateOf<RemoteHost?>(null) }
     var busy by remember { mutableStateOf<RemoteHost?>(null) }
     var asked by remember { mutableIntStateOf(0) }
-    LaunchedEffect(asked) {
-        while (true) {
+    // not while something plays over it: the consoles were asked every 20 s through a whole game
+    val covered = GameHost.request != null
+    LaunchedEffect(asked, covered) {
+        while (!covered) {
             (games.remoteHosts() as? GamesResult.Ok)?.let { list = it.data; RemoteHosts.last = it.data }
             if (list.hosts.isNotEmpty()) (games.remoteStates() as? GamesResult.Ok)?.let { states = it.data; RemoteHosts.states = it.data }
             delay(20_000)
@@ -341,7 +343,7 @@ internal fun RemotePasscode(model: String, wrong: Boolean, onPlay: (String) -> U
     var digits by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)).keepsFocus(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 if (wrong) "That passcode was wrong. Try again" else "Your $model passcode",

@@ -15,7 +15,7 @@ internal object RemoteInput {
      * buttons, four sticks, seq, epoch, L2, R2
      */
     fun packet(slot: Int, buttons: Int, axes: IntArray, seq: Long, epoch: Int, triggers: IntArray): ByteBuffer =
-        ByteBuffer.allocateDirect(26).order(ByteOrder.LITTLE_ENDIAN).apply {
+        ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).apply {
             put(0x53)
             put(0x02)
             put(slot.coerceIn(1, 4).toByte())

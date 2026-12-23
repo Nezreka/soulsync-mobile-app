@@ -121,9 +121,10 @@ object GameFrameClock {
 }
 
 /** the screen's sink, noting when each frame reaches it */
-class TimedSink(val target: VideoSink) : VideoSink {
+class TimedSink(val target: VideoSink, private val shown: () -> Unit = {}) : VideoSink {
     override fun onFrame(frame: VideoFrame) {
         GameFrameClock.onShown(System.nanoTime())
+        shown()
         target.onFrame(frame)
     }
 }
@@ -185,6 +186,54 @@ internal class TimedDecoder(private val inner: VideoDecoder) : VideoDecoder {
     override fun release(): VideoCodecStatus = inner.release()
     override fun decode(frame: EncodedImage?, info: VideoDecoder.DecodeInfo?): VideoCodecStatus = inner.decode(frame, info)
     override fun getImplementationName(): String = inner.implementationName
+}
+
+/** a connection's getStats() reports, once a second, as what happened since the last one */
+internal class StreamStatsReader {
+    private var video: Map<String, Any>? = null
+    private var audio: Map<String, Any>? = null
+    private var bytes = 0L
+    private var at = 0.0
+
+    fun read(report: org.webrtc.RTCStatsReport): StreamStats = read(report.statsMap.values.map { Triple(it.type, it.id, it.members) }, report.timestampUs)
+
+    fun read(stats: List<Triple<String, String, Map<String, Any>>>, timestampUs: Double): StreamStats {
+        var out = StreamStats()
+        // the pair in use: a phone on wifi and mobile data has others that work too
+        val using = stats.firstOrNull { it.first == "transport" }?.third?.get("selectedCandidatePairId")
+        val pairs = stats.filter { it.first == "candidate-pair" && it.third["state"] == "succeeded" }
+        val pair = pairs.firstOrNull { it.second == using } ?: pairs.firstOrNull { it.third["nominated"] == true } ?: pairs.firstOrNull()
+        (pair?.third?.get("currentRoundTripTime") as? Number)?.let { out = out.copy(rttMs = (it.toDouble() * 1000).toInt()) }
+        for ((type, _, m) in stats) {
+            if (type != "inbound-rtp") continue
+            if (m["kind"] == "audio") {
+                out = out.copy(
+                    audioBufferMs = StreamReport.bufferMs(audio, m),
+                    concealedPct = StreamReport.intervalRatio(audio, m, "concealedSamples", "totalSamplesReceived")?.times(100),
+                )
+                audio = m
+            } else if (m["kind"] == "video") {
+                val w = (m["frameWidth"] as? Number)?.toInt()
+                val h = (m["frameHeight"] as? Number)?.toInt()
+                val got = (m["bytesReceived"] as? Number)?.toLong() ?: 0
+                val ms = timestampUs / 1000.0
+                out = out.copy(
+                    fps = (m["framesPerSecond"] as? Number)?.toInt() ?: 0,
+                    bitrateKbps = if (at > 0 && ms > at) ((got - bytes).coerceAtLeast(0) * 8 / (ms - at)).toInt() else 0,
+                    jitterMs = Math.round(((m["jitter"] as? Number)?.toDouble() ?: 0.0) * 10_000) / 10.0,
+                    lossPct = StreamReport.lossPct(video, m),
+                    videoBufferMs = StreamReport.bufferMs(video, m),
+                    decodeMs = StreamReport.intervalRatio(video, m, "totalDecodeTime", "framesDecoded")?.times(1000),
+                    resolution = if (w != null && h != null) DirectVideo.size ?: "${w}×$h" else null,
+                    dropped = (m["framesDropped"] as? Number)?.toInt(),
+                )
+                bytes = got
+                at = ms
+                video = m
+            }
+        }
+        return out
+    }
 }
 
 /** a receiver's numbers between two getStats() samples (the web player's input-latency.ts twins) */

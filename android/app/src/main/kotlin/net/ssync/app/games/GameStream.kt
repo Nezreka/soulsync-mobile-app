@@ -5,15 +5,18 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -39,7 +42,6 @@ import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
-import kotlin.coroutines.resume
 
 /** where a game stream is */
 internal const val ENDED = "Session ended."
@@ -55,6 +57,8 @@ internal fun endedOnServer(r: GamesResult<GameSession>): Boolean = when (r) {
 sealed interface StreamState {
     data object Connecting : StreamState
     data object Live : StreamState
+    /** the network took it away: it's being made again, the last picture still up */
+    data object Reconnecting : StreamState
     /** the server can't stream this game here (no game host, a 3D system without GPU...) */
     data class Unavailable(val message: String) : StreamState
     data class Failed(val message: String) : StreamState
@@ -69,6 +73,7 @@ data class StreamStats(
     val rttMs: Int = 0,
     val fps: Int = 0,
     val bitrateKbps: Int = 0,
+    val jitterMs: Double = 0.0,
     val lossPct: Double = 0.0,
     val inputMs: Int? = null,
     val audioBufferMs: Int? = null,
@@ -84,11 +89,13 @@ data class StreamStats(
 /**
  * One play session's stream: the server-hosted game over WebRTC, as the web
  * player's use-games-webrtc.ts: recv-only H.264 video and Opus audio, and
- * an unordered, no-retransmit data channel carrying input
- * ({slot, buttons_mask, axes, seq, epoch}) the moment it changes (again one
- * tick later, and a 50 ms heartbeat for loss), rumble and the host's frame
- * echo back ([InputLatencyMeter]), and a once-a-second loss / round-trip report
- * the host sets its bitrate by.
+ * an unordered, no-retransmit data channel carrying input the moment it
+ * changes (again one tick later, and a 50 ms heartbeat for loss), rumble and
+ * the host's frame echo back ([InputLatencyMeter]), and a once-a-second loss /
+ * round-trip report the host sets its bitrate by.
+ *
+ * One connection ([Link]) at a time. One the network took away is made again:
+ * the game is still there ([keepConnected]).
  */
 class GameStream(
     private val context: Context,
@@ -108,177 +115,355 @@ class GameStream(
     @Volatile var slot = 1
     @Volatile var epoch = 1
     @Volatile var rumbleEnabled = true
+    /** told which input packets the other end reads, each time it answers */
+    @Volatile var onAnswer: ((Int) -> Unit)? = null
 
     /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
     private val remote = GamesApiClient.isRemotePlay(sessionId)
 
-    // set on the IO thread in connect(), read and torn down by close() on another
-    @Volatile private var pc: PeerConnection? = null
-    @Volatile private var dc: DataChannel? = null
-    private var sink: TimedSink? = null
-    private var videoTrack: VideoTrack? = null
+    @Volatile private var link: Link? = null
+    @Volatile private var sink: TimedSink? = null
     private val latency = InputLatencyMeter()
     private val jobs = mutableListOf<Job>()
     @Volatile private var closed = false
-    /** close() and connect()'s hand-over of the connection, one at a time */
+    /** close() and the next connection's hand-over, one at a time */
     private val lock = Any()
 
     fun start(renderer: VideoSink) {
-        sink = TimedSink(renderer)
+        sink = TimedSink(renderer) { link?.pictured() }
         GameFrameClock.clear()
         GameFrameClock.meter = latency
         input.onChange = onInputChange
-        jobs += scope.launch(Dispatchers.IO) { connect() }
-    }
-
-    /** a different view to draw into (the surface came back after the app was in the background) */
-    fun setSink(renderer: VideoSink?) {
-        val old = sink
-        val next = renderer?.let { TimedSink(it) }
-        sink = next
-        val track = videoTrack ?: return
-        if (old != null) runCatching { track.removeSink(old) }
-        if (next != null) runCatching { track.addSink(next) }
-    }
-
-    private suspend fun connect() {
-        val cfg = when (val r = api.iceConfig(sessionId)) {
-            is GamesResult.Ok -> r.data
-            is GamesResult.Failed -> return fail(r.message)
-            GamesResult.Revoked -> return fail("This device was signed out")
-        }
-        if (!cfg.nativeHost) {
-            _state.value = StreamState.Unavailable(cfg.unavailableReason ?: "This server can't stream games right now.")
-            return
-        }
-        val factory = factory(context)
-        val servers = cfg.iceServers.mapNotNull { s ->
-            val urls = s.urlList()
-            if (urls.isEmpty()) null else PeerConnection.IceServer.builder(urls).apply {
-                s.username?.let { setUsername(it) }
-                s.credential?.let { setPassword(it) }
-            }.createIceServer()
-        }
-        val rtc = PeerConnection.RTCConfiguration(servers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-            // A capacity, not a playout target. NetEq still adapts to packet arrival.
-            audioJitterBufferMaxPackets = if (shortAudioBuffer) 10 else 25
-            audioJitterBufferFastAccelerate = true
-        }
-        val conn = factory.createPeerConnection(rtc, observer) ?: return fail("Couldn't open a stream")
-        // close() can land while this runs (leaving, the app going to the
-        // background): a connection made after it is let go here, never leaked,
-        // and nothing touches one close() already disposed
-        synchronized(lock) {
-            if (closed) {
-                conn.dispose()
-                return
-            }
-            pc = conn
-        }
-        conn.addTransceiver(
-            org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
-            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
-        )
-        conn.addTransceiver(
-            org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
-            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
-        )
-        val label = cfg.webrtc?.dataChannel?.label?.takeIf { it.isNotBlank() } ?: "soulsync-input"
-        dc = conn.createDataChannel(label, DataChannel.Init().apply { ordered = false; maxRetransmits = 0 })
-        dc?.registerObserver(channelObserver)
-
-        val offer = createOffer(conn) ?: return fail("Couldn't start the stream")
-        if (closed) return
-        if (!setLocal(conn, offer)) return fail("Couldn't start the stream")
-        if (closed) return
-        // Sync mode groups the tracks for WebRTC's ongoing clock correction.
-        // Responsive mode keeps video independent of the Android audio path.
-        val answer = when (val r = api.offer(sessionId, offer.description,
-            audioSync = syncPlayback, nativeSync = syncPlayback)) {
-            is GamesResult.Ok -> r.data
-            is GamesResult.Failed -> return fail(r.message)
-            GamesResult.Revoked -> return fail("This device was signed out")
-        }
-        if (!answer.ok || answer.sdp.isNullOrBlank()) {
-            if (answer.simulated) {
-                _state.value = StreamState.Unavailable(answer.error ?: "No game host is running for this session.")
-                return
-            }
-            return fail(answer.error ?: "The game host didn't answer")
-        }
-        if (closed) return
-        if (!setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answerFor(answer.sdp.orEmpty())))) {
-            return fail("The game host's answer didn't fit")
-        }
-        if (closed) return
+        jobs += scope.launch(Dispatchers.IO) { keepConnected() }
         jobs += scope.launch(Dispatchers.Default) { inputLoop() }
-        jobs += scope.launch(Dispatchers.IO) { statsLoop() }
-        if (remote) jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
-        if (remote) jobs += scope.launch(Dispatchers.IO) { padLoop() }
+        if (remote) {
+            jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
+            jobs += scope.launch(Dispatchers.IO) { padLoop() }
+        }
+    }
+
+    /** how a connection ended */
+    private sealed interface End {
+        /** the network's doing: worth another go */
+        data object Lost : End
+        /** nothing to go back to, or someone has to choose */
+        class Final(val state: StreamState) : End
+    }
+
+    private fun failed(message: String) = End.Final(StreamState.Failed(message))
+
+    private suspend fun keepConnected() {
+        var lostAt = 0L
+        var tries = 0
+        while (!closed) {
+            val again = lostAt != 0L
+            val l = Link(again)
+            synchronized(lock) { if (!closed) link = l }
+            val end = try {
+                l.play {
+                    // on screen: whatever went wrong before is over
+                    lostAt = 0L
+                    tries = 0
+                    if (!closed) _state.value = StreamState.Live
+                }
+            } finally {
+                l.close()
+            }
+            if (closed) return
+            if (end is End.Final) {
+                _state.value = end.state
+                return
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lostAt == 0L) lostAt = now
+            if (now - lostAt > RECONNECT_FOR_MS) {
+                _state.value = StreamState.Failed("The connection was lost and didn't come back.")
+                return
+            }
+            _state.value = StreamState.Reconnecting
+            delay(RECONNECT_WAITS_MS[minOf(tries, RECONNECT_WAITS_MS.lastIndex)])
+            tries++
+        }
+    }
+
+    /** one WebRTC connection, from its offer to whatever ends it */
+    private inner class Link(private val again: Boolean) {
+        private val job = SupervisorJob(scope.coroutineContext[Job])
+        private val work = CoroutineScope(Dispatchers.IO + job)
+        private val over = CompletableDeferred<End>()
+        private val picture = CompletableDeferred<Unit>()
+        private var conn: PeerConnection? = null
+        private var channel: DataChannel? = null
+        @Volatile private var track: VideoTrack? = null
+        /** nothing touches the connection once it's let go, nor while it is. WebRTC's
+         *  own callbacks never take this: closing waits for them */
+        private val using = Any()
+        @Volatile private var gone = false
+        private val closing = Any()
+        /** the host reads how far a trigger is pulled */
+        @Volatile private var packets = remote
+        @Volatile private var hint: String? = null
+        @Volatile private var hungUp = false
+        private var away: Job? = null
+
+        fun pictured() {
+            if (!picture.isCompleted) picture.complete(Unit)
+        }
+
+        fun end(how: End) {
+            over.complete(how)
+        }
+
+        suspend fun play(onLive: () -> Unit): End {
+            // a try that gets nowhere makes room for the next: the network may only just be back
+            val began = withTimeoutOrNull(if (again) TRY_MS else FIRST_TRY_MS) {
+                connect() ?: select<End?> { over.onAwait { it }; picture.onAwait { null } }
+            }
+            if (began != null) return began
+            if (!picture.isCompleted) {
+                if (again) return End.Lost
+                return failed("Connected, but no picture came. " +
+                    if (remote) "Check that it's awake and nobody else is playing on it, then try again." else "Try again.")
+            }
+            onLive()
+            return over.await()
+        }
+
+        /** what stopped it, or null: the offer is answered and the network's turn is next */
+        private suspend fun connect(): End? {
+            val cfg = when (val r = api.iceConfig(sessionId)) {
+                is GamesResult.Ok -> r.data
+                is GamesResult.Failed -> return refused(r)
+                GamesResult.Revoked -> return failed(SIGNED_OUT)
+            }
+            if (!cfg.nativeHost) {
+                return End.Final(StreamState.Unavailable(cfg.unavailableReason ?: "This server can't stream games right now."))
+            }
+            val made = factory(context).createPeerConnection(config(cfg), observer) ?: return failed("Couldn't open a stream")
+            // close() can land while this runs (leaving, the app going to the
+            // background): a connection made after it is let go here, never leaked
+            synchronized(using) {
+                if (gone) {
+                    made.dispose()
+                    return End.Lost
+                }
+                conn = made
+            }
+            val sdp = offer(made, cfg.webrtc?.dataChannel?.label?.takeIf { it.isNotBlank() } ?: "soulsync-input")
+                ?: return failed("Couldn't start the stream")
+            // Sync mode groups the tracks for WebRTC's ongoing clock correction.
+            // Responsive mode keeps video independent of the Android audio path.
+            val answer = when (val r = api.offer(sessionId, sdp, audioSync = syncPlayback, nativeSync = syncPlayback)) {
+                is GamesResult.Ok -> r.data
+                is GamesResult.Failed -> return refused(r)
+                GamesResult.Revoked -> return failed(SIGNED_OUT)
+            }
+            if (!answer.ok || answer.sdp.isNullOrBlank()) {
+                if (answer.simulated) return End.Final(StreamState.Unavailable(answer.error ?: "No game host is running for this session."))
+                return if (again) End.Lost else failed(answer.error ?: "The game host didn't answer")
+            }
+            packets = remote || answer.inputVersion >= 2
+            onAnswer?.invoke(answer.inputVersion)
+            hint = answer.networkHint
+            val fits = use { setRemote(it, SessionDescription(SessionDescription.Type.ANSWER, answerFor(answer.sdp.orEmpty()))) }
+            if (fits?.await() != true) return failed("The game host's answer didn't fit")
+            work.launch { statsLoop() }
+            return null
+        }
+
+        /** no answer from the server is the network's doing when it answered before; a no is a no */
+        private suspend fun refused(r: GamesResult.Failed): End = when {
+            again && (r.code == 0 || r.code >= 500) -> End.Lost
+            again && ended() -> failed(ENDED)
+            else -> failed(r.message)
+        }
+
+        private fun config(cfg: net.ssync.player.IceConfig): PeerConnection.RTCConfiguration {
+            val servers = cfg.iceServers.mapNotNull { s ->
+                val urls = s.urlList()
+                if (urls.isEmpty()) null else PeerConnection.IceServer.builder(urls).apply {
+                    s.username?.let { setUsername(it) }
+                    s.credential?.let { setPassword(it) }
+                }.createIceServer()
+            }
+            return PeerConnection.RTCConfiguration(servers).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+                rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+                continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+                // A capacity, not a playout target. NetEq still adapts to packet arrival.
+                audioJitterBufferMaxPackets = if (shortAudioBuffer) 10 else 25
+                audioJitterBufferFastAccelerate = true
+            }
+        }
+
+        /** the tracks, the input channel and the offer, set on the connection: its sdp */
+        private suspend fun offer(made: PeerConnection, label: String): String? {
+            val asked = use {
+                for (kind in listOf(org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO)) {
+                    it.addTransceiver(kind, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+                }
+                channel = it.createDataChannel(label, DataChannel.Init().apply { ordered = false; maxRetransmits = 0 })
+                    ?.also { ch -> ch.registerObserver(channelObserver) }
+                createOffer(it)
+            }
+            val offer = asked?.await() ?: return null
+            val stereo = StreamOffer.stereo(offer.description)
+            if (use { setLocal(it, SessionDescription(offer.type, stereo)) }?.await() == true) return stereo
+            // it won't have its offer changed: one channel is better than none
+            return offer.description.takeIf { use { setLocal(it, offer) }?.await() == true }
+        }
+
+        /** [what] on the connection, or null once it's let go */
+        private fun <T> use(what: (PeerConnection) -> T): T? = synchronized(using) { if (gone) null else conn?.let(what) }
+
+        /** the input packets it takes: v2, or the words every host reads */
+        val takesPackets get() = packets
+
+        fun send(data: ByteArray, binary: Boolean): Boolean = synchronized(using) {
+            val ch = channel?.takeIf { !gone && it.state() == DataChannel.State.OPEN } ?: return false
+            runCatching { ch.send(DataChannel.Buffer(ByteBuffer.wrap(data), binary)) }.getOrDefault(false)
+        }
+
+        fun send(text: String) = send(text.toByteArray(Charsets.UTF_8), false)
+
+        /** closing waits for WebRTC's threads: never while holding what a send waits for.
+         *  whoever asks second waits too: the next decoder needs this one off the surface */
+        fun close() = synchronized(closing) {
+            synchronized(using) {
+                if (gone) return
+                gone = true
+            }
+            job.cancel()
+            stopRumble()
+            val s = sink
+            track?.let { t -> if (s != null) runCatching { t.removeSink(s) } }
+            track = null
+            runCatching { channel?.unregisterObserver(); channel?.close(); channel?.dispose() }
+            runCatching { conn?.close(); conn?.dispose() }
+            channel = null
+            conn = null
+        }
+
+        private suspend fun statsLoop() {
+            val reader = StreamStatsReader()
+            while (true) {
+                delay(1000)
+                val asked = CompletableDeferred<org.webrtc.RTCStatsReport>()
+                use { it.getStats { report -> asked.complete(report) } } ?: return
+                val now = reader.read(asked.await())
+                // the host sets its bitrate by these: this second's loss, the round trip, and
+                // recv_kbps: the video that got through, the link's real size when a queue builds
+                send("{\"type\":\"net\",\"loss_pct\":${now.lossPct},\"rtt_ms\":${now.rttMs},\"recv_kbps\":${now.bitrateKbps},\"jitter_ms\":${now.jitterMs}}")
+                val shown = now.copy(inputMs = latency.percentile(0.5), host = _stats.value.host, synced = syncPlayback)
+                _stats.value = shown
+                if (remote) continue // no game host of ours to report on
+                val response = api.telemetry(sessionId, telemetry(shown, latency.percentile(0.9)))
+                if (response is GamesResult.Ok) _stats.value = _stats.value.copy(host = response.data.telemetry?.host)
+            }
+        }
+
+        private val channelObserver = object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) = Unit
+            override fun onStateChange() {
+                if (gone || channel?.state() != DataChannel.State.CLOSED) return
+                // closed by the server, not lost: the game was opened on another
+                // screen, or it ended. taking it back unasked would have the two fight over it
+                hungUp = true
+                away?.cancel()
+                stopRumble()
+                work.launch {
+                    if (ended()) return@launch end(failed(ENDED))
+                    delay(CLOSED_FOR_MS)
+                    end(failed(if (ended()) ENDED else "This stream was closed. The game may be open on another screen."))
+                }
+            }
+
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                if (buffer.binary || gone) return
+                val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                heard(String(bytes, Charsets.UTF_8))
+            }
+        }
+
+        private val observer = object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
+            override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+            override fun onAddStream(stream: MediaStream?) = Unit
+            override fun onRemoveStream(stream: MediaStream?) = Unit
+            override fun onDataChannel(channel: DataChannel?) = Unit
+            override fun onRenegotiationNeeded() = Unit
+            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                val t = receiver?.track() as? VideoTrack ?: return
+                track = t
+                sink?.let { t.addSink(it) }
+            }
+
+            override fun onIceCandidate(candidate: IceCandidate?) {
+                val c = candidate ?: return
+                work.launch { api.ice(sessionId, c.sdp, c.sdpMid.orEmpty()) }
+            }
+
+            override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
+                if (hungUp) return
+                away?.cancel()
+                when (newState) {
+                    // never there: another go would end the same way. it says what's likely in the way
+                    PeerConnection.PeerConnectionState.FAILED ->
+                        end(if (picture.isCompleted || again) End.Lost else failed(hint ?: NETWORK_FAILED))
+                    // it often comes back by itself in a second; past that, a new one is
+                    // quicker than WebRTC giving up on this one (half a minute)
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                        stopRumble()
+                        away = work.launch { delay(DISCONNECTED_FOR_MS); end(End.Lost) }
+                    }
+                    else -> Unit
+                }
+            }
+        }
     }
 
     /** a bridge has no say in audio_sync: the answer is split here when low latency is on */
     private fun answerFor(sdp: String) = if (remote && !syncPlayback) RemoteInput.soundApart(sdp) else sdp
 
+    /** a game stopped from Server Activity, or ended anywhere else: it ended, it didn't break */
+    private suspend fun ended(): Boolean =
+        if (remote) (api.remoteSession(sessionId) as? GamesResult.Failed)?.code == 404 else endedOnServer(api.session(sessionId))
+
     /** a DualSense on a cable: its motion to the console, ~60 a second, and a rumble nobody renewed stops */
     private suspend fun padLoop() {
         var lastSent = 0L
-        while (scope.isActive && !closed) {
-            delay(8)
+        while (!closed) {
+            delay(if (DualSenseUsb.ready) 8 else 250)
             if (!DualSenseUsb.ready) continue
             DualSenseUsb.tick()
             val m = DualSenseUsb.motion() ?: continue
             val now = System.nanoTime()
             if (now - lastSent < 16_000_000L) continue
             lastSent = now
-            val channel = dc?.takeIf { it.state() == DataChannel.State.OPEN } ?: continue
-            fun arr(f: FloatArray) = f.joinToString(",") { "%.5f".format(java.util.Locale.US, it) }
-            val msg = "{\"type\":\"motion\",\"gyro\":[${arr(m.first)}],\"accel\":[${arr(m.second)}],\"orient\":[${arr(m.third)}]}"
-            runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(msg.toByteArray(Charsets.UTF_8)), false)) }
+            link?.send("{\"type\":\"motion\",\"gyro\":${m.first.joinToString(",", "[", "]")}," +
+                "\"accel\":${m.second.joinToString(",", "[", "]")},\"orient\":${m.third.joinToString(",", "[", "]")}}")
         }
     }
 
     /** a console says why it stopped (its passcode, someone else playing) to
      *  the server, not on the stream: ask, and say it in its own words */
     private suspend fun remoteLoop() {
-        var sawPicture = false
-        var waited = 0L
-        while (scope.isActive && !closed) {
+        while (!closed) {
             delay(REMOTE_ASK_MS)
-            sawPicture = sawPicture || _stats.value.fps > 0
             when (val r = api.remoteSession(sessionId)) {
-                is GamesResult.Ok -> r.data.stopped?.let { return fail(it) }
-                is GamesResult.Failed -> if (r.code == 404) return fail(ENDED)
+                is GamesResult.Ok -> r.data.stopped?.let { return stop(it) }
+                is GamesResult.Failed -> if (r.code == 404) return stop(ENDED)
                 GamesResult.Revoked -> return
             }
-            waited += REMOTE_ASK_MS
-            if (!sawPicture && waited >= NO_PICTURE_MS) {
-                return fail("Connected, but no picture came. Check that it's awake and nobody else is playing on it, then try again.")
-            }
         }
     }
 
-    private fun fail(message: String) {
-        if (!closed) _state.value = StreamState.Failed(message)
-    }
-
-    /** a game stopped from Server Activity (or ended anywhere else) drops the
-     *  stream: say it ended, the way the web players do, not that it broke */
-    private fun checkEnded() {
-        if (closed) return
-        scope.launch(Dispatchers.IO) {
-            if (remote) {
-                val r = api.remoteSession(sessionId)
-                if (r is GamesResult.Failed && r.code == 404) fail(ENDED)
-                (r as? GamesResult.Ok)?.data?.stopped?.let { fail(it) }
-            } else if (endedOnServer(api.session(sessionId))) {
-                fail(ENDED)
-            }
-        }
+    private fun stop(message: String) {
+        link?.end(failed(message))
     }
 
     // ── input: out the moment it changes (GameInput.onChange), the same again a
@@ -292,198 +477,154 @@ class GameStream(
     }
     /** a line of its own to a PC's bridge: the mouse and the keyboard (PcControls), in the order they're given */
     fun message(json: String) {
-        runCatching {
-            sendExecutor.execute {
-                val channel = dc?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@execute
-                runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(json.toByteArray(Charsets.UTF_8)), false)) }
-            }
-        }
+        runCatching { sendExecutor.execute { link?.send(json) } }
     }
 
+    /** what the host last heard of one player here */
+    private class Said {
+        var mask = -1
+        var axes = NOTHING
+        var pull = NOTHING
+        var seq = 0L
+        var atNs = 0L
+        var again = false
+    }
+
+    private val said = HashMap<Int, Said>()
     private var seq = 0L
-    private var lastMask = -1
-    private var lastAxes = ""
-    private var lastSentNs = 0L
-    private var repeatPending = false
+    private val openedAt = System.currentTimeMillis()
 
     /** the input now; [change] gives it a new seq that's timed press to screen */
     private fun sendInput(change: Boolean) {
-        val channel = dc ?: return
-        if (channel.state() != DataChannel.State.OPEN) return
+        val to = link ?: return
         synchronized(sendLock) {
-            val mask = input.mask()
-            val axes = input.axes()
-            val pull = if (remote) input.triggers() else null
-            val sticks = axes.joinToString(",")
-            // a trigger's pull is a change of its own on a console that reads it
-            val key = if (pull == null) sticks else "$sticks,${pull[0]},${pull[1]}"
-            val now = System.nanoTime()
-            val changed = mask != lastMask || key != lastAxes
-            when {
-                change || changed -> {
-                    if (!changed) return
-                    lastMask = mask
-                    lastAxes = key
-                    seq++
-                    latency.noteSent(seq, now)
-                    repeatPending = true
+            seq = firstSeq(seq, openedAt, to.takesPackets)
+            say(to, slot, input.mask(), input.axes(), input.triggers(), change)
+            val others = input.others()
+            for (p in others) say(to, p.slot, p.mask, p.axes, p.triggers, change)
+            // a controller that left lets go of what it held
+            if (said.size > others.size + 1) {
+                val left = said.keys.filter { s -> s != slot && others.none { it.slot == s } }
+                for (s in left) {
+                    say(to, s, 0, IntArray(4), IntArray(2), change)
+                    said.remove(s)
                 }
-                repeatPending -> repeatPending = false // the same seq again
-                now - lastSentNs >= HEARTBEAT_NS -> seq++
-                else -> return
-            }
-            lastSentNs = now
-            if (pull != null) {
-                runCatching { channel.send(DataChannel.Buffer(RemoteInput.packet(slot, mask, axes, seq, epoch, pull), true)) }
-                return
-            }
-            val frame = "{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[$sticks],\"seq\":$seq,\"epoch\":$epoch}"
-            runCatching {
-                channel.send(DataChannel.Buffer(ByteBuffer.wrap(frame.toByteArray(Charsets.UTF_8)), false))
             }
         }
     }
 
+    private fun say(to: Link, slot: Int, mask: Int, axes: IntArray, pull: IntArray, change: Boolean) {
+        val s = said.getOrPut(slot) { Said() }
+        val now = System.nanoTime()
+        val changed = mask != s.mask || !axes.contentEquals(s.axes) || !pull.contentEquals(s.pull)
+        val next = when {
+            changed -> ++seq
+            change -> return
+            s.again -> s.seq // the same one again
+            now - s.atNs >= HEARTBEAT_NS -> ++seq
+            else -> return
+        }
+        val sent = if (to.takesPackets) to.send(RemoteInput.packet(slot, mask, axes, next, epoch, pull).array(), true)
+        else to.send("{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[${axes.joinToString(",")}],\"seq\":$next,\"epoch\":$epoch}")
+        // not connected yet, or not any more: it's still to say
+        if (!sent) return
+        // the first word of a connection is "nothing is held", not a press: timed,
+        // it was the start of the stream, and the menu said 474 ms until someone played
+        if (changed && s.atNs != 0L && slot == this.slot) latency.noteSent(next, now)
+        s.again = changed
+        s.mask = mask
+        s.axes = axes
+        s.pull = pull
+        s.seq = next
+        s.atNs = now
+    }
+
     private suspend fun inputLoop() {
-        while (scope.isActive && !closed) {
+        while (!closed) {
             sendInput(change = false)
             delay(TICK_MS)
         }
     }
 
-    // ── once a second: round trip, frames, bitrate, for the HUD and the server ──
-    private suspend fun statsLoop() {
-        var lastBytes = 0L
-        var lastTs = 0.0
-        var prevVideo: Map<String, Any>? = null
-        var prevAudio: Map<String, Any>? = null
-        while (scope.isActive && !closed) {
-            delay(1000)
-            val conn = pc ?: continue
-            val report = suspendCancellableCoroutine { cont -> conn.getStats { cont.resume(it) } }
-            var rtt = 0
-            var fps = 0
-            var kbps = 0
-            var intervalLoss = 0.0
-            var resolution: String? = null
-            var dropped: Int? = null
-            var audioBuffer: Int? = null
-            var videoBuffer: Int? = null
-            var decodeMs: Double? = null
-            var concealedPct: Double? = null
-            for (s in report.statsMap.values) {
-                val m = s.members
-                if (s.type == "candidate-pair" && m["state"] == "succeeded") {
-                    (m["currentRoundTripTime"] as? Number)?.let { rtt = (it.toDouble() * 1000).toInt() }
-                } else if (s.type == "inbound-rtp" && m["kind"] == "audio") {
-                    audioBuffer = StreamReport.bufferMs(prevAudio, m)
-                    concealedPct = StreamReport.intervalRatio(prevAudio, m, "concealedSamples", "totalSamplesReceived")?.times(100)
-                    prevAudio = m
-                } else if (s.type == "inbound-rtp" && m["kind"] == "video") {
-                    fps = (m["framesPerSecond"] as? Number)?.toInt() ?: 0
-                    intervalLoss = StreamReport.lossPct(prevVideo, m)
-                    videoBuffer = StreamReport.bufferMs(prevVideo, m)
-                    decodeMs = StreamReport.intervalRatio(prevVideo, m, "totalDecodeTime", "framesDecoded")?.times(1000)
-                    val w = (m["frameWidth"] as? Number)?.toInt()
-                    val h = (m["frameHeight"] as? Number)?.toInt()
-                    if (w != null && h != null) resolution = DirectVideo.size ?: "${w}×$h"
-                    dropped = (m["framesDropped"] as? Number)?.toInt()
-                    prevVideo = m
-                    val bytes = (m["bytesReceived"] as? Number)?.toLong() ?: 0
-                    val ts = s.timestampUs / 1000.0
-                    if (lastTs > 0 && ts > lastTs) kbps = (((bytes - lastBytes) * 8) / (ts - lastTs)).toInt()
-                    lastBytes = bytes
-                    lastTs = ts
-                }
+    private fun telemetry(now: StreamStats, inputP90: Int?): JsonObject = buildJsonObject {
+        put("rtt_ms", now.rttMs)
+        put("fps", now.fps)
+        put("bitrate_kbps", now.bitrateKbps)
+        put("packet_loss_pct", now.lossPct)
+        put("jitter_ms", now.jitterMs)
+        now.decodeMs?.let { put("decode_ms", it) }
+        now.concealedPct?.let { put("audio_concealed_pct", it.coerceIn(0.0, 100.0)) }
+        now.inputMs?.let { put("input_latency_ms", it) }
+        inputP90?.let { put("input_latency_p90_ms", it) }
+        now.audioBufferMs?.let { put("audio_buffer_ms", it) }
+        now.videoBufferMs?.let { put("video_buffer_ms", it) }
+        now.dropped?.let { put("frames_dropped", it) }
+    }
+
+    /** what the host or the bridge says on the input channel */
+    private fun heard(text: String) {
+        val msg = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        when ((msg["type"] as? JsonPrimitive)?.content) {
+            "rumble" -> rumble(msg)
+            // the PS5's adaptive triggers, for a DualSense on a cable
+            "trigger_effects" -> if (remote && rumbleEnabled) {
+                fun ints(k: String) = (msg[k] as? kotlinx.serialization.json.JsonArray)
+                    ?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: 0 }?.toIntArray() ?: IntArray(10)
+                fun one(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0x05
+                DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
             }
-            // the host sets its bitrate by these: this second's loss, the round trip
-            dc?.takeIf { it.state() == DataChannel.State.OPEN }?.let { channel ->
-                // recv_kbps: the video that got through, the link's real size when a queue builds
-                val net = "{\"type\":\"net\",\"loss_pct\":$intervalLoss,\"rtt_ms\":$rtt,\"recv_kbps\":$kbps}"
-                runCatching { channel.send(DataChannel.Buffer(ByteBuffer.wrap(net.toByteArray(Charsets.UTF_8)), false)) }
-            }
-            val inputMs = latency.percentile(0.5)
-            val inputP90 = latency.percentile(0.9)
-            _stats.value = StreamStats(rtt, fps, kbps, intervalLoss, inputMs, audioBuffer, videoBuffer, decodeMs, concealedPct,
-                host = _stats.value.host, resolution = resolution, dropped = dropped, synced = syncPlayback)
-            if (remote) continue // no game host of ours to report on
-            val response = api.telemetry(
-                sessionId,
-                buildJsonObject {
-                    put("rtt_ms", rtt)
-                    put("fps", fps)
-                    put("bitrate_kbps", kbps)
-                    put("packet_loss_pct", intervalLoss)
-                    decodeMs?.let { put("decode_ms", it) }
-                    concealedPct?.let { put("audio_concealed_pct", it.coerceIn(0.0, 100.0)) }
-                    inputMs?.let { put("input_latency_ms", it) }
-                    inputP90?.let { put("input_latency_p90_ms", it) }
-                    audioBuffer?.let { put("audio_buffer_ms", it) }
-                    videoBuffer?.let { put("video_buffer_ms", it) }
-                    dropped?.let { put("frames_dropped", it) }
-                },
-            )
-            if (response is GamesResult.Ok) {
-                _stats.value = _stats.value.copy(host = response.data.telemetry?.host)
+            "motion_reset" -> DualSenseUsb.resetOrientation()
+            // the frame that read our input seq, by its RTP timestamp: press to screen
+            "frame" -> {
+                val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
+                val q = (msg["seq"] as? JsonPrimitive)?.content?.toLongOrNull()
+                val r = (msg["rtp"] as? JsonPrimitive)?.content?.toLongOrNull()
+                if (s == slot && q != null && r != null) latency.noteAck(q, InputLatencyMeter.rtpMs(r))
             }
         }
     }
 
-    private val channelObserver = object : DataChannel.Observer {
-        override fun onBufferedAmountChange(previousAmount: Long) = Unit
-        override fun onStateChange() = Unit
-        override fun onMessage(buffer: DataChannel.Buffer) {
-            if (buffer.binary) return
-            val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
-            val msg = runCatching {
-                kotlinx.serialization.json.Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
-            }.getOrNull() ?: return
-            when ((msg["type"] as? JsonPrimitive)?.content) {
-                "rumble" -> rumble(msg)
-                // the PS5's adaptive triggers, for a DualSense on a cable
-                "trigger_effects" -> if (remote && rumbleEnabled) {
-                    fun ints(k: String) = (msg[k] as? kotlinx.serialization.json.JsonArray)
-                        ?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: 0 }?.toIntArray() ?: IntArray(10)
-                    fun one(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0x05
-                    DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
-                }
-                "motion_reset" -> DualSenseUsb.resetOrientation()
-                // the frame that read our input seq, by its RTP timestamp: press to screen
-                "frame" -> {
-                    val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
-                    val q = (msg["seq"] as? JsonPrimitive)?.content?.toLongOrNull()
-                    val r = (msg["rtp"] as? JsonPrimitive)?.content?.toLongOrNull()
-                    if (s == slot && q != null && r != null) latency.noteAck(q, InputLatencyMeter.rtpMs(r))
-                }
-            }
-        }
-    }
+    /** each player's rumble being held: a game says "this strong until I say otherwise" once */
+    private val holding = java.util.concurrent.ConcurrentHashMap<Int, Job>()
 
-    /** the console's rumble being held: it says "this strong until I say otherwise" once */
-    private var holding: Job? = null
-
-    private fun remoteRumble(strong: Double, weak: Double, haptics: Boolean) {
-        holding?.cancel()
-        buzz(strong, weak)
+    private fun rumble(msg: JsonObject) {
+        if (!rumbleEnabled) return
+        fun strength(k: String) = (msg[k] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+        val strong = strength("strong")
+        val weak = strength("weak")
+        val player = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull() ?: slot
+        holding.remove(player)?.cancel()
+        buzz(player, strong, weak)
         // haptics turned into rumble stream in on their own; a held one is played on
+        val haptics = (msg["source"] as? JsonPrimitive)?.content == "haptics"
         if (haptics || (strong <= 0.0 && weak <= 0.0)) return
-        holding = scope.launch(Dispatchers.Default) {
+        holding[player] = scope.launch(Dispatchers.Default) {
             var held = 0L
             while (held < RemoteInput.HOLD_MAX_MS) {
                 delay(RemoteInput.AGAIN_MS)
                 held += RemoteInput.AGAIN_MS
-                buzz(strong, weak)
+                buzz(player, strong, weak)
             }
-            buzz(0.0, 0.0)
+            buzz(player, 0.0, 0.0)
         }
     }
 
-    /** both motors of the controller, each its own strength, when it has two; else the stronger on the one there is */
-    private fun buzz(strong: Double, weak: Double) {
+    /** a held rumble never outlives the stream */
+    private fun stopRumble() {
+        for (player in holding.keys.toList()) {
+            holding.remove(player)?.cancel()
+            buzz(player, 0.0, 0.0)
+        }
+    }
+
+    /** both motors of [player]'s controller, each its own strength, when it has two; else the stronger on the one there is */
+    private fun buzz(player: Int, strong: Double, weak: Double) {
         val s = RemoteInput.amplitude(strong)
         val w = RemoteInput.amplitude(weak)
-        if (DualSenseUsb.ready) return DualSenseUsb.setRumble(s, w)
-        val pad = GameInput.connectedControllers().firstOrNull()
+        val mine = player == slot
+        if (mine && DualSenseUsb.ready) return DualSenseUsb.setRumble(s, w)
+        val pad = input.padOf(if (mine) null else player)?.let(android.view.InputDevice::getDevice)
+            ?: if (mine) GameInput.connectedControllers().firstOrNull() else return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pad != null && pad.vibratorManager.vibratorIds.size >= 2) {
                 val vm = pad.vibratorManager
@@ -493,28 +634,11 @@ class GameStream(
                 if (w > 0) both.addVibrator(vm.vibratorIds[1], VibrationEffect.createOneShot(RemoteInput.PLAY_MS, w))
                 return vm.vibrate(both.combine())
             }
-            val v = (if (pad == null) null else @Suppress("DEPRECATION") pad.vibrator.takeIf { it.hasVibrator() }) ?: phoneVibrator() ?: return
+            // the controller's own motor when it has one, else the phone's
+            val v = (if (pad == null) null else @Suppress("DEPRECATION") pad.vibrator.takeIf { it.hasVibrator() })
+                ?: (if (mine) phoneVibrator() else null) ?: return
             if (s == 0 && w == 0) v.cancel() else v.vibrate(VibrationEffect.createOneShot(RemoteInput.PLAY_MS, maxOf(s, w)))
         }
-    }
-
-    private fun rumble(msg: JsonObject) {
-        if (!rumbleEnabled) return
-        val strong = (msg["strong"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
-        val weak = (msg["weak"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
-        if (remote) return remoteRumble(strong, weak, (msg["source"] as? JsonPrimitive)?.content == "haptics")
-        val amp = (maxOf(strong, weak).coerceIn(0.0, 1.0) * 255).toInt()
-        if (amp <= 0) return
-        val effect = VibrationEffect.createOneShot(120, amp.coerceIn(1, 255))
-        // the controller's own motors when it has them, else the phone's
-        val pad = GameInput.connectedControllers().firstOrNull()
-        val padVibrator: Vibrator? = when {
-            pad == null -> null
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> pad.vibratorManager.defaultVibrator
-            else -> @Suppress("DEPRECATION") pad.vibrator
-        }
-        val v = padVibrator?.takeIf { it.hasVibrator() } ?: phoneVibrator()
-        runCatching { v?.vibrate(effect) }
     }
 
     private fun phoneVibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -523,99 +647,71 @@ class GameStream(
         @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-    private val observer = object : PeerConnection.Observer {
-        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
-        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
-        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
-        override fun onAddStream(stream: MediaStream?) = Unit
-        override fun onRemoveStream(stream: MediaStream?) = Unit
-        override fun onDataChannel(channel: DataChannel?) = Unit
-        override fun onRenegotiationNeeded() = Unit
-        override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
-            val track = receiver?.track()
-            if (track is VideoTrack) {
-                videoTrack = track
-                sink?.let { track.addSink(it) }
-                _state.value = StreamState.Live
-            }
-        }
-
-        override fun onIceCandidate(candidate: IceCandidate?) {
-            val c = candidate ?: return
-            scope.launch(Dispatchers.IO) { api.ice(sessionId, c.sdp, c.sdpMid.orEmpty()) }
-        }
-
-        override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
-            when (newState) {
-                PeerConnection.PeerConnectionState.FAILED -> {
-                    fail("The stream dropped. Check the connection to the server.")
-                    checkEnded()
-                }
-                PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                    if (!closed) _state.value = StreamState.Connecting
-                    checkEnded()
-                }
-                PeerConnection.PeerConnectionState.CONNECTED -> if (videoTrack != null) _state.value = StreamState.Live
-                else -> Unit
-            }
-        }
-    }
-
     fun close() {
-        synchronized(lock) {
+        val last = synchronized(lock) {
             if (closed) return
             closed = true
+            link
         }
         jobs.forEach { it.cancel() }
-        // a held rumble never outlives the stream
-        if (holding != null) {
-            holding?.cancel()
-            buzz(0.0, 0.0)
-        }
         // only ours: a newer stream may already have taken the input
         if (input.onChange === onInputChange) input.onChange = null
         sendExecutor.shutdown()
         if (GameFrameClock.meter === latency) GameFrameClock.meter = null
-        val track = videoTrack
-        val s = sink
-        if (track != null && s != null) runCatching { track.removeSink(s) }
-        runCatching { dc?.unregisterObserver(); dc?.close() }
-        runCatching { pc?.close(); pc?.dispose() }
-        dc = null
-        pc = null
-        videoTrack = null
+        last?.close()
+        stopRumble()
     }
 
-    // ── sdp helpers ────────────────────────────────────────────────────
-    private suspend fun createOffer(conn: PeerConnection): SessionDescription? = suspendCancellableCoroutine { cont ->
+    // ── sdp helpers: WebRTC's callbacks as something to wait for ─────────
+    private fun createOffer(conn: PeerConnection): Deferred<SessionDescription?> {
+        val made = CompletableDeferred<SessionDescription?>()
         conn.createOffer(object : SdpObserver {
-            override fun onCreateSuccess(desc: SessionDescription?) { cont.resume(desc) }
-            override fun onCreateFailure(error: String?) { cont.resume(null) }
+            override fun onCreateSuccess(desc: SessionDescription?) { made.complete(desc) }
+            override fun onCreateFailure(error: String?) { made.complete(null) }
             override fun onSetSuccess() = Unit
             override fun onSetFailure(error: String?) = Unit
         }, MediaConstraints())
+        return made
     }
 
-    private suspend fun setLocal(conn: PeerConnection, desc: SessionDescription): Boolean =
-        suspendCancellableCoroutine { cont -> conn.setLocalDescription(setObserver(cont), desc) }
+    private fun setLocal(conn: PeerConnection, desc: SessionDescription): Deferred<Boolean> =
+        CompletableDeferred<Boolean>().also { conn.setLocalDescription(setObserver(it), desc) }
 
-    private suspend fun setRemote(conn: PeerConnection, desc: SessionDescription): Boolean =
-        suspendCancellableCoroutine { cont -> conn.setRemoteDescription(setObserver(cont), desc) }
+    private fun setRemote(conn: PeerConnection, desc: SessionDescription): Deferred<Boolean> =
+        CompletableDeferred<Boolean>().also { conn.setRemoteDescription(setObserver(it), desc) }
 
-    private fun setObserver(cont: kotlinx.coroutines.CancellableContinuation<Boolean>) = object : SdpObserver {
+    private fun setObserver(done: CompletableDeferred<Boolean>) = object : SdpObserver {
         override fun onCreateSuccess(desc: SessionDescription?) = Unit
         override fun onCreateFailure(error: String?) = Unit
-        override fun onSetSuccess() { if (cont.isActive) cont.resume(true) }
-        override fun onSetFailure(error: String?) { if (cont.isActive) cont.resume(false) }
+        override fun onSetSuccess() { done.complete(true) }
+        override fun onSetFailure(error: String?) { done.complete(false) }
     }
 
     companion object {
+        /**
+         * an older host counts a game's input through every connection to it: back
+         * from the home screen, or on another device, the new count started at 1 and
+         * all of it was "late". from the clock it's always past the last one. a host
+         * that reads packets starts over with each connection (and has 32 bits)
+         */
+        internal fun firstSeq(seq: Long, openedAt: Long, readsPackets: Boolean): Long =
+            if (readsPackets) seq else maxOf(seq, openedAt)
+
         private const val TICK_MS = 8L
         private const val HEARTBEAT_NS = 50_000_000L
         private const val REMOTE_ASK_MS = 3_000L
-        private const val NO_PICTURE_MS = 30_000L
+        /** the first connection's time to a picture (a PS5 takes its own), and a later one's */
+        private const val FIRST_TRY_MS = 30_000L
+        private const val TRY_MS = 10_000L
+        private const val DISCONNECTED_FOR_MS = 2_500L
+        private const val CLOSED_FOR_MS = 3_500L
+        /** how long a lost connection is made again, and the waits between tries */
+        private const val RECONNECT_FOR_MS = 90_000L
+        private val RECONNECT_WAITS_MS = longArrayOf(0, 1_000, 2_000, 4_000, 5_000)
+        private const val NETWORK_FAILED = "The stream couldn't connect over the network. If SoulSync runs in Docker, publish a UDP " +
+            "port range and set it in Settings > Games > Stream UDP ports, or use host networking."
+        private const val SIGNED_OUT = "This device was signed out"
+        private val NOTHING = IntArray(0)
 
         /** one GL context for every game view (the renderer and the decoder share it) */
         val eglBase: EglBase by lazy { EglBase.create() }
