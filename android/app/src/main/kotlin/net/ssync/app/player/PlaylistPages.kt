@@ -223,8 +223,7 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
                         .onFocusChanged { playFocused = it.isFocused || it.hasFocus },
                 )
                 PlaylistQueueRow(songs, coordinator)
-                PlaylistDownload(page, here, api)
-                PlaylistTaste(page, api)
+                PlaylistExtras(page, here, api)
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -407,23 +406,36 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
     }
 }
 
+/** download and taste: side by side on a tv, a phone wraps them */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClient) {
-    if (page.songs.isEmpty()) return
+private fun PlaylistExtras(page: PlaylistPage, plays: Int, api: PlayerApiClient) {
     Spacer(modifier = Modifier.height(10.dp))
-    if (plays == 0) {
-        NothingToDownload("None of these songs are in your library yet, so there is nothing to download.")
-    } else {
-        // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
-        GroupDownloadButton(api = api, target = page.download.copy(subtitle = "$plays songs"))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val middle = Modifier.align(Alignment.CenterVertically)
+        PlaylistDownload(page, plays, api, middle)
+        PlaylistTaste(page, api, middle)
     }
 }
 
 @Composable
-private fun PlaylistTaste(page: PlaylistPage, api: PlayerApiClient) {
+private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClient, modifier: Modifier) {
+    if (page.songs.isEmpty()) return
+    if (plays == 0) {
+        NothingToDownload("None of these songs are in your library yet, so there is nothing to download.")
+    } else {
+        // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
+        GroupDownloadButton(api = api, target = page.download.copy(subtitle = "$plays songs"), modifier = modifier)
+    }
+}
+
+@Composable
+private fun PlaylistTaste(page: PlaylistPage, api: PlayerApiClient, modifier: Modifier) {
     val taste = rememberTasteSwitch(remember(page) { page.taste }, api) ?: return
-    Spacer(modifier = Modifier.height(10.dp))
-    PlaylistButton(icon = tasteIcon(taste), label = taste.label, modifier = Modifier, onClick = taste.toggle)
+    PlaylistButton(icon = tasteIcon(taste), label = taste.label, modifier = modifier, onClick = taste.toggle)
 }
 
 @Composable

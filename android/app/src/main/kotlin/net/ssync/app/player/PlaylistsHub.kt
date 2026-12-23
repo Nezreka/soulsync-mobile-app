@@ -4,9 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
@@ -36,15 +36,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -54,10 +58,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.MusicApiResult
@@ -194,13 +198,64 @@ internal class PlaylistShelfActions(
     }
 }
 
+/** where the page was when a playlist was opened from it */
+internal class PlaylistsPlace(
+    val kind: String,
+    /** the card: its row, and which one */
+    val spot: String,
+    val page: Pair<Int, Int>,
+    val grid: Pair<Int, Int>,
+    val row: Pair<Int, Int>,
+) {
+    val rowId: String get() = spot.substringBefore('|')
+}
+
+/** kept while the playlist is open, taken by the page as it comes back */
+internal object PlaylistsLeft {
+    var place: PlaylistsPlace? = null
+
+    fun take(): PlaylistsPlace? = place.also { place = null }
+}
+
+/** the page's scrolls, and the card it came back to */
+internal class PlaylistSpots(val back: PlaylistsPlace?) {
+    val focus = FocusRequester()
+    val page = LazyListState(back?.page?.first ?: 0, back?.page?.second ?: 0)
+    val grid = LazyGridState(back?.grid?.first ?: 0, back?.grid?.second ?: 0)
+    val chips = LazyListState()
+
+    /** a pill was picked: the page is laid out anew around it, and it keeps the focus */
+    var pillPicked = false
+    private val rows = HashMap<String, LazyListState>()
+
+    fun row(id: String): LazyListState = rows.getOrPut(id) {
+        val at = back?.row?.takeIf { back.rowId == id }
+        LazyListState(at?.first ?: 0, at?.second ?: 0)
+    }
+
+    fun leave(kind: String, spot: String) {
+        fun LazyListState.at() = firstVisibleItemIndex to firstVisibleItemScrollOffset
+        PlaylistsLeft.place = PlaylistsPlace(
+            kind = kind,
+            spot = spot,
+            page = page.at(),
+            grid = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset,
+            row = rows[spot.substringBefore('|')]?.at() ?: (0 to 0),
+        )
+    }
+
+    /** the card you opened has the focus again when you come back */
+    fun mark(spot: String): Modifier = if (back?.spot == spot) Modifier.focusRequester(focus) else Modifier
+}
+
 /** the page's cards: where they go, and the menu a long press opens */
 private class PlaylistCards(
     val api: PlayerApiClient,
+    val spots: PlaylistSpots,
     val menu: (MusicPlaylist) -> MediaContextItem?,
     val mixMenu: (DiscoverPlaylistSummary) -> MediaContextItem?,
-    val open: (MusicPlaylist) -> Unit,
-    val openMix: (DiscoverPlaylistSummary) -> Unit,
+    val open: (MusicPlaylist, String) -> Unit,
+    val openMix: (DiscoverPlaylistSummary, String) -> Unit,
 )
 
 @Composable
@@ -212,11 +267,28 @@ internal fun PlaylistsHub(
     onNavigate: (PlayerDestination) -> Unit,
     onChanged: (List<MusicPlaylist>) -> Unit,
 ) {
-    var kind by remember { mutableStateOf(PlaylistShelves.ALL) }
+    val spots = remember { PlaylistSpots(PlaylistsLeft.take()) }
+    var picked by remember { mutableStateOf(spots.back?.kind ?: PlaylistShelves.ALL) }
     val shelves = remember(playlists, discoverPlaylists) { PlaylistShelves(playlists, discoverPlaylists) }
-    val cards = rememberPlaylistCards(playlists, shelves, api, coordinator, onNavigate, onChanged)
-    val filters: @Composable (Modifier) -> Unit = { m -> PlaylistFilterBar(shelves.kinds, kind, { kind = it }, m) }
-    if (kind == PlaylistShelves.ALL) PlaylistOverview(shelves, cards, filters) { kind = it }
+    // a kind can go: the last playlist of it was removed meanwhile
+    val kind = picked.takeIf { k -> shelves.kinds.any { it.first == k } } ?: PlaylistShelves.ALL
+    val pick: (String) -> Unit = {
+        spots.pillPicked = it != kind
+        picked = it
+    }
+    val shownKind by rememberUpdatedState(kind)
+    val cards = rememberPlaylistCards(playlists, shelves, api, coordinator, onNavigate, onChanged, spots) { shownKind }
+    if (LocalIsTv.current && spots.back != null) {
+        LaunchedEffect(Unit) {
+            // its row can still be loading
+            repeat(10) {
+                delay(90L)
+                if (runCatching { spots.focus.requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+        }
+    }
+    val filters: @Composable (Modifier) -> Unit = { m -> PlaylistFilterBar(shelves.kinds, kind, pick, spots, m) }
+    if (kind == PlaylistShelves.ALL) PlaylistOverview(shelves, cards, filters, pick)
     else PlaylistKindGrid(kind, shelves, cards, filters)
 }
 
@@ -228,6 +300,8 @@ private fun rememberPlaylistCards(
     coordinator: PlaybackCoordinator,
     onNavigate: (PlayerDestination) -> Unit,
     onChanged: (List<MusicPlaylist>) -> Unit,
+    spots: PlaylistSpots,
+    kind: () -> String,
 ): PlaylistCards {
     val scope = rememberCoroutineScope()
     val context: Context = LocalContext.current.applicationContext
@@ -242,6 +316,7 @@ private fun rememberPlaylistCards(
     return remember(shelves, api, actions, mayOrder) {
         PlaylistCards(
             api = api,
+            spots = spots,
             menu = { p ->
                 MediaContextItem(
                     itemType = "playlist",
@@ -264,8 +339,16 @@ private fun rememberPlaylistCards(
                     onPlayOverride = { scope.launch { playMix(d, api, coordinator, context) } },
                 )
             },
-            open = { p -> p.idString.toIntOrNull()?.let { go(PlayerDestination.PlaylistDetail(it)) } },
-            openMix = { d -> go(PlayerDestination.DiscoverPlaylistDetail(d.key, d.title)) },
+            open = { p, spot ->
+                p.idString.toIntOrNull()?.let {
+                    spots.leave(kind(), spot)
+                    go(PlayerDestination.PlaylistDetail(it))
+                }
+            },
+            openMix = { d, spot ->
+                spots.leave(kind(), spot)
+                go(PlayerDestination.DiscoverPlaylistDetail(d.key, d.title))
+            },
         )
     }
 }
@@ -295,6 +378,7 @@ private fun PlaylistOverview(
     onKind: (String) -> Unit,
 ) {
     LazyColumn(
+        state = cards.spots.page,
         contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize(),
@@ -316,21 +400,24 @@ private fun LazyListScope.playlistRail(key: String, title: String, list: List<Mu
             title = title,
             actionLabel = if (list.size > 6) "See all (${list.size})" else null,
             onAction = onAll.takeIf { list.size > 6 },
+            state = cards.spots.row(key),
         ) {
-            items(list.take(MOST_IN_A_RAIL), key = { it.idString }) { PlaylistCard(it, cards, Modifier.width(cardWidth())) }
+            items(list.take(MOST_IN_A_RAIL), key = { it.idString }) { PlaylistCard(it, cards, key, Modifier.width(cardWidth())) }
         }
     }
 }
 
 private fun LazyListScope.discoverRail(shelf: DiscoverShelf, cards: PlaylistCards, onKind: (String) -> Unit) {
     val list = shelf.playlists
-    item(key = "disc-rail-${shelf.label}") {
+    val row = "disc-rail-${shelf.label}"
+    item(key = row) {
         MediaRail(
             title = shelf.label,
             actionLabel = if (list.size > 6) "See all (${list.size})" else null,
             onAction = { onKind(PlaylistShelves.kindOf(shelf)) }.takeIf { list.size > 6 },
+            state = cards.spots.row(row),
         ) {
-            items(list, key = { it.key }) { MixCard(it, cards, Modifier.width(cardWidth())) }
+            items(list, key = { it.key }) { MixCard(it, cards, row, Modifier.width(cardWidth())) }
         }
     }
 }
@@ -349,20 +436,22 @@ private fun PlaylistKindGrid(kind: String, shelves: PlaylistShelves, cards: Play
     Column(modifier = Modifier.fillMaxSize()) {
         filters(Modifier.padding(top = 6.dp, bottom = 10.dp))
         LazyVerticalGrid(
+            state = cards.spots.grid,
             columns = GridCells.Adaptive(minSize = cardWidth()),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (shelf != null) gridItems(shelf.playlists, key = { "f-disc-${it.key}" }) { MixCard(it, cards) }
-            else gridItems(list, key = { "f-pl-${it.idString}" }) { PlaylistCard(it, cards) }
+            if (shelf != null) gridItems(shelf.playlists, key = { "f-disc-${it.key}" }) { MixCard(it, cards, "grid") }
+            else gridItems(list, key = { "f-pl-${it.idString}" }) { PlaylistCard(it, cards, "grid") }
         }
     }
 }
 
 @Composable
-private fun PlaylistCard(p: MusicPlaylist, cards: PlaylistCards, modifier: Modifier = Modifier) {
+private fun PlaylistCard(p: MusicPlaylist, cards: PlaylistCards, row: String, modifier: Modifier = Modifier) {
+    val spot = "$row|${p.idString}"
     val tiles = remember(p.coverTiles) { p.coverTiles.mapNotNull { cards.api.artwork.resolve(it) } }
     AlbumGridTile(
         title = p.name,
@@ -371,14 +460,15 @@ private fun PlaylistCard(p: MusicPlaylist, cards: PlaylistCards, modifier: Modif
         mosaicUrls = tiles,
         tracksPresent = 0,
         trackCount = 0,
-        modifier = modifier,
+        modifier = modifier.then(cards.spots.mark(spot)),
         contextItem = remember(p, cards) { cards.menu(p) },
-        onClick = { cards.open(p) },
+        onClick = { cards.open(p, spot) },
     )
 }
 
 @Composable
-private fun MixCard(p: DiscoverPlaylistSummary, cards: PlaylistCards, modifier: Modifier = Modifier) {
+private fun MixCard(p: DiscoverPlaylistSummary, cards: PlaylistCards, row: String, modifier: Modifier = Modifier) {
+    val spot = "$row|${p.key}"
     val tiles = remember(p.coverTiles) { p.coverTiles.mapNotNull { cards.api.artwork.resolve(it) } }
     AlbumGridTile(
         title = p.title,
@@ -387,9 +477,9 @@ private fun MixCard(p: DiscoverPlaylistSummary, cards: PlaylistCards, modifier: 
         mosaicUrls = tiles,
         tracksPresent = 0,
         trackCount = 0,
-        modifier = modifier,
+        modifier = modifier.then(cards.spots.mark(spot)),
         contextItem = remember(p, cards) { cards.mixMenu(p) },
-        onClick = { cards.openMix(p) },
+        onClick = { cards.openMix(p, spot) },
     )
 }
 
@@ -420,6 +510,7 @@ internal data class PlaylistHeroPick(val mix: DiscoverPlaylistSummary?, val play
     }
 }
 
+private const val HERO = "hero"
 private val HeroShape = RoundedCornerShape(18.dp)
 private val ShortcutShape = RoundedCornerShape(12.dp)
 
@@ -432,6 +523,7 @@ private fun PlaylistHero(shelves: PlaylistShelves, cards: PlaylistCards) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .height(if (isTv) 108.dp else 98.dp)
+            .tvArtFocus(HeroShape)
             .clip(HeroShape)
             .background(
                 Brush.horizontalGradient(
@@ -439,8 +531,8 @@ private fun PlaylistHero(shelves: PlaylistShelves, cards: PlaylistCards) {
                 ),
             )
             .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.35f), HeroShape)
-            .tvArtFocus(HeroShape)
-            .clickable { pick.mix?.let(cards.openMix) ?: pick.playlist?.let(cards.open) }
+            .then(cards.spots.mark(HERO))
+            .ringClick { pick.mix?.let { cards.openMix(it, HERO) } ?: pick.playlist?.let { cards.open(it, HERO) } }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -463,11 +555,13 @@ private fun PlaylistHero(shelves: PlaylistShelves, cards: PlaylistCards) {
 private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = pick.badge,
+            // a phone has no room for both halves: wrapped, they pushed the last line out
+            text = if (isTv) pick.badge else pick.badge.substringAfter(" · "),
             color = SoulSyncColors.AccentLight,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.9.sp,
+            maxLines = 1,
         )
         Text(
             text = pick.title,
@@ -489,19 +583,18 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
 
 @Composable
 private fun PlaylistHeroOpen() {
-    Surface(
-        shape = CircleShape,
-        // a tv keeps white for focus: the badge rests in the accent there
-        color = Color.Transparent,
-        modifier = Modifier.tvFocusFill(CircleShape, Color.White, TvFocusLook.PrimaryRest, Color.White),
-    ) {
+    // a tv keeps white for focus, and the card has the focus, not its badge: a
+    // tvFocusFill in here would switch the card's ring off
+    val tv = LocalIsTv.current
+    val words = if (tv) Color.White else Color.Black
+    Surface(shape = CircleShape, color = if (tv) TvFocusLook.PrimaryRest else Color.White) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-            Text("Open", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = words, modifier = Modifier.size(16.dp))
+            Text("Open", color = words, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -523,11 +616,12 @@ private fun PlaylistShortcut(p: MusicPlaylist, cards: PlaylistCards, modifier: M
     Row(
         modifier = modifier
             .height(54.dp)
+            .tvArtFocus(ShortcutShape)
             .clip(ShortcutShape)
             .background(if (p.liked) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
             .border(1.dp, if (p.liked) SoulSyncColors.Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.09f), ShortcutShape)
-            .tvArtFocus(ShortcutShape)
-            .clickable { cards.open(p) },
+            .then(cards.spots.mark("short|${p.idString}"))
+            .ringClick { cards.open(p, "short|${p.idString}") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -549,31 +643,28 @@ private fun PlaylistFilterBar(
     chips: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
+    spots: PlaylistSpots,
     modifier: Modifier = Modifier,
 ) {
+    val pill = remember { FocusRequester() }
+    if (LocalIsTv.current) {
+        LaunchedEffect(Unit) {
+            if (spots.pillPicked) {
+                spots.pillPicked = false
+                withFrameNanos { }
+                runCatching { pill.requestFocus() }
+            }
+        }
+    }
     LazyRow(
+        state = spots.chips,
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
     ) {
         items(chips, key = { it.first }) { (key, label) ->
             val on = selected == key
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (on) Color.White else Color.White.copy(alpha = 0.07f))
-                    .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), CircleShape)
-                    .dpadFocusable(CircleShape, onLightSurface = on)
-                    .clickable { onSelect(key) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    text = label,
-                    color = if (on) Color.Black else SoulSyncColors.TextSoft,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            ChoicePill(label, on, if (on) Modifier.focusRequester(pill) else Modifier) { onSelect(key) }
         }
     }
 }

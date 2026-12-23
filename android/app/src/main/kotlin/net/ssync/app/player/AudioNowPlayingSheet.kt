@@ -1341,6 +1341,7 @@ internal fun UpNextQueueList(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvArtFocus(RoundedCornerShape(12.dp))
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
                     .border(
@@ -1348,7 +1349,6 @@ internal fun UpNextQueueList(
                         if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.55f) else Color.Transparent,
                         RoundedCornerShape(12.dp),
                     )
-                    .tvArtFocus(RoundedCornerShape(12.dp))
                     .clickable { onSelect(idx, qItem) }
                     .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

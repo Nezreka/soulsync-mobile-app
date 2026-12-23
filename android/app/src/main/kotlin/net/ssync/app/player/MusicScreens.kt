@@ -223,10 +223,8 @@ fun MusicScreen(
                         if (r30 is MusicApiResult.Success) {
                             stats30d = r30.data
                             HomeWarmCache.musicStats30d = r30.data
-                            if (r30.data.recent.isNotEmpty()) {
-                                recentStatsTracks = r30.data.recent
-                                HomeWarmCache.musicRecentTracks = r30.data.recent
-                            }
+                            recentStatsTracks = recentWithCovers(recentStatsTracks, r30.data.recent)
+                            HomeWarmCache.musicRecentTracks = recentStatsTracks
                             isLoading = false
                             // Defer secondary enrichment rails so they never block primary tab loads
                             if (moreByArtistRails.isEmpty() && genreRails.isEmpty()) {
@@ -1548,8 +1546,8 @@ private fun ArtistMixCard(
         modifier = Modifier
             .width(268.dp)
             .height(116.dp)
-            .clip(RoundedCornerShape(18.dp))
             .tvArtFocus(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = Color(0xFF131726),
@@ -1850,8 +1848,8 @@ private fun ArtistCircleTile(
 ) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
             .tvArtFocus(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
             .pressOrMenu(artist.menu(artworkUrl), onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1988,10 +1986,13 @@ internal fun MusicTrackRow(
     // the row's ring and lift only while the row itself is focused; its like
     // or ⋯ focused just tints it, so that button's ring is the one white mark
     val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = playable)
+    // room at the sides for the focused row's ring: the list goes to the screen's edge
+    val side = if (LocalIsTv.current) 8.dp else 0.dp
     CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = side)
             .background(
                 when {
                     paint == TrackRowPaint.Tint -> Color.White.copy(alpha = 0.10f)
@@ -2015,7 +2016,7 @@ internal fun MusicTrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+                .padding(horizontal = 16.dp - side, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(

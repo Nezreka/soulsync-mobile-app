@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PlayArrow
@@ -36,11 +38,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -195,6 +206,9 @@ private fun AdventurePicker(planner: AdventurePlanner, api: PlayerApiClient) {
     }
     // "Another song" went away with the page it was on: a tv goes on from here
     val fieldFocus = remember { FocusRequester() }
+    val tv = LocalIsTv.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     if (LocalIsTv.current) LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
     OutlinedTextField(
         value = query,
@@ -202,7 +216,12 @@ private fun AdventurePicker(planner: AdventurePlanner, api: PlayerApiClient) {
         placeholder = { Text("Find the song to end on", fontSize = 14.sp) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { if (tv) focusManager.moveFocus(FocusDirection.Down) else keyboard?.hide() }),
+        // a text field keeps a remote's arrows to itself: the songs under it were out of reach
+        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus).onPreviewKeyEvent { e ->
+            tv && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && focusManager.moveFocus(FocusDirection.Down)
+        },
     )
     AdventureNote(planner.note ?: "No songs by that name".takeIf { songs?.isEmpty() == true })
     LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -242,9 +261,9 @@ private fun AdventureWay(planner: AdventurePlanner, api: PlayerApiClient, coordi
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AdventurePlanner.LENGTHS.forEach { n ->
-            AdventureChoice("$n songs", on = planner.songs == n) { planner.to?.let { scope.launch { planner.go(it, n) } } }
+            ChoicePill("$n songs", on = planner.songs == n) { planner.to?.let { scope.launch { planner.go(it, n) } } }
         }
-        AdventureChoice("Another song", on = false, onClick = planner::anotherSong)
+        ChoicePill("Another song", on = false, onClick = planner::anotherSong)
     }
     AdventureNote(planner.note)
     LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -261,31 +280,14 @@ private fun AdventureNote(note: String?) {
 }
 
 @Composable
-private fun AdventureChoice(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = if (on) Color.Black else SoulSyncColors.TextSoft,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (on) Color.White else Color.White.copy(alpha = 0.07f))
-            .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), CircleShape)
-            .dpadFocusable(CircleShape, onLightSurface = on)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
-}
-
-@Composable
 private fun AdventureSong(title: String, under: String, artwork: String?, press: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvRowArtFocus(shape)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.04f))
-            .tvRowArtFocus(shape)
             .then(press)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

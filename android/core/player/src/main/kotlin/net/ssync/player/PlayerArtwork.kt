@@ -28,6 +28,28 @@ class PlayerArtwork(baseUrl: String) {
             ?.replace("?size=thumb&", "?")
             ?.replace("?size=thumb", "")
             ?.replace("&size=thumb", "")
+
+        private const val STORE_COVER = 1000
+        private val APPLE_SIZE = Regex("/(\\d+)x(\\d+)([a-z]*\\.[a-z]+)$")
+        private val BEATPORT_SIZE = Regex("/image_size/(\\d+)x(\\d+)/")
+
+        /**
+         * an imported playlist can carry the store's original cover: 3000 px,
+         * megabytes for one row. the shops that keep smaller copies say the
+         * size in the address.
+         */
+        internal fun storeCover(url: String): String = when {
+            url.contains("mzstatic.com/") -> url.replace(APPLE_SIZE) { m ->
+                if (m.groupValues[1].toLong() <= STORE_COVER) m.value
+                else "/${STORE_COVER}x$STORE_COVER${m.groupValues[3]}"
+            }
+            url.contains("beatport.com/") -> url.replace(BEATPORT_SIZE) { m ->
+                if (m.groupValues[1].toLong() <= STORE_COVER) m.value
+                else "/image_size/${STORE_COVER}x$STORE_COVER/"
+            }
+            url.contains("coverartarchive.org/") && (url.endsWith("/front") || url.endsWith("/back")) -> "$url-1200"
+            else -> url
+        }
     }
 
     /** the width to ask for: half as much again on a TV */
@@ -97,7 +119,7 @@ class PlayerArtwork(baseUrl: String) {
             if (trimmed.contains("yt3.googleusercontent.com/") && trimmed.endsWith("=s0")) {
                 return trimmed.dropLast(3) + "=s512"
             }
-            return trimmed
+            return storeCover(trimmed)
         }
         if (trimmed.startsWith("file://") || trimmed.startsWith("content://")) return trimmed
         if (trimmed.startsWith("//")) return "https:$trimmed"

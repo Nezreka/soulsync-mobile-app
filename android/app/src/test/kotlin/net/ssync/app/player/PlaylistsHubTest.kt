@@ -32,6 +32,22 @@ class PlaylistsHubTest {
     }
 
     @Test
+    fun backFromAPlaylistThePageIsWhereItWas() {
+        PlaylistsLeft.place = PlaylistsPlace("mirrored", "mirrored-pl-rail|7", page = 3 to 40, grid = 0 to 0, row = 2 to 15)
+        val spots = PlaylistSpots(PlaylistsLeft.take())
+        assertEquals("mirrored", spots.back?.kind)
+        assertEquals(3, spots.page.firstVisibleItemIndex)
+        assertEquals(2, spots.row("mirrored-pl-rail").firstVisibleItemIndex)
+        assertEquals(0, spots.row("your-pl-rail").firstVisibleItemIndex)
+        // once: the page opened later starts at its top
+        assertNull(PlaylistsLeft.take())
+
+        spots.leave("all", "your-pl-rail|2")
+        val next = PlaylistsLeft.take()!!
+        assertEquals(listOf("all", "your-pl-rail", 3 to 40, 0 to 0), listOf(next.kind, next.rowId, next.page, next.row))
+    }
+
+    @Test
     fun theServersShelvesKeepTheirNamesAndOrder() {
         val s = PlaylistShelves(
             listOf(list(3, "mirrored")),

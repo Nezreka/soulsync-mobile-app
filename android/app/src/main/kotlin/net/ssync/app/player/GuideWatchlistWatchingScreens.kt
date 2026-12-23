@@ -650,23 +650,7 @@ fun SearchScreen(
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tabs, key = { it.first }) { (key, label) ->
                     val on = filter == key
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (on) Color.White else Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.12f), CircleShape)
-                            .then(if (on) Modifier.focusRequester(chipsFocus) else Modifier)
-                            .dpadFocusable(CircleShape, onLightSurface = on)
-                            .clickable { filter = key }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            label,
-                            color = if (on) Color.Black else SoulSyncColors.TextSoft,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                    ChoicePill(label, on, if (on) Modifier.focusRequester(chipsFocus) else Modifier) { filter = key }
                 }
             }
         }

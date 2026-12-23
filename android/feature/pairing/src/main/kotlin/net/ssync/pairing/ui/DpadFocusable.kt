@@ -237,6 +237,10 @@ fun Modifier.dpadFocusable(
 object DpadFocusLook {
     fun lit(isFocused: Boolean, hasFocus: Boolean, selfOnly: Boolean): Boolean =
         isFocused || (!selfOnly && hasFocus)
+
+    /** a lift grows a wide row no more than a card: its ring ran off the side of the screen */
+    fun lift(scale: Float, width: Int, most: Float): Float =
+        if (width <= 0) scale else scale.coerceAtMost(1f + 2f * most / width)
 }
 
 private data class DpadFocusElement(
@@ -379,7 +383,7 @@ private class DpadFocusNode(
             val z = if (isFocused) 4f else 0f
             if (scaleOnFocus) {
                 placeable.placeWithLayer(0, 0, zIndex = z) {
-                    val s = scaleAnim.value
+                    val s = DpadFocusLook.lift(scaleAnim.value, placeable.width, 4.dp.toPx())
                     scaleX = s
                     scaleY = s
                 }
