@@ -303,6 +303,8 @@ data class GameHostTiming(
     @SerialName("encode_ms") val encodeMs: Double? = null,
     val encoder: String? = null,
     @SerialName("bitrate_ceiling_kbps") val ceiling: Int? = null,
+    /** the game takes a keyboard (few consoles have one) */
+    val keyboard: Boolean = false,
 )
 
 @Serializable

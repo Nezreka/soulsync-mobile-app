@@ -536,6 +536,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val remoteHost = (request as? GameRequest.Remote)?.host
     // a PC takes a mouse and a keyboard too. its desktop is no use without one
     val pc = remember { if (remoteHost != null && !remoteHost.isPlayStation) PcControls(input, scope) else null }
+    // some emulated games can be typed in: the menu offers the keyboard once the host says this one can
+    val typing = remember { pc ?: if (remoteHost == null && request !is GameRequest.Watch) PcControls(input, scope, mouse = false) else null }
     // the PS5 user's passcode: asked for (its last try wrong or not), then sent with the next start
     var passcodeWrong by remember { mutableStateOf<Boolean?>(null) }
     var passcode by remember { mutableStateOf<String?>(null) }
@@ -561,17 +563,17 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         // most controllers have no touchpad to press, and few PS5 games ask for Create: the menu has that
         if (remoteHost?.isPlayStation == true) input.selectSends = GameInput.PAD_TOUCHPAD
         GameInputHook.active = input
-        GameInputHook.pc = pc
-        // Back closes the PC's keyboard first
+        GameInputHook.pc = typing
+        // Back closes the keyboard first
         GameInputHook.onMenu = {
             val out = leaveStopped.value
-            if (out != null && !menuOpen) out() else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
+            if (out != null && !menuOpen) out() else if (typing?.keyboardOpen == true && !menuOpen) typing.setKeyboard(false) else menuOpen = !menuOpen
         }
         onDispose {
             GameInputHook.active = null
             GameInputHook.onMenu = null
             GameInputHook.pc = null
-            pc?.close()
+            typing?.close()
             releaseMouse(window)
             insets?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -737,10 +739,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s
-        pc?.send = s::message
+        typing?.send = s::message
         onDispose {
-            pc?.letGo()
-            pc?.send = null
+            typing?.letGo()
+            typing?.send = null
             s.close()
             input.clear()
             if (stream === s) stream = null
@@ -770,18 +772,20 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     LaunchedEffect(menuOpen, editingPad, passcodeWrong, stoppedShown) {
         GameInputHook.menuOpen = menuOpen || passcodeWrong != null || stoppedShown
         if (menuOpen || editingPad || stoppedShown) input.clear()
-        pc?.paused = menuOpen || stoppedShown
+        typing?.paused = menuOpen || stoppedShown
     }
     if (pc != null) PcSession(pc, menuOpen, isTv, hasPad, startWithMouse = (request as? GameRequest.Remote)?.app?.title.equals("Desktop", ignoreCase = true)) { notice = it }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
     // a phone's back gesture isn't a key: it opens and closes the menu too
     androidx.activity.compose.BackHandler {
         val out = leaveStopped.value
-        if (out != null && !menuOpen) out() else if (editingPad) editingPad = false else if (pc?.keyboardOpen == true && !menuOpen) pc.setKeyboard(false) else menuOpen = !menuOpen
+        if (out != null && !menuOpen) out() else if (editingPad) editingPad = false else if (typing?.keyboardOpen == true && !menuOpen) typing.setKeyboard(false) else menuOpen = !menuOpen
     }
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
+    val typesInGame = stats?.host?.keyboard
+    LaunchedEffect(typesInGame) { if (pc == null && typesInGame != null) typing?.listening = typesInGame }
     // a PS5 (and a PC's stream of one) runs at the TV's 59.94, not 60: a frame would be shown twice every 17 s
     val rate = if (remoteHost?.isPlayStation == true) 59.94f else if (remoteHost != null) 60f else StreamReport.displayRate(stats?.host?.targetFps)
     if (android.os.Build.VERSION.SDK_INT >= 30 && rate != null && foreground) {
@@ -819,7 +823,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         // in mouse mode a phone's screen is the trackpad, under everything else it shows
         val trackpad = pc != null && !isTv && pc.mouseMode && !menuOpen && !editingPad
         if (trackpad) pc?.let { PcTrackpad(it) }
-        if (plan != null && touchOn && !trackpad && pc?.keyboardOpen != true && state == StreamState.Live && !menuOpen && !editingPad) {
+        if (plan != null && touchOn && !trackpad && typing?.keyboardOpen != true && state == StreamState.Live && !menuOpen && !editingPad) {
             TouchPad(plan, input, feel = prefs.padFeel(), turbo = setup.custom.turbo)
         }
         if (setup != null && editingPad && !menuOpen) {
@@ -886,7 +890,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         if (overlay && stats != null && state == StreamState.Live && !menuOpen) {
             PerformanceOverlay(stats, Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
-        if (state == StreamState.Live && isTv && !hasPad && !menuOpen && pc == null) {
+        if (state == StreamState.Live && isTv && !hasPad && !menuOpen && pc == null && typing?.keyboardOpen != true) {
             Text(
                 "Pair a controller to play: Settings, Remotes & accessories. Back opens the menu.",
                 color = Color.White,
@@ -912,16 +916,17 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             )
         }
 
-        if (pc != null) {
+        if (typing != null) {
             AnimatedVisibility(
-                pc.keyboardOpen && !menuOpen, enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.align(if (pc.keyboard.atTop) Alignment.TopCenter else Alignment.BottomCenter),
-            ) { PcKeyboardPanel(pc, hasPad) }
+                typing.keyboardOpen && !menuOpen, enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(if (typing.keyboard.atTop) Alignment.TopCenter else Alignment.BottomCenter),
+            ) { PcKeyboardPanel(typing, hasPad) }
         }
 
         AnimatedVisibility(menuOpen, enter = fadeIn(), exit = fadeOut()) {
             GameMenu(
                 pc = pc,
+                typing = typing?.takeIf { it.listening },
                 remote = remoteHost?.let { h ->
                     RemoteMenu(h.isPlayStation, h.model) { bit ->
                         menuOpen = false
@@ -1065,6 +1070,7 @@ private fun PerformanceOverlay(stats: StreamStats, modifier: Modifier) {
 @Composable
 private fun GameMenu(
     pc: PcControls?,
+    typing: PcControls?,
     remote: RemoteMenu?,
     title: String,
     where: String,
@@ -1098,7 +1104,12 @@ private fun GameMenu(
         // a list each: the tv's menu is drawn from them (TvGameMenu.kt)
         val actions = listOfNotNull(
             HudAction("Resume", Icons.Default.PlayArrow, "Back to the game.", run = onResume),
-            pc?.let { HudAction("Keyboard", Icons.Default.Keyboard, "Type on the PC. It stays up until you press Back.") { it.setKeyboard(true); onResume() } },
+            typing?.let {
+                HudAction("Keyboard", Icons.Default.Keyboard, if (pc != null) "Type on the PC. It stays up until you press Back." else "Type in the game. It stays up until you press Back.") {
+                    it.setKeyboard(true)
+                    onResume()
+                }
+            },
             pc?.let {
                 HudAction("Mouse", Icons.Default.Mouse, mouseHelp(GameInput.connectedControllers().isNotEmpty()), on = it.mouseMode) {
                     it.setMouse(!it.mouseMode)
@@ -1152,6 +1163,7 @@ private fun GameMenu(
                 StreamTimingLine(stats)
             }
             MenuItem("Resume", first, onResume)
+            typing?.let { MenuItem("Keyboard", null) { it.setKeyboard(true); onResume() } }
             if (pc != null) PcMenuItems(pc, onResume)
             if (remote != null) RemoteMenuItems(remote)
             if (!isCoop && remote == null) {

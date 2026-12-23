@@ -42,6 +42,34 @@ class PcControlsTest {
         assertEquals(Vk.MOD_CTRL, Vk.mods(0x41, Vk.MOD_CTRL))
     }
 
+    @Test fun anEmulatedGameGetsKeysAndNeverAMouse() {
+        val said = CopyOnWriteArrayList<String>()
+        val game = PcControls(input, scope, mouse = false).also { it.send = { m -> said.add(m) } }
+        assertFalse("until the host says the game takes one", game.listening)
+        assertTrue(pc.listening)
+        game.move(5, 5); game.wheel(0, 120); game.button(PcControls.LEFT, true); game.click(PcControls.RIGHT)
+        Thread.sleep(120)
+        assertEquals(emptyList<String>(), said.toList())
+        game.setKeyboard(true)
+        assertTrue("the controller drives the keys", input.muted)
+        assertEquals("{\"type\":\"keyboard\",\"open\":true}", said.single())
+        game.keyboard.press(PcKeyboard.LETTERS[1][1])
+        until2(said) { said.any { "\"vk\":81,\"down\":false" in it } }
+        said.clear()
+        game.key(Vk.LEFT, true)
+        game.setKeyboard(false)
+        assertFalse(input.muted)
+        // what was held is let go before the keyboard goes
+        assertTrue(said.indexOfFirst { "\"vk\":37,\"down\":false" in it } in 0 until said.indexOf("{\"type\":\"keyboard\",\"open\":false}"))
+        game.close()
+    }
+
+    private fun until2(list: List<String>, what: () -> Boolean) {
+        val end = System.currentTimeMillis() + 3000
+        while (!what() && System.currentTimeMillis() < end) Thread.sleep(5)
+        assertTrue(list.joinToString("\n"), what())
+    }
+
     @Test fun aReleaseIsSaidAgainUnlessItsPressedAgain() {
         pc.key(0x57, true)
         pc.key(0x57, false)

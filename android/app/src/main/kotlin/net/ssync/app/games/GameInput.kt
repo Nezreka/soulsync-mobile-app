@@ -245,14 +245,14 @@ object GameInputHook {
     /** the menu is open: the controller drives it (dpad moves, A picks, B closes), not the game */
     @Volatile var menuOpen = false
 
-    /** a PC is being played: its keyboard and mouse (PcControls) */
+    /** a PC's keyboard and mouse, or an emulated game's keyboard (PcControls) */
     @Volatile internal var pc: PcControls? = null
 
     /** [forward] hands an event on to the app's own handling */
     fun dispatchKey(event: KeyEvent, forward: (KeyEvent) -> Boolean): Boolean {
         val input = active ?: return false
         // a mouse's back button comes as Back too: it's the PC's
-        if (pc != null && event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
+        if (pc?.mouse == true && event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
         val menuKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_BACK ||
             (menuOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_B)
         if (menuKey) {
