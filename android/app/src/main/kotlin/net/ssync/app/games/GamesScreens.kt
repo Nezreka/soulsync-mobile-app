@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -584,7 +585,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     val typing = remember { pc ?: if (remoteHost == null && request !is GameRequest.Watch) PcControls(input, scope, mouse = false) else null }
     // more controllers here are more players, unless asked to share one
     val playback = remember { context.getSharedPreferences("game_stream", 0) }
-    val wants = remember { remoteHost?.let { RemoteWants(context, it, playback) } }
+    val wants = remember { remoteHost?.let { RemoteWants(context, it, playback, input) } }
     var padsApart by remember { mutableStateOf(playback.getBoolean("pads_apart", true)) }
     val others = remember { OtherPlayers(games, request, input, GameStream.clientKind(isTv), scope) { notice = it } }
     LaunchedEffect(padsApart) { others.set(padsApart) }
@@ -646,7 +647,9 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     // a controller plugged in or out mid-game: the touch pad follows it
     LaunchedEffect(Unit) {
         while (true) {
-            val connected = GameInput.connectedControllers().isNotEmpty()
+            val here = GameInput.connectedControllers()
+            val connected = here.isNotEmpty()
+            input.likely = here.firstOrNull()?.id
             others.gone(input.dropGone())
             // gone, not just quiet: no device and nothing from it for 5 s (a pad
             // the system doesn't list as a controller still counts while it talks)
@@ -672,16 +675,22 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         delay(12_000) // after the console's picture is up
         notice = when {
             fast == false -> "Sound may lag the picture: this device won't give games its fast sound path. On a Shield, turn off Dolby audio processing in its sound settings."
-            sony && !usb -> "Plug the DualSense in with a USB cable for rumble, adaptive triggers and motion."
+            sony && !usb -> "Plug the DualSense in with a USB cable for rumble, adaptive triggers, motion and its touchpad."
             else -> notice
         }
     }
-    // a cable plugged in mid-game: open it (and the system asks once)
+    // a DualSense on a cable, or plugged in mid-game: open it (and the system asks once)
     LaunchedEffect(remoteHost) {
-        if (remoteHost?.isPlayStation != true) return@LaunchedEffect
+        if (remoteHost == null) return@LaunchedEffect
+        DualSenseUsb.attach(context) // before the start: a PC hears then what the controller can do
         while (true) {
             delay(2000)
-            if (!DualSenseUsb.ready && DualSenseUsb.attach(context)) notice = "DualSense on the cable: rumble, adaptive triggers and motion on"
+            if (DualSenseUsb.ready) {
+                // the cable is out: it plays on over Bluetooth, and its rumble goes that way too
+                if (DualSenseUsb.plugged(context) == null) DualSenseUsb.close()
+            } else if (DualSenseUsb.attach(context)) {
+                notice = if (remoteHost.isPlayStation) "DualSense on the cable: rumble, adaptive triggers, motion and touchpad on" else "DualSense on the cable: rumble on"
+            }
         }
     }
     DisposableEffect(Unit) { onDispose { DualSenseUsb.close() } }
@@ -699,6 +708,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     else -> {
                         DirectVideo.rate = r.data.fps
                         remoteNow = r.data
+                        wants.padKinds = r.data.padKinds
                         if (r.data.eased) {
                             wants.eased(r.data.height)
                             notice = RemoteWords.stillEased(r.data.height)
@@ -852,9 +862,11 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     DisposableEffect(sess?.id, foreground, visit, surfaceUp, straight) {
         if (sess == null || !foreground || (straight && !surfaceUp)) return@DisposableEffect onDispose { }
         val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback, remoteNow?.sound).also {
+            it.pc = pc != null
             it.slot = slot
             it.epoch = sess.handoffEpoch
-            it.onAnswer = { version -> others.answered(version); typing?.answered(version) }
+            it.onAnswer = others::answered
+            typing?.log = it.presses
             it.onEased = { was, now -> scope.launch { wants?.eased(now); notice = RemoteWords.eased(was, now) } }
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
@@ -1046,6 +1058,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     RemoteMenu(
                         h.isPlayStation, h.model, wants?.settings().orEmpty(),
                         rest = if (remoteNow?.canRest == true) ({ leave(quit = false, rest = true) }) else null,
+                        playStationPad = wants?.playStationPad == true,
                     ) { bit ->
                         menuOpen = false
                         // after the menu let the controller go: a press the console sees whole
@@ -1279,9 +1292,13 @@ private fun GameMenu(
             },
             remote?.let {
                 if (it.playStation) HudAction("PS button", Icons.Default.Home, "Presses the PS button: the console's own menu.") { it.press(GameInput.PAD_HOME) }
+                else if (it.playStationPad) HudAction("PS button", Icons.Default.Home, "Presses the PS button: Steam's overlay.") { it.press(GameInput.PAD_HOME) }
                 else HudAction("Guide", Icons.Default.SportsEsports, "Presses the Guide button: Steam's overlay, or Xbox Game Bar.") { it.press(GameInput.PAD_HOME) }
             },
-            remote?.takeIf { it.playStation }?.let { HudAction("Create", Icons.Default.PhotoCamera, "Presses Create. Your controller's Select presses the touchpad.") { it.press(GameInput.RETRO_SELECT) } },
+            remote?.takeIf { it.playStationPad }?.let {
+                HudAction("Touchpad", Icons.Default.TouchApp, "Presses the touchpad. In many games that's the map.") { it.press(GameInput.PAD_TOUCHPAD) }
+            },
+            remote?.takeIf { it.playStation }?.let { HudAction("Create", Icons.Default.PhotoCamera, "Presses Create. If your controller has no touchpad, its Select presses that.") { it.press(GameInput.RETRO_SELECT) } },
             if (!isCoop && remote == null) HudAction("Save", Icons.Default.Save, "Saves this exact spot. It replaces your last save here.", run = onSave) else null,
             if (!isCoop && remote == null) HudAction("Load", Icons.Default.Restore, "Goes back to your saved spot. Anything since then is lost.", twice = "Press OK again to go back to your save.", run = onLoad) else null,
             if (!isCoop && remote == null && discCount > 1) HudAction("Next disc", Icons.Default.Album, "Disc ${discIndex + 1} of $discCount is in.", run = onNextDisc) else null,

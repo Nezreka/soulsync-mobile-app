@@ -21,6 +21,44 @@ class RemotePlayTest {
         )
     }
 
+    @Test fun aPcTakesAControllerForWhatItsOwnerPicked() {
+        var cable = false
+        val gone = mutableSetOf<Int>()
+        val input = GameInput(null, here = { it !in gone }, playStation = { it == 5 || it == 6 }, motion = { cable })
+        var told = 0
+        input.onChange = { told++ }
+        input.likely = 5
+        assertEquals(PadKind.XBOX, input.kind()) // nobody asked for anything else
+        input.asPlayStation = true
+        assertEquals(1, told) // heard at once, not with the next press
+        assertEquals(PadKind.PLAYSTATION, input.kind()) // before a button is pressed: the PC has the right one from the start
+        cable = true
+        assertEquals(PadKind.PLAYSTATION or PadKind.MOTION, input.kind())
+        // player 1 holds an Xbox one, and it's player 2 who has the PlayStation one, without the cable
+        input.press(9, GameInput.RETRO_B, true)
+        assertEquals(PadKind.XBOX, input.kind())
+        assertNull(input.kind(2))
+        input.onAnother = { input.seat(it, 2) }
+        input.press(6, GameInput.RETRO_B, true)
+        assertEquals(PadKind.PLAYSTATION, input.kind(2))
+        // gone: what it was isn't known any more, so whoever asks keeps to that
+        gone += listOf(9, 6)
+        input.likely = null
+        input.dropGone()
+        assertNull(input.kind())
+        assertNull(input.kind(2))
+        input.asPlayStation = false
+        assertEquals(PadKind.XBOX, input.kind())
+    }
+
+    @Test fun whatAControllerIsGoesInTheByteAnOlderBridgeNeverLooksAt() {
+        fun bytes(kind: Int) = RemoteInput.packet(2, 1, IntArray(4), 7, 1, IntArray(2), kind).array()
+        assertEquals(0, bytes(PadKind.XBOX)[3].toInt())
+        assertEquals(3, bytes(PadKind.PLAYSTATION or PadKind.MOTION)[3].toInt())
+        assertArrayEquals(RemoteInput.packet(2, 1, IntArray(4), 7, 1, IntArray(2)).array(), bytes(PadKind.XBOX))
+        assertArrayEquals(bytes(0), bytes(3).also { it[3] = 0 })
+    }
+
     @Test fun aTriggerIsItsWholePullElseAllOrNothing() {
         assertEquals(0, GameInput.pullOf(0.01f))
         assertEquals(128, GameInput.pullOf(0.5f))
@@ -41,6 +79,50 @@ class RemotePlayTest {
         assertEquals(1 shl GameInput.RETRO_SELECT, input.mask())
         input.hold(GameInput.RETRO_SELECT, false)
         assertEquals(0, input.mask())
+    }
+
+    /** a Shield says Select for a DualSense's Create and for its touchpad's press: only the button's number differs */
+    @Test fun aDualSensesTouchpadIsPressedAndItsCreateIsCreate() {
+        val select = 1 shl GameInput.RETRO_SELECT
+        val touchpad = 1 shl GameInput.PAD_TOUCHPAD
+        var cable = false
+        val input = GameInput(5, here = { true }, playStation = { it != 9 }, motion = { cable })
+        fun press(number: Int, device: Int = 5): Int {
+            input.select(device, number, true)
+            return input.mask().also { input.select(device, number, false); assertEquals(0, input.mask()) }
+        }
+        // a retro game has one Select, and so has a PC that takes it for an Xbox one: both are it, as ever
+        assertEquals(select, press(GameInput.SONY_CREATE))
+        assertEquals(select, press(GameInput.SONY_TOUCHPAD))
+        input.asPlayStation = true
+        assertEquals(select, press(GameInput.SONY_CREATE))
+        assertEquals(touchpad, press(GameInput.SONY_TOUCHPAD))
+        // a console
+        input.asPlayStation = false
+        input.selectSends = GameInput.PAD_TOUCHPAD
+        assertEquals(select, press(GameInput.SONY_CREATE))
+        assertEquals(touchpad, press(GameInput.SONY_TOUCHPAD))
+        // whoever has no touchpad to press here still gets there with Select: another maker's, or a
+        // Sony one whose system tells them apart another way and says nothing of its touchpad
+        assertEquals(touchpad, press(GameInput.SONY_CREATE, device = 9))
+        assertEquals(touchpad, press(314, device = 6))
+        // on a cable it says so itself
+        val cabled = GameInput(5, here = { true }, playStation = { true }, motion = { cable })
+        cabled.selectSends = GameInput.PAD_TOUCHPAD
+        cabled.select(5, 314, true)
+        assertEquals(touchpad, cabled.mask())
+        cable = true
+        assertEquals(select, cabled.mask())
+        var told = 0
+        cabled.onChange = { told++ }
+        cabled.touchpadPressed = true
+        cabled.touchpadPressed = true // read a hundred times a second, said once
+        assertEquals(1, told)
+        assertEquals(select or touchpad, cabled.mask())
+        cabled.touchpadPressed = false
+        cabled.select(5, 314, false)
+        assertEquals(0, cabled.mask())
+        assertEquals(3, told)
     }
 
     @Test fun nothingStaysHeldWhenTheMenuTakesOver() {

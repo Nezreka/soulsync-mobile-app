@@ -21,6 +21,51 @@ class DualSenseUsbTest {
         assertEquals(0x02, u(DualSenseUsb.report(1, 1, null))[1])
     }
 
+    /** the same bytes the desktop player's light test looks at */
+    @Test fun aGamesColorGoesToTheLightAndNothingElse() {
+        val red = u(DualSenseUsb.lightReport(0xC81E05))
+        assertEquals(listOf(0x02, 0x00, 0x04), red.subList(0, 3)) // no rumble and no trigger with it
+        assertEquals(0, red[39])
+        assertEquals(listOf(200, 30, 5), red.subList(45, 48))
+        val free = u(DualSenseUsb.lightReport(null))
+        assertEquals(listOf(2, 0, 0, 2), listOf(free[0], free[2], free[45], free[39]))
+        assertEquals(2, free[42])
+    }
+
+    @Test fun theFingersAreReadFromTheirPlace() {
+        val b = ByteArray(64); b[0] = 0x01
+        fun put(at: Int, id: Int, x: Int, y: Int) {
+            b[at] = id.toByte(); b[at + 1] = x.toByte(); b[at + 2] = ((x shr 8) or ((y and 15) shl 4)).toByte(); b[at + 3] = (y shr 4).toByte()
+        }
+        put(33, 5, 1919, 1079)
+        put(37, 0x86, 300, 17) // it was there, and isn't now
+        assertEquals(listOf(DualSenseUsb.Finger(5, 1919, 1079)), DualSenseUsb.parseFingers(b, 1))
+        put(37, 6, 300, 17)
+        assertEquals(DualSenseUsb.Finger(6, 300, 17), DualSenseUsb.parseFingers(b, 1)[1])
+        // a short answer says nothing of fingers: zeros would be one in the corner
+        assertEquals(emptyList<DualSenseUsb.Finger>(), DualSenseUsb.parseFingers(b, 1, 40))
+        assertEquals(2, DualSenseUsb.parseFingers(b, 1, 41).size)
+        // its press is a button, between the PS button's bit and the mute button's
+        b[10] = 0x05
+        assertEquals(false, DualSenseUsb.touchpadPressed(b, 1))
+        b[10] = 0x02
+        assertEquals(true, DualSenseUsb.touchpadPressed(b, 1))
+    }
+
+    @Test fun aFingerGoesDownMovesAndIsUpAgain() {
+        val said = mutableListOf<String>()
+        val touch = TouchpadFingers { action, id, x, y -> said.add("$action $id $x,$y") }
+        fun now(vararg on: DualSenseUsb.Finger) = said.apply { clear(); touch.read(on.toList()) }.toList()
+        fun f(id: Int, x: Int, y: Int) = DualSenseUsb.Finger(id, x, y)
+        assertEquals(listOf("down 1005 0,0"), now(f(5, 0, 0)))
+        assertEquals(listOf("move 1005 960,471"), now(f(5, 960, 540)))
+        assertEquals(emptyList<String>(), now(f(5, 960, 540)))
+        assertEquals(listOf("down 1006 1919,942"), now(f(5, 960, 540), f(6, 1919, 1079)))
+        // up and down again between two looks: another finger
+        assertEquals(listOf("up 1005 960,471", "down 1007 1,0"), now(f(7, 1, 1), f(6, 1919, 1079)))
+        assertEquals(listOf("up 1006 1919,942", "up 1007 1,0"), now())
+    }
+
     @Test fun motionIsReadFromItsPlace() {
         val b = ByteArray(64); b[0] = 0x01
         fun put(at: Int, v: Int) { b[at] = v.toByte(); b[at + 1] = (v shr 8).toByte() }

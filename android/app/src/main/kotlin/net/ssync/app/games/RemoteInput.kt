@@ -5,21 +5,32 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /**
+ * What a PC should take a controller for. By itself an Xbox one, which every PC
+ * game knows. A PlayStation one shows its own buttons, in the games that have them
+ */
+internal object PadKind {
+    const val XBOX = 0
+    const val PLAYSTATION = 1
+    /** it says how it's turned and held as well */
+    const val MOTION = 2
+}
+
+/**
  * What a remote play bridge (services/remote_bridge) hears and says beyond a
  * game host: the whole pull of a trigger, and a rumble that holds.
  */
 internal object RemoteInput {
     /**
      * the 26-byte v2 input snapshot, little-endian, as the web player packs it
-     * (use-games-webrtc.ts encodeBinaryInputPacketV2): 'S', 2, slot, 0,
+     * (use-games-webrtc.ts encodeBinaryInputPacketV2): 'S', 2, slot, its [PadKind],
      * buttons, four sticks, seq, epoch, L2, R2
      */
-    fun packet(slot: Int, buttons: Int, axes: IntArray, seq: Long, epoch: Int, triggers: IntArray): ByteBuffer =
+    fun packet(slot: Int, buttons: Int, axes: IntArray, seq: Long, epoch: Int, triggers: IntArray, kind: Int = PadKind.XBOX): ByteBuffer =
         ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).apply {
             put(0x53)
             put(0x02)
             put(slot.coerceIn(1, 4).toByte())
-            put(0)
+            put(kind.toByte())
             putInt(buttons)
             for (i in 0 until 4) putShort((axes.getOrNull(i) ?: 0).coerceIn(-32767, 32767).toShort())
             putInt(seq.toInt())

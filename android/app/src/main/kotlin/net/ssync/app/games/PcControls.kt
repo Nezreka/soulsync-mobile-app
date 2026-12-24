@@ -158,7 +158,7 @@ internal class RemotePointer {
  * An emulated game that can be typed in gets the same keys without a [mouse]:
  * its host plugs a keyboard into the console (services/emu_host game_keyboard.hpp).
  */
-internal class PcControls(private val input: GameInput, scope: CoroutineScope, val mouse: Boolean = true) {
+internal class PcControls(private val input: GameInput, private val scope: CoroutineScope, val mouse: Boolean = true) {
     /** where messages go; null between streams */
     @Volatile var send: ((String) -> Unit)? = null
 
@@ -187,7 +187,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
         keyboardOpen = open
         if (!open) keyboard.reset()
         follow()
-        if (!mouse) "{\"type\":\"keyboard\",\"open\":$open}".let { if (numbered) log.add("keyboard", open, it) else send?.invoke(it) }
+        if (!mouse) "{\"type\":\"keyboard\",\"open\":$open}".let { if (log.numbered) log.add("keyboard", open, it) else send?.invoke(it) }
     }
 
     private fun follow() {
@@ -197,38 +197,17 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
     }
 
     // ── keys and buttons ────────────────────────────────────────────────
-    // the channel doesn't resend what's lost, or keep order: a host that takes
-    // numbered presses hears each several times and counts it once ([log]). an
-    // older one hears a release three times over, so none leaves a key held
-    private val log = PressLog(scope) { send?.invoke(it) }
-    @Volatile private var numbered = false
+    /** the stream's, which has one list for everything it's told ([GameStream.presses]) */
+    @Volatile var log = PressLog(scope) { send?.invoke(it) }
 
-    /** a new connection's other end answered, and reads input of [version] */
-    fun answered(version: Int) {
-        log.clear()
-        numbered = version >= 3
-    }
-
-    private val held = ConcurrentHashMap<String, Int>()
+    private val held: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val remote = RemotePointer()
     /** when the remote's OK went down (uptime); 0: it isn't, or it already right-clicked */
     @Volatile private var okSince = 0L
-    private val scope = scope
-    private var stamp = 0
 
     private fun press(id: String, msg: (Boolean) -> String, down: Boolean) {
-        val mine = synchronized(this) { ++stamp }
-        if (down) held[id] = mine else if (held.remove(id) == null) return
-        if (numbered) return log.add(id, down, msg(down))
-        send?.invoke(msg(down))
-        if (down) return
-        scope.launch(Dispatchers.Default) {
-            for (wait in longArrayOf(25, 60)) {
-                delay(wait)
-                if (held.containsKey(id)) return@launch // pressed again since
-                send?.invoke(msg(false))
-            }
-        }
+        if (down) held.add(id) else if (!held.remove(id)) return
+        log.add(id, down, msg(down))
     }
 
     fun key(vk: Int, down: Boolean, mods: Int = 0) =
@@ -236,7 +215,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
 
     fun button(button: Int, down: Boolean) {
         // a click lands where it was made, even when the move there got lost
-        val at = if (numbered) where else ""
+        val at = if (log.numbered) where else ""
         if (mouse) press("b$button", { "{\"type\":\"mouse_btn\",\"button\":$button,\"down\":$it$at}" }, down)
     }
 
@@ -264,7 +243,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
     fun letGo() {
         remote.letGo()
         okSince = 0L
-        for (id in held.keys.toList()) {
+        for (id in held.toList()) {
             val n = id.drop(1).toInt()
             if (id[0] == 'k') key(n, false) else button(n, false)
         }
@@ -362,6 +341,8 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
 
     fun onMouse(event: MotionEvent): Boolean {
         if (!mouse) return false
+        // newer Androids make a mouse of a DualSense's touchpad. on a cable its fingers go out as they are
+        if ((input.kind() ?: 0) and PadKind.MOTION != 0 && GameInput.isPlayStation(event.device)) return true
         val captured = event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         if (!captured && !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
         if (captured) {

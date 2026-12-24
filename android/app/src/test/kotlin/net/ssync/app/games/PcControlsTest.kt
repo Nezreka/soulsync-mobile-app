@@ -98,7 +98,7 @@ class PcControlsTest {
         val got = CopyOnWriteArrayList<String>()
         val nth = java.util.concurrent.atomic.AtomicInteger()
         pc.send = { if (nth.incrementAndGet() % 4 == 0) got.add(it) }
-        pc.answered(3)
+        pc.log.answered(3)
         for (c in "HELLO") pc.type(c.code)
         until { heard(got).size >= 10 }
         Thread.sleep(300)
@@ -107,25 +107,34 @@ class PcControlsTest {
     }
 
     @Test fun aNewConnectionHearsNothingOfTheLastOne() {
-        pc.answered(3)
+        pc.log.answered(3)
         pc.key(0x57, true)
         assertEquals("{\"type\":\"presses\",\"log\":[{\"n\":1,\"type\":\"key\",\"vk\":87,\"down\":true,\"mods\":0}]}", sent.single())
-        pc.answered(3)
+        pc.log.answered(3)
         sent.clear()
         Thread.sleep(150)
         assertEquals(emptyList<String>(), sent.toList())
         pc.key(0x41, true)
         assertFalse("\"vk\":87" in sent.first())
         // and an older server's host hears it the old way
-        pc.answered(2)
+        pc.log.answered(2)
         sent.clear()
         pc.key(0x57, false)
         until { key(0x57, false).size == 3 }
         assertTrue(sent.none { "presses" in it })
     }
 
+    /** a finger on the controller's touchpad beside the keys: the PC counts each number once, so there's one count */
+    @Test fun aFingerIsInTheSameListAsTheKeys() {
+        pc.log.answered(3)
+        pc.key(0x57, true)
+        pc.log.add("finger 1005", true, "{\"type\":\"touchpad\",\"action\":\"down\"}")
+        assertEquals(listOf("1", "2"), Regex("\"n\":(\\d+)").findAll(sent.last()).map { it.groupValues[1] }.toList())
+        assertTrue("\"n\":2,\"type\":\"touchpad\"" in sent.last())
+    }
+
     @Test fun aHeldKeyIsOnePressHoweverOftenItsSaid() {
-        pc.answered(3)
+        pc.log.answered(3)
         pc.key(0x41, true)
         repeat(30) { pc.key(0x57, true) }
         assertEquals(listOf(1, 31), Regex("\"n\":(\\d+)").findAll(sent.last()).map { it.groupValues[1].toInt() }.toList())
@@ -134,7 +143,7 @@ class PcControlsTest {
     }
 
     @Test fun aMessageStaysOnePacketHoweverFastTheTypingIs() {
-        pc.answered(3)
+        pc.log.answered(3)
         for (vk in 0x41..0x5A) { pc.key(vk, true); pc.key(vk, false) }
         assertEquals(52, heard(sent).size)
         assertTrue(sent.maxOf { it.length } < 1000)
@@ -144,7 +153,7 @@ class PcControlsTest {
         val got = CopyOnWriteArrayList<String>()
         val back = System.nanoTime() + 1_100_000_000
         pc.send = { if (System.nanoTime() > back) got.add(it) }
-        pc.answered(3)
+        pc.log.answered(3)
         pc.key(0x57, true)
         pc.key(0x57, false)
         until { got.isNotEmpty() }
@@ -153,7 +162,7 @@ class PcControlsTest {
     }
 
     @Test fun aClickLandsWhereItWasMade() {
-        pc.answered(3)
+        pc.log.answered(3)
         pc.point(40, 50, 1920, 1080)
         pc.button(PcControls.LEFT, true)
         pc.move(3, 0) // now it only says how far

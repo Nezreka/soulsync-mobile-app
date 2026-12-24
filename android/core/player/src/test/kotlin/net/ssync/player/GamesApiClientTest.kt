@@ -181,6 +181,12 @@ class GamesApiClientTest {
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"session":{"session_id":"remote-3","native_bridge":true}}"""))
         api.remoteStart("h1", ask = StreamAsk(lines = 2160, fresh = true))
         assertEquals("""{"wake":true,"screen_height":2160,"fresh":true}""", server.takeRequest().body.readUtf8())
+        assertEquals(false, plain.padKinds) // an older bridge
+        // a PC hears at the start that it's a PlayStation controller
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"session":{"session_id":"remote-4","native_bridge":true,"pad_kinds":true}}"""))
+        val pc = (api.remoteStart("h1", ask = StreamAsk(padKind = 3)) as GamesResult.Ok).data
+        assertEquals("""{"wake":true,"pad_kind":3}""", server.takeRequest().body.readUtf8())
+        assertEquals(true, pc.padKinds)
     }
 
     @Test fun aStartSaysWhatItWaitsForAndAConsoleGoesToRest() = runTest {

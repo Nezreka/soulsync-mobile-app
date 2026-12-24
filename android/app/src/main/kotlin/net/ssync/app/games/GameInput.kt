@@ -28,6 +28,9 @@ class GameInput(
     firstPad: Int? = null,
     /** is this controller still connected? */
     private val here: (Int) -> Boolean = { it < 0 || InputDevice.getDevice(it) != null },
+    private val playStation: (Int) -> Boolean = { isPlayStation(InputDevice.getDevice(it)) },
+    /** does this screen's player hold one that says how it's turned? */
+    private val motion: () -> Boolean = { DualSenseUsb.ready },
 ) {
     /** what one controller holds down right now */
     private class PadHold {
@@ -39,6 +42,8 @@ class GameInput(
         /** how far each trigger is pulled, 0-255 (a PS5 or PC game reads every step) */
         @Volatile var pull = STILL_PULL
         @Volatile var axes = STILL
+        /** its touchpad's press is heard here, so its Create needn't stand in for it */
+        @Volatile var touchpad = false
 
         fun mask() = keys.get() or hat or trigger
         fun letGo() {
@@ -92,14 +97,32 @@ class GameInput(
     /** what Select sends: itself, or a PlayStation's touchpad click, which most pads have no button for */
     @Volatile var selectSends = RETRO_SELECT
 
+    /** a DualSense on a cable says itself that its touchpad is pressed ([DualSenseUsb.Now]) */
+    @Volatile var touchpadPressed = false
+        set(v) {
+            if (field == v) return
+            field = v
+            onChange?.invoke()
+        }
+
     /** the controller is standing in for a PC's mouse, or typing: the game sees nothing of it (PcControls) */
     @Volatile var muted = false
 
     /** what every controller without a player of its own holds */
     fun rawMask(): Int {
-        var m = 0
-        for ((id, h) in holds) if (!seats.containsKey(id)) m = m or h.mask()
+        var m = if (touchpadPressed) told(TOUCHPAD, true) else 0
+        for ((id, h) in holds) if (!seats.containsKey(id)) m = m or told(h.mask(), h.touchpad || (id == first && motion()))
         return m
+    }
+
+    /** the buttons in [m] as the other end knows them. [touchpad]: that controller's own can be pressed */
+    private fun told(m: Int, touchpad: Boolean): Int {
+        if (m and (SELECT or TOUCHPAD) == 0) return m
+        val console = selectSends == PAD_TOUCHPAD
+        var out = m and (SELECT or TOUCHPAD).inv()
+        if (m and SELECT != 0) out = out or (if (console && !touchpad) TOUCHPAD else SELECT)
+        if (m and TOUCHPAD != 0) out = out or (if (console || asPlayStation) TOUCHPAD else SELECT)
+        return out
     }
 
     fun rawAxes(): IntArray {
@@ -122,9 +145,7 @@ class GameInput(
 
     fun mask(): Int {
         if (muted) return pulseMask.get()
-        val m = rawMask() or touchMask.get()
-        val sel = 1 shl RETRO_SELECT
-        return (if (selectSends != RETRO_SELECT && m and sel != 0) (m and sel.inv()) or (1 shl selectSends) else m) or pulseMask.get()
+        return rawMask() or told(touchMask.get(), false) or pulseMask.get()
     }
 
     /** L2 and R2, 0-255: the pull when the controller has one, else all or nothing */
@@ -146,7 +167,7 @@ class GameInput(
     /** the players other controllers here have, by slot: what each holds */
     fun others(): List<Player> = seats.entries.mapNotNull { (id, slot) ->
         val h = holds[id] ?: return@mapNotNull null
-        if (slot == ASKED) null else h.mask().let { Player(slot, it, h.axes, pulls(it, h.pull)) }
+        if (slot == ASKED) null else told(h.mask(), h.touchpad).let { Player(slot, it, h.axes, pulls(it, h.pull)) }
     }
 
     /** the answer to [onAnother]: the player [device] got, or null: it plays along as this screen's */
@@ -164,6 +185,26 @@ class GameInput(
     /** the controller playing as [slot] (null: this screen's own player's) */
     fun padOf(slot: Int?): Int? =
         if (slot == null) first?.takeIf(here) else seats.entries.firstOrNull { it.value == slot }?.key
+
+    /** a PC should take the PlayStation controllers here for what they are, not for Xbox ones */
+    @Volatile var asPlayStation = false
+        set(v) {
+            field = v
+            onChange?.invoke() // the PC hears it now, not with the next press
+        }
+    /** the controller there is, for as long as nobody pressed one */
+    @Volatile var likely: Int? = null
+
+    /** asked with every packet. a controller that connects again is a new device, so what's known stays true */
+    private val sony = ConcurrentHashMap<Int, Boolean>()
+
+    /** the [PadKind] of the controller playing as [slot] (null: this screen's own player's); null: there is none */
+    fun kind(slot: Int? = null): Int? {
+        if (!asPlayStation) return PadKind.XBOX
+        val id = (if (slot == null) first ?: likely else padOf(slot)) ?: return null
+        if (!sony.getOrPut(id) { playStation(id) }) return PadKind.XBOX
+        return if (slot == null && motion()) PadKind.PLAYSTATION or PadKind.MOTION else PadKind.PLAYSTATION
+    }
 
     /** the players whose controllers went away: their seats are free again */
     fun dropGone(): List<Int> {
@@ -232,8 +273,19 @@ class GameInput(
         val bit = KEY_TO_RETRO_BIT[event.keyCode] ?: return false
         padSeen = true
         padAt = android.os.SystemClock.uptimeMillis()
-        press(event.deviceId, bit, event.action != KeyEvent.ACTION_UP)
+        val down = event.action != KeyEvent.ACTION_UP
+        if (bit == RETRO_SELECT) select(event.deviceId, event.scanCode, down) else press(event.deviceId, bit, down)
         return true
+    }
+
+    /**
+     * a Select went down or up. a Shield calls a Sony controller's touchpad
+     * press one too: [number], the button's own, tells it from Create
+     */
+    internal fun select(device: Int, number: Int, down: Boolean) {
+        val both = (number == SONY_CREATE || number == SONY_TOUCHPAD) && sony.getOrPut(device) { playStation(device) }
+        if (both) holds.getOrPut(device) { PadHold() }.touchpad = true
+        press(device, if (both && number == SONY_TOUCHPAD) PAD_TOUCHPAD else RETRO_SELECT, down)
     }
 
     /** a button on the controller [device] went down or up */
@@ -318,6 +370,11 @@ class GameInput(
         /** remote play only: a PlayStation's PS button (a PC's Guide) and its touchpad's click */
         const val PAD_HOME = 16
         const val PAD_TOUCHPAD = 17
+        private const val SELECT = 1 shl RETRO_SELECT
+        private const val TOUCHPAD = 1 shl PAD_TOUCHPAD
+        /** the numbers of a Sony controller's buttons where the system only counts them (a Shield does) */
+        internal const val SONY_CREATE = 312
+        internal const val SONY_TOUCHPAD = 317
 
         /** a trigger's 0..1 as 0-255; a resting trigger's noise is nothing */
         fun pullOf(v: Float): Int = if (v < 0.03f) 0 else (v.coerceIn(0f, 1f) * 255f).roundToInt()
@@ -350,6 +407,11 @@ class GameInput(
             return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
                 s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         }
+
+        /** Sony's own, or another maker's that says it's for a PlayStation */
+        fun isPlayStation(device: InputDevice?): Boolean =
+            device != null && (device.vendorId == 0x054c || FOR_PLAYSTATION.containsMatchIn(device.name))
+        private val FOR_PLAYSTATION = Regex("dualsense|dualshock|playstation|\\bps[45]\\b", RegexOption.IGNORE_CASE)
 
         /** the controllers plugged in or paired right now */
         fun connectedControllers(): List<InputDevice> = InputDevice.getDeviceIds().toList()
