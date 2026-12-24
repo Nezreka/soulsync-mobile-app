@@ -30,8 +30,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class StartAgainTest {
     private val server = MockWebServer()
-    // it asks once more by itself when a connection it kept is gone: the tests count
-    private val games by lazy { GamesApiClient(server.url("/").toString(), OkHttpClient.Builder().retryOnConnectionFailure(false).build()) }
+    // no retry of its own: the tests count. and one address, "localhost" can be two
+    private val games by lazy { GamesApiClient("http://127.0.0.1:${server.port}/", OkHttpClient.Builder().retryOnConnectionFailure(false).build()) }
     private val asked = CopyOnWriteArrayList<String>()
 
     @Before fun setUp() = server.start()
