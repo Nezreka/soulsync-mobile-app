@@ -187,7 +187,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
         keyboardOpen = open
         if (!open) keyboard.reset()
         follow()
-        if (!mouse) send?.invoke("{\"type\":\"keyboard\",\"open\":$open}")
+        if (!mouse) "{\"type\":\"keyboard\",\"open\":$open}".let { if (numbered) log.add("keyboard", open, it) else send?.invoke(it) }
     }
 
     private fun follow() {
@@ -197,8 +197,18 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
     }
 
     // ── keys and buttons ────────────────────────────────────────────────
-    // the channel doesn't resend what's lost, or keep order: a release is said
-    // three times over, and one never leaves a key held on the PC
+    // the channel doesn't resend what's lost, or keep order: a host that takes
+    // numbered presses hears each several times and counts it once ([log]). an
+    // older one hears a release three times over, so none leaves a key held
+    private val log = PressLog(scope) { send?.invoke(it) }
+    @Volatile private var numbered = false
+
+    /** a new connection's other end answered, and reads input of [version] */
+    fun answered(version: Int) {
+        log.clear()
+        numbered = version >= 3
+    }
+
     private val held = ConcurrentHashMap<String, Int>()
     private val remote = RemotePointer()
     /** when the remote's OK went down (uptime); 0: it isn't, or it already right-clicked */
@@ -208,13 +218,10 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
 
     private fun press(id: String, msg: (Boolean) -> String, down: Boolean) {
         val mine = synchronized(this) { ++stamp }
-        if (down) {
-            held[id] = mine
-            send?.invoke(msg(true))
-            return
-        }
-        if (held.remove(id) == null) return
-        send?.invoke(msg(false))
+        if (down) held[id] = mine else if (held.remove(id) == null) return
+        if (numbered) return log.add(id, down, msg(down))
+        send?.invoke(msg(down))
+        if (down) return
         scope.launch(Dispatchers.Default) {
             for (wait in longArrayOf(25, 60)) {
                 delay(wait)
@@ -228,11 +235,24 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
         press("k$vk", { "{\"type\":\"key\",\"vk\":$vk,\"down\":$it,\"mods\":${Vk.mods(vk, mods)}}" }, down)
 
     fun button(button: Int, down: Boolean) {
-        if (mouse) press("b$button", { "{\"type\":\"mouse_btn\",\"button\":$button,\"down\":$it}" }, down)
+        // a click lands where it was made, even when the move there got lost
+        val at = if (numbered) where else ""
+        if (mouse) press("b$button", { "{\"type\":\"mouse_btn\",\"button\":$button,\"down\":$it$at}" }, down)
     }
 
+    /** the pointer on the PC's screen, for the next click. a mouse that only says how far has none */
+    @Volatile private var where = ""
+
     fun move(dx: Int, dy: Int) {
-        if (mouse && (dx != 0 || dy != 0)) send?.invoke("{\"type\":\"mouse_move\",\"dx\":$dx,\"dy\":$dy}")
+        if (!mouse || dx == 0 && dy == 0) return
+        where = ""
+        send?.invoke("{\"type\":\"mouse_move\",\"dx\":$dx,\"dy\":$dy}")
+    }
+
+    /** the pointer at [x], [y] of a picture this big */
+    fun point(x: Int, y: Int, w: Int, h: Int) {
+        where = ",\"x\":$x,\"y\":$y,\"ref_w\":$w,\"ref_h\":$h"
+        send?.invoke("{\"type\":\"mouse_pos\"$where}")
     }
 
     /** 120 is one notch; up and right are positive */
@@ -363,7 +383,7 @@ internal class PcControls(private val input: GameInput, scope: CoroutineScope, v
             if (w > 0 && h > 0) {
                 val x = (event.x - left).roundToInt().coerceIn(0, w)
                 val y = (event.y - top).roundToInt().coerceIn(0, h)
-                send?.invoke("{\"type\":\"mouse_pos\",\"x\":$x,\"y\":$y,\"ref_w\":$w,\"ref_h\":$h}")
+                point(x, y, w, h)
             }
         }
         if (event.actionMasked == MotionEvent.ACTION_SCROLL) {

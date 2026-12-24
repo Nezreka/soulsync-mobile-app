@@ -83,6 +83,90 @@ class PcControlsTest {
         assertEquals(2, key(0x57, true).size)
     }
 
+    /** what a host that takes numbered presses does with what gets through to it */
+    private fun heard(got: List<String>): List<String> {
+        var last = 0
+        return got.filter { it.startsWith("{\"type\":\"presses\"") }.flatMap { m ->
+            Regex("""\{"n":(\d+),([^}]*)\}""").findAll(m).filter { it.groupValues[1].toInt() > last }.map {
+                last = it.groupValues[1].toInt()
+                it.groupValues[2]
+            }.toList()
+        }
+    }
+
+    @Test fun everyLetterArrivesWhenMostOfWhatsSentIsLost() {
+        val got = CopyOnWriteArrayList<String>()
+        val nth = java.util.concurrent.atomic.AtomicInteger()
+        pc.send = { if (nth.incrementAndGet() % 4 == 0) got.add(it) }
+        pc.answered(3)
+        for (c in "HELLO") pc.type(c.code)
+        until { heard(got).size >= 10 }
+        Thread.sleep(300)
+        val keys = heard(got).map { it.substringAfter("\"vk\":").substringBefore(",\"mods") }
+        assertEquals("HELLO".flatMap { listOf("${it.code},\"down\":true", "${it.code},\"down\":false") }, keys)
+    }
+
+    @Test fun aNewConnectionHearsNothingOfTheLastOne() {
+        pc.answered(3)
+        pc.key(0x57, true)
+        assertEquals("{\"type\":\"presses\",\"log\":[{\"n\":1,\"type\":\"key\",\"vk\":87,\"down\":true,\"mods\":0}]}", sent.single())
+        pc.answered(3)
+        sent.clear()
+        Thread.sleep(150)
+        assertEquals(emptyList<String>(), sent.toList())
+        pc.key(0x41, true)
+        assertFalse("\"vk\":87" in sent.first())
+        // and an older server's host hears it the old way
+        pc.answered(2)
+        sent.clear()
+        pc.key(0x57, false)
+        until { key(0x57, false).size == 3 }
+        assertTrue(sent.none { "presses" in it })
+    }
+
+    @Test fun aHeldKeyIsOnePressHoweverOftenItsSaid() {
+        pc.answered(3)
+        pc.key(0x41, true)
+        repeat(30) { pc.key(0x57, true) }
+        assertEquals(listOf(1, 31), Regex("\"n\":(\\d+)").findAll(sent.last()).map { it.groupValues[1].toInt() }.toList())
+        Thread.sleep(150)
+        assertTrue("${sent.size} messages", sent.size < 60) // said again after the last one, not after each
+    }
+
+    @Test fun aMessageStaysOnePacketHoweverFastTheTypingIs() {
+        pc.answered(3)
+        for (vk in 0x41..0x5A) { pc.key(vk, true); pc.key(vk, false) }
+        assertEquals(52, heard(sent).size)
+        assertTrue(sent.maxOf { it.length } < 1000)
+    }
+
+    @Test fun aKeyIsLetGoAfterASecondWithoutAConnection() {
+        val got = CopyOnWriteArrayList<String>()
+        val back = System.nanoTime() + 1_100_000_000
+        pc.send = { if (System.nanoTime() > back) got.add(it) }
+        pc.answered(3)
+        pc.key(0x57, true)
+        pc.key(0x57, false)
+        until { got.isNotEmpty() }
+        // the release only: a jump from back then would surprise
+        assertEquals(listOf("\"type\":\"key\",\"vk\":87,\"down\":false,\"mods\":0"), heard(got))
+    }
+
+    @Test fun aClickLandsWhereItWasMade() {
+        pc.answered(3)
+        pc.point(40, 50, 1920, 1080)
+        pc.button(PcControls.LEFT, true)
+        pc.move(3, 0) // now it only says how far
+        pc.button(PcControls.LEFT, false)
+        assertEquals(
+            listOf(
+                "\"type\":\"mouse_btn\",\"button\":1,\"down\":true,\"x\":40,\"y\":50,\"ref_w\":1920,\"ref_h\":1080",
+                "\"type\":\"mouse_btn\",\"button\":1,\"down\":false",
+            ),
+            heard(sent),
+        )
+    }
+
     @Test fun aCapitalHoldsShiftAroundItAndAWaitingCtrlIsForOneKey() {
         val kb = pc.keyboard
         kb.press(PcKeyboard.LETTERS[1][1]) // q

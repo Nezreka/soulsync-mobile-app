@@ -33,7 +33,18 @@ class GameEndedTest {
         var asked = 0
         val open = whyClosed { asked++; GamesResult.Ok(GameSession(id = "s1", state = "playing")) }
         assertEquals("This stream was closed. The game may be open on another screen.", open)
-        assertEquals(2, asked)
+        assertEquals(3, asked)
+    }
+
+    @Test fun aGameThatClosedItselfSaysSoAtOnce() = runTest {
+        // it hangs up first and is gone a moment later: the next question came 3.5 s on
+        val quit = "The game closed itself."
+        val said = whyClosed {
+            val over = testScheduler.currentTime >= 300
+            GamesResult.Ok(GameSession(id = "s1", state = if (over) "ended" else "playing", stopped = quit.takeIf { over }))
+        }
+        assertEquals(quit, said)
+        assertTrue(testScheduler.currentTime <= 500)
     }
 
     @Test fun aServerThatCantGoOnSaidNo() {
