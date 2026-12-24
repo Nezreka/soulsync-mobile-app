@@ -30,26 +30,51 @@ import net.ssync.player.GameStart
 import net.ssync.player.GamesApiClient
 import net.ssync.player.GamesResult
 import net.ssync.player.LoadedState
+import net.ssync.player.ServerState
 
 /** what a game's session needs around the picture: starting it, waiting for you, and who else plays on this screen */
 
-private const val SERVER_BACK_TRIES = 30
-private const val SERVER_BACK_EVERY_MS = 2_000L
+/** a server that restarts is back sooner */
+private const val SERVER_BACK_MS = 60_000L
+private const val START_MS = 600_000L
+private const val ASK_EVERY_MS = 2_000L
 /** what nginx and Cloudflare answer when the server takes longer than they wait */
 private val CUT_SHORT = setOf(504, 524)
 
 /**
  * [again]: a try after the first. the game may have stopped because the server
- * did, and that's back in a moment: a press that comes too early counts too. and
- * a proxy that lost patience isn't the end of a start: asking again joins it
+ * did, and that's back in a moment: a press that comes too early counts too
+ * ([onAway]: it's waiting for that). and a proxy that lost patience isn't the
+ * end of a start: asking again joins it
  */
-internal suspend fun startGame(games: GamesApiClient, gameId: Int, clientKind: String, resume: Boolean, again: Boolean): GamesResult<GameStart> {
-    repeat(SERVER_BACK_TRIES) {
+internal suspend fun startGame(
+    games: GamesApiClient, gameId: Int, clientKind: String, resume: Boolean, again: Boolean,
+    now: () -> Long = { System.nanoTime() / 1_000_000 }, onAway: (Boolean) -> Unit = {},
+): GamesResult<GameStart> {
+    val pressed = now()
+    fun within(ms: Long) = now() - pressed < ms
+    var ask = again
+    while (true) {
+        while (ask) {
+            val state = games.serverState()
+            if (state == ServerState.Up) break
+            if (!within(SERVER_BACK_MS)) {
+                return GamesResult.Failed(if (state == ServerState.Starting) "SoulSync is still starting." else GamesApiClient.UNREACHABLE)
+            }
+            onAway(true)
+            delay(ASK_EVERY_MS)
+        }
+        onAway(false)
         val r = startOnce(games, gameId, clientKind, resume)
-        if (r !is GamesResult.Failed || !(if (again) r.away else r.code in CUT_SHORT)) return r
-        delay(SERVER_BACK_EVERY_MS)
+        val cutShort = r is GamesResult.Failed && r.code in CUT_SHORT
+        when {
+            r !is GamesResult.Failed -> return r
+            cutShort && !within(START_MS) -> return r.copy(message = "The game takes too long to start.")
+            !cutShort && !(again && r.away && within(SERVER_BACK_MS)) -> return r
+        }
+        ask = true
+        delay(ASK_EVERY_MS)
     }
-    return startOnce(games, gameId, clientKind, resume)
 }
 
 /** a big game takes a while to start: backing out meanwhile still puts it away, and frees its place */
@@ -58,7 +83,10 @@ private suspend fun startOnce(games: GamesApiClient, gameId: Int, clientKind: St
     try {
         return ask.await()
     } catch (e: kotlinx.coroutines.CancellationException) {
-        outliving.launch { (ask.await() as? GamesResult.Ok)?.let { games.park(it.data.session.id) } }
+        // one that was running before is somebody's on another screen
+        outliving.launch {
+            (ask.await() as? GamesResult.Ok)?.data?.takeIf { it.resumedFrom != "running" }?.let { games.park(it.session.id, leftEarly = true) }
+        }
         throw e
     }
 }
