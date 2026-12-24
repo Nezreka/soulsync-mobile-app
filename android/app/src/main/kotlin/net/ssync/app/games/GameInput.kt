@@ -108,6 +108,19 @@ class GameInput(
     /** the controller is standing in for a PC's mouse, or typing: the game sees nothing of it (PcControls) */
     @Volatile var muted = false
 
+    /** this game has a Select, and is on: a controller's Back is that one ([SelectKey]) */
+    @Volatile var hasSelect = false
+    /** a controller's Back was the game's Select just now */
+    var onSelect: ((device: Int) -> Unit)? = null
+    /** somebody here knows how it opens the menu */
+    var heldForMenu = false
+        private set
+    /** its keys and what comes of them later are the main thread's */
+    internal var later: (Long, () -> Unit) -> Unit = { ms, act -> main.postDelayed(act, ms) }
+    internal var clock: () -> Long = android.os.SystemClock::uptimeMillis
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val selectKey = SelectKey(::select, { (holds[it]?.mask() ?: 0) and SELECT.inv() != 0 }, { clock() }, { ms, act -> later(ms, act) })
+
     /** what every controller without a player of its own holds */
     fun rawMask(): Int {
         var m = if (touchpadPressed) told(TOUCHPAD, true) else 0
@@ -288,8 +301,31 @@ class GameInput(
         press(device, if (both && number == SONY_TOUCHPAD) PAD_TOUCHPAD else RETRO_SELECT, down)
     }
 
+    /** a Back. true: a controller's, and the game's Select or held for the [menu]. false: it's the menu's, like a remote's */
+    fun onBack(event: KeyEvent, menu: () -> Unit): Boolean {
+        val down = event.action != KeyEvent.ACTION_UP
+        if (down && event.repeatCount > 0) return false
+        return back(event.deviceId, event.scanCode, down, down && backIsSelect(event.device), menu)
+    }
+
+    internal fun back(device: Int, number: Int, down: Boolean, isSelect: Boolean, menu: () -> Unit): Boolean {
+        if (!down) {
+            if (selectKey.up(device) ?: return false) onSelect?.invoke(device)
+            return true
+        }
+        if (!hasSelect || muted || !isSelect) return false
+        padSeen = true
+        padAt = clock()
+        selectKey.down(device, number) {
+            heldForMenu = true
+            menu()
+        }
+        return true
+    }
+
     /** a button on the controller [device] went down or up */
     internal fun press(device: Int, bit: Int, down: Boolean) {
+        if (down && bit != RETRO_SELECT) selectKey.with(device)
         val keys = holds.getOrPut(device) { PadHold() }.keys
         val before = keys.get()
         val now = if (down) before or (1 shl bit) else before and (1 shl bit).inv()
@@ -334,7 +370,10 @@ class GameInput(
         val pull = intArrayOf(pullOf(lt), pullOf(rt))
         if (hat == hold.hat && trig == hold.trigger && axes.contentEquals(hold.axes) && pull.contentEquals(hold.pull)) return true
         // its d-pad is a press as much as a button is; a stick that drifts isn't
-        if (hat and hold.hat.inv() != 0 || trig and hold.trigger.inv() != 0) claim(event.deviceId)
+        if (hat and hold.hat.inv() != 0 || trig and hold.trigger.inv() != 0) {
+            selectKey.with(event.deviceId)
+            claim(event.deviceId)
+        }
         hold.hat = hat
         hold.trigger = trig
         hold.axes = axes
@@ -408,6 +447,21 @@ class GameInput(
                 s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         }
 
+        /** is this controller's Back its Select? the system made it one, or it has no other */
+        fun backIsSelect(device: InputDevice?): Boolean {
+            if (device == null || device.sources and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) return false
+            val (back, select) = device.hasKeys(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_SELECT).toList()
+            return !back || !select
+        }
+
+        /** its Select, by the name its maker gave it */
+        fun selectName(device: InputDevice?): String = when (device?.vendorId) {
+            0x054c -> if (device.productId in DualSenseUsb.PADS) "Create" else "Share"
+            0x045e -> "View"
+            0x0955 -> "Back"
+            else -> "Select"
+        }
+
         /** Sony's own, or another maker's that says it's for a PlayStation */
         fun isPlayStation(device: InputDevice?): Boolean =
             device != null && (device.vendorId == 0x054c || FOR_PLAYSTATION.containsMatchIn(device.name))
@@ -435,8 +489,12 @@ class GameInput(
  */
 object GameInputHook {
     @Volatile var active: GameInput? = null
-    /** the in-game menu: Back on a remote, or the controller's Home / Mode */
+    /** the in-game menu: Back on a remote, the controller's Home / Mode, or its Back held ([SelectKey]) */
     @Volatile var onMenu: (() -> Unit)? = null
+    /** Start on a controller, in the menu: back to the game */
+    @Volatile var onStart: (() -> Unit)? = null
+    /** it went down while the menu was open */
+    private var startHere = false
     /** the menu is open: the controller drives it (dpad moves, A picks, B closes), not the game */
     @Volatile var menuOpen = false
 
@@ -465,6 +523,7 @@ object GameInputHook {
         val menuKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.keyCode == KeyEvent.KEYCODE_BACK ||
             (menuOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_B)
         if (menuKey) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && (!menuOpen || event.action == KeyEvent.ACTION_UP) && input.onBack(event) { onMenu?.invoke() }) return true
             if (event.action == KeyEvent.ACTION_UP) onMenu?.invoke()
             return true
         }
@@ -472,6 +531,12 @@ object GameInputHook {
             // A picks what's focused: the app's own confirm key
             if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 return forward(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER, event.repeatCount))
+            }
+            // left to the system it's Play/Pause: whatever played last on the TV started up behind the game
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+                if (event.action == KeyEvent.ACTION_UP && startHere) onStart?.invoke()
+                startHere = event.action != KeyEvent.ACTION_UP
+                return true
             }
             return false
         }

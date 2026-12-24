@@ -28,7 +28,7 @@ import kotlin.math.hypot
 object DualSenseUsb {
     private const val TAG = "DualSenseUsb"
     private const val SONY = 0x054c
-    private val PADS = setOf(0x0ce6, 0x0df2) // DualSense, DualSense Edge
+    internal val PADS = setOf(0x0ce6, 0x0df2) // DualSense, DualSense Edge
     private const val ASK = "net.ssync.app.DUALSENSE_USB"
     /** a PlayStation's own blue, what the light goes back to */
     private const val OWN_LIGHT = 0x000040
