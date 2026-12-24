@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
@@ -61,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -516,8 +518,8 @@ fun GameDetailScreen(
 }
 
 /** waking a PS5 takes half a minute: backing out meanwhile still ends the stream it was starting */
-private suspend fun startRemote(games: GamesApiClient, request: GameRequest.Remote, passcode: String?, fps: Int): GamesResult<net.ssync.player.RemoteSession> {
-    val ask = outliving.async { games.remoteStart(request.host.id, request.app, passcode, request.takeOver, fps) }
+private suspend fun startRemote(games: GamesApiClient, request: GameRequest.Remote, passcode: String?, wants: RemoteWants): GamesResult<net.ssync.player.RemoteSession> {
+    val ask = outliving.async { games.remoteStart(request.host.id, request.app, passcode, request.takeOver, wants.fps, wants.ask()) }
     try {
         return ask.await()
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -574,12 +576,15 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         is GameRequest.Remote -> if (request.host.isPlayStation) request.host.model.lowercase().ifBlank { "ps5" } else "pc"
     }
     val remoteHost = (request as? GameRequest.Remote)?.host
+    // the PC's or console's own session: how its sound is packed, and whether it can be put to rest
+    var remoteNow by remember { mutableStateOf<net.ssync.player.RemoteSession?>(null) }
     // a PC takes a mouse and a keyboard too. its desktop is no use without one
     val pc = remember { if (remoteHost != null && !remoteHost.isPlayStation) PcControls(input, scope) else null }
     // some emulated games can be typed in: the menu offers the keyboard once the host says this one can
     val typing = remember { pc ?: if (remoteHost == null && request !is GameRequest.Watch) PcControls(input, scope, mouse = false) else null }
     // more controllers here are more players, unless asked to share one
     val playback = remember { context.getSharedPreferences("game_stream", 0) }
+    val wants = remember { remoteHost?.let { RemoteWants(context, it, playback) } }
     var padsApart by remember { mutableStateOf(playback.getBoolean("pads_apart", true)) }
     val others = remember { OtherPlayers(games, request, input, GameStream.clientKind(isTv), scope) { notice = it } }
     LaunchedEffect(padsApart) { others.set(padsApart) }
@@ -683,8 +688,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     // the session: start (or Instant Resume) the game, or the co-op slot we joined
     LaunchedEffect(request, startTry) {
-        if (request is GameRequest.Remote) {
-            when (val r = startRemote(games, request, passcode, if (remoteHost?.isPlayStation == true) 60 else screenFps(context))) {
+        if (request is GameRequest.Remote && wants != null) {
+            when (val r = startRemote(games, request, passcode, wants)) {
                 is GamesResult.Ok -> when {
                     r.data.passcodeWrong != null -> {
                         outliving.launch { games.remoteEnd(r.data.id) }
@@ -693,6 +698,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     r.data.refusal != null -> startError = r.data.refusal
                     else -> {
                         DirectVideo.rate = r.data.fps
+                        remoteNow = r.data
                         session = GameSession(id = r.data.id, gameName = title, systemCode = system)
                     }
                 }
@@ -719,6 +725,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     // given the whole screen, so the renderer's aspect fit can't size it: the
     // frame was scaled to 16:9 and its edges fell off the screen
     var frameAspect by remember { mutableStateOf(0f) }
+    // the stream that's starting has shown nothing yet: what's up is the last picture of the one before
+    var noPicture by remember { mutableStateOf(true) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var hardwareScale by remember { mutableStateOf(!isTv || playback.getBoolean("tv_scaler", false)) }
     var shortAudio by remember { mutableStateOf(isTv && playback.getBoolean("tv_short_audio", true)) }
@@ -738,11 +746,25 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         }
     }
+    val startOver = {
+        // the old session goes first: a console takes one at a time
+        val old = session?.id
+        scope.launch {
+            session = null
+            noPicture = true
+            startError = null
+            if (old != null && request is GameRequest.Remote) outliving.async { games.remoteEnd(old) }.await()
+            startTry++
+        }
+        Unit
+    }
     // a console's stream, and any game on a TV, draws straight onto a surface of
     // its own (DirectVideo): through WebRTC's copy a Shield shows pictures half drawn.
     // a chip that won't have it gets WebRTC's way after all
     remember { DirectVideo.rate = 60 }
     var straight by remember { mutableStateOf(remoteHost != null || isTv) }
+    // HDR drawn WebRTC's way is gray and dull: it starts again without it first
+    val drawFailed = rememberUpdatedState<() -> Unit> { if (wants?.withoutHdr() == true) startOver() else { straight = false } }
     var surfaceUp by remember { mutableStateOf(false) }
     val directView = remember(straight) {
         if (!straight) null else android.view.SurfaceView(context).apply {
@@ -761,9 +783,15 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
     DisposableEffect(straight) {
         DirectVideo.size = null
+        DirectVideo.hdr = false
         if (straight) {
-            DirectVideo.onSize = { w, h -> mainHandler.post { frameAspect = w.toFloat() / h } }
-            DirectVideo.onFail = { mainHandler.post { straight = false } }
+            DirectVideo.onSize = { w, h ->
+                mainHandler.post {
+                    frameAspect = w.toFloat() / h
+                    noPicture = false
+                }
+            }
+            DirectVideo.onFail = { mainHandler.post { drawFailed.value() } }
         }
         onDispose {
             DirectVideo.onSize = null
@@ -819,7 +847,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
     DisposableEffect(sess?.id, foreground, visit, surfaceUp, straight) {
         if (sess == null || !foreground || (straight && !surfaceUp)) return@DisposableEffect onDispose { }
-        val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
+        val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback, remoteNow?.sound).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
             it.onAnswer = { version -> others.answered(version); typing?.answered(version) }
@@ -837,12 +865,12 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
     }
     DisposableEffect(Unit) { onDispose { runCatching { renderer.release() } } }
 
-    fun leave(quit: Boolean) {
+    fun leave(quit: Boolean, rest: Boolean = false) {
         val id = session?.id
         outliving.launch {
             if (id != null) {
                 when {
-                    request is GameRequest.Remote -> games.remoteEnd(id, quitApp = quit)
+                    request is GameRequest.Remote -> games.remoteEnd(id, quitApp = quit, rest = rest)
                     request is GameRequest.Coop -> games.coopLeave(id, slot)
                     quit -> games.end(id)
                     else -> games.park(id)
@@ -863,6 +891,8 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         if (menuOpen || editingPad || stoppedShown) input.clear()
         typing?.paused = menuOpen || stoppedShown
     }
+    // another picture or other speakers were picked in the menu: with them from here on
+    LaunchedEffect(menuOpen, session?.id) { if (!menuOpen && session != null && wants?.changed == true) startOver() }
     if (pc != null) PcSession(pc, menuOpen, isTv, hasPad, startWithMouse = (request as? GameRequest.Remote)?.app?.title.equals("Desktop", ignoreCase = true)) { notice = it }
     DisposableEffect(Unit) { onDispose { GameInputHook.menuOpen = false } }
     // a phone's back gesture isn't a key: it opens and closes the menu too
@@ -933,7 +963,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
         val status = stoppedWords(startError, state)
         // a console's stream is up before its first picture is: say so, not a black screen
-        val waiting = straight && frameAspect == 0f
+        val waiting = straight && noPicture
         if ((state != StreamState.Live || waiting) && !menuOpen && passcodeWrong == null) {
             // over the picture's space (above the hinge, half open), else the middle
             val statusAt = plan?.let { Modifier.align(Alignment.TopStart).placedAt(it.videoArea) } ?: Modifier.fillMaxSize()
@@ -949,7 +979,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                         when {
                             state == StreamState.Reconnecting -> Text("The connection dropped. Reconnecting…", color = SoulSyncColors.TextSecondary)
                             session != null -> Text("Connecting…", color = SoulSyncColors.TextSecondary)
-                            remoteHost != null -> Text("Waking ${remoteHost.name}. This can take half a minute.", color = SoulSyncColors.TextSecondary)
+                            remoteHost != null -> RemoteStartingWords(games, remoteHost)
                             else -> StartingWords(serverAway.value)
                         }
                     } else {
@@ -959,17 +989,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                                 stoppedShown = shown
                                 leaveStopped.value = if (shown) ({ leave(quit = false) }) else null
                             },
-                            onRetry = if (request is GameRequest.Coop) null else ({
-                                // the old session goes first: a console takes one at a time
-                                val old = session?.id
-                                scope.launch {
-                                    session = null
-                                    frameAspect = 0f
-                                    startError = null
-                                    if (old != null && request is GameRequest.Remote) outliving.async { games.remoteEnd(old) }.await()
-                                    startTry++
-                                }
-                            }),
+                            onRetry = if (request is GameRequest.Coop) null else startOver,
                             onBack = { leave(quit = false) },
                         )
                     }
@@ -1018,7 +1038,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                 pc = pc,
                 typing = typing?.takeIf { it.listening },
                 remote = remoteHost?.let { h ->
-                    RemoteMenu(h.isPlayStation, h.model) { bit ->
+                    RemoteMenu(
+                        h.isPlayStation, h.model, wants?.settings().orEmpty(),
+                        rest = if (remoteNow?.canRest == true) ({ leave(quit = false, rest = true) }) else null,
+                    ) { bit ->
                         menuOpen = false
                         // after the menu let the controller go: a press the console sees whole
                         scope.launch { delay(250); input.hold(bit, true); delay(120); input.hold(bit, false) }
@@ -1182,7 +1205,10 @@ private fun PerformanceOverlay(stats: StreamStats, modifier: Modifier) {
     val host = stats.host
     fun ms(n: Number?) = n?.let { "%.1f".format(it.toDouble()) } ?: "–"
     val text = listOfNotNull(
-        listOfNotNull(stats.resolution, "${stats.fps} fps", host?.encoder).joinToString("  "),
+        listOfNotNull(
+            stats.resolution, "HDR".takeIf { stats.hdr }, stats.codec, "${stats.fps} fps", host?.encoder,
+            if (stats.channels > 2) "${stats.channels - 1}.1 sound" else null,
+        ).joinToString("  "),
         "%.1f Mbps  %d ms RTT  %.1f%% loss".format(stats.bitrateKbps / 1000.0, stats.rttMs, stats.lossPct),
         host?.let { "Capture ${ms(it.captureMs)}  Encode ${ms(it.encodeMs)} ms" },
         "Decode ${ms(stats.decodeMs)} ms  Dropped ${stats.dropped ?: "–"}",
@@ -1264,12 +1290,15 @@ private fun GameMenu(
                 },
                 run = onLeave,
             ),
+            remote?.rest?.let {
+                HudAction("Rest mode", Icons.Default.Bedtime, "Stops streaming and puts the ${remote.model} to sleep.", twice = "Press OK again to put it to sleep.", run = it)
+            },
             if (!isCoop && remote?.playStation != true) HudAction(
                 "Quit", Icons.Default.PowerSettingsNew, if (remote != null) "Closes the game on the PC." else "Ends the game. Your place is still kept.",
                 twice = if (remote != null) "Press OK again to quit. Anything the game hasn't saved is lost." else "Press OK again to end the game.", run = onQuit,
             ) else null,
         )
-        val settings = listOfNotNull(
+        val settings = remote?.settings.orEmpty() + listOfNotNull(
             padsApart?.let {
                 HudSetting("Controllers", if (it) "A player each" else "All player 1", "Whether a second controller is player 2, or shares player 1 with the first.", togglePads)
             },
@@ -1292,7 +1321,12 @@ private fun GameMenu(
         ) {
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (stats != null && stats.fps > 0) {
-                Text("${stats.fps} fps · ${stats.rttMs} ms · ${stats.bitrateKbps / 1000} Mbps", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+                Text(
+                    listOfNotNull(
+                        HudStats.picture(stats.resolution, stats.hdr), "${stats.fps} fps", "${stats.rttMs} ms", "${stats.bitrateKbps / 1000} Mbps",
+                    ).joinToString(" · "),
+                    color = SoulSyncColors.TextSecondary, fontSize = 12.sp,
+                )
                 StreamTimingLine(stats)
             }
             MenuItem("Resume", first, onResume)
@@ -1322,6 +1356,7 @@ private fun GameMenu(
                 },
                 null, onLeave,
             )
+            remote?.rest?.let { MenuItem("Put the ${remote.model} to sleep (rest mode)", null, it) }
             if (!isCoop && remote?.playStation != true) MenuItem(if (remote != null) "Quit the game on the PC" else "Quit game", null, onQuit)
         }
     }

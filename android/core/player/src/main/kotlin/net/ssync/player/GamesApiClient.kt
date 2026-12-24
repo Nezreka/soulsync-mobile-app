@@ -68,9 +68,10 @@ class GamesApiClient(
     /** wakes it if it sleeps (a PS5 takes up to 35 s) and starts the stream.
      *  [loginPin]: the console user's passcode, kept by the server with the pairing.
      *  [takeOver]: an admin's, ends whoever is playing on it.
-     *  [fps]: the most this screen shows (a PC goes above 60 when the server's settings let it) */
+     *  [fps]: the most this screen shows (a PC goes above 60 when the server's settings let it).
+     *  [ask]: what else this device shows and plays. an older server reads past what it doesn't know */
     suspend fun remoteStart(
-        hostId: String, app: RemoteApp? = null, loginPin: String? = null, takeOver: Boolean = false, fps: Int = 60,
+        hostId: String, app: RemoteApp? = null, loginPin: String? = null, takeOver: Boolean = false, fps: Int = 60, ask: StreamAsk? = null,
     ): GamesResult<RemoteSession> =
         post(
             "/api/games/remote/hosts/${seg(hostId)}/sessions",
@@ -80,16 +81,28 @@ class GamesApiClient(
                 loginPin?.let { put("login_pin", it) }
                 if (takeOver) put("take_over", true)
                 if (fps > 60) put("fps", fps)
+                ask?.let { a ->
+                    if (a.lines > 0) put("screen_height", a.lines)
+                    a.size?.let { put("height", it) }
+                    if (a.hevc) put("prefer_hevc", true)
+                    if (a.hevc && a.hdr) put("hdr", true)
+                    if (a.channels > 2) put("audio_channels", a.channels)
+                    a.maxKbps?.let { put("max_kbps", it) }
+                }
             },
             with = waking,
         ) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
 
+    /** what a start that isn't answered yet is waiting for ([RemoteStarting.stage]) */
+    suspend fun remoteStarting(hostId: String): GamesResult<RemoteStarting> =
+        get("/api/games/remote/hosts/${seg(hostId)}/starting") { json.decodeFromString<RemoteStarting>(it) }
+
     suspend fun remoteSession(sessionId: String): GamesResult<RemoteSession> =
         get(at(sessionId)) { json.decodeFromString<RemoteSessionEnvelope>(it).session!! }
 
-    /** [quitApp]: close the game on the PC too, not only the stream */
-    suspend fun remoteEnd(sessionId: String, quitApp: Boolean = false): GamesResult<Unit> =
-        post("${at(sessionId)}/end", buildJsonObject { put("quit_app", quitApp) }) { }
+    /** [quitApp]: close the game on the PC too, not only the stream. [rest]: the console goes to rest mode with it */
+    suspend fun remoteEnd(sessionId: String, quitApp: Boolean = false, rest: Boolean = false): GamesResult<Unit> =
+        post("${at(sessionId)}/end", buildJsonObject { put("quit_app", quitApp); if (rest) put("rest", true) }) { }
 
     private val waking by lazy {
         client.newBuilder()
@@ -498,6 +511,29 @@ data class RemoteApp(val id: String, val title: String = "")
 @Serializable
 private data class RemoteAppList(val apps: List<RemoteApp> = emptyList())
 
+/**
+ * what this device makes of a PC's or a console's stream: the lines its screen
+ * has, HEVC and HDR, the channels its speakers take, and the most its decoder
+ * and its wi-fi get through. the server asks the PC for that, and no more
+ */
+data class StreamAsk(
+    val lines: Int = 0,
+    /** a size picked by hand, in place of the screen's own */
+    val size: Int? = null,
+    val hevc: Boolean = false,
+    val hdr: Boolean = false,
+    val channels: Int = 2,
+    val maxKbps: Int? = null,
+)
+
+/** a start under way. [stage]: waking | connecting | letting_go (the console still has the last stream) | opening; "" when none is */
+@Serializable
+data class RemoteStarting(val stage: String = "", @SerialName("for_s") val seconds: Double = 0.0)
+
+/** how a PC's surround sound is packed: the player's offer has to say it in the same words */
+@Serializable
+data class SurroundSound(val channels: Int, val streams: Int, val coupled: Int, val mapping: List<Int>)
+
 @Serializable
 data class RemoteSession(
     @SerialName("session_id") val id: String,
@@ -510,6 +546,10 @@ data class RemoteSession(
     @SerialName("quit_reason_code") val quitCode: String? = null,
     @SerialName("upstream_connected") val upstreamConnected: Boolean? = null,
     val fps: Int = 60,
+    /** null: two channels */
+    val sound: SurroundSound? = null,
+    /** its rest mode can be asked for on the way out */
+    @SerialName("can_rest") val canRest: Boolean = false,
 ) {
     /** the console wants its user's passcode (null: it doesn't); true: the one sent was wrong */
     val passcodeWrong: Boolean?

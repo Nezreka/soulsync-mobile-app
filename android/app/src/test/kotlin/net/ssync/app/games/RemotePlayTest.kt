@@ -72,4 +72,44 @@ class RemotePlayTest {
         assertTrue("wakes" in remoteLine(ps5, RemoteState("standby")))
         assertEquals("Ada is playing", remoteLine(ps5.copy(playing = RemotePlaying("Ada")), RemoteState("awake")))
     }
+
+    @Test fun aStartSaysWhatItWaitsFor() {
+        val pc = RemoteHost("p", "moonlight", "GAMING-PC", canPlay = true)
+        val ps5 = RemoteHost("a", "chiaki", "PS5", "PS5", canPlay = true)
+        assertEquals("Connecting to PS5…", RemoteWords.starting(ps5, null, 0.0)) // most are through before the first question
+        assertTrue("half a minute" in RemoteWords.starting(ps5, "waking", 1.0))
+        assertTrue("still closing the last stream" in RemoteWords.starting(ps5, "letting_go", 1.0))
+        assertTrue("busy" in RemoteWords.starting(ps5, "loading", 6.0))
+        // a PC's encoder test is only mentioned when it takes one
+        assertEquals("Connecting to GAMING-PC…", RemoteWords.starting(pc, "opening", 1.2))
+        assertTrue("testing its graphics card" in RemoteWords.starting(pc, "opening", 4.0))
+        assertTrue("half a minute" in RemoteWords.starting(pc, "old", 0.0)) // a server from before it could say
+    }
+
+    @Test fun thePictureIsPickedAmongWhatTheScreenHas() {
+        // the screen's own isn't in there twice: that'd be a restart for nothing
+        assertEquals(listOf(0, 1440, 1080, 720), RemoteWords.sizes(2160))
+        assertEquals(listOf(0, 720), RemoteWords.sizes(1080))
+        assertEquals(listOf(0), RemoteWords.sizes(720)) // nothing to choose
+        assertEquals("Best (4K)", RemoteWords.size(0, 2160))
+        assertEquals("Best (1080p)", RemoteWords.size(0, 1200)) // a screen in between gets the size below it
+        assertEquals("1440p", RemoteWords.size(1440, 2160))
+        assertEquals("1080p", RemoteWords.size(1440, 1080)) // picked on a larger TV than this one
+        assertEquals("Auto (7.1)", RemoteWords.speakerWords(0, 8))
+        assertEquals("Auto (Stereo)", RemoteWords.speakerWords(0, 2))
+        assertEquals("5.1", RemoteWords.speakerWords(6, 2))
+        assertEquals(listOf(0, 2, 6), RemoteWords.speakers(own = 8, among = 8))
+        assertEquals(listOf(0, 6, 8), RemoteWords.speakers(own = 2, among = 8))
+        val all = listOf(0, 1080, 720)
+        assertEquals(listOf(1080, 720, 0), all.map { RemoteWords.next(it, all) })
+        // kept from another TV, and not among this one's: the first again
+        assertEquals(0, RemoteWords.next(2160, all))
+    }
+
+    @Test fun thePictureIsNamedAsATvWould() {
+        assertEquals("4K HDR", HudStats.picture("3840×2160", true))
+        assertEquals("1080p", HudStats.picture("1920×1080", false))
+        assertEquals(null, HudStats.picture(null, false))
+        assertEquals(null, HudStats.picture("?", true))
+    }
 }

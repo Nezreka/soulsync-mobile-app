@@ -384,8 +384,125 @@ private fun PasscodeKey(label: String, focus: FocusRequester?, on: Boolean = fal
     ) { Text(label, color = if (focused) Color(0xFF0B0D14) else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
 
-/** the in-game menu's rows for a console or PC, in place of save states and discs */
-internal class RemoteMenu(val playStation: Boolean, val model: String, val press: (Int) -> Unit)
+/**
+ * How a PC or a console is asked to send its picture and sound to this screen:
+ * what the device shows and plays, less what was picked or switched off here.
+ * A change takes effect when the menu closes: the stream starts again with it.
+ */
+@androidx.compose.runtime.Stable
+internal class RemoteWants(private val context: android.content.Context, private val host: RemoteHost, private val kept: android.content.SharedPreferences) {
+    private data class Picked(val size: Int, val hdr: Boolean, val speakers: Int)
+
+    private var picked by mutableStateOf(Picked(kept.getInt("remote_size", 0), kept.getBoolean("remote_hdr", true), kept.getInt("remote_speakers", 0)))
+    private var playing: Picked? = null
+    /** the chip wouldn't draw it here after all */
+    private var hdrFailed = false
+
+    val fps = if (host.isPlayStation) 60 else screenFps(context)
+    // found out on the way to the first start: asking the video chip takes a moment
+    private val screen by lazy { StreamScreen.ask(context, fps) }
+    private val speakers by lazy { StreamScreen.claimed(StreamScreen.output(context)) }
+
+    /** not from the main thread */
+    fun ask(): net.ssync.player.StreamAsk {
+        playing = picked
+        screen
+        speakers
+        // a console sends 1080 lines and two channels, whatever it's asked
+        return if (host.isPlayStation) StreamScreen.ask(context, fps, hdrOn = picked.hdr && !hdrFailed, speakers = 2)
+        else StreamScreen.ask(context, fps, picked.size, picked.hdr && !hdrFailed, picked.speakers)
+    }
+
+    /** something was picked since the stream started */
+    val changed: Boolean get() = playing.let { it != null && it != picked }
+
+    /** HDR couldn't be drawn: true when it's worth starting again without it */
+    fun withoutHdr(): Boolean = !hdrFailed && screen.hdr && picked.hdr && run { hdrFailed = true; true }
+
+    private fun pick(now: Picked) {
+        picked = now
+        kept.edit().putInt("remote_size", now.size).putBoolean("remote_hdr", now.hdr).putInt("remote_speakers", now.speakers).apply()
+    }
+
+    /** the menu's choices, only those this device has any use for */
+    fun settings(): List<HudSetting> = listOfNotNull(
+        if (host.isPlayStation || RemoteWords.sizes(screen.lines).size < 2) null else HudSetting(
+            "Picture", RemoteWords.size(picked.size, screen.lines),
+            "How sharp it is. Smaller is easier on the PC and the network. $AGAIN",
+        ) { pick(picked.copy(size = RemoteWords.next(picked.size, RemoteWords.sizes(screen.lines)))) },
+        if (!screen.hdr) null else HudSetting(
+            "HDR", if (picked.hdr) "On" else "Off", "Brighter lights and deeper colors, in games that have them. $AGAIN",
+        ) { pick(picked.copy(hdr = !picked.hdr)) },
+        if (host.isPlayStation || speakers < 6) null else HudSetting(
+            "Speakers", RemoteWords.speakerWords(picked.speakers, screen.channels),
+            "Surround needs a receiver or a soundbar. If voices sound far away, pick Stereo. $AGAIN",
+        ) { pick(picked.copy(speakers = RemoteWords.next(picked.speakers, RemoteWords.speakers(screen.channels, among = speakers)))) },
+    )
+
+    private companion object {
+        const val AGAIN = "The stream restarts when you go back."
+    }
+}
+
+/** what the choices and a start are called */
+internal object RemoteWords {
+    fun lines(n: Int): String = if (n >= 2160) "4K" else "${n}p"
+
+    /** the largest a screen this size shows whole */
+    private fun best(screen: Int): Int = StreamScreen.SIZES.lastOrNull { it <= screen } ?: StreamScreen.SIZES.first()
+
+    /** the best for this screen (0), and the ones below it: its own twice would be a restart for nothing */
+    fun sizes(screen: Int): List<Int> = listOf(0) + StreamScreen.SIZES.filter { it < best(screen) }.reversed()
+
+    fun size(picked: Int, screen: Int): String = best(screen).let { if (picked == 0) "Best (${lines(it)})" else lines(minOf(picked, it)) }
+
+    /** what the output says (0), and the others it takes. [own]: what it says, [among]: the most it takes */
+    fun speakers(own: Int, among: Int): List<Int> = listOf(0, 2, 6, 8).filter { it <= among && it != own }
+
+    fun speakerWords(picked: Int, own: Int): String = when (picked) {
+        0 -> "Auto (${speakerWords(own, own)})"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "Stereo"
+    }
+
+    fun next(now: Int, among: List<Int>): Int = among[(among.indexOf(now) + 1) % among.size]
+
+    /** what a start is waiting for. [stage] null: not asked yet; an older server has no answer ("old") */
+    fun starting(host: RemoteHost, stage: String?, seconds: Double): String = when (stage) {
+        "old" -> "Waking ${host.name}. This can take half a minute."
+        "waking" -> if (host.isPlayStation) "Waking ${host.name}. This can take half a minute." else "Waking ${host.name}. A PC can take a minute."
+        "letting_go" -> "${host.name} is still closing the last stream. A few more seconds."
+        // the first start after an update or a restart, on a drive that's busy with something else
+        "loading" -> "SoulSync is busy. Getting the stream ready…"
+        // Sunshine and Apollo try out every way to encode when the PC's screens or its driver changed
+        "opening" -> if (seconds < 3) "Connecting to ${host.name}…" else "${host.name} is testing its graphics card. It does that once after a change."
+        else -> "Connecting to ${host.name}…"
+    }
+}
+
+/** what a console or PC that's starting is busy with, asked as it goes */
+@Composable
+internal fun RemoteStartingWords(games: GamesApiClient, host: RemoteHost) {
+    var stage by remember { mutableStateOf<String?>(null) }
+    var seconds by remember { mutableStateOf(0.0) }
+    LaunchedEffect(host.id) {
+        delay(400) // most starts are through before the first question
+        while (stage != "old") {
+            when (val r = games.remoteStarting(host.id)) {
+                is GamesResult.Ok -> { stage = r.data.stage; seconds = r.data.seconds }
+                is GamesResult.Failed -> if (saidNo(r)) stage = "old"
+                GamesResult.Revoked -> return@LaunchedEffect
+            }
+            delay(700)
+        }
+    }
+    Text(RemoteWords.starting(host, stage, seconds), color = SoulSyncColors.TextSecondary)
+}
+
+/** the in-game menu's rows for a console or PC, in place of save states and discs.
+ *  [settings]: its picture and sound here. [rest]: the console goes to rest mode; null when it can't be told to */
+internal class RemoteMenu(val playStation: Boolean, val model: String, val settings: List<HudSetting>, val rest: (() -> Unit)?, val press: (Int) -> Unit)
 
 @Composable
 internal fun RemoteMenuItems(remote: RemoteMenu) {
@@ -394,4 +511,5 @@ internal fun RemoteMenuItems(remote: RemoteMenu) {
         MenuItem("Create button", null) { remote.press(GameInput.RETRO_SELECT) }
         Text("Your controller's Select presses the touchpad.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
     }
+    for (s in remote.settings) MenuItem("${s.label}: ${s.value}", null, s.run)
 }

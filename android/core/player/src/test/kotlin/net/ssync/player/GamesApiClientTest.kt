@@ -156,6 +156,36 @@ class GamesApiClientTest {
         assertEquals("""{"quit_app":true}""", end.body.readUtf8())
     }
 
+    @Test fun aStreamIsAskedForAsTheScreenShowsIt() = runTest {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(
+            """{"session":{"session_id":"remote-1","native_bridge":true,"can_rest":true,"hdr":true,
+               "sound":{"channels":6,"streams":4,"coupled":2,"mapping":[0,1,4,5,2,3]}}}""",
+        ))
+        val all = StreamAsk(lines = 2160, size = 1440, hevc = true, hdr = true, channels = 6, maxKbps = 90_000)
+        val s = (api.remoteStart("h1", fps = 120, ask = all) as GamesResult.Ok).data
+        assertEquals(
+            """{"wake":true,"fps":120,"screen_height":2160,"height":1440,"prefer_hevc":true,"hdr":true,"audio_channels":6,"max_kbps":90000}""",
+            server.takeRequest().body.readUtf8(),
+        )
+        assertEquals(SurroundSound(6, 4, 2, listOf(0, 1, 4, 5, 2, 3)), s.sound)
+        assertEquals(true, s.canRest)
+        // an older screen says less, and HDR is nothing without HEVC
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"session":{"session_id":"remote-2","native_bridge":true,"sound":null}}"""))
+        val plain = (api.remoteStart("h1", ask = StreamAsk(lines = 1080, hdr = true)) as GamesResult.Ok).data
+        assertEquals("""{"wake":true,"screen_height":1080}""", server.takeRequest().body.readUtf8())
+        assertEquals(null, plain.sound)
+        assertEquals(false, plain.canRest)
+    }
+
+    @Test fun aStartSaysWhatItWaitsForAndAConsoleGoesToRest() = runTest {
+        server.enqueue(MockResponse().setBody("""{"stage":"letting_go","for_s":2.5}"""))
+        assertEquals(RemoteStarting("letting_go", 2.5), (api.remoteStarting("h1") as GamesResult.Ok).data)
+        assertEquals("/api/games/remote/hosts/h1/starting", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody("{}"))
+        api.remoteEnd("remote-1", rest = true)
+        assertEquals("""{"quit_app":false,"rest":true}""", server.takeRequest().body.readUtf8())
+    }
+
     @Test fun aConsolesOwnReasonsAreRead() {
         assertEquals(false, RemoteSession("remote-1", quitCode = "login_pin_required").passcodeWrong)
         assertEquals(true, RemoteSession("remote-1", quitCode = "login_pin_incorrect").passcodeWrong)

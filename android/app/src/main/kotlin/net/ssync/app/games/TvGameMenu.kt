@@ -77,6 +77,12 @@ internal object HudStats {
 
     fun delay(ms: Int): HudHealth = if (ms <= 25) HudHealth.GOOD else if (ms <= 60) HudHealth.FAIR else HudHealth.POOR
     fun loss(pct: Double): HudHealth = if (pct < 0.5) HudHealth.GOOD else if (pct < 2) HudHealth.FAIR else HudHealth.POOR
+
+    /** the picture that's coming in, as a TV's own label would say it: "4K HDR" */
+    fun picture(size: String?, hdr: Boolean): String? {
+        val lines = size?.substringAfter('×', "")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return (if (lines >= 2100) "4K" else "${lines}p") + if (hdr) " HDR" else ""
+    }
 }
 
 private val EDGE = 48.dp
@@ -152,8 +158,8 @@ internal fun TvGameMenu(title: String, where: String, art: String?, stats: Strea
                 }
             }
             Text(
-                help, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = EDGE).height(18.dp),
+                help, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = EDGE).height(20.dp),
             )
         }
     }
@@ -163,6 +169,7 @@ internal fun TvGameMenu(title: String, where: String, art: String?, stats: Strea
 private fun HudNumbers(stats: StreamStats) {
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HudStats.picture(stats.resolution, stats.hdr)?.let { HudNumber(it, if (stats.channels > 2) "${stats.channels - 1}.1" else "", null) }
             HudNumber("${stats.fps}", "fps", HudStats.fps(stats.fps, stats.host?.targetFps))
             HudNumber("${stats.rttMs}", "ms", HudStats.delay(stats.rttMs))
             HudNumber("${stats.bitrateKbps / 1000}", "Mbps", null)
@@ -180,7 +187,7 @@ private fun HudNumber(value: String, unit: String, health: HudHealth?) {
     ) {
         if (health != null) Box(Modifier.size(7.dp).clip(CircleShape).background(health.color))
         Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(unit, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        if (unit.isNotEmpty()) Text(unit, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
