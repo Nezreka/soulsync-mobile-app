@@ -341,6 +341,8 @@ internal class PcControls(private val input: GameInput, private val scope: Corou
 
     fun onMouse(event: MotionEvent): Boolean {
         if (!mouse) return false
+        // newer Androids make a mouse of a DualSense's touchpad. on a cable its fingers go out as they are
+        if ((input.kind() ?: 0) and PadKind.MOTION != 0 && GameInput.isPlayStation(event.device)) return true
         val captured = event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         if (!captured && !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
         if (captured) {

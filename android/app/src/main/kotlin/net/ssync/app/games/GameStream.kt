@@ -509,12 +509,16 @@ class GameStream(
         while (!closed) {
             delay(if (DualSenseUsb.ready) 8 else 250)
             DualSenseUsb.tick()
-            if (!DualSenseUsb.ready || (pc && (kindOf(null) ?: 0) and PadKind.MOTION == 0)) {
-                fingers.read(emptyList()) // its cable is out, or it's an Xbox one now
+            // its cable is out, it's an Xbox one now, or the menu, the mouse or the keyboard has it
+            val quiet = !DualSenseUsb.ready || input.muted || GameInputHook.menuOpen
+            if (quiet || (pc && (kindOf(null) ?: 0) and PadKind.MOTION == 0)) {
+                fingers.read(emptyList())
+                input.touchpadPressed = false
                 continue
             }
             val now = DualSenseUsb.read() ?: continue
             fingers.read(now.fingers)
+            input.touchpadPressed = now.pressed
             fun of(v: FloatArray) = v.joinToString(",", "[", "]")
             link?.send("{\"type\":\"motion\",\"gyro\":${of(now.gyro)},\"accel\":${of(now.accel)},\"orient\":${of(now.orient)}}")
         }

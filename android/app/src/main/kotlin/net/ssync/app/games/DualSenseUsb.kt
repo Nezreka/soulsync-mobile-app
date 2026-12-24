@@ -182,8 +182,8 @@ object DualSenseUsb {
         return b
     }
 
-    /** what it says of itself: gyro (rad/s), accelerometer (g), orientation, and the fingers on its touchpad */
-    class Now(val gyro: FloatArray, val accel: FloatArray, val orient: FloatArray, val fingers: List<Finger>)
+    /** what it says of itself: gyro (rad/s), accelerometer (g), orientation, the fingers on its touchpad, and whether that's pressed */
+    class Now(val gyro: FloatArray, val accel: FloatArray, val orient: FloatArray, val fingers: List<Finger>, val pressed: Boolean)
 
     /** [id] counts up with every touch; 0..1919 and 0..1079 */
     data class Finger(val id: Int, val x: Int, val y: Int)
@@ -204,7 +204,7 @@ object DualSenseUsb {
         val now = System.nanoTime()
         val q = orient.update(m.first, m.second, if (lastAt == 0L) 0f else ((now - lastAt) / 1e9f))
         lastAt = now
-        return Now(m.first, m.second, q, parseFingers(buf, off, n))
+        return Now(m.first, m.second, q, parseFingers(buf, off, n), touchpadPressed(buf, off))
     }
 
     fun resetOrientation() {
@@ -220,6 +220,9 @@ object DualSenseUsb {
             if (u(0) and 0x80 != 0) null else Finger(u(0), u(1) or ((u(2) and 0x0F) shl 8), (u(2) shr 4) or (u(3) shl 4))
         }
     }
+
+    /** the third of the buttons' bytes, beside the PS button and the mute button */
+    fun touchpadPressed(b: ByteArray, off: Int): Boolean = b[off + 9].toInt() and 0x02 != 0
 
     /** gyro at 15 and accelerometer at 21 after the report id (hid-playstation.c), little-endian */
     fun parseMotion(b: ByteArray, off: Int): Pair<FloatArray, FloatArray>? {

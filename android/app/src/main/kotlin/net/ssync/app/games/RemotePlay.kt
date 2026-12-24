@@ -457,7 +457,7 @@ internal class RemoteWants(
         ) { pick(picked.copy(speakers = RemoteWords.next(picked.speakers, RemoteWords.speakers(screen.channels, among = speakers)))) },
         if (!padKinds || !oneIsHere()) null else HudSetting(
             "Controller type", if (asPlayStation) "PlayStation" else "Xbox",
-            "What the PC takes yours for. Xbox works in every game, PlayStation shows its own buttons in games that know them.",
+            "What the PC takes yours for. Xbox works in every game. PlayStation shows its own buttons in games that know it, and a DualSense on a cable brings its motion and touchpad.",
         ) {
             asPlayStation = !asPlayStation
             input.asPlayStation = asPlayStation
@@ -584,7 +584,7 @@ internal fun RemoteMenuItems(remote: RemoteMenu) {
     if (remote.playStationPad) MenuItem("Touchpad press", null) { remote.press(GameInput.PAD_TOUCHPAD) }
     if (remote.playStation) {
         MenuItem("Create button", null) { remote.press(GameInput.RETRO_SELECT) }
-        Text("Your controller's Select presses the touchpad.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+        Text("If your controller has no touchpad, its Select presses that.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
     }
     for (s in remote.settings) MenuItem("${s.label}: ${s.value}", null, s.run)
 }

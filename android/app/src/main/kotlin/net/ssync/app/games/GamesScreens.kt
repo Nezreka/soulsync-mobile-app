@@ -1298,7 +1298,7 @@ private fun GameMenu(
             remote?.takeIf { it.playStationPad }?.let {
                 HudAction("Touchpad", Icons.Default.TouchApp, "Presses the touchpad. In many games that's the map.") { it.press(GameInput.PAD_TOUCHPAD) }
             },
-            remote?.takeIf { it.playStation }?.let { HudAction("Create", Icons.Default.PhotoCamera, "Presses Create. Your controller's Select presses the touchpad.") { it.press(GameInput.RETRO_SELECT) } },
+            remote?.takeIf { it.playStation }?.let { HudAction("Create", Icons.Default.PhotoCamera, "Presses Create. If your controller has no touchpad, its Select presses that.") { it.press(GameInput.RETRO_SELECT) } },
             if (!isCoop && remote == null) HudAction("Save", Icons.Default.Save, "Saves this exact spot. It replaces your last save here.", run = onSave) else null,
             if (!isCoop && remote == null) HudAction("Load", Icons.Default.Restore, "Goes back to your saved spot. Anything since then is lost.", twice = "Press OK again to go back to your save.", run = onLoad) else null,
             if (!isCoop && remote == null && discCount > 1) HudAction("Next disc", Icons.Default.Album, "Disc ${discIndex + 1} of $discCount is in.", run = onNextDisc) else null,
