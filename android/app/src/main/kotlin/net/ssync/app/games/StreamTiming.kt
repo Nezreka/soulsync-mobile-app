@@ -143,7 +143,7 @@ class TimedDecoderFactory(egl: EglBase.Context?) : VideoDecoderFactory {
         val straight = DirectVideo.surface
         if (straight != null && straight.isValid) {
             val mime = DirectVideo.mimeOf(info.name)
-            if (mime != null) return TimedDecoder(DirectDecoder(straight, mime))
+            if (mime != null) return TimedDecoder(DirectDecoder(straight, mime, hdr = StreamCodecs.tenBit(info.name, info.params)))
             // nothing would reach the screen: it's drawn WebRTC's way instead
             DirectVideo.onFail?.invoke()
         }
@@ -160,8 +160,27 @@ class TimedDecoderFactory(egl: EglBase.Context?) : VideoDecoderFactory {
         all.addAll(software.supportedCodecs)
         all.addAll(hardware.supportedCodecs)
         all.addAll(platformSoftware.supportedCodecs)
-        return all.toTypedArray()
+        // what WebRTC says of HEVC by itself leaves the ten bits HDR needs out
+        val chip = StreamScreen.hevc(60)
+        return (all.filter { !StreamCodecs.isHevc(it.name) } + StreamCodecs.hevc(chip != null, chip?.tenBit == true)
+            .map { VideoCodecInfo("H265", it, emptyList()) }).toTypedArray()
     }
+}
+
+/** HEVC as an offer says it */
+internal object StreamCodecs {
+    fun isHevc(name: String): Boolean = name.equals("H265", true) || name.equals("HEVC", true)
+
+    /** ten bits a colour: HDR comes in that, and nothing else does */
+    fun tenBit(name: String, params: Map<String, String>?): Boolean = isHevc(name) && params?.get("profile-id") == MAIN10
+
+    /** plain first, ten bits after it: a bridge takes the one its stream is in. level 5.1: 4K at 60 */
+    fun hevc(chip: Boolean, tenBit: Boolean): List<Map<String, String>> =
+        listOfNotNull(MAIN.takeIf { chip }, MAIN10.takeIf { chip && tenBit })
+            .map { mapOf("profile-id" to it, "tier-flag" to "0", "level-id" to "153", "tx-mode" to "SRST") }
+
+    private const val MAIN = "1"
+    private const val MAIN10 = "2"
 }
 
 // webrtc calls these from its native decoding thread and passes null where
@@ -204,6 +223,7 @@ internal class StreamStatsReader {
         val pairs = stats.filter { it.first == "candidate-pair" && it.third["state"] == "succeeded" }
         val pair = pairs.firstOrNull { it.second == using } ?: pairs.firstOrNull { it.third["nominated"] == true } ?: pairs.firstOrNull()
         (pair?.third?.get("currentRoundTripTime") as? Number)?.let { out = out.copy(rttMs = (it.toDouble() * 1000).toInt()) }
+        val formats = stats.filter { it.first == "codec" }.associate { it.second to (it.third["mimeType"] as? String).orEmpty().substringAfter('/') }
         for ((type, _, m) in stats) {
             if (type != "inbound-rtp") continue
             if (m["kind"] == "audio") {
@@ -225,6 +245,8 @@ internal class StreamStatsReader {
                     videoBufferMs = StreamReport.bufferMs(video, m),
                     decodeMs = StreamReport.intervalRatio(video, m, "totalDecodeTime", "framesDecoded")?.times(1000),
                     resolution = if (w != null && h != null) DirectVideo.size ?: "${w}×$h" else null,
+                    codec = formats[m["codecId"]]?.let { if (StreamCodecs.isHevc(it)) "HEVC" else it }?.ifBlank { null },
+                    hdr = DirectVideo.hdr,
                     dropped = (m["framesDropped"] as? Number)?.toInt(),
                 )
                 bytes = got

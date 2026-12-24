@@ -50,6 +50,9 @@ object DirectVideo {
     /** the last picture's size ("1920×1080"), for the overlay: WebRTC only sees stand-ins */
     @Volatile var size: String? = null
 
+    /** the chip says it's drawing HDR */
+    @Volatile var hdr: Boolean = false
+
     /** the picture's size, once the decoder knows it */
     @Volatile var onSize: ((Int, Int) -> Unit)? = null
 
@@ -67,17 +70,48 @@ object DirectVideo {
      *  picture mid-stream (a PS1's menu and its race), and only a key frame says so */
     internal fun resized(key: Boolean, width: Int, height: Int, now: Pair<Int, Int>): Boolean =
         key && width > 16 && height > 16 && now.first > 16 && (width != now.first || height != now.second)
+
+    /** room for one picture on its way in: a 4K one fresh from the start is a few hundred KB */
+    internal fun roomFor(height: Int): Int = (if (height > 1440) 4 else 2) * 1024 * 1024
 }
 
-internal class DirectDecoder(private val surface: Surface, private val mime: String) : VideoDecoder {
-    private class Sent(val captureNs: Long, val atNs: Long)
+/** the pictures the chip has, in the order they went in */
+internal class InTheChip {
+    class Sent(val us: Long, val captureNs: Long, val atNs: Long)
 
+    private val all = ArrayDeque<Sent>()
+
+    @Synchronized fun went(us: Long, captureNs: Long, atNs: Long) {
+        all.addLast(Sent(us, captureNs, atNs))
+        if (all.size > 120) all.removeFirst()
+    }
+
+    /**
+     * this one came out: when it went in, and how many are still behind it. any
+     * from before it won't come any more: counted on, three the chip never gave
+     * back were a pile that no picture was shown for. null: it isn't one of ours
+     */
+    @Synchronized fun came(us: Long): Pair<Sent, Int>? {
+        if (all.none { it.us == us }) return null
+        while (true) {
+            val s = all.removeFirst()
+            if (s.us == us) return s to all.size
+        }
+    }
+
+    @Synchronized fun clear() = all.clear()
+}
+
+/** [hdr]: ten bits a colour, in the wide range a PC's or a PS5's HDR is sent in */
+internal class DirectDecoder(private val surface: Surface, private val mime: String, private val hdr: Boolean = false) : VideoDecoder {
     private var codec: MediaCodec? = null
     private var thread: HandlerThread? = null
     private var callback: VideoDecoder.Callback? = null
     private val free = LinkedBlockingDeque<Int>()
-    private val sent = java.util.concurrent.ConcurrentHashMap<Long, Sent>()
+    private val inside = InTheChip()
     @Volatile private var broken = false
+    /** a picture came out since it was started */
+    @Volatile private var seen = false
     private var fits = 0 to 0
 
     /** WebRTC counts frames it's given; the picture itself is already on its way to the screen */
@@ -105,6 +139,7 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
 
     private fun open(width: Int, height: Int, plain: Boolean) {
         broken = false
+        seen = false
         fits = width to height
         val c = MediaCodec.createDecoderByType(mime)
         codec = c // shut() lets it go, whatever happens below
@@ -113,7 +148,13 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
         c.setCallback(events, Handler(t.looper))
         val f = MediaFormat.createVideoFormat(mime, width.takeIf { it > 16 } ?: 1920, height.takeIf { it > 16 } ?: 1080)
         f.setInteger(MediaFormat.KEY_PRIORITY, 0)
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, DirectVideo.roomFor(height))
+        if (hdr) {
+            // for a chip that doesn't read it off the stream itself
+            f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+            f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_ST2084)
+            f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        }
         if (!plain) {
             if (DirectVideo.rate > 60) f.setInteger(MediaFormat.KEY_OPERATING_RATE, DirectVideo.rate)
             if (Build.VERSION.SDK_INT >= 30 && runCatching {
@@ -142,16 +183,22 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
             fits = frame.encodedWidth to frame.encodedHeight
         }
         val c = codec ?: return VideoCodecStatus.ERROR
-        // a decoder this far behind has lost the picture: ask for a fresh one
-        val index = free.poll(100, TimeUnit.MILLISECONDS) ?: return VideoCodecStatus.ERROR
+        // a decoder this far behind has lost the picture: ask for a fresh one. one
+        // that only just started gets longer: a 4K one takes a quarter of a second,
+        // and WebRTC answers a no by starting it all over (3 s of a frozen picture)
+        val index = free.poll(if (seen) LOST_MS else STARTING_MS, TimeUnit.MILLISECONDS) ?: return VideoCodecStatus.ERROR
         return try {
             val into = c.getInputBuffer(index) ?: return VideoCodecStatus.ERROR
             val size = data.remaining()
             into.clear()
+            if (size > into.capacity()) {
+                android.util.Log.w(TAG, "a picture of $size bytes, and room for ${into.capacity()}")
+                free.offerFirst(index)
+                return VideoCodecStatus.ERROR
+            }
             into.put(data.duplicate())
             val us = frame.captureTimeNs / 1000
-            sent[us] = Sent(frame.captureTimeNs, System.nanoTime())
-            if (sent.size > 120) sent.keys.minOrNull()?.let { sent.remove(it) }
+            inside.went(us, frame.captureTimeNs, System.nanoTime())
             c.queueInputBuffer(index, 0, size, us, 0)
             VideoCodecStatus.OK
         } catch (e: Exception) {
@@ -172,9 +219,11 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
             // (the TV changing its refresh rate holds them back a moment): the chip
             // has few spare buffers, so a pile only drains by letting stale ones go
             // unshown. waited out one a refresh, eleven stood in line for good
-            val stale = sent.size > BEHIND
+            val out = inside.came(info.presentationTimeUs)
+            val stale = out != null && out.second >= BEHIND
             runCatching { if (stale) codec.releaseOutputBuffer(index, false) else codec.releaseOutputBuffer(index, now) }
-            val s = sent.remove(info.presentationTimeUs) ?: return
+            val s = out?.first ?: return
+            seen = true
             val f = VideoFrame(stub.also { it.retain() }, 0, s.captureNs)
             runCatching { callback?.onDecodedFrame(f, ((now - s.atNs) / 1_000_000).toInt(), null) }
             f.release()
@@ -191,6 +240,7 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
             val w = if (right != null) right - (n("crop-left") ?: 0) + 1 else format.getInteger(MediaFormat.KEY_WIDTH)
             val bottom = n("crop-bottom")
             val h = if (bottom != null) bottom - (n("crop-top") ?: 0) + 1 else format.getInteger(MediaFormat.KEY_HEIGHT)
+            DirectVideo.hdr = n(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_ST2084
             if (w > 0 && h > 0) {
                 DirectVideo.size = "${w}×$h"
                 DirectVideo.onSize?.invoke(w, h)
@@ -206,7 +256,7 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
         thread?.quitSafely()
         thread = null
         free.clear()
-        sent.clear()
+        inside.clear()
     }
 
     override fun release(): VideoCodecStatus {
@@ -218,7 +268,10 @@ internal class DirectDecoder(private val surface: Surface, private val mime: Str
 
     private companion object {
         const val TAG = "DirectVideo"
-        /** pictures in the chip at once: the one just finished, and one being drawn */
+        /** pictures in the chip behind the one that's done: one is being drawn, two is a pile */
         const val BEHIND = 2
+        /** no room for a picture in this long: the decoder lost its way, or it's still starting */
+        const val LOST_MS = 100L
+        const val STARTING_MS = 700L
     }
 }

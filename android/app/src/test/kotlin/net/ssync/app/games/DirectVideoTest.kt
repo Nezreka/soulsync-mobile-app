@@ -34,4 +34,31 @@ class DirectVideoTest {
         assertEquals(listOf("vdec-lowlatency"), DirectVideo.makersLowLatency("OMX.MTK.VIDEO.DECODER.AVC"))
         assertEquals(emptyList<String>(), DirectVideo.makersLowLatency("OMX.Nvidia.h264.decode"))
     }
+
+    @Test fun `a picture the chip kept isn't waited for`() {
+        val chip = InTheChip()
+        for (i in 1L..4L) chip.went(us = i * 16_683, captureNs = i, atNs = i * 10)
+        // the first two never came out: the third is on time, with one behind it
+        val (third, behind) = chip.came(3 * 16_683)!!
+        assertEquals(3L to 30L, third.captureNs to third.atNs)
+        assertEquals(1, behind)
+        assertNull(chip.came(16_683)) // too late now, and no pile
+        assertEquals(0, chip.came(4 * 16_683)!!.second)
+        assertNull(chip.came(99))
+    }
+
+    @Test fun `the clock of the stream may start over`() {
+        val chip = InTheChip()
+        chip.went(47_721_858_000, 1, 1)
+        chip.went(0, 2, 2)
+        chip.went(16_683, 3, 3)
+        assertEquals(1, chip.came(0)!!.second)
+        assertEquals(0, chip.came(16_683)!!.second)
+    }
+
+    @Test fun `room for a 4K picture`() {
+        assertEquals(4 * 1024 * 1024, DirectVideo.roomFor(2160))
+        assertEquals(2 * 1024 * 1024, DirectVideo.roomFor(1080))
+        assertEquals(2 * 1024 * 1024, DirectVideo.roomFor(0))
+    }
 }

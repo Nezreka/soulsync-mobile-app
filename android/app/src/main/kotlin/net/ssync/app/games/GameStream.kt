@@ -103,6 +103,10 @@ data class StreamStats(
     val resolution: String? = null,
     val dropped: Int? = null,
     val synced: Boolean = false,
+    val codec: String? = null,
+    val hdr: Boolean = false,
+    /** how many speakers' worth of sound is playing */
+    val channels: Int = 2,
 )
 
 /**
@@ -124,6 +128,8 @@ class GameStream(
     private val scope: CoroutineScope,
     private val shortAudioBuffer: Boolean,
     private val syncPlayback: Boolean,
+    /** how a PC's surround sound is packed; null: two channels */
+    private val surround: net.ssync.player.SurroundSound? = null,
 ) {
     private val _state = MutableStateFlow<StreamState>(StreamState.Connecting)
     val state: StateFlow<StreamState> = _state
@@ -136,6 +142,9 @@ class GameStream(
     @Volatile var rumbleEnabled = true
     /** told which input packets the other end reads, each time it answers */
     @Volatile var onAnswer: ((Int) -> Unit)? = null
+    /** told once each time a PC's stream was too much for the network and came back smaller: the lines it had, and has */
+    @Volatile var onEased: ((was: Int, now: Int) -> Unit)? = null
+    private var easedN = 0
 
     /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
     private val remote = GamesApiClient.isRemotePlay(sessionId)
@@ -214,6 +223,9 @@ class GameStream(
         private var conn: PeerConnection? = null
         private var channel: DataChannel? = null
         @Volatile private var track: VideoTrack? = null
+        @Volatile private var sound: org.webrtc.AudioTrack? = null
+        /** a PC's surround sound out of every speaker; null: WebRTC plays its two channels */
+        @Volatile private var speakers: SurroundOut? = null
         /** nothing touches the connection once it's let go, nor while it is. WebRTC's
          *  own callbacks never take this: closing waits for them */
         private val using = Any()
@@ -286,6 +298,11 @@ class GameStream(
             packets = remote || answer.inputVersion >= 2
             onAnswer?.invoke(answer.inputVersion)
             hint = answer.networkHint
+            // a bridge that answers with two channels after all: WebRTC plays them itself
+            if (speakers != null && "multiopus" !in answer.sdp.orEmpty()) {
+                speakers?.close()
+                speakers = null
+            }
             val fits = use { setRemote(it, SessionDescription(SessionDescription.Type.ANSWER, answerFor(answer.sdp.orEmpty()))) }
             if (fits?.await() != true) return failed("The game host's answer didn't fit")
             work.launch { statsLoop() }
@@ -330,6 +347,15 @@ class GameStream(
             }
             val offer = asked?.await() ?: return null
             val stereo = StreamOffer.stereo(offer.description)
+            // asked for only once there's something to play it on
+            val out = surround?.let(SurroundOut::open)
+            if (out != null) {
+                val every = StreamOffer.surround(stereo, surround!!)
+                speakers = out
+                if (every != stereo && use { setLocal(it, SessionDescription(offer.type, every)) }?.await() == true) return every
+                speakers = null
+                out.close()
+            }
             if (use { setLocal(it, SessionDescription(offer.type, stereo)) }?.await() == true) return stereo
             // it won't have its offer changed: one channel is better than none
             return offer.description.takeIf { use { setLocal(it, offer) }?.await() == true }
@@ -360,6 +386,12 @@ class GameStream(
             val s = sink
             track?.let { t -> if (s != null) runCatching { t.removeSink(s) } }
             track = null
+            speakers?.let { out ->
+                sound?.let { t -> runCatching { t.removeSink(out) } }
+                out.close()
+            }
+            sound = null
+            speakers = null
             runCatching { channel?.unregisterObserver(); channel?.close(); channel?.dispose() }
             runCatching { conn?.close(); conn?.dispose() }
             channel = null
@@ -376,7 +408,9 @@ class GameStream(
                 // the host sets its bitrate by these: this second's loss, the round trip, and
                 // recv_kbps: the video that got through, the link's real size when a queue builds
                 send("{\"type\":\"net\",\"loss_pct\":${now.lossPct},\"rtt_ms\":${now.rttMs},\"recv_kbps\":${now.bitrateKbps},\"jitter_ms\":${now.jitterMs}}")
-                val shown = now.copy(inputMs = latency.percentile(0.5), host = _stats.value.host, synced = syncPlayback)
+                val shown = now.copy(
+                    inputMs = latency.percentile(0.5), host = _stats.value.host, synced = syncPlayback, channels = speakers?.channels ?: 2,
+                )
                 _stats.value = shown
                 if (remote) continue // no game host of ours to report on
                 val response = api.telemetry(sessionId, telemetry(shown, latency.percentile(0.9)))
@@ -414,6 +448,14 @@ class GameStream(
             override fun onDataChannel(channel: DataChannel?) = Unit
             override fun onRenegotiationNeeded() = Unit
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                val heard = receiver?.track() as? org.webrtc.AudioTrack
+                val out = speakers
+                if (heard != null && out != null) {
+                    // its own two channels turned down: they'd play a second time under all of them
+                    sound = heard
+                    heard.setVolume(0.0)
+                    heard.addSink(out)
+                }
                 val t = receiver?.track() as? VideoTrack ?: return
                 track = t
                 sink?.let { t.addSink(it) }
@@ -590,6 +632,14 @@ class GameStream(
                 DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
             }
             "motion_reset" -> DualSenseUsb.resetOrientation()
+            // said a few times over: one of them may get lost
+            "eased" -> {
+                fun n(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                if (n("n") != easedN) {
+                    easedN = n("n")
+                    onEased?.invoke(n("was"), n("height"))
+                }
+            }
             // the frame that read our input seq, by its RTP timestamp: press to screen
             "frame" -> {
                 val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
@@ -726,7 +776,7 @@ class GameStream(
         private const val RECONNECT_FOR_MS = 90_000L
         private val RECONNECT_WAITS_MS = longArrayOf(0, 1_000, 2_000, 4_000, 5_000)
         private const val NETWORK_FAILED = "The stream couldn't connect over the network. If SoulSync runs in Docker, publish a UDP " +
-            "port range and set it in Settings > Games > Stream UDP ports, or use host networking."
+            "port range and set it in Settings > Connections > Games > Stream UDP ports, or use host networking."
         private const val SIGNED_OUT = "This device was signed out"
         private val NOTHING = IntArray(0)
 
