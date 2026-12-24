@@ -107,6 +107,18 @@ class SelectKeyTest {
         assertEquals(0, menus)
     }
 
+    @Test fun `the end of a quick press doesn't let go of the combination after it`() {
+        back(true)
+        back(false)
+        pass(50)
+        g.press(XBOX, RETRO_START, true)
+        back(true)
+        pass(500)
+        assertEquals(SELECT or START, g.mask())
+        back(false)
+        assertEquals(START, g.mask())
+    }
+
     @Test fun `each controller has its own`() {
         back(true, XBOX)
         pass(200)

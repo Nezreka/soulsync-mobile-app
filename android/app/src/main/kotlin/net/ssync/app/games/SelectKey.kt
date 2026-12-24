@@ -61,7 +61,8 @@ internal class SelectKey(
                 val wait = ((done[device] ?: 0L) - clock()).coerceAtLeast(0L)
                 done[device] = clock() + wait + PRESS_MS + GAP_MS
                 if (wait == 0L) press(device, h.number, true) else later(wait) { press(device, h.number, true) }
-                later(wait + PRESS_MS) { press(device, h.number, false) }
+                // unless it's down again by then, with another button
+                later(wait + PRESS_MS) { if (holds[device]?.it != Is.TheGames) press(device, h.number, false) }
                 return true
             }
         }
