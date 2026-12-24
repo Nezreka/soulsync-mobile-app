@@ -33,8 +33,27 @@ import net.ssync.player.LoadedState
 
 /** what a game's session needs around the picture: starting it, waiting for you, and who else plays on this screen */
 
+private const val SERVER_BACK_TRIES = 30
+private const val SERVER_BACK_EVERY_MS = 2_000L
+/** what nginx and Cloudflare answer when the server takes longer than they wait */
+private val CUT_SHORT = setOf(504, 524)
+
+/**
+ * [again]: a try after the first. the game may have stopped because the server
+ * did, and that's back in a moment: a press that comes too early counts too. and
+ * a proxy that lost patience isn't the end of a start: asking again joins it
+ */
+internal suspend fun startGame(games: GamesApiClient, gameId: Int, clientKind: String, resume: Boolean, again: Boolean): GamesResult<GameStart> {
+    repeat(SERVER_BACK_TRIES) {
+        val r = startOnce(games, gameId, clientKind, resume)
+        if (r !is GamesResult.Failed || !(if (again) r.away else r.code in CUT_SHORT)) return r
+        delay(SERVER_BACK_EVERY_MS)
+    }
+    return startOnce(games, gameId, clientKind, resume)
+}
+
 /** a big game takes a while to start: backing out meanwhile still puts it away, and frees its place */
-internal suspend fun startGame(games: GamesApiClient, gameId: Int, clientKind: String, resume: Boolean): GamesResult<GameStart> {
+private suspend fun startOnce(games: GamesApiClient, gameId: Int, clientKind: String, resume: Boolean): GamesResult<GameStart> {
     val ask = outliving.async { games.start(gameId, clientKind, instantResume = resume) }
     try {
         return ask.await()
