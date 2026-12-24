@@ -184,9 +184,10 @@ internal fun MorePanelChapters(chapters: List<VideoChapter>, positionMs: Long, o
 
 /** a video's chapters, asked for once when it opens; none (or a title kind without them) is empty */
 @Composable
-internal fun rememberChapters(api: net.ssync.player.PlayerApiClient, itemType: String, itemId: String, part: String?): List<VideoChapter> {
-    var chapters by remember(itemType, itemId, part) { mutableStateOf<List<VideoChapter>>(emptyList()) }
-    LaunchedEffect(itemType, itemId, part) {
+internal fun rememberChapters(api: net.ssync.player.PlayerApiClient, itemType: String, copy: PlayingCopy?): List<VideoChapter> {
+    var chapters by remember(itemType, copy) { mutableStateOf<List<VideoChapter>>(emptyList()) }
+    LaunchedEffect(itemType, copy) {
+        val (itemId, part) = copy ?: return@LaunchedEffect
         if (itemType !in setOf("movie", "episode", "home", "youtube")) return@LaunchedEffect
         (api.fetchChapters(itemType, itemId, part) as? net.ssync.player.MusicApiResult.Success)?.let { res ->
             // one "chapter" covering the whole file isn't a chapter list

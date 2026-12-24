@@ -184,6 +184,8 @@ fun AudioNowPlayingSheet(
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
     var showEq by remember { mutableStateOf(false) }
     if (showEq) EqualizerSheet(onDismiss = { showEq = false })
+    var showVolume by remember { mutableStateOf(false) }
+    if (showVolume) MusicVolumeSheet(onDismiss = { showVolume = false })
     // a sonic adventure from the song playing to one you pick
     var showAdventure by remember { mutableStateOf(false) }
     val adventureFrom = item.takeIf { it.itemType == "track" }?.itemId?.toIntOrNull()
@@ -335,10 +337,12 @@ fun AudioNowPlayingSheet(
                     visualizerThemeLabel = visualizerTheme.label,
                     sleepLabel = if (sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem) sleepLabel(coordinator, sleepSecondsLeft) else "Off",
                     speedLabel = speedLabel,
+                    volume = net.ssync.player.PlayerVolumes.music(LocalContext.current).percent.collectAsState().value,
                     eqOn = prefs.eqEnabled,
                     onAddToPlaylist = { addPlaylistTarget = songRef },
                     onRadio = startRadioHere.takeIf { inLibrary },
                     onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
+                    onVolume = { showVolume = true },
                     onEq = { showEq = true },
                     onToggleVisualizer = { showVisualizer = !showVisualizer },
                     onCycleTheme = cycleTheme,

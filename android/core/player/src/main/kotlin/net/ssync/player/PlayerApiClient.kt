@@ -1801,8 +1801,11 @@ class PlayerApiClient(
         }
 
     /** the skip markers of a video (intro, recap, credits), best source first */
-    suspend fun fetchMarkers(itemType: String, itemId: String): MusicApiResult<List<VideoMarker>> =
-        getJson("$base/api/player/markers/$itemType/${encodeSeg(itemId)}") { body ->
+    suspend fun fetchMarkers(itemType: String, itemId: String, part: String? = null): MusicApiResult<List<VideoMarker>> =
+        getJson(
+            "$base/api/player/markers/$itemType/${encodeSeg(itemId)}" +
+                (part?.takeIf { it.isNotBlank() }?.let { "?part=${encodeSeg(it)}" } ?: ""),
+        ) { body ->
             json.decodeFromString<MarkersEnvelope>(body).markers
         }
 

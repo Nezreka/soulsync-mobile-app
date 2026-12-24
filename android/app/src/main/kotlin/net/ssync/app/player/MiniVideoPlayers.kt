@@ -224,7 +224,7 @@ internal fun TvMiniVideo(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
-                    title,
+                    mutedLine(video = true, title),
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -370,7 +370,7 @@ internal fun PhoneMiniVideo(
                         )
                     }
                     Text(
-                        text = item.subtitle.ifBlank { "${formatVideoTime(positionMs)} / ${formatVideoTime(durationMs)}" },
+                        text = mutedLine(video = true, item.subtitle.ifBlank { "${formatVideoTime(positionMs)} / ${formatVideoTime(durationMs)}" }),
                         color = SoulSyncColors.TextSecondary,
                         fontSize = 11.5.sp,
                         maxLines = 1,

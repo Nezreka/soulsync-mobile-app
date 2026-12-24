@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ import net.ssync.player.AudioDelay
 import net.ssync.player.HlsQualityOption
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.PlayerVolumes
 import net.ssync.player.SubtitleCandidate
 import kotlin.math.roundToInt
 
@@ -218,6 +220,9 @@ private fun LazyListScope.tracksItems(
     val groups = player.currentTracks.groups
     val audioGroups = groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
+
+    item(key = "v-head") { SectionLabel("VOLUME") }
+    item(key = "volume") { VolumeControl(PlayerVolumes.video(LocalContext.current), first = true) }
 
     item(key = "a-head") { SectionLabel("AUDIO TRACKS") }
     if (usingTranscode && serverSubs.audio.size > 1) {

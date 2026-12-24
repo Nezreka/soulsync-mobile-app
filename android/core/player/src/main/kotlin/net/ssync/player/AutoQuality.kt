@@ -53,6 +53,11 @@ data class DeviceCaps(
             append("&acodecs=").append(acodecs.joinToString(","))
         }
 
+    /** the same device at another volume than 100: only the sound it decodes itself (VolumeSink) */
+    fun decodedOnly(): DeviceCaps = decodedOnly(decodedHere)
+
+    internal fun decodedOnly(here: Set<String>): DeviceCaps = copy(acodecs = acodecs.filter { it !in SURROUND || it in here })
+
     @OptIn(UnstableApi::class)
     companion object {
         @Volatile private var cached: DeviceCaps? = null
@@ -108,6 +113,13 @@ data class DeviceCaps(
                 .map { it.lowercase() }
             AUDIO.filter { (name, mime) -> name in SURROUND && mime in mimes }.map { it.first }.toSet()
         }
+
+        /** Dolby or DTS as the player calls it ([mime]): can this device decode it itself? */
+        fun decodesSurround(mime: String): Boolean = surroundName(mime) in decodedHere
+
+        /** "audio/eac3-joc" is eac3, "audio/vnd.dts.hd" is dts, for whoever decodes it; null for the rest */
+        internal fun surroundName(mime: String): String? =
+            AUDIO.firstOrNull { (name, m) -> name in SURROUND && mime.lowercase().startsWith(m) }?.first
 
         /** media3's extractors: what it opens without help */
         val CONTAINERS = listOf("mp4", "m4v", "mov", "mkv", "webm", "ts")
