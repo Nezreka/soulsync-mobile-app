@@ -43,7 +43,8 @@ class DualSenseUsbTest {
         put(37, 6, 300, 17)
         assertEquals(DualSenseUsb.Finger(6, 300, 17), DualSenseUsb.parseFingers(b, 1)[1])
         // a short answer says nothing of fingers: zeros would be one in the corner
-        assertEquals(emptyList<DualSenseUsb.Finger>(), DualSenseUsb.parseFingers(b, 1, 28))
+        assertEquals(emptyList<DualSenseUsb.Finger>(), DualSenseUsb.parseFingers(b, 1, 40))
+        assertEquals(2, DualSenseUsb.parseFingers(b, 1, 41).size)
         // its press is a button, between the PS button's bit and the mute button's
         b[10] = 0x05
         assertEquals(false, DualSenseUsb.touchpadPressed(b, 1))
