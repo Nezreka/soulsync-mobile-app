@@ -401,23 +401,25 @@ class CityScene(
 
     // ------------------------------------------------------------ the street
 
-    // Masks use their parent's full bounds, including transparent padding.
+    // Masks are placed by their parent's full bounds; only the lit part is drawn.
     // Keep the phase independent of scroll so a light never resets mid-pass.
     private fun illuminate(canvas: Canvas, name: String, t: Double, x: Double, y: Double,
                            width: Double, height: Double, seed: Int = 0) {
         if (x > w || x + width < 0) return
         for (i in 0..4) {
-            val (_, mask) = sprite("emit-$name-$i") ?: continue
+            val light = pack.sprites["emit-$name-$i"]?.light(x, y, width, height) ?: continue
+            if (light.x > w + 6 || light.x + light.w < -6) continue
+            val mask = art.sprite(light.file) ?: continue
             val phase = t + seed * 3.13 + i * 19
             if (i >= 3) {
                 val pulse = CityLogic.wave(t * (if (i == 3) 1.65 else 2.19) + i)
-                put(canvas,mask,x,y,width,height,.12+.76*pulse*pulse)
+                put(canvas,mask,light.x,light.y,light.w,light.h,.12+.76*pulse*pulse)
             } else if (i == 2) {
                 val drift = kotlin.math.sin(phase * 1.13)
-                put(canvas, mask, x + 6 * drift, y, width, height, .51 + .35 * kotlin.math.cos(phase * 2.26))
+                put(canvas, mask, light.x + 6 * drift, light.y, light.w, light.h, .51 + .35 * kotlin.math.cos(phase * 2.26))
             } else {
                 val power = .065 + .035 * CityLogic.wave(phase*1.43)
-                put(canvas,mask,x,y,width,height,power*(1-sky.daylight*.7))
+                put(canvas,mask,light.x,light.y,light.w,light.h,power*(1-sky.daylight*.7))
             }
         }
     }

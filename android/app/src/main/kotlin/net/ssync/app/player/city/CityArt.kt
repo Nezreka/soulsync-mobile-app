@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * soul city's bitmaps. the street's tiles are held exactly as the scheduler
  * says (loaded ahead, let go of behind); the cast is kept by last use under
- * a byte budget; the effects (sky washes, glows, hills, lamps) come with
+ * a byte budget ([SpriteShelf]); the effects (sky washes, glows, hills, lamps) come with
  * the app, as on the roku. pack files go through the app's pinned client
  * (its disk cache keeps them, so the next start draws at once) and are
  * decoded off the drawing thread straight into the gpu's own memory
@@ -45,10 +45,8 @@ class CityArt(
     private val loading = ConcurrentHashMap.newKeySet<String>()
     private val failed = ConcurrentHashMap<String, Long>()
 
-    // the cast, by last use
-    private val sprites = object : LinkedHashMap<String, Bitmap>(64, 0.75f, true) {}
-    private var spriteBytes = 0L
-    private val spriteBudget = if (scale == "fhd") 24L shl 20 else 12L shl 20
+    private val sprites = SpriteShelf<Bitmap>(if (scale == "fhd") 24L shl 20 else 12L shl 20) { bytesOf(it) }
+    private val loaded = java.util.concurrent.atomic.AtomicInteger()
 
     // written by the art thread, read by the drawing thread
     private val effects = ConcurrentHashMap<String, Bitmap>()
@@ -102,7 +100,7 @@ class CityArt(
 
     /** a sprite, or null while it loads (asked for here) */
     fun sprite(file: String): Bitmap? {
-        synchronized(sprites) { sprites[file] }?.let { return it }
+        sprites.get(file, System.nanoTime())?.let { return it }
         request(file, tile = false)
         return null
     }
@@ -128,17 +126,8 @@ class CityArt(
                 if (tile) {
                     if (file in tilesWanted) tiles[file] = bmp
                 } else {
-                    synchronized(sprites) {
-                        sprites[file] = bmp
-                        spriteBytes += bytesOf(bmp)
-                        val it = sprites.entries.iterator()
-                        while (spriteBytes > spriteBudget && sprites.size > 1 && it.hasNext()) {
-                            val e = it.next()
-                            if (e.key == file) continue
-                            spriteBytes -= bytesOf(e.value)
-                            it.remove()
-                        }
-                    }
+                    loaded.incrementAndGet()
+                    sprites.put(file, bmp, System.nanoTime())
                 }
             } catch (e: Exception) {
                 failed[file] = System.nanoTime()
@@ -183,12 +172,12 @@ class CityArt(
             ?: BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
 
-    /** what it holds now, for the log: (tiles, tile bytes, sprites, sprite bytes) */
+    /** what it holds now, for the log: tiles, sprites (and how many were loaded since the last word), effects */
     fun held(): String {
         val tb = tiles.values.sumOf { bytesOf(it) }
-        val (sn, sb) = synchronized(sprites) { sprites.size to spriteBytes }
+        val (sn, sb) = sprites.size()
         val eb = effects.values.sumOf { bytesOf(it) }
-        return "tiles ${tiles.size} ${tb shr 20} MB, cast $sn ${sb shr 20} MB, effects ${eb shr 20} MB"
+        return "tiles ${tiles.size} ${tb shr 20} MB, cast $sn ${sb shr 20} MB (${loaded.getAndSet(0)} loaded), effects ${eb shr 20} MB"
     }
 
     fun close() {
@@ -196,7 +185,7 @@ class CityArt(
         pool.shutdownNow()
         tiles.clear()
         tilesWanted.clear()
-        synchronized(sprites) { sprites.clear(); spriteBytes = 0 }
+        sprites.clear()
         effects.clear()
     }
 

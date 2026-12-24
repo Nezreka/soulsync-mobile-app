@@ -60,7 +60,26 @@ data class CityPack(
 
     data class Vent(val x: Double, val y: Double, val scale: Double)
     data class Entry(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
-    data class Sprite(val file: String, val w: Double, val h: Double, val ax: Double = 0.0, val ay: Double = 0.0, val top: Double = 0.0)
+    data class Sprite(
+        val file: String, val w: Double, val h: Double, val ax: Double = 0.0, val ay: Double = 0.0, val top: Double = 0.0,
+        val lit: Lit? = null,
+    ) {
+        /** what to draw of a light mask whose whole box is here: only its lit part, or null when nothing in it is lit */
+        fun light(x: Double, y: Double, width: Double, height: Double): Light? {
+            val l = lit ?: return Light(file, x, y, width, height)
+            if (l.file.isEmpty() || l.w <= 0 || l.h <= 0) return null
+            return Light(l.file, x + l.x * width, y + l.y * height, l.w * width, l.h * height)
+        }
+    }
+
+    /**
+     * the part of a light mask with any light in it, in its own file, placed as
+     * fractions of the whole mask. a mask covers its whole tile and is nearly
+     * all empty: whole ones took 10 MB of a scene's art (a pack from before
+     * these were cut has none)
+     */
+    data class Lit(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
+    data class Light(val file: String, val x: Double, val y: Double, val w: Double, val h: Double)
     data class Herd(val x: Double, val y: Double, val id: Int, val flip: Boolean, val district: Int)
 
     fun layer(layer: String, variant: String, i: Int): Entry? = layers["$layer-$variant-$i"]
@@ -165,6 +184,9 @@ data class CityPack(
                 sprites[key] = Sprite(
                     s.getString("file"), s.getDouble("w"), s.getDouble("h"),
                     s.optDouble("ax", 0.0), s.optDouble("ay", 0.0), s.optDouble("top", 0.0),
+                    s.optJSONObject("lit")?.let {
+                        Lit(it.optString("file"), it.optDouble("x", 0.0), it.optDouble("y", 0.0), it.optDouble("w", 0.0), it.optDouble("h", 0.0))
+                    },
                 )
             }
             val herd = o.optJSONObject("events")?.optJSONObject("herd")?.let {
@@ -339,7 +361,10 @@ object PackFreshness {
             if (!shapeAgrees(Math.round(had.first).toInt().coerceAtLeast(1), Math.round(had.second).toInt().coerceAtLeast(1), w, h)) mixed += file
         }
         for (e in pack.layers.values) put(e.file, e.w, e.h)
-        for (s in pack.sprites.values) put(s.file, s.w, s.h)
+        for (s in pack.sprites.values) {
+            put(s.file, s.w, s.h)
+            s.light(0.0, 0.0, s.w, s.h)?.takeIf { it.file != s.file }?.let { put(it.file, it.w, it.h) }
+        }
         for (f in mixed) out.remove(f)
         return out
     }
