@@ -625,9 +625,11 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             val out = leaveStopped.value
             if (out != null && !menuOpen) out() else if (passcodeWrong != null) cancelPasscode.value() else if (typing?.keyboardOpen == true && !menuOpen) typing.setKeyboard(false) else menuOpen = !menuOpen
         }
+        GameInputHook.onStart = { menuOpen = false }
         onDispose {
             GameInputHook.active = null
             GameInputHook.onMenu = null
+            GameInputHook.onStart = null
             GameInputHook.pc = null
             typing?.close()
             releaseMouse(window)
@@ -920,6 +922,20 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 
     val state = stream?.state?.collectAsState()?.value ?: StreamState.Connecting
     val stats = stream?.stats?.collectAsState()?.value
+    // a controller's Back is the game's Select, where it has one. it opened the menu for long, so say how it does now
+    val hasSelect = request !is GameRequest.Watch && (remoteHost != null || fullPadLayout(system).select != null)
+    LaunchedEffect(state) { input.hasSelect = hasSelect && state == StreamState.Live }
+    DisposableEffect(Unit) {
+        input.onSelect = { pad ->
+            input.onSelect = null
+            val told = playback.getInt("select_told", 0)
+            if (!input.heldForMenu && told < 10) {
+                playback.edit().putInt("select_told", told + 1).apply()
+                notice = "Hold ${GameInput.selectName(android.view.InputDevice.getDevice(pad))} for the menu."
+            }
+        }
+        onDispose { input.onSelect = null }
+    }
     val typesInGame = stats?.host?.keyboard
     LaunchedEffect(typesInGame) { if (pc == null && typesInGame != null) typing?.listening = typesInGame }
     // a PS5 (and a PC's stream of one) runs at the TV's 59.94, not 60: a frame would be shown twice every 17 s
