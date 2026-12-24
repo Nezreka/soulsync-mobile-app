@@ -102,6 +102,19 @@ class GamesApiClient(
      *  to start, and a big console 45 seconds to write its state. given up on sooner, it carried on alone */
     private val patient by lazy { client.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build() }
 
+    /** asked on its own: a start takes minutes when all is well, and one to a server that's off just as long */
+    suspend fun serverState(): ServerState {
+        val ask = Request.Builder().url("$base/api/startup-status").get().build()
+        return when (val r = call(ask, false, { serverSays(it, "status") }, quick)) {
+            is GamesResult.Ok -> if (r.data == "starting") ServerState.Starting else ServerState.Up
+            // one that has nothing to say about it answers too, so it's up
+            is GamesResult.Failed -> if (r.code in 1..499) ServerState.Up else ServerState.Gone
+            GamesResult.Revoked -> ServerState.Up
+        }
+    }
+
+    private val quick by lazy { client.newBuilder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build() }
+
     /** where a session's routes live: a remote play one has its own */
     private fun at(sessionId: String) =
         "/api/games/${if (isRemotePlay(sessionId)) "remote/" else ""}sessions/${seg(sessionId)}"
@@ -150,8 +163,10 @@ class GamesApiClient(
             },
         ) { }
 
-    /** keep the game running for later (Instant Resume) and let the controller go */
-    suspend fun park(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/park") { }
+    /** put the game away for later (Instant Resume). [leftEarly]: you were gone before it was up, so it stays
+     *  when somebody came to it meanwhile, you with a second press among them */
+    suspend fun park(sessionId: String, leftEarly: Boolean = false): GamesResult<Unit> =
+        post("/api/games/sessions/${seg(sessionId)}/park", buildJsonObject { if (leftEarly) put("left_early", true) }) { }
     suspend fun end(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/end") { }
     suspend fun pause(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/pause") { }
 
@@ -243,7 +258,8 @@ class GamesApiClient(
                                 .getOrElse { GamesResult.Failed("The server's answer didn't make sense") }
                         res.code == 401 && net.ssync.network.isRevocation(text) -> GamesResult.Revoked
                         else -> GamesResult.Failed(
-                            serverSays(text, "error") ?: serverSays(text, "message") ?: "Server returned HTTP ${res.code}",
+                            serverSays(text, "error") ?: serverSays(text, "message")
+                                ?: if (res.code in PROXY) UNREACHABLE else "Server returned HTTP ${res.code}",
                             res.code,
                             // what our server says about a game has a code: this is a proxy in front, or it's still starting
                             away = res.code >= 502 && serverSays(text, "code") == null,
@@ -253,7 +269,9 @@ class GamesApiClient(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e // a screen that went away, not a server that failed
             } catch (e: Exception) {
-                GamesResult.Failed(e.message ?: "Can't reach the SoulSync server", away = e is java.io.IOException)
+                // the system's words for that are an address and a number of milliseconds
+                val away = e is java.io.IOException
+                GamesResult.Failed(e.message?.takeUnless { away } ?: UNREACHABLE, away = away)
             }
         }
 
@@ -264,10 +282,15 @@ class GamesApiClient(
 
     companion object {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+        const val UNREACHABLE = "Can't reach SoulSync."
+        /** what a proxy or a tunnel answers for a server it can't reach */
+        private val PROXY = setOf(502, 504) + (520..530)
 
         fun isRemotePlay(sessionId: String) = sessionId.startsWith("remote-")
     }
 }
+
+enum class ServerState { Up, Starting, Gone }
 
 sealed interface GamesResult<out T> {
     data class Ok<T>(val data: T) : GamesResult<T>
