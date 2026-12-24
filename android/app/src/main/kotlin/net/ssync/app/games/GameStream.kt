@@ -54,15 +54,16 @@ internal fun endedOnServer(r: GamesResult<*>): String? = when (r) {
     GamesResult.Revoked -> null
 }
 
-private const val CLOSED_FOR_MS = 3_500L
+private val CLOSED_WAITS_MS = longArrayOf(0, 500, 3_000)
 
 /**
  * the server closed the stream: why, in words. asked at once: one that's restarting
- * can only say so for a moment. null when nobody is there any more: it says why once
- * it's back, like after a lost connection
+ * can only say so for a moment. soon after, a game that closed itself is through its
+ * door as well. null when nobody is there any more: it says why once it's back, like
+ * after a lost connection
  */
 internal suspend fun whyClosed(ask: suspend () -> GamesResult<*>): String? {
-    for (wait in longArrayOf(0, CLOSED_FOR_MS)) {
+    for (wait in CLOSED_WAITS_MS) {
         delay(wait)
         val r = ask()
         endedOnServer(r)?.let { return it }

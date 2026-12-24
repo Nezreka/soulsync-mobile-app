@@ -389,13 +389,31 @@ fun PillButton(label: String, primary: Boolean = false, focusRequester: FocusReq
 @Composable
 fun GameSystemScreen(api: PlayerApiClient, code: String, coordinator: net.ssync.app.player.PlaybackCoordinator, onOpenGame: (PlayerGame) -> Unit) {
     var catalog by remember { mutableStateOf(GameHost.catalog) }
-    LaunchedEffect(Unit) { if (catalog == null) catalog = GameHost.refresh(api) }
-    val cat = catalog
-    if (cat == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SoulSyncColors.Accent) }
-        return
+    var asked by remember { mutableStateOf(false) }
+    var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(again) {
+        if (catalog == null) catalog = GameHost.refresh(api)
+        asked = true
     }
+    val cat = catalog
+    if (cat == null) return GamesNotHere(asked, "Couldn't load these games.") { asked = false; again++ }
     TvGameSystem(cat, code, coordinator, onOpenGame)
+}
+
+/** a page without its games: they're still coming, or [why] they didn't */
+@Composable
+private fun GamesNotHere(asked: Boolean, why: String, onAgain: (() -> Unit)?) {
+    val retry = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (!asked) CircularProgressIndicator(color = SoulSyncColors.Accent)
+        else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(why, color = SoulSyncColors.TextSecondary)
+            if (onAgain != null) {
+                PillButton("Try again", focusRequester = retry, onClick = onAgain)
+                LaunchedEffect(Unit) { runCatching { retry.requestFocus() } }
+            }
+        }
+    }
 }
 
 @Composable
@@ -419,17 +437,8 @@ fun GameDetailScreen(
     }
     val game = catalog?.games?.firstOrNull { it.id == gameId }
     if (game == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (!asked) CircularProgressIndicator(color = SoulSyncColors.Accent)
-            else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(
-                    if (catalog == null) "Couldn't load this game." else "This game isn't in your library any more.",
-                    color = SoulSyncColors.TextSecondary,
-                )
-                if (catalog == null) PillButton("Try again") { asked = false; again++ }
-            }
-        }
-        return
+        return if (catalog == null) GamesNotHere(asked, "Couldn't load this game.") { asked = false; again++ }
+        else GamesNotHere(asked, "This game isn't in your library any more.", null)
     }
     var favorite by remember(game.id) { mutableStateOf(game.favorite) }
     val flipFavorite = {
@@ -813,7 +822,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         val s = GameStream(context, games, sess.id, input, scope, shortAudio, syncPlayback).also {
             it.slot = slot
             it.epoch = sess.handoffEpoch
-            it.onAnswer = others::answered
+            it.onAnswer = { version -> others.answered(version); typing?.answered(version) }
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s
