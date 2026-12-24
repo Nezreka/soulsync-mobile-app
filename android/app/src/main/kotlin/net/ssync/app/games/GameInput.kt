@@ -28,6 +28,9 @@ class GameInput(
     firstPad: Int? = null,
     /** is this controller still connected? */
     private val here: (Int) -> Boolean = { it < 0 || InputDevice.getDevice(it) != null },
+    private val playStation: (Int) -> Boolean = { isPlayStation(InputDevice.getDevice(it)) },
+    /** does this screen's player hold one that says how it's turned? */
+    private val motion: () -> Boolean = { DualSenseUsb.ready },
 ) {
     /** what one controller holds down right now */
     private class PadHold {
@@ -164,6 +167,26 @@ class GameInput(
     /** the controller playing as [slot] (null: this screen's own player's) */
     fun padOf(slot: Int?): Int? =
         if (slot == null) first?.takeIf(here) else seats.entries.firstOrNull { it.value == slot }?.key
+
+    /** a PC should take the PlayStation controllers here for what they are, not for Xbox ones */
+    @Volatile var asPlayStation = false
+        set(v) {
+            field = v
+            onChange?.invoke() // the PC hears it now, not with the next press
+        }
+    /** the controller there is, for as long as nobody pressed one */
+    @Volatile var likely: Int? = null
+
+    /** asked with every packet. a controller that connects again is a new device, so what's known stays true */
+    private val sony = ConcurrentHashMap<Int, Boolean>()
+
+    /** the [PadKind] of the controller playing as [slot] (null: this screen's own player's); null: there is none */
+    fun kind(slot: Int? = null): Int? {
+        if (!asPlayStation) return PadKind.XBOX
+        val id = (if (slot == null) first ?: likely else padOf(slot)) ?: return null
+        if (!sony.getOrPut(id) { playStation(id) }) return PadKind.XBOX
+        return if (slot == null && motion()) PadKind.PLAYSTATION or PadKind.MOTION else PadKind.PLAYSTATION
+    }
 
     /** the players whose controllers went away: their seats are free again */
     fun dropGone(): List<Int> {
@@ -350,6 +373,11 @@ class GameInput(
             return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
                 s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         }
+
+        /** Sony's own, or another maker's that says it's for a PlayStation */
+        fun isPlayStation(device: InputDevice?): Boolean =
+            device != null && (device.vendorId == 0x054c || FOR_PLAYSTATION.containsMatchIn(device.name))
+        private val FOR_PLAYSTATION = Regex("dualsense|dualshock|playstation|\\bps[45]\\b", RegexOption.IGNORE_CASE)
 
         /** the controllers plugged in or paired right now */
         fun connectedControllers(): List<InputDevice> = InputDevice.getDeviceIds().toList()

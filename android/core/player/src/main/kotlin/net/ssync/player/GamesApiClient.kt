@@ -85,6 +85,7 @@ class GamesApiClient(
                     if (a.lines > 0) put("screen_height", a.lines)
                     a.size?.let { put("height", it) }
                     if (a.fresh) put("fresh", true)
+                    if (a.padKind > 0) put("pad_kind", a.padKind)
                     if (a.hevc) put("prefer_hevc", true)
                     if (a.hevc && a.hdr) put("hdr", true)
                     if (a.channels > 2) put("audio_channels", a.channels)
@@ -527,6 +528,8 @@ data class StreamAsk(
     val maxKbps: Int? = null,
     /** the full picture, whatever the network did to the last one */
     val fresh: Boolean = false,
+    /** what a PC should take the controller for, when that's not an Xbox one (PadKind) */
+    val padKind: Int = 0,
 )
 
 /** a start under way. [stage]: waking | connecting | letting_go (the console still has the last stream) | opening; "" when none is */
@@ -553,6 +556,8 @@ data class RemoteSession(
     val sound: SurroundSound? = null,
     /** its rest mode can be asked for on the way out */
     @SerialName("can_rest") val canRest: Boolean = false,
+    /** a PC's: it can be told that a controller is a PlayStation one */
+    @SerialName("pad_kinds") val padKinds: Boolean = false,
     val height: Int = 0,
     /** a PC's: smaller than asked for, because this device's network didn't carry more */
     val eased: Boolean = false,

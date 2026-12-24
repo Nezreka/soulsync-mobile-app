@@ -21,6 +21,44 @@ class RemotePlayTest {
         )
     }
 
+    @Test fun aPcTakesAControllerForWhatItsOwnerPicked() {
+        var cable = false
+        val gone = mutableSetOf<Int>()
+        val input = GameInput(null, here = { it !in gone }, playStation = { it == 5 || it == 6 }, motion = { cable })
+        var told = 0
+        input.onChange = { told++ }
+        input.likely = 5
+        assertEquals(PadKind.XBOX, input.kind()) // nobody asked for anything else
+        input.asPlayStation = true
+        assertEquals(1, told) // heard at once, not with the next press
+        assertEquals(PadKind.PLAYSTATION, input.kind()) // before a button is pressed: the PC has the right one from the start
+        cable = true
+        assertEquals(PadKind.PLAYSTATION or PadKind.MOTION, input.kind())
+        // player 1 holds an Xbox one, and it's player 2 who has the PlayStation one, without the cable
+        input.press(9, GameInput.RETRO_B, true)
+        assertEquals(PadKind.XBOX, input.kind())
+        assertNull(input.kind(2))
+        input.onAnother = { input.seat(it, 2) }
+        input.press(6, GameInput.RETRO_B, true)
+        assertEquals(PadKind.PLAYSTATION, input.kind(2))
+        // gone: what it was isn't known any more, so whoever asks keeps to that
+        gone += listOf(9, 6)
+        input.likely = null
+        input.dropGone()
+        assertNull(input.kind())
+        assertNull(input.kind(2))
+        input.asPlayStation = false
+        assertEquals(PadKind.XBOX, input.kind())
+    }
+
+    @Test fun whatAControllerIsGoesInTheByteAnOlderBridgeNeverLooksAt() {
+        fun bytes(kind: Int) = RemoteInput.packet(2, 1, IntArray(4), 7, 1, IntArray(2), kind).array()
+        assertEquals(0, bytes(PadKind.XBOX)[3].toInt())
+        assertEquals(3, bytes(PadKind.PLAYSTATION or PadKind.MOTION)[3].toInt())
+        assertArrayEquals(RemoteInput.packet(2, 1, IntArray(4), 7, 1, IntArray(2)).array(), bytes(PadKind.XBOX))
+        assertArrayEquals(bytes(0), bytes(3).also { it[3] = 0 })
+    }
+
     @Test fun aTriggerIsItsWholePullElseAllOrNothing() {
         assertEquals(0, GameInput.pullOf(0.01f))
         assertEquals(128, GameInput.pullOf(0.5f))

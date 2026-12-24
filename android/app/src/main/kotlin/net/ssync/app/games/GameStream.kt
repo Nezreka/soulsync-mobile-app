@@ -148,6 +148,10 @@ class GameStream(
 
     /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
     private val remote = GamesApiClient.isRemotePlay(sessionId)
+    /** a PC, which is told what each controller is. a console knows one kind, and wants its motion */
+    @Volatile var pc = false
+    /** keys, clicks and fingers: one list for all of them, the other end takes each number once */
+    internal val presses = PressLog(scope, ::message)
 
     @Volatile private var link: Link? = null
     @Volatile private var sink: TimedSink? = null
@@ -296,6 +300,7 @@ class GameStream(
                 return if (again) End.Lost else failed(answer.error ?: "The game host didn't answer")
             }
             packets = remote || answer.inputVersion >= 2
+            presses.answered(answer.inputVersion)
             onAnswer?.invoke(answer.inputVersion)
             hint = answer.networkHint
             // a bridge that answers with two channels after all: WebRTC plays them itself
@@ -491,19 +496,27 @@ class GameStream(
     /** a game stopped from Server Activity, or ended anywhere else: it ended, it didn't break */
     private suspend fun asked(): GamesResult<*> = if (remote) api.remoteSession(sessionId) else api.session(sessionId)
 
-    /** a DualSense on a cable: its motion to the console, ~60 a second, and a rumble nobody renewed stops */
+    /** what a PC should take that player's controller for ([GameInput.kind]) */
+    private fun kindOf(player: Int?): Int? = if (pc) input.kind(player) else PadKind.XBOX
+
+    /** a DualSense on a cable: how it's turned and who touches its touchpad to whoever has a use for
+     *  it, about 100 times a second, and a rumble nobody renewed stops */
     private suspend fun padLoop() {
-        var lastSent = 0L
+        val fingers = TouchpadFingers { action, id, x, y ->
+            val msg = "{\"type\":\"touchpad\",\"action\":\"$action\",\"pointer_id\":$id,\"x\":$x,\"y\":$y}"
+            if (action == "move") message(msg) else presses.add("finger $id", action == "down", msg)
+        }
         while (!closed) {
             delay(if (DualSenseUsb.ready) 8 else 250)
-            if (!DualSenseUsb.ready) continue
             DualSenseUsb.tick()
-            val m = DualSenseUsb.motion() ?: continue
-            val now = System.nanoTime()
-            if (now - lastSent < 16_000_000L) continue
-            lastSent = now
-            link?.send("{\"type\":\"motion\",\"gyro\":${m.first.joinToString(",", "[", "]")}," +
-                "\"accel\":${m.second.joinToString(",", "[", "]")},\"orient\":${m.third.joinToString(",", "[", "]")}}")
+            if (!DualSenseUsb.ready || (pc && (kindOf(null) ?: 0) and PadKind.MOTION == 0)) {
+                fingers.read(emptyList()) // its cable is out, or it's an Xbox one now
+                continue
+            }
+            val now = DualSenseUsb.read() ?: continue
+            fingers.read(now.fingers)
+            fun of(v: FloatArray) = v.joinToString(",", "[", "]")
+            link?.send("{\"type\":\"motion\",\"gyro\":${of(now.gyro)},\"accel\":${of(now.accel)},\"orient\":${of(now.orient)}}")
         }
     }
 
@@ -541,6 +554,7 @@ class GameStream(
     /** what the host last heard of one player here */
     private class Said {
         var mask = -1
+        var kind = PadKind.XBOX
         var axes = NOTHING
         var pull = NOTHING
         var seq = 0L
@@ -557,9 +571,9 @@ class GameStream(
         val to = link ?: return
         synchronized(sendLock) {
             seq = firstSeq(seq, openedAt, to.takesPackets)
-            say(to, slot, input.mask(), input.axes(), input.triggers(), change)
+            say(to, slot, input.mask(), input.axes(), input.triggers(), change, kindOf(null))
             val others = input.others()
-            for (p in others) say(to, p.slot, p.mask, p.axes, p.triggers, change)
+            for (p in others) say(to, p.slot, p.mask, p.axes, p.triggers, change, kindOf(p.slot))
             // a controller that left lets go of what it held
             if (said.size > others.size + 1) {
                 val left = said.keys.filter { s -> s != slot && others.none { it.slot == s } }
@@ -571,10 +585,12 @@ class GameStream(
         }
     }
 
-    private fun say(to: Link, slot: Int, mask: Int, axes: IntArray, pull: IntArray, change: Boolean) {
+    /** [kindNow] null: that controller is gone, and lets go as what it was */
+    private fun say(to: Link, slot: Int, mask: Int, axes: IntArray, pull: IntArray, change: Boolean, kindNow: Int? = null) {
         val s = said.getOrPut(slot) { Said() }
         val now = System.nanoTime()
-        val changed = mask != s.mask || !axes.contentEquals(s.axes) || !pull.contentEquals(s.pull)
+        val kind = kindNow ?: s.kind
+        val changed = mask != s.mask || kind != s.kind || !axes.contentEquals(s.axes) || !pull.contentEquals(s.pull)
         val next = when {
             changed -> ++seq
             change -> return
@@ -582,7 +598,7 @@ class GameStream(
             now - s.atNs >= HEARTBEAT_NS -> ++seq
             else -> return
         }
-        val sent = if (to.takesPackets == true) to.send(RemoteInput.packet(slot, mask, axes, next, epoch, pull).array(), true)
+        val sent = if (to.takesPackets == true) to.send(RemoteInput.packet(slot, mask, axes, next, epoch, pull, kind).array(), true)
         else to.send("{\"slot\":$slot,\"buttons_mask\":$mask,\"axes\":[${axes.joinToString(",")}],\"seq\":$next,\"epoch\":$epoch}")
         // not connected yet, or not any more: it's still to say
         if (!sent) return
@@ -591,6 +607,7 @@ class GameStream(
         if (changed && s.atNs != 0L && slot == this.slot) latency.noteSent(next, now)
         s.again = changed
         s.mask = mask
+        s.kind = kind
         s.axes = axes
         s.pull = pull
         s.seq = next
@@ -632,6 +649,11 @@ class GameStream(
                 DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
             }
             "motion_reset" -> DualSenseUsb.resetOrientation()
+            // the color a game gives the controller's light, said once a second
+            "light" -> if (remote) {
+                fun one(k: String) = ((msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0) and 0xFF
+                DualSenseUsb.setLight((one("r") shl 16) or (one("g") shl 8) or one("b"))
+            }
             // said a few times over: one of them may get lost
             "eased" -> {
                 fun n(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
@@ -722,6 +744,7 @@ class GameStream(
         jobs.forEach { it.cancel() }
         // only ours: a newer stream may already have taken the input
         if (input.onChange === onInputChange) input.onChange = null
+        presses.clear()
         sendExecutor.shutdown()
         if (GameFrameClock.meter === latency) GameFrameClock.meter = null
         last?.close()

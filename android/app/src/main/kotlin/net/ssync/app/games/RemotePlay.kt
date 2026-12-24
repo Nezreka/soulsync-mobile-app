@@ -390,7 +390,12 @@ private fun PasscodeKey(label: String, focus: FocusRequester?, on: Boolean = fal
  * A change takes effect when the menu closes: the stream starts again with it.
  */
 @androidx.compose.runtime.Stable
-internal class RemoteWants(private val context: android.content.Context, private val host: RemoteHost, private val kept: android.content.SharedPreferences) {
+internal class RemoteWants(
+    private val context: android.content.Context,
+    private val host: RemoteHost,
+    private val kept: android.content.SharedPreferences,
+    private val input: GameInput,
+) {
     private data class Picked(val size: Int, val hdr: Boolean, val speakers: Int)
 
     private var picked by mutableStateOf(Picked(kept.getInt("remote_size", 0), kept.getBoolean("remote_hdr", true), kept.getInt("remote_speakers", 0)))
@@ -398,6 +403,14 @@ internal class RemoteWants(private val context: android.content.Context, private
     /** the chip wouldn't draw it here after all */
     private var hdrFailed = false
 
+    /** a PlayStation controller is one on the PC too, as its owner picked it */
+    private var asPlayStation by mutableStateOf(!host.isPlayStation && kept.getBoolean("remote_pad_playstation", false))
+    init { input.asPlayStation = asPlayStation }
+    /** the PC that's playing can be told (an older bridge can't) */
+    var padKinds by mutableStateOf(false)
+    private fun oneIsHere() = GameInput.connectedControllers().any { GameInput.isPlayStation(it) }
+    /** the PC takes the controller here for a PlayStation one: it has a PS button and a touchpad */
+    val playStationPad: Boolean get() = padKinds && asPlayStation && oneIsHere()
     val fps = if (host.isPlayStation) 60 else screenFps(context)
     // found out on the way to the first start: asking the video chip takes a moment
     private val screen by lazy { StreamScreen.ask(context, fps) }
@@ -410,7 +423,7 @@ internal class RemoteWants(private val context: android.content.Context, private
         speakers
         // a console sends 1080 lines and two channels, whatever it's asked
         return if (host.isPlayStation) StreamScreen.ask(context, fps, hdrOn = picked.hdr && !hdrFailed, speakers = 2)
-        else StreamScreen.ask(context, fps, picked.size, picked.hdr && !hdrFailed, picked.speakers).copy(fresh = playing.fresh)
+        else StreamScreen.ask(context, fps, picked.size, picked.hdr && !hdrFailed, picked.speakers).copy(fresh = playing.fresh, padKind = input.kind() ?: 0)
     }
 
     /** a slow network left [lines] of the picture */
@@ -442,6 +455,14 @@ internal class RemoteWants(private val context: android.content.Context, private
             "Speakers", RemoteWords.speakerWords(picked.speakers, screen.channels),
             "Surround needs a receiver or a soundbar. If voices sound far away, pick Stereo. $AGAIN",
         ) { pick(picked.copy(speakers = RemoteWords.next(picked.speakers, RemoteWords.speakers(screen.channels, among = speakers)))) },
+        if (!padKinds || !oneIsHere()) null else HudSetting(
+            "Controller type", if (asPlayStation) "PlayStation" else "Xbox",
+            "What the PC takes yours for. Xbox works in every game, PlayStation shows its own buttons in games that know them.",
+        ) {
+            asPlayStation = !asPlayStation
+            input.asPlayStation = asPlayStation
+            kept.edit().putBoolean("remote_pad_playstation", asPlayStation).apply()
+        },
     )
 
     private companion object {
@@ -543,12 +564,24 @@ internal fun RemoteStartingWords(games: GamesApiClient, host: RemoteHost) {
 }
 
 /** the in-game menu's rows for a console or PC, in place of save states and discs.
- *  [settings]: its picture and sound here. [rest]: the console goes to rest mode; null when it can't be told to */
-internal class RemoteMenu(val playStation: Boolean, val model: String, val settings: List<HudSetting>, val rest: (() -> Unit)?, val press: (Int) -> Unit)
+ *  [settings]: its picture and sound here. [rest]: the console goes to rest mode; null when it can't be told to.
+ *  [playStationPad]: a PC that takes the controller here for a PlayStation one */
+internal class RemoteMenu(
+    val playStation: Boolean, val model: String, val settings: List<HudSetting>, val rest: (() -> Unit)?,
+    val playStationPad: Boolean = false, val press: (Int) -> Unit,
+)
 
 @Composable
 internal fun RemoteMenuItems(remote: RemoteMenu) {
-    MenuItem(if (remote.playStation) "PS button" else "Guide button (Steam overlay)", null) { remote.press(GameInput.PAD_HOME) }
+    MenuItem(
+        when {
+            remote.playStation -> "PS button"
+            remote.playStationPad -> "PS button (Steam overlay)"
+            else -> "Guide button (Steam overlay)"
+        },
+        null,
+    ) { remote.press(GameInput.PAD_HOME) }
+    if (remote.playStationPad) MenuItem("Touchpad press", null) { remote.press(GameInput.PAD_TOUCHPAD) }
     if (remote.playStation) {
         MenuItem("Create button", null) { remote.press(GameInput.RETRO_SELECT) }
         Text("Your controller's Select presses the touchpad.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
