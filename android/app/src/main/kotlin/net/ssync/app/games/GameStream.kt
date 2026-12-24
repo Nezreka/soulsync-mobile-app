@@ -43,17 +43,35 @@ import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
-/** where a game stream is */
 internal const val ENDED = "Session ended."
 
-/** the server says the session is over (state ended, or gone): it was
- *  ended, not dropped */
-internal fun endedOnServer(r: GamesResult<GameSession>): Boolean = when (r) {
-    is GamesResult.Ok -> r.data.state == "ended"
-    is GamesResult.Failed -> r.code == 404
-    GamesResult.Revoked -> false
+/** the server says the session is over (state ended, or gone): it was ended, not
+ *  dropped. why, in its words when the game stopped by itself (a crash, a restart
+ *  of the server); null while it isn't over */
+internal fun endedOnServer(r: GamesResult<*>): String? = when (r) {
+    is GamesResult.Ok -> (r.data as? GameSession)?.let { if (it.state == "ended") it.stopped ?: ENDED else null }
+    is GamesResult.Failed -> if (r.code == 404) ENDED else null
+    GamesResult.Revoked -> null
 }
 
+private const val CLOSED_FOR_MS = 3_500L
+
+/**
+ * the server closed the stream: why, in words. asked at once: one that's restarting
+ * can only say so for a moment. null when nobody is there any more: it says why once
+ * it's back, like after a lost connection
+ */
+internal suspend fun whyClosed(ask: suspend () -> GamesResult<*>): String? {
+    for (wait in longArrayOf(0, CLOSED_FOR_MS)) {
+        delay(wait)
+        val r = ask()
+        endedOnServer(r)?.let { return it }
+        if (r is GamesResult.Failed && r.away) return null
+    }
+    return "This stream was closed. The game may be open on another screen."
+}
+
+/** where a game stream is */
 sealed interface StreamState {
     data object Connecting : StreamState
     data object Live : StreamState
@@ -237,7 +255,9 @@ class GameStream(
                 GamesResult.Revoked -> return failed(SIGNED_OUT)
             }
             if (!cfg.nativeHost) {
-                return End.Final(StreamState.Unavailable(cfg.unavailableReason ?: "This server can't stream games right now."))
+                // an older server gives no reason for a game that went with its restart
+                val words = if (again) "The game isn't running any more." else "This server can't stream games right now."
+                return End.Final(StreamState.Unavailable(cfg.unavailableReason ?: words))
             }
             val made = factory(context).createPeerConnection(config(cfg), observer) ?: return failed("Couldn't open a stream")
             // close() can land while this runs (leaving, the app going to the
@@ -274,7 +294,7 @@ class GameStream(
         /** no answer from the server is the network's doing when it answered before; a no is a no */
         private suspend fun refused(r: GamesResult.Failed): End = when {
             again && (r.code == 0 || r.code >= 500) -> End.Lost
-            again && ended() -> failed(ENDED)
+            again -> failed(endedOnServer(asked()) ?: r.message)
             else -> failed(r.message)
         }
 
@@ -372,11 +392,7 @@ class GameStream(
                 hungUp = true
                 away?.cancel()
                 stopRumble()
-                work.launch {
-                    if (ended()) return@launch end(failed(ENDED))
-                    delay(CLOSED_FOR_MS)
-                    end(failed(if (ended()) ENDED else "This stream was closed. The game may be open on another screen."))
-                }
+                work.launch { end(whyClosed(::asked)?.let(::failed) ?: End.Lost) }
             }
 
             override fun onMessage(buffer: DataChannel.Buffer) {
@@ -430,8 +446,7 @@ class GameStream(
     private fun answerFor(sdp: String) = if (remote && !syncPlayback) RemoteInput.soundApart(sdp) else sdp
 
     /** a game stopped from Server Activity, or ended anywhere else: it ended, it didn't break */
-    private suspend fun ended(): Boolean =
-        if (remote) (api.remoteSession(sessionId) as? GamesResult.Failed)?.code == 404 else endedOnServer(api.session(sessionId))
+    private suspend fun asked(): GamesResult<*> = if (remote) api.remoteSession(sessionId) else api.session(sessionId)
 
     /** a DualSense on a cable: its motion to the console, ~60 a second, and a rumble nobody renewed stops */
     private suspend fun padLoop() {
@@ -706,7 +721,6 @@ class GameStream(
         private const val FIRST_TRY_MS = 30_000L
         private const val TRY_MS = 10_000L
         private const val DISCONNECTED_FOR_MS = 2_500L
-        private const val CLOSED_FOR_MS = 3_500L
         /** how long a lost connection is made again, and the waits between tries */
         private const val RECONNECT_FOR_MS = 90_000L
         private val RECONNECT_WAITS_MS = longArrayOf(0, 1_000, 2_000, 4_000, 5_000)

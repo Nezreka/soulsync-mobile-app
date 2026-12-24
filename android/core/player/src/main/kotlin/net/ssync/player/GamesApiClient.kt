@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -97,6 +98,10 @@ class GamesApiClient(
             .build()
     }
 
+    /** what the server answers when it's done: a game in a zip is unpacked first, a PS3 one gets three minutes
+     *  to start, and a big console 45 seconds to write its state. given up on sooner, it carried on alone */
+    private val patient by lazy { client.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build() }
+
     /** where a session's routes live: a remote play one has its own */
     private fun at(sessionId: String) =
         "/api/games/${if (isRemotePlay(sessionId)) "remote/" else ""}sessions/${seg(sessionId)}"
@@ -113,6 +118,7 @@ class GamesApiClient(
                 put("client_kind", clientKind)
                 put("instant_resume", instantResume)
             },
+            with = patient,
         ) { json.decodeFromString(it) }
 
     suspend fun iceConfig(sessionId: String): GamesResult<IceConfig> =
@@ -153,11 +159,11 @@ class GamesApiClient(
     suspend fun resume(sessionId: String): GamesResult<Unit> = post("/api/games/sessions/${seg(sessionId)}/resume") { }
 
     suspend fun swapDisc(sessionId: String, discIndex: Int): GamesResult<Unit> =
-        post("/api/games/sessions/${seg(sessionId)}/disc", buildJsonObject { put("disc_index", discIndex) }) { }
+        post("/api/games/sessions/${seg(sessionId)}/disc", buildJsonObject { put("disc_index", discIndex) }, with = patient) { }
 
     /** the id it was saved under, for [loadState] */
     suspend fun saveState(sessionId: String, slot: Int = 0): GamesResult<Int?> =
-        post("/api/games/sessions/${seg(sessionId)}/save-state", buildJsonObject { put("slot", slot) }) {
+        post("/api/games/sessions/${seg(sessionId)}/save-state", buildJsonObject { put("slot", slot) }, with = patient) {
             json.decodeFromString<SavedStateEnvelope>(it).state?.id
         }
 
@@ -170,6 +176,7 @@ class GamesApiClient(
                 put("slot", slot)
                 stateId?.let { put("state_id", it) }
             },
+            with = patient,
         ) { json.decodeFromString(it) }
 
     suspend fun telemetry(sessionId: String, body: JsonObject): GamesResult<GameTelemetry> =
@@ -235,20 +242,24 @@ class GamesApiClient(
                             runCatching { GamesResult.Ok(parse(text)) }
                                 .getOrElse { GamesResult.Failed("The server's answer didn't make sense") }
                         res.code == 401 && net.ssync.network.isRevocation(text) -> GamesResult.Revoked
-                        else -> GamesResult.Failed(serverWords(text) ?: "Server returned HTTP ${res.code}", res.code)
+                        else -> GamesResult.Failed(
+                            serverSays(text, "error") ?: serverSays(text, "message") ?: "Server returned HTTP ${res.code}",
+                            res.code,
+                            // what our server says about a game has a code: this is a proxy in front, or it's still starting
+                            away = res.code >= 502 && serverSays(text, "code") == null,
+                        )
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e // a screen that went away, not a server that failed
             } catch (e: Exception) {
-                GamesResult.Failed(e.message ?: "Can't reach the SoulSync server")
+                GamesResult.Failed(e.message ?: "Can't reach the SoulSync server", away = e is java.io.IOException)
             }
         }
 
-    /** the server's own sentence for a refusal ("This game exceeds this profile's maximum age rating.") */
-    private fun serverWords(text: String): String? = runCatching {
-        val o = json.parseToJsonElement(text) as? JsonObject ?: return null
-        (o["error"] as? JsonPrimitive)?.content ?: (o["message"] as? JsonPrimitive)?.content
+    /** a refusal's own sentence ("This game exceeds this profile's maximum age rating."), or its code */
+    private fun serverSays(text: String, key: String): String? = runCatching {
+        ((json.parseToJsonElement(text) as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
     companion object {
@@ -260,7 +271,8 @@ class GamesApiClient(
 
 sealed interface GamesResult<out T> {
     data class Ok<T>(val data: T) : GamesResult<T>
-    data class Failed(val message: String, val code: Int = 0) : GamesResult<Nothing>
+    /** [away]: nobody was there to answer, or only a proxy, or a server that's still starting */
+    data class Failed(val message: String, val code: Int = 0, val away: Boolean = false) : GamesResult<Nothing>
     data object Revoked : GamesResult<Nothing>
 }
 
@@ -352,6 +364,8 @@ data class GameSession(
     @SerialName("boxart_url") val boxartUrl: String? = null,
     @SerialName("disc_count") val discCount: Int = 0,
     @SerialName("active_disc_index") val activeDiscIndex: Int = 0,
+    /** why the game stopped by itself, a crash or a restart of the server */
+    val stopped: String? = null,
 )
 
 @Serializable

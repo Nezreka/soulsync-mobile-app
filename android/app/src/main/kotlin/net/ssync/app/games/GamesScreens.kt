@@ -692,7 +692,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
         }
         if (request is GameRequest.Play) {
             // a try after the first goes on from where it was, whatever was asked for then
-            when (val r = startGame(games, request.game.id, GameStream.clientKind(isTv), request.resume || startTry > 0)) {
+            when (val r = startGame(games, request.game.id, GameStream.clientKind(isTv), request.resume || startTry > 0, again = startTry > 0)) {
                 is GamesResult.Ok -> {
                     session = r.data.session
                     r.data.toast?.let { notice = it }
@@ -936,15 +936,12 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     if (status == null) {
                         CircularProgressIndicator(color = SoulSyncColors.Accent)
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            when {
-                                state == StreamState.Reconnecting -> "The connection dropped. Reconnecting…"
-                                session != null -> "Connecting…"
-                                remoteHost != null -> "Waking ${remoteHost.name}. This can take half a minute."
-                                else -> "Starting the game…"
-                            },
-                            color = SoulSyncColors.TextSecondary,
-                        )
+                        when {
+                            state == StreamState.Reconnecting -> Text("The connection dropped. Reconnecting…", color = SoulSyncColors.TextSecondary)
+                            session != null -> Text("Connecting…", color = SoulSyncColors.TextSecondary)
+                            remoteHost != null -> Text("Waking ${remoteHost.name}. This can take half a minute.", color = SoulSyncColors.TextSecondary)
+                            else -> StartingWords()
+                        }
                     } else {
                         GameStopped(
                             words = status,
@@ -1102,6 +1099,25 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
 /** why there's no game on the screen any more, null while one is up or on its way */
 internal fun stoppedWords(startError: String?, state: StreamState): String? =
     startError ?: (state as? StreamState.Unavailable)?.message ?: (state as? StreamState.Failed)?.message
+
+/** most games are up in a second or two: what takes one longer is only said when it does */
+@Composable
+internal fun StartingWords() {
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(8000)
+        long = true
+    }
+    Text("Starting the game…", color = SoulSyncColors.TextSecondary)
+    if (long) {
+        Text(
+            "Still on it. A zipped game is unpacked first, and a PS3 game's first start can take a few minutes.",
+            color = SoulSyncColors.TextSecondary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp).widthIn(max = 440.dp),
+        )
+    }
+}
 
 /**
  * The game stopped, or never started: why, and the buttons. The controller

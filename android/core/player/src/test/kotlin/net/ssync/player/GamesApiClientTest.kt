@@ -36,6 +36,23 @@ class GamesApiClientTest {
         assertEquals("/api/games/player/catalog", server.takeRequest().path)
     }
 
+    @Test fun `a game that takes its time to start or save is waited for`() = runTest {
+        val hasty = OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        val games = GamesApiClient(server.url("/").toString(), hasty)
+        fun slow(body: String) = server.enqueue(MockResponse().setBody(body).setHeadersDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+        slow("""{"session":{"id":"abc","game_id":7},"resumed_from":"cold_boot"}""")
+        assertEquals("abc", (games.start(7, "android_tv") as GamesResult.Ok).data.session.id)
+        slow("""{"state":{"id":12,"slot":0}}""")
+        assertEquals(12, (games.saveState("abc") as GamesResult.Ok).data)
+        slow("""{"loaded":true}""")
+        assertTrue((games.loadState("abc") as GamesResult.Ok).data.loaded)
+        slow("{}")
+        assertTrue(games.swapDisc("abc", 1) is GamesResult.Ok)
+        // what should be quick still isn't waited on forever
+        slow("{}")
+        assertTrue(games.telemetry("abc", kotlinx.serialization.json.buildJsonObject {}) is GamesResult.Failed)
+    }
+
     @Test fun `no game host reads as simulated, not a failure`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503).setBody("""{"ok":false,"simulated":true,"reason":"no_host","error":"No game host"}"""))
         val answer = (api.offer("abc", "v=0") as GamesResult.Ok).data
