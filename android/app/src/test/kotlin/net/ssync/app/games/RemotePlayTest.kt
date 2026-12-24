@@ -6,6 +6,7 @@ import net.ssync.player.RemoteState
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,6 +105,36 @@ class RemotePlayTest {
         assertEquals(listOf(1080, 720, 0), all.map { RemoteWords.next(it, all) })
         // kept from another TV, and not among this one's: the first again
         assertEquals(0, RemoteWords.next(2160, all))
+    }
+
+    @Test fun aPictureThatGotSmallerSaysHowMuch() {
+        assertEquals("Slow network: picture lowered to 1080p", RemoteWords.eased(2160, 1080))
+        assertEquals("Slow network: picture quality lowered", RemoteWords.eased(1080, 1080))
+        assertEquals("Slow network: picture quality lowered", RemoteWords.eased(0, 0))
+        assertEquals("Slow network last time: 1440p for now", RemoteWords.stillEased(1440))
+    }
+
+    @Test fun aPictureThatGotSmallerIsTriedInFullAgainWhenAskedTo() {
+        val now = PlayingNow<String>()
+        assertFalse(now.changed("best")) // nothing plays yet
+        now.starts("best")
+        assertFalse(now.changed("best"))
+        assertTrue(now.changed("1080p"))
+        now.eased(1080)
+        assertEquals(1080, now.eased)
+        assertFalse(now.changed("best")) // the menu opened and closed: no reason to start over
+        now.full()
+        assertNull(now.eased)
+        assertTrue(now.changed("best"))
+        now.starts("best")
+        assertTrue(now.fresh)
+        assertFalse(now.changed("best"))
+        // too much for the network again: that isn't a change either, and asking once more is
+        now.eased(1440)
+        assertFalse(now.fresh)
+        assertFalse(now.changed("best"))
+        now.full()
+        assertTrue(now.changed("best"))
     }
 
     @Test fun thePictureIsNamedAsATvWould() {

@@ -142,6 +142,9 @@ class GameStream(
     @Volatile var rumbleEnabled = true
     /** told which input packets the other end reads, each time it answers */
     @Volatile var onAnswer: ((Int) -> Unit)? = null
+    /** told once each time a PC's stream was too much for the network and came back smaller: the lines it had, and has */
+    @Volatile var onEased: ((was: Int, now: Int) -> Unit)? = null
+    private var easedN = 0
 
     /** a paired PS5 or PC (its bridge on the other end), not a game this server runs */
     private val remote = GamesApiClient.isRemotePlay(sessionId)
@@ -629,6 +632,14 @@ class GameStream(
                 DualSenseUsb.setTriggers(one("type_left"), ints("left"), one("type_right"), ints("right"))
             }
             "motion_reset" -> DualSenseUsb.resetOrientation()
+            // said a few times over: one of them may get lost
+            "eased" -> {
+                fun n(k: String) = (msg[k] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                if (n("n") != easedN) {
+                    easedN = n("n")
+                    onEased?.invoke(n("was"), n("height"))
+                }
+            }
             // the frame that read our input seq, by its RTP timestamp: press to screen
             "frame" -> {
                 val s = (msg["slot"] as? JsonPrimitive)?.content?.toIntOrNull()
@@ -765,7 +776,7 @@ class GameStream(
         private const val RECONNECT_FOR_MS = 90_000L
         private val RECONNECT_WAITS_MS = longArrayOf(0, 1_000, 2_000, 4_000, 5_000)
         private const val NETWORK_FAILED = "The stream couldn't connect over the network. If SoulSync runs in Docker, publish a UDP " +
-            "port range and set it in Settings > Games > Stream UDP ports, or use host networking."
+            "port range and set it in Settings > Connections > Games > Stream UDP ports, or use host networking."
         private const val SIGNED_OUT = "This device was signed out"
         private val NOTHING = IntArray(0)
 

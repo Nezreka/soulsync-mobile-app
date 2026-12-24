@@ -699,6 +699,10 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
                     else -> {
                         DirectVideo.rate = r.data.fps
                         remoteNow = r.data
+                        if (r.data.eased) {
+                            wants.eased(r.data.height)
+                            notice = RemoteWords.stillEased(r.data.height)
+                        }
                         session = GameSession(id = r.data.id, gameName = title, systemCode = system)
                     }
                 }
@@ -851,6 +855,7 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             it.slot = slot
             it.epoch = sess.handoffEpoch
             it.onAnswer = { version -> others.answered(version); typing?.answered(version) }
+            it.onEased = { was, now -> scope.launch { wants?.eased(now); notice = RemoteWords.eased(was, now) } }
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s

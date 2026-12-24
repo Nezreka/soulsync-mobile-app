@@ -84,6 +84,7 @@ class GamesApiClient(
                 ask?.let { a ->
                     if (a.lines > 0) put("screen_height", a.lines)
                     a.size?.let { put("height", it) }
+                    if (a.fresh) put("fresh", true)
                     if (a.hevc) put("prefer_hevc", true)
                     if (a.hevc && a.hdr) put("hdr", true)
                     if (a.channels > 2) put("audio_channels", a.channels)
@@ -524,6 +525,8 @@ data class StreamAsk(
     val hdr: Boolean = false,
     val channels: Int = 2,
     val maxKbps: Int? = null,
+    /** the full picture, whatever the network did to the last one */
+    val fresh: Boolean = false,
 )
 
 /** a start under way. [stage]: waking | connecting | letting_go (the console still has the last stream) | opening; "" when none is */
@@ -550,6 +553,9 @@ data class RemoteSession(
     val sound: SurroundSound? = null,
     /** its rest mode can be asked for on the way out */
     @SerialName("can_rest") val canRest: Boolean = false,
+    val height: Int = 0,
+    /** a PC's: smaller than asked for, because this device's network didn't carry more */
+    val eased: Boolean = false,
 ) {
     /** the console wants its user's passcode (null: it doesn't); true: the one sent was wrong */
     val passcodeWrong: Boolean?

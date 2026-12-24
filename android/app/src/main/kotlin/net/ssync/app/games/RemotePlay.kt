@@ -394,7 +394,7 @@ internal class RemoteWants(private val context: android.content.Context, private
     private data class Picked(val size: Int, val hdr: Boolean, val speakers: Int)
 
     private var picked by mutableStateOf(Picked(kept.getInt("remote_size", 0), kept.getBoolean("remote_hdr", true), kept.getInt("remote_speakers", 0)))
-    private var playing: Picked? = null
+    private val playing = PlayingNow<Picked>()
     /** the chip wouldn't draw it here after all */
     private var hdrFailed = false
 
@@ -405,16 +405,19 @@ internal class RemoteWants(private val context: android.content.Context, private
 
     /** not from the main thread */
     fun ask(): net.ssync.player.StreamAsk {
-        playing = picked
+        playing.starts(picked)
         screen
         speakers
         // a console sends 1080 lines and two channels, whatever it's asked
         return if (host.isPlayStation) StreamScreen.ask(context, fps, hdrOn = picked.hdr && !hdrFailed, speakers = 2)
-        else StreamScreen.ask(context, fps, picked.size, picked.hdr && !hdrFailed, picked.speakers)
+        else StreamScreen.ask(context, fps, picked.size, picked.hdr && !hdrFailed, picked.speakers).copy(fresh = playing.fresh)
     }
 
+    /** a slow network left [lines] of the picture */
+    fun eased(lines: Int) = playing.eased(lines)
+
     /** something was picked since the stream started */
-    val changed: Boolean get() = playing.let { it != null && it != picked }
+    val changed: Boolean get() = playing.changed(picked)
 
     /** HDR couldn't be drawn: true when it's worth starting again without it */
     fun withoutHdr(): Boolean = !hdrFailed && screen.hdr && picked.hdr && run { hdrFailed = true; true }
@@ -426,7 +429,9 @@ internal class RemoteWants(private val context: android.content.Context, private
 
     /** the menu's choices, only those this device has any use for */
     fun settings(): List<HudSetting> = listOfNotNull(
-        if (host.isPlayStation || RemoteWords.sizes(screen.lines).size < 2) null else HudSetting(
+        playing.eased?.let {
+            HudSetting("Picture", "${RemoteWords.lines(it)} for now", "Your network was too slow for more. Press to try the full picture again. $AGAIN", playing::full)
+        } ?: if (host.isPlayStation || RemoteWords.sizes(screen.lines).size < 2) null else HudSetting(
             "Picture", RemoteWords.size(picked.size, screen.lines),
             "How sharp it is. Smaller is easier on the PC and the network. $AGAIN",
         ) { pick(picked.copy(size = RemoteWords.next(picked.size, RemoteWords.sizes(screen.lines)))) },
@@ -444,6 +449,36 @@ internal class RemoteWants(private val context: android.content.Context, private
     }
 }
 
+/** what the stream that's playing was started with, and what a slow network made of it since */
+internal class PlayingNow<P : Any> {
+    private var asked: Pair<P, Boolean>? = null
+    /** the lines that are left of the picture; null: it's as asked for */
+    var eased by mutableStateOf<Int?>(null)
+        private set
+    /** the full one is wanted again, whatever the network did to the last one */
+    var fresh by mutableStateOf(false)
+        private set
+
+    fun starts(with: P) {
+        asked = with to fresh
+        eased = null
+    }
+
+    fun eased(lines: Int) {
+        eased = lines.takeIf { it > 0 }
+        fresh = false
+        asked = asked?.copy(second = false)
+    }
+
+    fun full() {
+        eased = null
+        fresh = true
+    }
+
+    /** [now]: what's picked. true when it's worth starting again */
+    fun changed(now: P): Boolean = asked.let { it != null && it != now to fresh }
+}
+
 /** what the choices and a start are called */
 internal object RemoteWords {
     fun lines(n: Int): String = if (n >= 2160) "4K" else "${n}p"
@@ -455,6 +490,13 @@ internal object RemoteWords {
     fun sizes(screen: Int): List<Int> = listOf(0) + StreamScreen.SIZES.filter { it < best(screen) }.reversed()
 
     fun size(picked: Int, screen: Int): String = best(screen).let { if (picked == 0) "Best (${lines(it)})" else lines(minOf(picked, it)) }
+
+    /** a PC's stream came back smaller: with fewer lines, or only with less in each */
+    fun eased(was: Int, now: Int): String =
+        if (now in 1 until was) "Slow network: picture lowered to ${lines(now)}" else "Slow network: picture quality lowered"
+
+    /** it starts with what fit the last time */
+    fun stillEased(now: Int): String = "Slow network last time: ${lines(now)} for now"
 
     /** what the output says (0), and the others it takes. [own]: what it says, [among]: the most it takes */
     fun speakers(own: Int, among: Int): List<Int> = listOf(0, 2, 6, 8).filter { it <= among && it != own }
