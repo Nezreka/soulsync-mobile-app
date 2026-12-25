@@ -14,6 +14,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import net.ssync.player.PlayerVolumes
 import net.ssync.player.VolumeRenderers
 import okhttp3.OkHttpClient
@@ -36,8 +38,43 @@ class PlayedFile(context: Context, item: ActivePlayable, remote: Boolean) {
 
     val volume = VideoVolume(context.applicationContext)
 
+    val converted = ConvertedStream()
+
     private companion object {
         val ASKED = setOf("movie", "episode", "youtube", "home")
+    }
+}
+
+/**
+ * a film the server converts while it's watched. it has no length and can't be
+ * jumped into, so after a break (a long pause, the wifi, the server starting
+ * again) media3 loads it from its beginning, and the film was back at 0:00. here
+ * a break is an error, and the converter is asked for the spot it broke off at.
+ */
+class ConvertedStream {
+    private var brokeOffAt: Long? = null
+
+    /** the player stopped at [ms] with [errorCode]: ask again? not twice at the same spot, that's a server that can't */
+    fun goesOnAt(ms: Long, errorCode: Int): Boolean {
+        val before = brokeOffAt
+        if (errorCode !in NETWORK || (before != null && kotlin.math.abs(ms - before) < 2_000L)) return false
+        brokeOffAt = ms
+        return true
+    }
+
+    companion object {
+        /** media3's codes for what goes wrong between here and the server */
+        private val NETWORK = 2000..2999
+
+        /** would loading it again start it over? nothing of it came yet: then the beginning is right */
+        fun startsOver(path: String?, loaded: Long): Boolean = loaded > 0L && path.orEmpty().contains("/api/player/transcode/")
+    }
+
+    object Errors : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val load = loadErrorInfo.loadEventInfo
+            return if (startsOver(load.dataSpec.uri.path, load.bytesLoaded)) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+        }
     }
 }
 
@@ -62,7 +99,7 @@ internal fun videoPlayer(context: Context, client: OkHttpClient): ExoPlayer {
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
         .build()
     return ExoPlayer.Builder(context, renderersFactory)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(ConvertedStream.Errors))
         .setLoadControl(PlayerMemory.videoLoad())
         .setAudioAttributes(audioAttributes, true)
         .setHandleAudioBecomingNoisy(true)

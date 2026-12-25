@@ -1043,6 +1043,12 @@ fun VideoPlayerOverlay(
                     startTranscodeAt(resumeAt)
                     return
                 }
+                if (usingTranscode && !playingConverterHls && activeHlsSessionId == null && curCanTranscode &&
+                    played.converted.goesOnAt(effectivePositionMs(), error.errorCode)
+                ) {
+                    startTranscodeAt(effectivePositionMs(), exoPlayer.playWhenReady)
+                    return
+                }
                 isBuffering = false
                 isPlaying = false
                 showHud = true
