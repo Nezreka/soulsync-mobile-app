@@ -54,6 +54,16 @@ class PlayedFile(context: Context, item: ActivePlayable, remote: Boolean) {
 class ConvertedStream {
     private var brokeOffAt: Long? = null
 
+    /** the spot it was last asked for */
+    var asked: Long? = null
+
+    /**
+     * what a skip counts from. a copied picture begins at the keyframe before the asked spot,
+     * up to ten seconds early, so a second skip of ten seconds counted from there went
+     * nowhere. until the film has reached the asked spot, that's where it counts from.
+     */
+    fun skipsFrom(now: Long): Long = asked?.takeIf { it > now && it - now <= KEYFRAME } ?: now
+
     /** the player stopped at [ms] with [errorCode]: ask again? not twice at the same spot, that's a server that can't */
     fun goesOnAt(ms: Long, errorCode: Int): Boolean {
         val before = brokeOffAt
@@ -65,6 +75,9 @@ class ConvertedStream {
     companion object {
         /** media3's codes for what goes wrong between here and the server */
         private val NETWORK = 2000..2999
+
+        /** keyframes further apart than this are rare */
+        private const val KEYFRAME = 15_000L
 
         /**
          * where the film is, on its own clock: its stream begins at [from], and the

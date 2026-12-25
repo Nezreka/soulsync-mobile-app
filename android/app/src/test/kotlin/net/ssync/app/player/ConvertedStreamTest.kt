@@ -40,6 +40,16 @@ class ConvertedStreamTest {
         assertEquals("and plays on from there", 1_223_000, ConvertedStream.at(from = 1_220_000, player = 3_000, asked = false))
     }
 
+    @Test fun `a skip counts from where the last one was meant to go, not from the keyframe it began at`() {
+        val film = ConvertedStream()
+        assertEquals("nothing was asked for yet", 24_000, film.skipsFrom(24_000))
+        film.asked = 34_000
+        assertEquals("it began at 29.6, the next ten seconds go to 44", 34_000, film.skipsFrom(29_600))
+        assertEquals("it has played past it", 36_000, film.skipsFrom(36_000))
+        film.asked = 900_000
+        assertEquals("somewhere else altogether", 36_000, film.skipsFrom(36_000))
+    }
+
     @Test fun `what isn't the network is none of its business`() {
         assertFalse(ConvertedStream().goesOnAt(63_000, PlaybackException.ERROR_CODE_DECODING_FAILED))
     }

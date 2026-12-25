@@ -406,6 +406,7 @@ fun VideoPlayerOverlay(
         }
         usingTranscode = true
         playingConverterHls = false
+        played.converted.asked = clamped
         transcodeOffsetMs = clamped
         positionMs = clamped
         playbackError = null
@@ -769,7 +770,9 @@ fun VideoPlayerOverlay(
      */
     fun skipBy(deltaMs: Long) {
         val total = effectiveDurationMs()
-        val target = (effectivePositionMs() + deltaMs).coerceAtLeast(0L)
+        val now = effectivePositionMs()
+        val from = if (usingTranscode && !playingConverterHls && activeHlsSessionId == null) played.converted.skipsFrom(now) else now
+        val target = (from + deltaMs).coerceAtLeast(0L)
         seekOrTranscode(if (total > 0L) target.coerceAtMost(total) else target)
     }
 
@@ -2333,7 +2336,7 @@ fun VideoPlayerOverlay(
                                 if (showPrevButton) PhoneHudTrackButton(next = false, onClick = onPrevClick)
                                 IconButton(
                                     onClick = {
-                                        seekOrTranscode(effectivePositionMs() - 10_000L)
+                                        skipBy(-10_000L)
                                         hudPoke++
                                     },
                                     modifier = Modifier
@@ -2365,7 +2368,7 @@ fun VideoPlayerOverlay(
 
                                 IconButton(
                                     onClick = {
-                                        seekOrTranscode(effectivePositionMs() + 10_000L)
+                                        skipBy(10_000L)
                                         hudPoke++
                                     },
                                     modifier = Modifier
