@@ -1,6 +1,7 @@
 package net.ssync.app.player
 
 import androidx.media3.common.PlaybackException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +28,16 @@ class ConvertedStreamTest {
         assertTrue(film.goesOnAt(0, gone))
         assertFalse(film.goesOnAt(0, gone))
         assertFalse(film.goesOnAt(1_500, gone))
+    }
+
+    @Test fun `skipping twice in a row moves two steps, not the whole film again`() {
+        val now = ConvertedStream.at(from = 0, player = 1_200_000, asked = false)
+        assertEquals(1_200_000, now)
+        // the first skip asked for its spot, the player still stands at the old one
+        val first = ConvertedStream.at(from = now + 10_000, player = 1_200_000, asked = true)
+        assertEquals(1_210_000, first)
+        assertEquals(1_220_000, ConvertedStream.at(from = first + 10_000, player = 1_200_000, asked = true))
+        assertEquals("and plays on from there", 1_223_000, ConvertedStream.at(from = 1_220_000, player = 3_000, asked = false))
     }
 
     @Test fun `what isn't the network is none of its business`() {

@@ -366,10 +366,13 @@ fun VideoPlayerOverlay(
     // auto quality's stall count (AutoQualityStepper): up here so a skip can reset it
     val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
 
+    // the last start still asking the server where it lands: a newer seek replaces it
+    var transcodeStartJob by remember(item.streamUrl) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun effectivePositionMs(): Long {
         val raw = exoPlayer.currentPosition.coerceAtLeast(0L)
         return when {
-            usingTranscode -> transcodeOffsetMs + raw
+            usingTranscode -> ConvertedStream.at(transcodeOffsetMs, raw, transcodeStartJob?.isActive == true)
             raw == 0L && item.resumePositionMs > 0L && !hasRenderedFirstFrame -> item.resumePositionMs
             else -> raw
         }
@@ -396,9 +399,6 @@ fun VideoPlayerOverlay(
             latestOnEndWait?.invoke(android.os.SystemClock.elapsedRealtime())
         }
     }
-
-    // the last start still asking the server where it lands: a newer seek replaces it
-    var transcodeStartJob by remember(item.streamUrl) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun startTranscodeAt(targetMs: Long, play: Boolean = true) {
         val clamped = targetMs.coerceAtLeast(0L).let {
@@ -1156,7 +1156,9 @@ fun VideoPlayerOverlay(
             while (true) {
                 if (!scrubbing) {
                     positionMs = effectivePositionMs()
-                    bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L) + (if (usingTranscode) transcodeOffsetMs else 0L)
+                    bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L).let {
+                        if (usingTranscode) ConvertedStream.at(transcodeOffsetMs, it, transcodeStartJob?.isActive == true) else it
+                    }
                     // running thin and still shrinking for 15s: step down before it stalls
                     if (exoPlayer.isPlaying &&
                         autoPlayback.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)

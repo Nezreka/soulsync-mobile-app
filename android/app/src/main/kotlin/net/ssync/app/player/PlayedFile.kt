@@ -66,6 +66,14 @@ class ConvertedStream {
         /** media3's codes for what goes wrong between here and the server */
         private val NETWORK = 2000..2999
 
+        /**
+         * where the film is, on its own clock: its stream begins at [from], and the
+         * player counts on from there. while the next one is [asked] for, the player still
+         * shows the old one's time. adding that doubled the spot: two quick skips at 20:00
+         * landed at 40:20, and closing it then saved that.
+         */
+        fun at(from: Long, player: Long, asked: Boolean): Long = if (asked) from else from + player
+
         /** would loading it again start it over? nothing of it came yet: then the beginning is right */
         fun startsOver(path: String?, loaded: Long): Boolean = loaded > 0L && path.orEmpty().contains("/api/player/transcode/")
     }
