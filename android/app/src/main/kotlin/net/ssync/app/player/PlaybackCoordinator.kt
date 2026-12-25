@@ -692,6 +692,10 @@ class PlaybackCoordinator(
      * without interrupting Chromecast playback.
      */
     fun syncCastAdvancedTo(title: String?, key: String? = null) {
+        activeItem?.takeIf { audioOnCast && !it.isVideo }?.let {
+            followCastSong(it, key)
+            return
+        }
         if (videoQueue.size <= 1) return
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
@@ -716,6 +720,45 @@ class PlaybackCoordinator(
         durationMs = next.durationMs.coerceAtLeast(0L)
         isPlaying = true
         reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+    }
+
+    private fun followCastSong(from: ActivePlayable, key: String?) {
+        val next = MusicCast.playing(queue, from, key) ?: return
+        activeItem = next
+        positionMs = 0L
+        durationMs = next.durationMs.coerceAtLeast(0L)
+        lyricsText = null
+        reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+        if (next.itemType != "track") return
+        scope.launch {
+            val res = apiFor(next).fetchTrackLyrics(next.itemId)
+            if (res is MusicApiResult.Success && activeItem === next) lyricsText = res.data
+        }
+    }
+
+    /** what goes along when the item playing moves to a cast device */
+    fun castUpcoming(): List<ActivePlayable> {
+        val item = activeItem
+        return if (item != null && !item.isVideo) MusicCast.rest(queue, item) else videoQueue.drop(1)
+    }
+
+    /** what the cast device plays after [key], the one it's on */
+    fun castNext(key: String?): ActivePlayable? {
+        val item = activeItem
+        return if (item != null && !item.isVideo) MusicCast.next(queue, item, key) else videoQueue.getOrNull(1)
+    }
+
+    /** music that was started on a cast device stopped there: this phone has it, paused at the same spot */
+    fun musicBackFromCast(atMs: Long) {
+        if (!audioOnCast) return
+        audioOnCast = false
+        val item = activeItem?.takeIf { !it.isVideo } ?: return
+        val controller = controllerProvider() ?: return
+        isPlaying = false
+        positionMs = atMs
+        controller.pause()
+        controller.setMediaItems(queue.map { toMediaItem(it) }, AudioQueueEdit.currentIndex(queue, item).coerceAtLeast(0), atMs)
+        controller.prepare()
     }
 
     /** Hide the local video overlay when handing off playback to Chromecast while keeping activeItem & videoQueue intact. */
