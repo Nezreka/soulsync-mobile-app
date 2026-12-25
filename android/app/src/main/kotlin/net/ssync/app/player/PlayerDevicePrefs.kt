@@ -20,7 +20,9 @@ data class DeviceDisplayPrefs(
     val homePreviews: String = net.ssync.player.HeroPreviewRules.SETTING_UNMETERED,
     val subtitleSize: String = "medium",
     val subtitleBox: Boolean = true,
-    val musicVisual: String = "aurora",
+    // what Now Playing shows: the cover or a visualizer, and the visualizer used last (MusicVisual)
+    val musicVisual: String = MusicVisual.COVER,
+    val lastVisual: String = DesktopVisualizerTheme.BARSCOPE.id,
     val crossfadeSeconds: Int = 4,
     val smartAlbumGapless: Boolean = true,
     val prefetchCount: Int = 10,
@@ -51,7 +53,10 @@ object PlayerDevicePrefs {
     private const val KEY_HOME_PREVIEWS = "home_previews"
     private const val KEY_SUB_SIZE = "subtitle_size"
     private const val KEY_SUB_BOX = "subtitle_box"
-    private const val KEY_VISUAL = "music_visual"
+    // the old key was written for everybody, picked or not, and nothing read it
+    private const val KEY_OLD_VISUAL = "music_visual"
+    private const val KEY_VISUAL = "now_playing_visual"
+    private const val KEY_LAST_VISUAL = "now_playing_visual_last"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
@@ -89,15 +94,6 @@ object PlayerDevicePrefs {
         "small" to "Small",
         "medium" to "Medium",
         "large" to "Large",
-    )
-
-    val MUSIC_VISUALS: List<Pair<String, String>> = listOf(
-        "aurora" to "Aurora",
-        "bars" to "Spectrum",
-        "wave" to "Waveform",
-        "pulse" to "Pulse",
-        "ambient" to "Ambient Glow",
-        "off" to "Off",
     )
 
     private fun signInPrefs(context: Context) =
@@ -182,7 +178,8 @@ object PlayerDevicePrefs {
             homePreviews = net.ssync.player.HeroPreviewRules.cleanSetting(sp.getString(KEY_HOME_PREVIEWS, null)),
             subtitleSize = sp.getString(KEY_SUB_SIZE, "medium") ?: "medium",
             subtitleBox = sp.getBoolean(KEY_SUB_BOX, true),
-            musicVisual = sp.getString(KEY_VISUAL, "aurora") ?: "aurora",
+            musicVisual = MusicVisual.read(sp.getString(KEY_VISUAL, null), sp.getString(KEY_OLD_VISUAL, null)),
+            lastVisual = sp.getString(KEY_LAST_VISUAL, null) ?: DesktopVisualizerTheme.BARSCOPE.id,
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
@@ -222,6 +219,7 @@ object PlayerDevicePrefs {
             putString(KEY_SUB_SIZE, next.subtitleSize)
             putBoolean(KEY_SUB_BOX, next.subtitleBox)
             putString(KEY_VISUAL, next.musicVisual)
+            putString(KEY_LAST_VISUAL, next.lastVisual)
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)

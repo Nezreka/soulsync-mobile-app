@@ -1552,7 +1552,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Animated backdrop shown in full-screen Now Playing.",
+                            text = "What Now Playing shows: the cover, or a visualizer that moves with the music.",
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
                         )
@@ -1561,7 +1561,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PlayerDevicePrefs.MUSIC_VISUALS.forEach { (id, label) ->
+                        MusicVisual.CHOICES.forEach { (id, label) ->
                             val selected = devicePrefs.musicVisual == id
                             Box(
                                 modifier = Modifier
@@ -1577,7 +1577,7 @@ fun SettingsScreen(
                                         RoundedCornerShape(999.dp),
                                     )
                                     .dpadFocusable(RoundedCornerShape(999.dp))
-                                    .clickable { updateDevice { it.copy(musicVisual = id) } }
+                                    .clickable { updateDevice { MusicVisual.pick(it, id) } }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 Text(

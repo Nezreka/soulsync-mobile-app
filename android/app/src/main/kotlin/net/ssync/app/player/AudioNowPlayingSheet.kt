@@ -178,8 +178,10 @@ fun AudioNowPlayingSheet(
     // On TV default right pane to Live Lyrics; on mobile default center pager to Cover Art / Visualizer
     val parsedLyrics = remember(coordinator.lyricsText) { LyricsLrc.parse(coordinator.lyricsText) }
     var panel by remember(isTv) { mutableStateOf(if (isTv) NowPlayingPanel.LYRICS else NowPlayingPanel.ARTWORK) }
-    var showVisualizer by remember { mutableStateOf(false) }
-    var visualizerTheme by remember { mutableStateOf(DesktopVisualizerTheme.BARSCOPE) }
+    // the same choice as "Music visuals" in Settings
+    val showVisualizer = MusicVisual.of(prefs) != null
+    val visualizerTheme = MusicVisual.last(prefs)
+    val toggleVisualizer: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::toggled) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
     var showEq by remember { mutableStateOf(false) }
@@ -209,10 +211,7 @@ fun AudioNowPlayingSheet(
             onDismiss = { showInfo = false },
         )
     }
-    val cycleTheme: () -> Unit = {
-        val themes = DesktopVisualizerTheme.entries
-        visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
-    }
+    val cycleTheme: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::stepped) }
 
     val playPauseFocus = remember { FocusRequester() }
     LaunchedEffect(isTv) {
@@ -344,7 +343,7 @@ fun AudioNowPlayingSheet(
                     onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
                     onVolume = { showVolume = true },
                     onEq = { showEq = true },
-                    onToggleVisualizer = { showVisualizer = !showVisualizer },
+                    onToggleVisualizer = toggleVisualizer,
                     onCycleTheme = cycleTheme,
                     onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
                     onSpeed = { coordinator.cycleSpeed() },
@@ -514,7 +513,7 @@ fun AudioNowPlayingSheet(
                                                 )
                                                 .clip(RoundedCornerShape(22.dp))
                                                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                                                .clickable { showVisualizer = !showVisualizer },
+                                                .clickable(onClick = toggleVisualizer),
                                         ) {
                                             AnimatedContent(
                                                 targetState = showVisualizer,
@@ -526,10 +525,7 @@ fun AudioNowPlayingSheet(
                                                         artworkUrl = item.artworkUrl,
                                                         theme = visualizerTheme,
                                                         isPlaying = coordinator.isPlaying,
-                                                        onCycleTheme = {
-                                                            val themes = DesktopVisualizerTheme.entries
-                                                            visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
-                                                        },
+                                                        onCycleTheme = cycleTheme,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 } else {
@@ -823,10 +819,10 @@ fun AudioNowPlayingSheet(
                             onClick = {
                                 scope.launch {
                                     if (pagerState.currentPage != 1) {
-                                        showVisualizer = true
+                                        if (!showVisualizer) toggleVisualizer()
                                         pagerState.animateScrollToPage(1)
                                     } else {
-                                        showVisualizer = !showVisualizer
+                                        toggleVisualizer()
                                     }
                                 }
                             },
