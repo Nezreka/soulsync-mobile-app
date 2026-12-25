@@ -114,7 +114,6 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
-import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
@@ -542,11 +541,7 @@ fun AudioNowPlayingSheet(
                                     }
 
                                     else -> {
-                                        UpNextQueueList(
-                                            queue = coordinator.queue,
-                                            currentItem = item,
-                                            onSelect = { idx, qItem -> coordinator.playAudio(qItem, coordinator.queue.drop(idx + 1)) },
-                                        )
+                                        QueuePage(coordinator, item)
                                     }
                                 }
                             }
@@ -1311,83 +1306,6 @@ private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
-    }
-}
-
-@Composable
-internal fun UpNextQueueList(
-    queue: List<ActivePlayable>,
-    currentItem: ActivePlayable,
-    /** the tv player: tighter rows so four or five fit beside the cover, not two */
-    compact: Boolean = false,
-    onSelect: (Int, ActivePlayable) -> Unit,
-) {
-    if (queue.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Queue is empty", color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
-        }
-        return
-    }
-    val moreFrom = QueueText.moreFrom(queue)
-    val clips by net.ssync.player.MissingSongs.clips.collectAsState()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
-    ) {
-        itemsIndexed(queue, key = { idx, q -> "${idx}_${q.itemType}_${q.itemId}" }) { idx, qItem ->
-            val isCurrent = qItem.itemId == currentItem.itemId && qItem.itemType == currentItem.itemType
-            if (idx == moreFrom) MoreLikeThisLabel()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvArtFocus(RoundedCornerShape(12.dp))
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
-                    .border(
-                        1.dp,
-                        if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.55f) else Color.Transparent,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .clickable { onSelect(idx, qItem) }
-                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
-            ) {
-                Box(modifier = Modifier.size(if (compact) 32.dp else 42.dp).clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))) {
-                    SoulSyncArtwork(url = qItem.artworkUrl, contentDescription = qItem.title, fallbackIcon = audioFallbackIcon(qItem.itemType), modifier = Modifier.fillMaxSize())
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = qItem.title,
-                        color = if (isCurrent) SoulSyncColors.AccentLight else Color.White,
-                        fontSize = if (compact) 13.sp else 14.sp,
-                        lineHeight = if (compact) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (qItem.subtitle.isNotBlank()) {
-                        Text(
-                            text = MissingPlays.line(qItem, clips),
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = if (compact) 11.sp else 12.sp,
-                            lineHeight = if (compact) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (isCurrent) {
-                    Text(
-                        text = "PLAYING",
-                        color = SoulSyncColors.AccentLight,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
-            }
-        }
     }
 }
 

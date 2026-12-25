@@ -63,7 +63,7 @@ internal object TrackRadioStarter {
         val upcoming = radio.tracks.map { playable(api, it, QueueMarks.RADIO) }
         val cur = coordinator.activeItem
         if (cur != null && cur.itemType == "track" && cur.itemId == trackId.toString()) {
-            coordinator.replaceUpNext(upcoming)
+            if (!coordinator.replaceUpNext(upcoming)) return QueueText.onCast(coordinator.castMusicOn)
         } else {
             val first = seed ?: radio.seed?.let { playable(api, it) }
             if (first != null) coordinator.playAudio(first, upcoming) else coordinator.playAudio(upcoming.first(), upcoming.drop(1))

@@ -327,6 +327,7 @@ fun PlayerShell(
         coordinator.homeApi = homeApi
         MissingPlays.casting = castController.isConnected
     }
+    QueueNotices(coordinator)
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {

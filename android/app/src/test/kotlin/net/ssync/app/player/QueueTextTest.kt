@@ -25,9 +25,21 @@ class QueueTextTest {
     }
 
     @Test
+    fun aSongPickedBehindTheAddedOnesIsNoMoreLikeThis() {
+        // "Add to queue" after the music went on by itself: the words go above the last run only
+        val q = listOf(song("a")) + more + song("b")
+        assertEquals(-1, QueueText.moreFrom(q))
+        assertEquals(4, QueueText.moreFrom(q + more))
+        assertEquals("Up next · 3", QueueText.upNext(QueueText.after(q + more, q[0])))
+    }
+
+    @Test
     fun bothQueueListsShowIt() {
         fun src(name: String) = File("src/main/kotlin/net/ssync/app/player/$name").readText()
-        assertTrue(src("AudioNowPlayingSheet.kt").contains("if (idx == moreFrom) MoreLikeThisLabel()"))
+        // one list draws the words for both screens
+        assertTrue(src("QueueList.kt").contains("?: MoreLikeThisLabel()"))
+        assertTrue(src("QueueList.kt").contains("queueRows(shown) { item ->"))
+        assertTrue(src("TvQueue.kt").contains("queueRows(rows) { item ->"))
         assertTrue(src("TvMusicNowPlaying.kt").contains("Segment(QueueText.upNext(upcoming), "))
     }
 }
