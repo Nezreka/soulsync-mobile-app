@@ -70,6 +70,7 @@ class DualSenseUsbTest {
         // player 2 has it, player 1 an Xbox one
         assertEquals(true, DualSenseUsb.shakesFor(own = false, theirs = true, mine = false))
         assertEquals(false, DualSenseUsb.shakesFor(own = false, theirs = false, mine = true))
+        assertEquals(false, DualSenseUsb.shakesFor(own = false, theirs = false, mine = false))
         // one each: it's player 1's
         assertEquals(false, DualSenseUsb.shakesFor(own = false, theirs = true, mine = true))
     }
