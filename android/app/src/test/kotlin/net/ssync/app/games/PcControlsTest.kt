@@ -176,6 +176,66 @@ class PcControlsTest {
         )
     }
 
+    @Test fun anOlderHostHearsAClickWithoutItsPlace() {
+        pc.log.answered(2)
+        pc.point(40, 50, 1920, 1080)
+        pc.button(PcControls.LEFT, true)
+        assertEquals("{\"type\":\"mouse_btn\",\"button\":1,\"down\":true}", sent.last())
+    }
+
+    @Test fun lettingGoOfWhatWasNeverPressedSaysNothing() {
+        pc.key(0x57, false)
+        pc.button(PcControls.LEFT, false)
+        assertEquals(emptyList<String>(), sent.toList())
+    }
+
+    /** the press that closes the menu isn't a click on the PC behind it */
+    @Test fun thePcHearsNothingWhileTheMenuIsUp() {
+        fun clicks() = sent.count { "mouse_btn" in it && "\"down\":true" in it }
+        // the controller is looked at every 8 ms: pressed again until it's seen
+        fun press() {
+            input.press(-1, GameInput.RETRO_B, false)
+            Thread.sleep(50)
+            input.press(-1, GameInput.RETRO_B, true)
+            Thread.sleep(50)
+        }
+        pc.setMouse(true)
+        until { press(); sent.lastOrNull()?.contains("\"down\":true") == true }
+        sent.clear()
+        pc.paused = true
+        assertTrue("what was held is let go", sent.any { "mouse_btn" in it && "\"down\":false" in it })
+        press()
+        assertEquals("the menu is up", 0, clicks())
+        pc.paused = false
+        Thread.sleep(100)
+        assertEquals("still held from the menu", 0, clicks())
+        until { press(); clicks() > 0 }
+    }
+
+    private fun Any.field(name: String) = javaClass.getDeclaredField(name).apply { isAccessible = true }
+
+    @Test fun anArrowHeldWhenTheMenuOpensDoesntMoveThePointerAfterIt() {
+        fun moves() = sent.count { "mouse_move" in it }
+        pc.setMouse(true)
+        (pc.field("remote").get(pc) as RemotePointer).hold(1 to 0, true)
+        until { moves() > 2 }
+        pc.paused = true
+        Thread.sleep(50)
+        sent.clear()
+        pc.paused = false
+        Thread.sleep(150)
+        assertEquals(0, moves())
+    }
+
+    @Test fun theRightStickPulledDownScrollsDown() {
+        pc.setMouse(true)
+        input.press(-1, GameInput.RETRO_R3, true)
+        val pad = (input.field("holds").get(input) as Map<*, *>).values.single()!!
+        pad.field("axes").set(pad, intArrayOf(0, 0, 0, 32767))
+        until { sent.any { "mouse_wheel" in it } }
+        assertTrue(sent.joinToString("\n"), sent.filter { "mouse_wheel" in it }.all { "\"dx\":0,\"dy\":-" in it })
+    }
+
     @Test fun aCapitalHoldsShiftAroundItAndAWaitingCtrlIsForOneKey() {
         val kb = pc.keyboard
         kb.press(PcKeyboard.LETTERS[1][1]) // q
