@@ -1,15 +1,19 @@
 package net.ssync.player
 
 import android.content.Context
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import java.nio.ByteBuffer
 
 /**
@@ -78,7 +82,7 @@ class VolumeSink(
 
 /**
  * the stock renderers, with [volume] on their sound. [taps]: what else listens in, before the volume.
- * [desk]: songs go over into each other by the pieces laid there
+ * [desk]: songs go over into each other by the pieces laid there. [levels]: each plays as loud as it says there
  */
 @OptIn(UnstableApi::class)
 class VolumeRenderers(
@@ -86,7 +90,26 @@ class VolumeRenderers(
     private val volume: PlayerVolume,
     private vararg val taps: AudioProcessor,
     private val desk: MixDesk? = null,
+    private val levels: LevelDesk? = null,
 ) : DefaultRenderersFactory(context) {
+    private var levelled: LevelSink? = null
+
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        val sink = levelled ?: return super.buildAudioRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out,
+        )
+        out += SongAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink, sink)
+    }
+
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
@@ -97,7 +120,8 @@ class VolumeRenderers(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(*taps, VolumeBoost { volume.percent.value / 100f }))
             .build()
-            .let { if (desk == null) it else SpliceSink(it, desk) },
+            .let { if (desk == null) it else SpliceSink(it, desk) }
+            .let { if (levels == null) it else LevelSink(it, levels).also { made -> levelled = made } },
         volume,
     )
 }

@@ -93,6 +93,24 @@ class SongMixerTest {
         assertEquals(20 * 44_100, desk.ready!!.frames)
     }
 
+    @Test fun `the piece is as loud as the two songs around it`() = runTest {
+        val server = Server(200 to ready)
+        val m = mixer(server)
+        m.look(one.copy(fromDb = -7.5f, toDb = -3f))
+        until { desk.ready != null }
+        assertTrue(server.asked[0].endsWith("&longest=12&from_db=-7.5&to_db=-3.0"))
+        // turned up in the settings: another piece
+        assertFalse(m.look(one.copy(fromDb = -5.5f, toDb = -1f)))
+        assertNull(desk.ready)
+        until { desk.ready != null }
+        // more than the server can: no piece, and nobody asks for one
+        val before = server.asked.size
+        assertFalse(m.look(one.copy(fromDb = 14f)))
+        testScheduler.runCurrent()
+        Thread.sleep(20)
+        assertEquals(before, server.asked.size)
+    }
+
     @Test fun `another song comes next after all`() = runTest {
         val server = Server(200 to ready)
         val m = mixer(server)

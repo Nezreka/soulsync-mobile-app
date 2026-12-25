@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 
 /** two songs that follow each other: their places in the queue, and what the server calls them */
 data class MixPair(
@@ -16,6 +17,9 @@ data class MixPair(
     val toId: Int,
     /** the server they're from. null: only on this device, the paired one is asked */
     val base: String?,
+    /** how far each is turned up or down (SongLevels.kt) */
+    val fromDb: Float = 0f,
+    val toDb: Float = 0f,
 )
 
 /** "sleep at the end of this song" is on: it plays to its end, and nothing goes over into it */
@@ -77,11 +81,13 @@ internal class SongMixer(
     }
 
     private suspend fun get(ask: Ask) {
+        // more than the server turns a song up: the ordinary fade does it
+        if (max(ask.pair.fromDb, ask.pair.toDb) > MOST_DB) return
         val base = ask.pair.base ?: home() ?: return
         val server = client(base)
         repeat(TRIES) { n ->
             if (n > 0) delay(EVERY_MS)
-            when (val said = server.mix(ask.pair.fromId, ask.pair.toId, ask.mode, ask.longest)) {
+            when (val said = server.mix(ask.pair.fromId, ask.pair.toId, ask.mode, ask.longest, ask.pair.fromDb, ask.pair.toDb)) {
                 is Reply.Refused -> return
                 Reply.Unreachable -> Unit
                 is Reply.Ok -> when (val mix = said.data) {
@@ -113,5 +119,6 @@ internal class SongMixer(
         const val LEAST_MS = 8_000L
         const val EVERY_MS = 2_000L
         const val TRIES = 30
+        const val MOST_DB = 12f
     }
 }

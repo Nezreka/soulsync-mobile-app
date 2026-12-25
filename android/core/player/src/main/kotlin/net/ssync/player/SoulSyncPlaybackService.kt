@@ -123,6 +123,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     /** the sound between two songs in smart fades and dj mode (SongMixer.kt) */
     private val mixes = MixDesk()
     private var mixer: SongMixer? = null
+    /** how loud each song plays (SongLevels.kt) */
+    private val levels = LevelDesk()
+    private var levelBook: SongLevelBook? = null
     private var prefetchJob: Job? = null
     private val prefetchedKeys = ConcurrentHashMap.newKeySet<String>()
     private var lastCrossfadeMediaId: String? = null
@@ -162,7 +165,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // Tap live PCM audio directly from ExoPlayer into AudioSpectrumBus for 60fps FFT visualizers
         // (before the volume: a quiet song dances as much as a loud one)
         val volume = PlayerVolumes.music(this)
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -171,7 +174,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume))
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
@@ -259,6 +262,15 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             home = ::homeBase,
             again = { player.seekTo(player.currentPosition) },
         )
+        val book = SongLevelBook(
+            levels,
+            serviceScope,
+            prefs,
+            kept = applicationContext.getSharedPreferences(SongLevelBook.FILE, Context.MODE_PRIVATE),
+            client = { MusicNextClient(it, httpClient) },
+            home = ::homeBase,
+        ).also { levelBook = it }
+        serviceScope.launch { MusicQueue.shot.collect(book::follow) }
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         // the lock screen and the media notification: the song, its artist and its
@@ -676,7 +688,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val mixed = mixer?.watch(
                     now = MusicQueue.rowOf(curr),
                     next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else next?.let(MusicQueue::rowOf),
-                    pair = if (fades) CrossfadeRules.pair(curr, next!!) else null,
+                    pair = if (fades) CrossfadeRules.pair(curr, next!!)?.let { it.copy(fromDb = levels.dbOf(it.from), toDb = levels.dbOf(it.to)) } else null,
                     mode = autoMix,
                     longest = if (autoMix == AutoMix.SMART && cfSec > 0) cfSec else AutoMix.LONGEST,
                     leftMs = dur - pos,
@@ -790,6 +802,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         prefetchJob?.cancel()
         serviceScope.cancel()
         keeper?.release()
+        levelBook?.release()
         keeper = null
         equalizer?.release()
         equalizer = null

@@ -1871,6 +1871,21 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("play_missing_songs") val playMissingSongs: Boolean? = null,
+    /** even loudness (SongLevels.kt): off, track, album or smart; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_mode") val loudnessMode: String? = null,
+    /** LUFS */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_target") val loudnessTarget: Float? = null,
+    /** dB on top of it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_preamp") val loudnessPreamp: Float? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_prevent_clipping") val loudnessPreventClipping: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")

@@ -125,10 +125,19 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
 
     /**
      * the sound that goes between two songs (api/media_analysis.py). [longest]:
-     * the most seconds they overlap. [Reply.Refused] 404: an older server
+     * the most seconds they overlap. [fromDb], [toDb]: how far each is turned up
+     * or down, the piece is too. [Reply.Refused] 404: an older server
      */
-    suspend fun mix(from: Int, to: Int, mode: AutoMix, longest: Int): Reply<MixAnswer> =
-        get("/api/player/music/blend/$from/$to?mode=${mode.key}&longest=$longest", ::parseMix)
+    suspend fun mix(from: Int, to: Int, mode: AutoMix, longest: Int, fromDb: Float = 0f, toDb: Float = 0f): Reply<MixAnswer> =
+        get(
+            "/api/player/music/blend/$from/$to?mode=${mode.key}&longest=$longest" +
+                if (fromDb == 0f && toDb == 0f) "" else "&from_db=$fromDb&to_db=$toDb",
+            ::parseMix,
+        )
+
+    /** how loud each of [songs] is, null where nobody measured it yet. [Reply.Refused] 404: an older server */
+    suspend fun loudness(songs: List<Int>): Reply<Map<Int, SongLoudness?>> =
+        get("/api/player/loudness?ids=" + songs.joinToString(","), SongLevelBook::parse)
 
     /** the sound itself, a flac */
     suspend fun mixSound(url: String): ByteArray? = withContext(Dispatchers.IO) {

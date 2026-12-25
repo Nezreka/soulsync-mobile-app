@@ -8,6 +8,7 @@ import net.ssync.player.PlayerSettings
 /** the music switches of a profile. an older server doesn't have them (and would refuse them): no row */
 @Composable
 internal fun MusicSettingRows(settings: PlayerSettings, enabled: Boolean, onChange: (PlayerSettings) -> Unit) {
+    LevelSettingRows(settings, enabled, onChange)
     settings.keepMusicGoing?.let { on ->
         SettingsToggleRow(
             label = "Keep the music going",
