@@ -782,6 +782,7 @@ fun MusicScreen(
                                 subtitle = song.artistName ?: "Unknown Artist",
                                 artworkUrl = api.artwork.albumArtwork(song.albumId),
                                 streamUrl = api.streamUrl("track", song.id.toString()),
+                                parentId = song.albumId?.toString(),
                             )
                             // the row has no modifier: a wrapper's focus properties reach its focus targets
                             Box(
@@ -916,6 +917,7 @@ fun MusicScreen(
                                                                 subtitle = resolved.artistName ?: t.artist,
                                                                 artworkUrl = api.artwork.resolve(resolved.imageUrl) ?: api.artwork.albumArtwork(resolved.albumId) ?: art,
                                                                 streamUrl = api.streamUrl("track", resolved.id.toString()),
+                                                                parentId = resolved.albumId?.toString(),
                                                             ),
                                                         )
                                                     } else if (t.artistDbId != null) {
@@ -1017,6 +1019,7 @@ fun MusicScreen(
                                                         subtitle = tr.artist,
                                                         artworkUrl = art,
                                                         streamUrl = api.streamUrl("track", directId.toString()),
+                                                        parentId = tr.albumId?.toString(),
                                                     )
                                                     val rest = topTracksMonth.drop(idx + 1).mapNotNull { nxt ->
                                                         val nid = nxt.id ?: return@mapNotNull null
@@ -1027,6 +1030,7 @@ fun MusicScreen(
                                                             subtitle = nxt.artist,
                                                             artworkUrl = api.artwork.resolve(nxt.imageUrl),
                                                             streamUrl = api.streamUrl("track", nid.toString()),
+                                                            parentId = nxt.albumId?.toString(),
                                                         )
                                                     }
                                                     coordinator.playAudio(playable, rest)
@@ -1041,6 +1045,7 @@ fun MusicScreen(
                                                                 subtitle = resolved.artistName ?: tr.artist,
                                                                 artworkUrl = api.artwork.resolve(resolved.imageUrl) ?: api.artwork.albumArtwork(resolved.albumId) ?: art,
                                                                 streamUrl = api.streamUrl("track", resolved.id.toString()),
+                                                                parentId = resolved.albumId?.toString(),
                                                             ),
                                                         )
                                                     }
@@ -1267,6 +1272,7 @@ fun MusicScreen(
                                                     subtitle = t.artist,
                                                     artworkUrl = api.artwork.albumArtwork(t.albumId),
                                                     streamUrl = api.streamUrl("track", t.id.toString()),
+                                                    parentId = t.albumId?.toString(),
                                                 )
                                             }
                                             if (queue.isNotEmpty()) coordinator.playAudio(queue.first(), queue.drop(1))

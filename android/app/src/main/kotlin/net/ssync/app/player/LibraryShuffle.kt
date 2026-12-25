@@ -72,5 +72,6 @@ internal fun List<LibSong>.toPlayables(api: PlayerApiClient): List<ActivePlayabl
         subtitle = s.artistName ?: "Unknown Artist",
         artworkUrl = api.artwork.albumArtwork(s.albumId),
         streamUrl = api.streamUrl("track", s.id.toString()),
+        parentId = s.albumId?.toString(),
     )
 }

@@ -136,5 +136,6 @@ internal fun PlaylistTrackItem.playable(api: PlayerApiClient): ActivePlayable? =
         subtitle = artist,
         artworkUrl = api.artwork.albumArtwork(albumId),
         streamUrl = api.streamUrl("track", n.toString()),
+        parentId = albumId?.toString(),
     )
 }

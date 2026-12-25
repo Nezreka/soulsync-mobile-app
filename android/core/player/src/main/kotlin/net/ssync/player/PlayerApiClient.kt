@@ -2483,6 +2483,7 @@ class PlayerApiClient(
                         artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
                         playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
                         imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
+                        albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
                     )
                 }.orEmpty()
 
@@ -2570,6 +2571,7 @@ class PlayerApiClient(
                     artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
                     playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
                     imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
+                    albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
                 )
             }.orEmpty()
         } as? MusicApiResult.Success)?.data.orEmpty()

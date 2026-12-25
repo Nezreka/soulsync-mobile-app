@@ -223,6 +223,7 @@ internal fun PastedLinkCard(
                                 subtitle = ready.artist.ifBlank { "Unknown Artist" },
                                 artworkUrl = lib.albumId?.let { api.artwork.albumArtwork(it) } ?: ready.imageUrl,
                                 streamUrl = api.streamUrl("track", lib.trackId.toString()),
+                                parentId = lib.albumId?.toString(),
                             ),
                         )
                         onDone()

@@ -3184,6 +3184,8 @@ data class StatsTopTrack(
     val playCount: Int = 0,
     @SerialName("image_url")
     val imageUrl: String? = null,
+    @SerialName("album_id")
+    val albumId: Int? = null,
 )
 
 @Serializable

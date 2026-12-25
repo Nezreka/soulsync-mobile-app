@@ -600,6 +600,7 @@ fun SearchScreen(
                             subtitle = song.artistName ?: "Unknown Artist",
                             artworkUrl = api.artwork.albumArtwork(song.albumId),
                             streamUrl = api.streamUrl("track", song.id.toString()),
+                            parentId = song.albumId?.toString(),
                         ),
                     )
                 },
@@ -1021,6 +1022,7 @@ fun SearchScreen(
                                         subtitle = s.artistName ?: "Unknown Artist",
                                         artworkUrl = api.artwork.albumArtwork(s.albumId),
                                         streamUrl = api.streamUrl("track", s.id.toString()),
+                                        parentId = s.albumId?.toString(),
                                         durationMs = (s.duration ?: 0L).let { d -> if (d in 1L..9_999L) d * 1000L else d },
                                     )
                                 }
