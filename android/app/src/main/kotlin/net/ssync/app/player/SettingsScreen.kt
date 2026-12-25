@@ -1392,7 +1392,7 @@ fun SettingsScreen(
                 icon = Icons.Default.MusicNote,
                 title = "Music & home",
                 scopeBadge = "THIS SCREEN",
-                subtitle = "Crossfade, lookahead pre-caching, visuals, and your home dashboard.",
+                subtitle = "Crossfade, AutoMix, lookahead pre-caching, visuals, and your home dashboard.",
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1438,6 +1438,10 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                SettingsDivider()
+
+                AutoMixSetting(devicePrefs.autoMix) { mode -> updateDevice { it.copy(autoMix = mode) } }
 
                 SettingsDivider()
 

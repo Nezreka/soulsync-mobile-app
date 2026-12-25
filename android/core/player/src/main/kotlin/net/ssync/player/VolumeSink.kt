@@ -76,12 +76,16 @@ class VolumeSink(
     }
 }
 
-/** the stock renderers, with [volume] on their sound. [taps]: what else listens in, before the volume */
+/**
+ * the stock renderers, with [volume] on their sound. [taps]: what else listens in, before the volume.
+ * [desk]: songs go over into each other by the pieces laid there
+ */
 @OptIn(UnstableApi::class)
 class VolumeRenderers(
     context: Context,
     private val volume: PlayerVolume,
     private vararg val taps: AudioProcessor,
+    private val desk: MixDesk? = null,
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
         context: Context,
@@ -92,7 +96,8 @@ class VolumeRenderers(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(*taps, VolumeBoost { volume.percent.value / 100f }))
-            .build(),
+            .build()
+            .let { if (desk == null) it else SpliceSink(it, desk) },
         volume,
     )
 }

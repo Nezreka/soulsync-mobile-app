@@ -120,6 +120,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
+    /** the sound between two songs in smart fades and dj mode (SongMixer.kt) */
+    private val mixes = MixDesk()
+    private var mixer: SongMixer? = null
     private var prefetchJob: Job? = null
     private val prefetchedKeys = ConcurrentHashMap.newKeySet<String>()
     private var lastCrossfadeMediaId: String? = null
@@ -159,7 +162,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // Tap live PCM audio directly from ExoPlayer into AudioSpectrumBus for 60fps FFT visualizers
         // (before the volume: a quiet song dances as much as a loud one)
         val volume = PlayerVolumes.music(this)
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus))
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -249,6 +252,13 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
         player.addListener(MissingSongAhead(player, finder, serviceScope))
+        mixer = SongMixer(
+            mixes,
+            serviceScope,
+            client = { MusicNextClient(it, httpClient) },
+            home = ::homeBase,
+            again = { player.seekTo(player.currentPosition) },
+        )
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         // the lock screen and the media notification: the song, its artist and its
@@ -649,22 +659,30 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             while (isActive) {
                 delay(200L)
                 val cfSec = prefs.getInt("crossfade_seconds", 4).coerceIn(0, 12)
-                if (cfSec <= 0 || !player.isPlaying) continue
+                val autoMix = AutoMix.read(prefs.getString(AutoMix.PREF, null))
+                if (!player.isPlaying) continue
                 val curr = player.currentMediaItem ?: continue
                 val nextIdx = player.nextMediaItemIndex
-                if (nextIdx == C.INDEX_UNSET || nextIdx >= player.mediaItemCount) continue
-                val next = player.getMediaItemAt(nextIdx)
+                val next = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx) else null
 
-                val fades = CrossfadeRules.fades(
+                val fades = next != null && !SongEnd.stops && CrossfadeRules.fades(
                     now = curr.albumSong(),
                     next = next.albumSong(),
                     repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
                     smartGapless = prefs.getBoolean("smart_album_gapless", true),
                 )
-                if (!fades) continue
-
                 val dur = player.duration
                 val pos = player.currentPosition
+                val mixed = mixer?.watch(
+                    now = MusicQueue.rowOf(curr),
+                    next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else next?.let(MusicQueue::rowOf),
+                    pair = if (fades) CrossfadeRules.pair(curr, next!!) else null,
+                    mode = autoMix,
+                    longest = if (autoMix == AutoMix.SMART && cfSec > 0) cfSec else AutoMix.LONGEST,
+                    leftMs = dur - pos,
+                ) == true
+                if (mixed || !fades || cfSec <= 0) continue
+
                 val cfMs = cfSec * 1000L
                 if (dur <= cfMs + 2500L) continue
                 val remaining = dur - pos
@@ -768,6 +786,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         MusicQueue.close()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
+        mixer?.forget()
         prefetchJob?.cancel()
         serviceScope.cancel()
         keeper?.release()

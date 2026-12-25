@@ -89,7 +89,7 @@ class PlayerHudSandboxActivity : ComponentActivity() {
             durationMs = 240_000L,
             liked = false,
             onToggleLike = {},
-            crossfadeSeconds = 0,
+            mixLabel = null,
             sleepLabel = "",
             sleepActive = false,
             showVisualizer = false,

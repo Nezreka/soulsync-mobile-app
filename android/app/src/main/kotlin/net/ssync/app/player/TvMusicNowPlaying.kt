@@ -104,7 +104,7 @@ internal fun TvMusicNowPlaying(
     durationMs: Long,
     liked: Boolean,
     onToggleLike: (() -> Unit)?,
-    crossfadeSeconds: Int,
+    mixLabel: String?,
     sleepLabel: String,
     sleepActive: Boolean,
     showVisualizer: Boolean,
@@ -193,7 +193,7 @@ internal fun TvMusicNowPlaying(
                 // quality and playback chips
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     facts.quality?.let { Chip(if (facts.lossless) "LOSSLESS · $it" else it, accent = facts.lossless) }
-                    if (crossfadeSeconds > 0 && isTrack) Chip("Crossfade ${crossfadeSeconds}s")
+                    if (mixLabel != null && isTrack) Chip(mixLabel)
                     if (item.streamUrl.startsWith("file://")) Chip("Offline")
                     if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
                 }

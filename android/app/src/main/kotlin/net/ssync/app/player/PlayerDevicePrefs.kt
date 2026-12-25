@@ -24,6 +24,8 @@ data class DeviceDisplayPrefs(
     val musicVisual: String = MusicVisual.COVER,
     val lastVisual: String = DesktopVisualizerTheme.BARSCOPE.id,
     val crossfadeSeconds: Int = 4,
+    // how one song goes into the next (the playback service reads the key: core/player SongMix.kt)
+    val autoMix: net.ssync.player.AutoMix = net.ssync.player.AutoMix.OFF,
     val smartAlbumGapless: Boolean = true,
     val prefetchCount: Int = 10,
     // lyrics: hide the translation or romanisation under each line
@@ -58,6 +60,7 @@ object PlayerDevicePrefs {
     private const val KEY_VISUAL = "now_playing_visual"
     private const val KEY_LAST_VISUAL = "now_playing_visual_last"
     private const val KEY_CROSSFADE = "crossfade_seconds"
+    private const val KEY_AUTOMIX = net.ssync.player.AutoMix.PREF
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
     private const val KEY_HIDE_LYRIC_SUB = "hide_lyric_translation"
@@ -181,6 +184,7 @@ object PlayerDevicePrefs {
             musicVisual = MusicVisual.read(sp.getString(KEY_VISUAL, null), sp.getString(KEY_OLD_VISUAL, null)),
             lastVisual = sp.getString(KEY_LAST_VISUAL, null) ?: DesktopVisualizerTheme.BARSCOPE.id,
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
+            autoMix = net.ssync.player.AutoMix.read(sp.getString(KEY_AUTOMIX, null)),
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
             hideLyricTranslation = sp.getBoolean(KEY_HIDE_LYRIC_SUB, false),
@@ -221,6 +225,7 @@ object PlayerDevicePrefs {
             putString(KEY_VISUAL, next.musicVisual)
             putString(KEY_LAST_VISUAL, next.lastVisual)
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
+            putString(KEY_AUTOMIX, next.autoMix.key)
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)
             putBoolean(KEY_HIDE_LYRIC_SUB, next.hideLyricTranslation)

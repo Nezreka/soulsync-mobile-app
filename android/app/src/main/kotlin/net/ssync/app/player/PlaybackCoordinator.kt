@@ -1183,10 +1183,16 @@ class PlaybackCoordinator(
         private set
     private var sleepJob: kotlinx.coroutines.Job? = null
 
+    /** the playback service is told too: a song that's the last one tonight isn't blended into the next */
+    private fun stopAtEnd(on: Boolean) {
+        sleepAtEndOfItem = on
+        net.ssync.player.SongEnd.stops = on
+    }
+
     /** minutes > 0 starts it (or moves it), 0 turns it off */
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
-        sleepAtEndOfItem = false
+        stopAtEnd(false)
         restoreVolume()
         if (minutes <= 0) {
             sleepEndsAtMs = 0L
@@ -1210,7 +1216,7 @@ class PlaybackCoordinator(
         sleepJob?.cancel()
         restoreVolume()
         sleepEndsAtMs = 0L
-        sleepAtEndOfItem = true
+        stopAtEnd(true)
         val key = activeItem?.let { "${it.itemType}:${it.itemId}" }
         sleepJob = scope.launch {
             while (true) {
@@ -1230,7 +1236,7 @@ class PlaybackCoordinator(
         if (isPlaying) togglePlayPause()
         restoreVolume()
         sleepEndsAtMs = 0L
-        sleepAtEndOfItem = false
+        stopAtEnd(false)
     }
 
     private fun restoreVolume() {

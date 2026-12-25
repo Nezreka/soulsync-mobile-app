@@ -256,8 +256,9 @@ fun AudioNowPlayingSheet(
 
     val pillText = buildString {
         if (isOfflineLocal) append("OFFLINE · ")
-        if (prefs.crossfadeSeconds > 0 && isTrack) append("CROSSFADE ${prefs.crossfadeSeconds}s")
-        else append("GAPLESS · HI-FI")
+        val mix = if (isTrack) mixLabel(prefs) else null
+        // the "s" of seconds stays small, as it was
+        append(mix?.let { if (it.startsWith("Crossfade")) it.replace("Crossfade", "CROSSFADE") else it.uppercase() } ?: "GAPLESS · HI-FI")
     }
     val speed = coordinator.playbackSpeed
     val speedLabel = if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
@@ -322,7 +323,7 @@ fun AudioNowPlayingSheet(
                 durationMs = dur,
                 liked = liked,
                 onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                crossfadeSeconds = prefs.crossfadeSeconds,
+                mixLabel = mixLabel(prefs),
                 sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
                 sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
                 showVisualizer = showVisualizer,

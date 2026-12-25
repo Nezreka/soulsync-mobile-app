@@ -123,6 +123,22 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         http.reply(Request.Builder().url("$base/api/analysis/automix/flow").post(body).build(), ::parseFlow)
     }
 
+    /**
+     * the sound that goes between two songs (api/media_analysis.py). [longest]:
+     * the most seconds they overlap. [Reply.Refused] 404: an older server
+     */
+    suspend fun mix(from: Int, to: Int, mode: AutoMix, longest: Int): Reply<MixAnswer> =
+        get("/api/player/music/blend/$from/$to?mode=${mode.key}&longest=$longest", ::parseMix)
+
+    /** the sound itself, a flac */
+    suspend fun mixSound(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base + url).get().build()).execute().use { r ->
+                r.body?.takeIf { r.isSuccessful }?.bytes()
+            }
+        }.getOrNull()
+    }
+
     private suspend fun <T> get(path: String, parse: (String) -> T): Reply<T> =
         withContext(Dispatchers.IO) { http.reply(Request.Builder().url(base + path).get().build(), parse) }
 
@@ -146,6 +162,27 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         internal fun parseFlow(body: String): List<Int> =
             (lenient.parseToJsonElement(body).jsonObject["track_ids"] as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+
+        internal fun parseMix(body: String): MixAnswer {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            fun text(key: String) = (root[key] as? JsonPrimitive)?.contentOrNull
+            fun number(key: String) = text(key)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+            if (text("ready") != "true") return MixAnswer.Making
+            val url = text("url")
+            val kind = text("kind")
+            if (url == null || (kind != "beat" && kind != "fade")) return MixAnswer.Nothing(text("why").orEmpty())
+            val times = MixTimes(
+                outS = number("out_s") ?: return MixAnswer.Nothing(""),
+                leadS = number("lead_s") ?: return MixAnswer.Nothing(""),
+                overS = number("over_s") ?: return MixAnswer.Nothing(""),
+                ownS = number("own_s") ?: return MixAnswer.Nothing(""),
+                inS = number("in_s") ?: return MixAnswer.Nothing(""),
+                seconds = number("seconds") ?: return MixAnswer.Nothing(""),
+                onBeat = kind == "beat",
+                beats = number("beats")?.toInt() ?: 0,
+            )
+            return MixAnswer.Ready(times, url)
+        }
 
         internal fun parseAdventure(body: String): SonicAdventure {
             val root = lenient.parseToJsonElement(body).jsonObject
