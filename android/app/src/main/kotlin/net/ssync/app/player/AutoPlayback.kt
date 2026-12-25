@@ -38,7 +38,7 @@ class AutoPlayback(
 
     /** the server's choice for this video, null when the person declined the 4k conversion */
     suspend fun decide(itemType: String, itemId: String, part: String?): MusicApiResult<PlayableDecision>? {
-        val caps = DeviceCaps.of(context ?: return null)
+        val caps = VideoVolume.caps(context ?: return null)
         var res = api.fetchPlayableAuto(itemType, itemId, caps, part = part, cap = cap,
             confirm4k = FourKAsk.remembered())
         val question = (res as? MusicApiResult.Success)?.data?.needsChoice

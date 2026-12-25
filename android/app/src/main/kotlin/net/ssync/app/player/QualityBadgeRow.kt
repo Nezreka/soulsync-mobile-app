@@ -42,7 +42,10 @@ fun QualityBadgeRow(
     tv: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val badges = remember(quality, converting, rung) { qualityBadges(quality, converting, rung) }
+    val volume = videoVolumeChip()
+    val badges = remember(quality, converting, rung, volume) {
+        qualityBadges(quality, converting, rung) + listOfNotNull(volume?.let { QualityBadge(it, BadgeTone.PLAIN) })
+    }
     if (badges.isEmpty()) return
     Row(
         modifier = modifier,

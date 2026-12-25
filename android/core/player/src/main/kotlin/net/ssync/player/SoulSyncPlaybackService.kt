@@ -23,10 +23,7 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -154,19 +151,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Tap live PCM audio directly from ExoPlayer into AudioSpectrumBus for 60fps FFT visualizers
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(TeeAudioProcessor(AudioSpectrumBus)))
-                    .build()
-            }
-        }
+        // (before the volume: a quiet song dances as much as a loud one)
+        val volume = PlayerVolumes.music(this)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus))
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -175,10 +162,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this)
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
+
+        listOfNotNull(player, fadeOutPlayer).forEach { deck -> serviceScope.launch { VolumeFollower(deck, volume).run() } }
 
         val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
 
@@ -230,6 +219,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                if (timeline.isEmpty) volume.newPick()
                 triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
             }
 

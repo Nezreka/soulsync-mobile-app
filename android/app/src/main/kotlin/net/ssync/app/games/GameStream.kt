@@ -732,7 +732,8 @@ class GameStream(
             val v = (if (pad == null) null else @Suppress("DEPRECATION") pad.vibrator.takeIf { it.hasVibrator() })
                 ?: (if (mine) phoneVibrator()?.takeIf { it.hasVibrator() } else null)
             if (v == null) {
-                if (mine && pad != null) onStill?.invoke(pad)
+                // "stop" alone is no rumble: some games say it at every start
+                if (mine && pad != null && (s > 0 || w > 0)) onStill?.invoke(pad)
                 return
             }
             if (s == 0 && w == 0) v.cancel() else v.vibrate(VibrationEffect.createOneShot(RemoteInput.PLAY_MS, maxOf(s, w)))

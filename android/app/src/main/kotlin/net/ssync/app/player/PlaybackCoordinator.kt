@@ -445,6 +445,7 @@ class PlaybackCoordinator(
 
     private fun startLocalAudio(item: ActivePlayable) {
         audioOnCast = false
+        net.ssync.player.PlayerVolumes.newMusic()
         val controller = controllerProvider()
         if (controller != null) {
             val mediaItems = queue.map { toMediaItem(it) }

@@ -30,11 +30,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.EqCurves
+import net.ssync.player.PlayerVolumes
+import net.ssync.player.VolumeRules
 import kotlin.math.roundToInt
 
 /** "Bass boost", "Custom", or "Off": what the EQ button says */
@@ -64,6 +67,8 @@ internal fun EqualizerSheet(onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text("Volume", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            VolumeControl(PlayerVolumes.music(LocalContext.current))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Equalizer", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -127,7 +132,8 @@ internal fun EqualizerSheet(onDismiss: () -> Unit) {
 /** the now playing screen's EQ pill: says the preset when one is on */
 @Composable
 internal fun EqPill(prefs: DeviceDisplayPrefs, onClick: () -> Unit) {
-    val on = prefs.eqEnabled
+    val volume = PlayerVolumes.music(LocalContext.current).percent.collectAsState().value
+    val on = prefs.eqEnabled || volume != VolumeRules.FULL
     val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = Modifier
@@ -142,9 +148,10 @@ internal fun EqPill(prefs: DeviceDisplayPrefs, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         // just "EQ", lit when on: the preset's name is in the sheet, and a
-        // long one ("EQ · Electronic") was cut off beside the speed pill
+        // long one ("EQ · Electronic") was cut off beside the speed pill.
+        // the volume is in the same sheet, so one that isn't 100 shows here
         Text(
-            text = "EQ",
+            text = if (volume == VolumeRules.FULL) "EQ" else VolumeRules.label(volume),
             color = if (on) SoulSyncColors.AccentLight else Color.White,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,

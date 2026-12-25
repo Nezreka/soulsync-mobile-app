@@ -66,6 +66,8 @@ class ServerSubtitleState(
     val itemType: String,
     val itemId: String,
     private val scope: CoroutineScope,
+    /** the file they belong to; null while the server hasn't said which one plays */
+    private val copy: PlayingCopy? = PlayingCopy(itemId, null),
 ) {
     var subtitles by mutableStateOf<List<ServerSubtitle>>(emptyList())
         private set
@@ -107,12 +109,13 @@ class ServerSubtitleState(
     // saves outlive the player screen, so a nudge right before closing still lands
     private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val saver = DelaySaveDebouncer(saveScope) { sub, ms ->
-        client.saveDelay(itemType, itemId, sub, ms)
+        copy?.let { client.saveDelay(itemType, it.itemId, sub, ms, part = it.part) }
     }
     private var cueJob: Job? = null
 
     suspend fun refreshTracks(): Boolean {
-        val res = client.allTracks(itemType, itemId)
+        val file = copy ?: return false
+        val res = client.allTracks(itemType, file.itemId, part = file.part)
         if (res is MusicApiResult.Success) {
             val (subs, audioTracks) = res.data
             // the language names, looked up now and off the main thread, so
@@ -143,7 +146,7 @@ class ServerSubtitleState(
         delayMs = sub.delayMs
         loadingCues = true
         cueJob = scope.launch {
-            when (val r = client.webVtt(itemType, itemId, sub.id)) {
+            when (val r = client.webVtt(itemType, copy?.itemId ?: itemId, sub.id, part = copy?.part)) {
                 is MusicApiResult.Success -> {
                     cues = WebVtt.parse(r.data)
                     if (cues.isEmpty()) cueError = "This subtitle has no lines."

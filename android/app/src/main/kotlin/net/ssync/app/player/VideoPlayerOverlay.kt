@@ -114,7 +114,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -123,10 +122,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
@@ -229,26 +225,7 @@ fun VideoPlayerOverlay(
             item.streamUrl.startsWith("https://", ignoreCase = true)
     }
 
-    // Single reused ExoPlayer instance with decoder fallback enabled:
-    // - Prevents Tegra/Shield TV hardware MediaCodec deadlocks & crashes when transitioning
-    //   between Guide commercials and shows (never creates a 2nd decoder before releasing the 1st).
-    // - Enables software decoder fallback for audio/mpeg (MP2/MP3) Guide tracks when hardware
-    //   audio decoders reject mid-stream frames.
-    val exoPlayer = remember {
-        val dataSourceFactory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(pinnedHttpClient))
-        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
-        ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setLoadControl(PlayerMemory.videoLoad())
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-    }
+    val exoPlayer = remember { videoPlayer(context, pinnedHttpClient) }
     val latestItem by androidx.compose.runtime.rememberUpdatedState(item)
     val latestOnVideoEnded by androidx.compose.runtime.rememberUpdatedState(onVideoEnded)
     val latestHasNext by androidx.compose.runtime.rememberUpdatedState(nextVideo != null)
@@ -272,13 +249,17 @@ fun VideoPlayerOverlay(
     val socialPlayback = if (item.partyId.isNullOrBlank() && !item.isLiveGuide && item.itemType != "trailer") {
         rememberSocialPlayback(api, item.itemType, item.itemId, durationMs)
     } else null
+    val played = rememberPlayedFile(item, isRemoteStream)
     // skip intro, recap and credits, from the server's markers (Settings > Playback)
     var skipMarkers by remember(item.itemType, item.itemId) { mutableStateOf<List<net.ssync.player.VideoMarker>>(emptyList()) }
     Part {
         LaunchedEffect(item.itemType, item.itemId) @DontMemoize {
             if (item.itemType != "trailer") SkipSitting.videosStarted++
+        }
+        LaunchedEffect(item.itemType, played.copy) @DontMemoize {
+            val file = played.copy ?: return@LaunchedEffect
             if (item.itemType in setOf("movie", "episode") && !item.isLiveGuide) {
-                skipMarkers = (api.fetchMarkers(item.itemType, item.itemId) as? MusicApiResult.Success)?.data.orEmpty()
+                skipMarkers = (api.fetchMarkers(item.itemType, file.itemId, file.part) as? MusicApiResult.Success)?.data.orEmpty()
             }
         }
     }
@@ -360,7 +341,7 @@ fun VideoPlayerOverlay(
     // the audio sync control, opened from its own pill next to Audio & Subs
     var showSyncSheet by remember { mutableStateOf(false) }
     // plex's chapter picker: the server's chapters (with pictures once made), asked for once per video
-    val chapters = rememberChapters(api, item.itemType, item.itemId, item.part)
+    val chapters = rememberChapters(api, item.itemType, played.copy)
     var showChapters by remember(item.itemId) { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var hasRenderedFirstFrame by remember(item.streamUrl) { mutableStateOf(false) }
@@ -385,10 +366,13 @@ fun VideoPlayerOverlay(
     // auto quality's stall count (AutoQualityStepper): up here so a skip can reset it
     val autoStepper = remember(item.streamUrl) { AutoQualityStepper().also { it.settle(android.os.SystemClock.elapsedRealtime()) } }
 
+    // the last start still asking the server where it lands: a newer seek replaces it
+    var transcodeStartJob by remember(item.streamUrl) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun effectivePositionMs(): Long {
         val raw = exoPlayer.currentPosition.coerceAtLeast(0L)
         return when {
-            usingTranscode -> transcodeOffsetMs + raw
+            usingTranscode -> ConvertedStream.at(transcodeOffsetMs, raw, transcodeStartJob?.isActive == true)
             raw == 0L && item.resumePositionMs > 0L && !hasRenderedFirstFrame -> item.resumePositionMs
             else -> raw
         }
@@ -416,15 +400,13 @@ fun VideoPlayerOverlay(
         }
     }
 
-    // the last start still asking the server where it lands: a newer seek replaces it
-    var transcodeStartJob by remember(item.streamUrl) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
     fun startTranscodeAt(targetMs: Long, play: Boolean = true) {
         val clamped = targetMs.coerceAtLeast(0L).let {
             if (durationMs > 0L) it.coerceAtMost((durationMs - 1000L).coerceAtLeast(0L)) else it
         }
         usingTranscode = true
         playingConverterHls = false
+        played.converted.asked = clamped
         transcodeOffsetMs = clamped
         positionMs = clamped
         playbackError = null
@@ -444,9 +426,10 @@ fun VideoPlayerOverlay(
             val transcodeQuality = if (audioDelayMs != 0 && selectedQuality != "direct") selectedQuality else "original"
             if (clamped > 500L) {
                 val point = api.transcodeStart(
-                    item.itemType, item.itemId, startSec, quality = transcodeQuality, part = item.part,
+                    item.itemType, autoPlayback.itemFor(item.itemId), startSec, quality = transcodeQuality,
+                    part = autoPlayback.partFor(item.part),
                     delayMs = audioDelayMs, audioIndex = audioIndex,
-                    caps = net.ssync.player.DeviceCaps.of(context),
+                    caps = VideoVolume.caps(context),
                 )
                 if (point != null) {
                     startSec = point.seek
@@ -456,14 +439,14 @@ fun VideoPlayerOverlay(
             }
             val url = api.transcodeUrl(
                 itemType = item.itemType,
-                itemId = item.itemId,
+                itemId = autoPlayback.itemFor(item.itemId),
                 startSec = startSec,
                 screenId = transcodeScreenId,
                 quality = transcodeQuality,
-                part = item.part,
+                part = autoPlayback.partFor(item.part),
                 delayMs = audioDelayMs,
                 audioIndex = audioIndex,
-                caps = net.ssync.player.DeviceCaps.of(context),
+                caps = played.volume.askedWith(playQuality),
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -492,8 +475,9 @@ fun VideoPlayerOverlay(
                 val res = if (useAuto) {
                     autoPlayback.decide(item.itemType, item.itemId, item.part)
                 } else {
-                    api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = net.ssync.player.DeviceCaps.of(context))
+                    api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = VideoVolume.caps(context))
                 }
+                played.copy = PlayingCopy.of(item.itemId, item.part, (res as? MusicApiResult.Success)?.data)
                 if (res == null) {
                     // the 4k question was answered no
                     isBuffering = false
@@ -510,6 +494,7 @@ fun VideoPlayerOverlay(
                         pick.fileId != null && pick.fileId != item.part
                     ) {
                         playingFileId = decision.fileId ?: pick.fileId
+                        played.directUrl = decision.url
                         exoPlayer.setMediaItem(MediaItem.fromUri(decision.url))
                         if (item.resumePositionMs > 0L) exoPlayer.seekTo(item.resumePositionMs)
                         exoPlayer.prepare()
@@ -566,9 +551,9 @@ fun VideoPlayerOverlay(
 
     // Load HLS VOD quality options and Trickplay seek thumbnail manifest in parallel
     Part {
-        LaunchedEffect(api.baseUrl, item.itemType, item.itemId, isRemoteStream) @DontMemoize {
+        LaunchedEffect(api.baseUrl, item.itemType, played.copy, isRemoteStream) @DontMemoize {
             if (!isRemoteStream || !canTranscode) return@LaunchedEffect
-            val idInt = item.itemId.toIntOrNull()
+            val idInt = (played.copy ?: return@LaunchedEffect).itemId.toIntOrNull()
             if (hlsQualities.isEmpty()) {
                 (api.fetchHlsCapabilities() as? MusicApiResult.Success)?.let {
                     hlsQualities = it.data.qualities
@@ -642,7 +627,7 @@ fun VideoPlayerOverlay(
             playbackError = null
             isBuffering = true
             exoPlayer.stop()
-            exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+            exoPlayer.setMediaItem(MediaItem.fromUri(played.directUrl))
             if (targetMs > 0L) exoPlayer.seekTo(targetMs)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = play
@@ -753,8 +738,8 @@ fun VideoPlayerOverlay(
         isBuffering = true
         scope.launch {
             val fresh = api.fetchPlayable(
-                item.itemType, item.itemId, part = playingFileId ?: item.part,
-                caps = net.ssync.player.DeviceCaps.of(context),
+                item.itemType, autoPlayback.itemFor(item.itemId), part = playingFileId ?: item.part,
+                caps = VideoVolume.caps(context),
             )
             (fresh as? MusicApiResult.Success)?.data?.converterUrl?.let { converterUrl = it }
             startHlsQualityAt(selectedQuality, at)
@@ -785,7 +770,9 @@ fun VideoPlayerOverlay(
      */
     fun skipBy(deltaMs: Long) {
         val total = effectiveDurationMs()
-        val target = (effectivePositionMs() + deltaMs).coerceAtLeast(0L)
+        val now = effectivePositionMs()
+        val from = if (usingTranscode && !playingConverterHls && activeHlsSessionId == null) played.converted.skipsFrom(now) else now
+        val target = (from + deltaMs).coerceAtLeast(0L)
         seekOrTranscode(if (total > 0L) target.coerceAtMost(total) else target)
     }
 
@@ -843,25 +830,45 @@ fun VideoPlayerOverlay(
             .build()
         showTracksSheet = false
     }
-    val latestReloadStream = androidx.compose.runtime.rememberUpdatedState<() -> Unit> @DontMemoize {
-        val resumeAt = effectivePositionMs()
-        if (playingConverterHls) {
-            startHlsQualityAt(selectedQuality, resumeAt)
+    // the stream once more, at the same spot. null: the way it plays now. for the
+    // volume, true: the file as it is, false: from the converter (VideoVolume).
+    // one action for both: each one carries everything it touches (Part.kt)
+    val latestReopen = androidx.compose.runtime.rememberUpdatedState<(Boolean?) -> Unit> @DontMemoize { asItIs ->
+        val at = effectivePositionMs()
+        if (asItIs != null) {
+            keepDirectAudioTrack()
+            if (asItIs && audioDelayMs == 0) startHlsQualityAt("direct", at, exoPlayer.playWhenReady) else startTranscodeAt(at, exoPlayer.playWhenReady)
+        } else if (playingConverterHls) {
+            startHlsQualityAt(selectedQuality, at)
         } else if (usingTranscode) {
-            startTranscodeAt(resumeAt)
+            startTranscodeAt(at)
         } else {
-            exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
-            exoPlayer.seekTo(resumeAt)
+            exoPlayer.setMediaItem(MediaItem.fromUri(played.directUrl))
+            exoPlayer.seekTo(at)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
         }
+    }
+    Part {
+        played.volume.Follow(
+            exoPlayer,
+            serverHelps = isRemoteStream && canTranscode,
+            converted = { usingTranscode && !playingConverterHls && activeHlsSessionId == null },
+            plays = {
+                api.fetchPlayable(
+                    item.itemType, autoPlayback.itemFor(item.itemId), part = playingFileId ?: item.part,
+                    caps = net.ssync.player.DeviceCaps.of(context),
+                )
+            },
+            open = latestReopen,
+        )
     }
     val audioSubsActions = remember(canAudioSync) {
         AudioSubsActions(
             pickQuality = { latestPickQuality.value(it) },
             pickPlayerAudio = { i, g -> latestPickPlayerAudio.value(i, g) },
             pickServerAudio = { onPickServerAudioRef.value(it) },
-            reloadStream = { latestReloadStream.value() },
+            reloadStream = { latestReopen.value(null) },
             openSync = if (canAudioSync) {
                 {
                     showTracksSheet = false
@@ -1039,6 +1046,12 @@ fun VideoPlayerOverlay(
                     startTranscodeAt(resumeAt)
                     return
                 }
+                if (usingTranscode && !playingConverterHls && activeHlsSessionId == null && curCanTranscode &&
+                    played.converted.goesOnAt(effectivePositionMs(), error.errorCode)
+                ) {
+                    startTranscodeAt(effectivePositionMs(), exoPlayer.playWhenReady)
+                    return
+                }
                 isBuffering = false
                 isPlaying = false
                 showHud = true
@@ -1103,12 +1116,13 @@ fun VideoPlayerOverlay(
     }
 
     // the server's subtitles (sidecars and ai ones too), drawn by the app so a delay can move them
-    val serverSubs = remember(item.itemType, item.itemId) {
+    val serverSubs = remember(item.itemType, item.itemId, played.copy) {
         ServerSubtitleState(
             client = net.ssync.player.SubtitleApiClient(api.baseUrl, api.pinnedAuthenticatedClient),
             itemType = item.itemType,
             itemId = item.itemId,
             scope = scope,
+            copy = played.copy,
         )
     }
     Part {
@@ -1145,7 +1159,9 @@ fun VideoPlayerOverlay(
             while (true) {
                 if (!scrubbing) {
                     positionMs = effectivePositionMs()
-                    bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L) + (if (usingTranscode) transcodeOffsetMs else 0L)
+                    bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L).let {
+                        if (usingTranscode) ConvertedStream.at(transcodeOffsetMs, it, transcodeStartJob?.isActive == true) else it
+                    }
                     // running thin and still shrinking for 15s: step down before it stalls
                     if (exoPlayer.isPlaying &&
                         autoPlayback.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)
@@ -2320,7 +2336,7 @@ fun VideoPlayerOverlay(
                                 if (showPrevButton) PhoneHudTrackButton(next = false, onClick = onPrevClick)
                                 IconButton(
                                     onClick = {
-                                        seekOrTranscode(effectivePositionMs() - 10_000L)
+                                        skipBy(-10_000L)
                                         hudPoke++
                                     },
                                     modifier = Modifier
@@ -2352,7 +2368,7 @@ fun VideoPlayerOverlay(
 
                                 IconButton(
                                     onClick = {
-                                        seekOrTranscode(effectivePositionMs() + 10_000L)
+                                        skipBy(10_000L)
                                         hudPoke++
                                     },
                                     modifier = Modifier

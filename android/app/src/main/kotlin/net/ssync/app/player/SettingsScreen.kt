@@ -1452,9 +1452,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(text = "Equalizer", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = "Volume and equalizer", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = if (devicePrefs.eqEnabled) eqLabel(devicePrefs).removePrefix("EQ \u00B7 ") + " is on" else "Off. Presets like Bass boost, Vocal and Late night, or your own curve.",
+                            text = if (devicePrefs.eqEnabled) eqLabel(devicePrefs).removePrefix("EQ \u00B7 ") + " is on" else "The music's volume, 0 to 150%, and presets like Bass boost, Vocal and Late night, or your own curve.",
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
                         )

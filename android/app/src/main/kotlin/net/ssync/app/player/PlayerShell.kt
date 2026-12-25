@@ -3209,10 +3209,13 @@ internal fun TvTopRightMiniPlayer(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = listOf(
-                                item.subtitle.takeIf { it.isNotBlank() },
-                                if (duration > 0L) "${clock(position)} / ${clock(duration)}" else null,
-                            ).filterNotNull().joinToString("  ·  "),
+                            text = mutedLine(
+                                video = false,
+                                listOfNotNull(
+                                    item.subtitle.takeIf { it.isNotBlank() },
+                                    if (duration > 0L) "${clock(position)} / ${clock(duration)}" else null,
+                                ).joinToString("  ·  "),
+                            ),
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 10.5.sp,
                             maxLines = 1,
@@ -3335,9 +3338,10 @@ private fun MiniTransportBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (item.subtitle.isNotBlank()) {
+                    val line = mutedLine(video = false, item.subtitle)
+                    if (line.isNotBlank()) {
                         Text(
-                            text = item.subtitle,
+                            text = line,
                             style = MaterialTheme.typography.bodySmall,
                             color = SoulSyncColors.TextSecondary,
                             maxLines = 1,

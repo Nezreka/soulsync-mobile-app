@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
@@ -403,10 +404,12 @@ internal fun tvMusicMoreActions(
     visualizerThemeLabel: String,
     sleepLabel: String,
     speedLabel: String,
+    volume: Int,
     eqOn: Boolean,
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
+    onVolume: () -> Unit,
     onEq: () -> Unit,
     onToggleVisualizer: () -> Unit,
     onCycleTheme: () -> Unit,
@@ -422,6 +425,7 @@ internal fun tvMusicMoreActions(
         onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
     }
+    add(TvPlayerAction(Icons.AutoMirrored.Filled.VolumeUp, "Volume", net.ssync.player.VolumeRules.label(volume), onClick = onVolume))
     add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", if (eqOn) "On" else "Off", onClick = onEq))
     add(
         TvPlayerAction(

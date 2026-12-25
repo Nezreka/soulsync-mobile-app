@@ -2,7 +2,7 @@
 
 Native phone, tablet and TV client for **SoulSync**: a full **1:1 port of SoulSync `/player`** for Android phones, tablets, Android TV, the Nvidia Shield and Amazon Fire TV, paired securely to your home server via **SoulSync Connect** (`DESIGN-CONNECT v0`, Option B).
 
-Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, Home videos, the Live Guide and Games** straight from your home SoulSync server with zero cloud media relay. Current version: **1.0.0**.
+Stream **Movies, TV Shows, YouTube, Music, Podcasts, Audiobooks, Home videos, the Live Guide and Games** straight from your home SoulSync server with zero cloud media relay. The newest version is on the [Releases](https://github.com/Nezreka/soulsync-mobile-app/releases) page.
 
 ---
 
@@ -69,6 +69,7 @@ Later each server will count on its own, once ssync.net is on the Public Suffix 
 - **Soul City screensaver:** the server's scenes after a quiet while (Settings: Screensaver; a TV defaults to 5 minutes, a phone to off), never over a video or a game, with their own sound unless music is playing. Soul City is drawn natively from the same art pack the Roku app draws (the server's `/static/screensaver/roku/`), so it runs at the TV's full frame rate and looks the same on both; the other scenes, and a server without the pack, use the server's own page. Any key or a tap wakes the app.
 - **Play on another screen:** from the cast sheet a phone sees your SoulSync TVs, hands over what it's playing at the same spot, and drives the TV (play, pause, seek, skip, stop).
 - **Watched or unwatched at every level:** a film, episode, season, show, YouTube video or channel, audiobook, podcast and home video, from the card menus. Either way it starts from the beginning next time.
+- **Volume from 0 to 150%:** in Audio & Subs for video, under More or EQ for music, each with its own. At 100% Dolby and DTS go to the receiver untouched; at any other volume the device decodes them, or the server converts just the sound.
 - **Quality badges:** resolution, HDR, sound and direct or converted, with the player controls.
 - **Sides that are off stay off:** when the server turns a side off for everyone (Movies & TV, Audiobooks, Podcasts, Games), its tabs and rows leave the app too.
 - **Android extras:** Android Auto for music, a Quick Settings tile, and Now Playing and Continue Watching home screen widgets.
