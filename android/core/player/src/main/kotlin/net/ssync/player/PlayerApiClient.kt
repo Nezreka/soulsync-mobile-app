@@ -1255,7 +1255,7 @@ class PlayerApiClient(
 
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
-            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server) }
+            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server.copy(songKbps = it.songKbps)) }
         }
 
     /** which sides the server turned off (soulsync #2783); an older server can't say */
@@ -1279,7 +1279,8 @@ class PlayerApiClient(
                 .put(json.encodeToString(PlayerSettings.serializer(), settings).toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             execute(req) { body ->
-                json.decodeFromString<PlayerSettingsEnvelope>(body).settings
+                // a save answers with the settings alone: what the server is stays as it was
+                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = settings.server)
             }
         }
 

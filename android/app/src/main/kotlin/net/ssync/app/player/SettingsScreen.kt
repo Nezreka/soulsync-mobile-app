@@ -1392,7 +1392,7 @@ fun SettingsScreen(
                 icon = Icons.Default.MusicNote,
                 title = "Music & home",
                 scopeBadge = "THIS SCREEN",
-                subtitle = "Crossfade, AutoMix, lookahead pre-caching, visuals, and your home dashboard.",
+                subtitle = "Crossfade, AutoMix, music quality, lookahead pre-caching, visuals, and your home dashboard.",
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1444,6 +1444,8 @@ fun SettingsScreen(
                 AutoMixSetting(devicePrefs.autoMix) { mode -> updateDevice { it.copy(autoMix = mode) } }
 
                 SettingsDivider()
+
+                SongSizeRows(devicePrefs, profileSettings.server.songKbps) { updateDevice(it) }
 
                 // the equalizer: presets or a curve of your own, on every song this device plays
                 var eqOpen by remember { mutableStateOf(false) }

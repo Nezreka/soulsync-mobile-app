@@ -126,6 +126,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     /** how loud each song plays (SongLevels.kt) */
     private val levels = LevelDesk()
     private var levelBook: SongLevelBook? = null
+    /** which size each song is streamed in (SongSizes.kt) */
+    private var songSizes: SongSizes? = null
     private var prefetchJob: Job? = null
     private val prefetchedKeys = ConcurrentHashMap.newKeySet<String>()
     private var lastCrossfadeMediaId: String? = null
@@ -152,9 +154,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // through the pinned, cached http source
         // a song that isn't in the library is found first, then streamed like the rest
         val finder = MissingSongFinder(httpClient)
+        val missing = MissingSongResolver(finder)
+        val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
+        val sizes = SongSizes({ SongSize.made(prefs) }, { SongSize.wanted(this, prefs) }, audioCache::hasWhole).also { songSizes = it }
         val playbackDataSourceFactory = DefaultDataSource.Factory(
             this,
-            ResolvingDataSource.Factory(cacheDataSourceFactory, MissingSongResolver(finder)),
+            ResolvingDataSource.Factory(cacheDataSourceFactory) { sizes.applied(missing.resolveDataSpec(it), plays = true) },
         )
 
         val audioAttributes = AudioAttributes.Builder()
@@ -181,8 +186,6 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         listOfNotNull(player, fadeOutPlayer).forEach { deck -> serviceScope.launch { VolumeFollower(deck, volume).run() } }
 
-        val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
-
         // first of the listeners: it puts new songs in their place before the others look
         val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
         MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
@@ -204,6 +207,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val at = player.currentMediaItemIndex
+                val near = listOf(at, player.previousMediaItemIndex, player.nextMediaItemIndex).filter { it in 0 until player.mediaItemCount }
+                sizes.keep(near.mapNotNull { player.getMediaItemAt(it).localConfiguration }.map { it.customCacheKey ?: "${it.uri}" }.toSet())
                 triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
             }
 
@@ -586,13 +592,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             for (item in upcoming) {
                 if (!isActive) break
                 val uri = item.localConfiguration?.uri ?: continue
-                val key = item.localConfiguration?.customCacheKey ?: uri.toString()
+                val own = DataSpec.Builder().setUri(uri).setKey(item.localConfiguration?.customCacheKey ?: uri.toString()).build()
+                val dataSpec = songSizes?.applied(own, plays = false) ?: own
+                val key = dataSpec.key.orEmpty()
                 if (!prefetchedKeys.add(key)) continue
                 runCatching {
-                    val dataSpec = DataSpec.Builder()
-                        .setUri(uri)
-                        .setKey(key)
-                        .build()
                     val ds = cacheDataSourceFactory.createDataSource()
                     val download = CacheWriter(ds, dataSpec, null, null)
                     stoppable(stop = download::cancel) { download.cache() }

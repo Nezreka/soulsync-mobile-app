@@ -22,7 +22,10 @@ object MusicPrefs {
     const val KEEP_GOING = "keep_music_going"
 
     fun write(prefs: SharedPreferences, settings: PlayerSettings) {
-        prefs.edit().putBoolean(KEEP_GOING, settings.keepMusicGoing == true).also { LevelRules.write(it, settings) }.apply()
+        prefs.edit().putBoolean(KEEP_GOING, settings.keepMusicGoing == true)
+            .putString(SongSize.PREF_MADE, settings.server.songKbps.joinToString(","))
+            .also { LevelRules.write(it, settings) }
+            .apply()
     }
 }
 

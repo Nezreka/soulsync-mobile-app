@@ -1950,6 +1950,9 @@ data class ServerPrefs(
     val sidebarOrder: List<String> = emptyList(),
     @SerialName("sidebar_hidden")
     val sidebarHidden: List<String> = emptyList(),
+    /** the smaller sizes a song can be streamed in (SongSizes.kt). none: an older server, or it can't */
+    @kotlinx.serialization.Transient
+    val songKbps: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -2826,7 +2829,11 @@ internal data class GuideFavoritesEnvelope(val channels: List<String> = emptyLis
 internal data class MusicChannelsEnvelope(val channels: List<MusicChannel> = emptyList())
 
 @Serializable
-internal data class PlayerSettingsEnvelope(val server: ServerPrefs = ServerPrefs(), val settings: PlayerSettings = PlayerSettings())
+internal data class PlayerSettingsEnvelope(
+    val server: ServerPrefs = ServerPrefs(),
+    val settings: PlayerSettings = PlayerSettings(),
+    @SerialName("song_kbps") val songKbps: List<Int> = emptyList(),
+)
 
 /**
  * What an admin told this screen, carried back on the presence heartbeat's
