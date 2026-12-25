@@ -52,6 +52,28 @@ class DualSenseUsbTest {
         assertEquals(true, DualSenseUsb.touchpadPressed(b, 1))
     }
 
+    /** on the cable of a TV: worth the system's question, and only for the controllers a report fits */
+    @Test fun itIsAskedForWhereAGameRumbles() {
+        for (s in listOf("n64", "psx", "ps2", "gc", "dc", "gba")) assertEquals(s, true, s in DualSenseUsb.RUMBLES)
+        for (s in listOf("nes", "snes", "genesis", "psp", "saturn")) assertEquals(s, false, s in DualSenseUsb.RUMBLES)
+        assertEquals(true, DualSenseUsb.isOne(0x054c, 0x0ce6))
+        assertEquals(true, DualSenseUsb.isOne(0x054c, 0x0df2)) // Edge
+        assertEquals(false, DualSenseUsb.isOne(0x054c, 0x09cc)) // a DualShock 4
+        assertEquals(false, DualSenseUsb.isOne(0x045e, 0x0ce6))
+    }
+
+    @Test fun oneThatOnlyChargesDoesntShake() {
+        // this screen's own player: a DualSense, or nothing pressed yet
+        assertEquals(true, DualSenseUsb.shakesFor(own = true, theirs = true, mine = true))
+        assertEquals(true, DualSenseUsb.shakesFor(own = true, theirs = null, mine = null))
+        assertEquals(false, DualSenseUsb.shakesFor(own = true, theirs = false, mine = false))
+        // player 2 has it, player 1 an Xbox one
+        assertEquals(true, DualSenseUsb.shakesFor(own = false, theirs = true, mine = false))
+        assertEquals(false, DualSenseUsb.shakesFor(own = false, theirs = false, mine = true))
+        // one each: it's player 1's
+        assertEquals(false, DualSenseUsb.shakesFor(own = false, theirs = true, mine = true))
+    }
+
     @Test fun aFingerGoesDownMovesAndIsUpAgain() {
         val said = mutableListOf<String>()
         val touch = TouchpadFingers { action, id, x, y -> said.add("$action $id $x,$y") }

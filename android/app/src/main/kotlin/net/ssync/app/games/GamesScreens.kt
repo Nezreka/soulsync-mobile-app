@@ -681,17 +681,18 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             else -> notice
         }
     }
-    // a DualSense on a cable, or plugged in mid-game: open it (and the system asks once)
+    // a DualSense on a cable, or plugged in mid-game: open it (and the system asks once, where a game has a use for it)
     LaunchedEffect(remoteHost) {
-        if (remoteHost == null) return@LaunchedEffect
-        DualSenseUsb.attach(context) // before the start: a PC hears then what the controller can do
+        if (request is GameRequest.Watch) return@LaunchedEffect
+        val ask = remoteHost != null || system in DualSenseUsb.RUMBLES
+        DualSenseUsb.attach(context, ask) // before the start: a PC hears then what the controller can do
         while (true) {
             delay(2000)
             if (DualSenseUsb.ready) {
                 // the cable is out: it plays on over Bluetooth, and its rumble goes that way too
                 if (DualSenseUsb.plugged(context) == null) DualSenseUsb.close()
-            } else if (DualSenseUsb.attach(context)) {
-                notice = if (remoteHost.isPlayStation) "DualSense on the cable: rumble, adaptive triggers, motion and touchpad on" else "DualSense on the cable: rumble on"
+            } else if (DualSenseUsb.attach(context, ask)) {
+                notice = if (remoteHost?.isPlayStation == true) "DualSense on the cable: rumble, adaptive triggers, motion and touchpad on" else "DualSense on the cable: rumble on"
             }
         }
     }
@@ -870,6 +871,14 @@ fun GamePlayOverlay(api: PlayerApiClient, request: GameRequest, onExit: () -> Un
             it.onAnswer = others::answered
             typing?.log = it.presses
             it.onEased = { was, now -> scope.launch { wants?.eased(now); notice = RemoteWords.eased(was, now) } }
+            // a PS5's stream says it at the start, with all the cable brings there
+            if (remoteHost?.isPlayStation != true) it.onStill = { pad ->
+                it.onStill = null
+                if (DualSenseUsb.isOne(pad) && DualSenseUsb.plugged(context) == null && !playback.getBoolean("cable_told", false)) {
+                    playback.edit().putBoolean("cable_told", true).apply()
+                    scope.launch { notice = "This game rumbles. Plug the DualSense in with a USB cable to feel it." }
+                }
+            }
             it.start(if (straight) org.webrtc.VideoSink { } else renderer)
         }
         stream = s

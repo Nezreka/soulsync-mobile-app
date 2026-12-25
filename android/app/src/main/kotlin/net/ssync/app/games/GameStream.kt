@@ -142,6 +142,8 @@ class GameStream(
     @Volatile var rumbleEnabled = true
     /** told which input packets the other end reads, each time it answers */
     @Volatile var onAnswer: ((Int) -> Unit)? = null
+    /** the player's own controller should shake, and nothing here can make it */
+    @Volatile var onStill: ((android.view.InputDevice) -> Unit)? = null
     /** told once each time a PC's stream was too much for the network and came back smaller: the lines it had, and has */
     @Volatile var onEased: ((was: Int, now: Int) -> Unit)? = null
     private var easedN = 0
@@ -168,10 +170,8 @@ class GameStream(
         input.onChange = onInputChange
         jobs += scope.launch(Dispatchers.IO) { keepConnected() }
         jobs += scope.launch(Dispatchers.Default) { inputLoop() }
-        if (remote) {
-            jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
-            jobs += scope.launch(Dispatchers.IO) { padLoop() }
-        }
+        jobs += scope.launch(Dispatchers.IO) { padLoop() }
+        if (remote) jobs += scope.launch(Dispatchers.IO) { remoteLoop() }
     }
 
     /** how a connection ended */
@@ -507,8 +507,9 @@ class GameStream(
             if (action == "move") message(msg) else presses.add("finger $id", action == "down", msg)
         }
         while (!closed) {
-            delay(if (DualSenseUsb.ready) 8 else 250)
+            delay(if (!DualSenseUsb.ready) 250 else if (remote) 8 else 50)
             DualSenseUsb.tick()
+            if (!remote) continue // an emulated console shakes it, and knows nothing of the rest
             // its cable is out, it's an Xbox one now, or the menu, the mouse or the keyboard has it
             val quiet = !DualSenseUsb.ready || input.muted || GameInputHook.menuOpen
             if (quiet || (pc && (kindOf(null) ?: 0) and PadKind.MOTION == 0)) {
@@ -714,9 +715,10 @@ class GameStream(
         val s = RemoteInput.amplitude(strong)
         val w = RemoteInput.amplitude(weak)
         val mine = player == slot
-        if (mine && DualSenseUsb.ready) return DualSenseUsb.setRumble(s, w)
-        val pad = input.padOf(if (mine) null else player)?.let(android.view.InputDevice::getDevice)
-            ?: if (mine) GameInput.connectedControllers().firstOrNull() else return
+        val pad = padOf(player)
+        if (pad == null && !mine) return
+        if (DualSenseUsb.ready && DualSenseUsb.shakesFor(mine, pad?.let(DualSenseUsb::isOne), padOf(slot)?.let(DualSenseUsb::isOne)))
+            return DualSenseUsb.setRumble(s, w)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pad != null && pad.vibratorManager.vibratorIds.size >= 2) {
                 val vm = pad.vibratorManager
@@ -728,10 +730,19 @@ class GameStream(
             }
             // the controller's own motor when it has one, else the phone's
             val v = (if (pad == null) null else @Suppress("DEPRECATION") pad.vibrator.takeIf { it.hasVibrator() })
-                ?: (if (mine) phoneVibrator() else null) ?: return
+                ?: (if (mine) phoneVibrator()?.takeIf { it.hasVibrator() } else null)
+            if (v == null) {
+                if (mine && pad != null) onStill?.invoke(pad)
+                return
+            }
             if (s == 0 && w == 0) v.cancel() else v.vibrate(VibrationEffect.createOneShot(RemoteInput.PLAY_MS, maxOf(s, w)))
         }
     }
+
+    /** what that player holds. this screen's own, before anything is pressed: the first one here */
+    private fun padOf(player: Int): android.view.InputDevice? =
+        input.padOf(if (player == slot) null else player)?.let(android.view.InputDevice::getDevice)
+            ?: if (player == slot) GameInput.connectedControllers().firstOrNull() else null
 
     private fun phoneVibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator

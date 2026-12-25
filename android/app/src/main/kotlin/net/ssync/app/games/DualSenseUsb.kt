@@ -12,6 +12,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
+import android.view.InputDevice
 import kotlin.math.hypot
 
 /**
@@ -48,18 +49,32 @@ object DualSenseUsb {
 
     val ready: Boolean get() = conn != null
 
+    fun isOne(vendor: Int, product: Int) = vendor == SONY && product in PADS
+    fun isOne(pad: InputDevice) = isOne(pad.vendorId, pad.productId)
+
+    /**
+     * does a player's rumble belong to the one on the cable? it may only be charging there while
+     * somebody plays with another. [theirs], [mine]: that player, and this screen's own, hold a
+     * DualSense (null: nobody knows). of two, the cable's is taken for this screen's own player's
+     */
+    fun shakesFor(own: Boolean, theirs: Boolean?, mine: Boolean?): Boolean =
+        if (own) theirs != false else theirs == true && mine != true
+
     fun plugged(context: Context): UsbDevice? {
         val usb = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
-        return usb.deviceList.values.firstOrNull { it.vendorId == SONY && it.productId in PADS }
+        return usb.deviceList.values.firstOrNull { isOne(it.vendorId, it.productId) }
     }
 
-    /** open it when it's plugged in, asking once for the system's permission. true: open now */
-    fun attach(context: Context): Boolean {
+    /** the emulated consoles whose games rumble: worth the system's question. a PC and a PS5 always are */
+    internal val RUMBLES = setOf("n64", "psx", "ps1", "ps2", "ps3", "gc", "gamecube", "dc", "dreamcast", "xbox", "xbox360", "gba", "gbc")
+
+    /** open it when it's plugged in, asking once for the system's permission ([ask]). true: open now */
+    fun attach(context: Context, ask: Boolean = true): Boolean {
         if (conn != null) return true
         val dev = plugged(context) ?: return false
         val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
         if (usb.hasPermission(dev)) return open(usb, dev)
-        if (asked || dev.deviceName == refused) return false
+        if (!ask || asked || dev.deviceName == refused) return false
         asked = true
         val app = context.applicationContext
         val receiver = object : BroadcastReceiver() {
