@@ -6,12 +6,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** an answer that keeps the server's no apart from no answer: a 404 is how an
  *  older server says it doesn't know a route, a 403 that this device or
@@ -107,6 +111,18 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         if (exclude.isNotEmpty()) append("&exclude=").append(exclude.takeLast(MOST_EXCLUDED).joinToString(","))
     }
 
+    /**
+     * [songs] in an order that flows, starting from [seed] (api/media_analysis.py).
+     * the ones the analysis hasn't reached may be missing
+     */
+    suspend fun flow(songs: List<Int>, seed: Int?): Reply<List<Int>> = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("track_ids", JsonArray(songs.map(::JsonPrimitive)))
+            if (seed != null) put("seed_track_id", JsonPrimitive(seed))
+        }.toString().toRequestBody("application/json".toMediaType())
+        http.reply(Request.Builder().url("$base/api/analysis/automix/flow").post(body).build(), ::parseFlow)
+    }
+
     private suspend fun <T> get(path: String, parse: (String) -> T): Reply<T> =
         withContext(Dispatchers.IO) { http.reply(Request.Builder().url(base + path).get().build(), parse) }
 
@@ -126,6 +142,10 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
                 tracks = songRows(root),
             )
         }
+
+        internal fun parseFlow(body: String): List<Int> =
+            (lenient.parseToJsonElement(body).jsonObject["track_ids"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
 
         internal fun parseAdventure(body: String): SonicAdventure {
             val root = lenient.parseToJsonElement(body).jsonObject

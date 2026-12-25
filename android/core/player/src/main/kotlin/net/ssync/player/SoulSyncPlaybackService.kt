@@ -92,6 +92,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private val car by lazy { CarLibrary(applicationContext) }
     @Volatile private var lastSearch: Pair<String, List<MediaItem>>? = null
 
+    /** a row of its own for every song that comes in, whoever sends it */
+    private fun List<MediaItem>.withRows(): MutableList<MediaItem> {
+        val taken = MusicQueue.shot.value?.items.orEmpty().mapTo(HashSet()) { MusicQueue.rowOf(it) }
+        return mapTo(ArrayList(size)) { item -> MusicQueue.withRow(item, taken).also { taken += MusicQueue.rowOf(it) } }
+    }
+
     /** a suspend answer as the future media3 wants, run on the service's scope */
     private fun <T> later(block: suspend () -> T): com.google.common.util.concurrent.ListenableFuture<T> {
         val future = com.google.common.util.concurrent.SettableFuture.create<T>()
@@ -170,6 +176,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         listOfNotNull(player, fadeOutPlayer).forEach { deck -> serviceScope.launch { VolumeFollower(deck, volume).run() } }
 
         val prefs = applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE)
+
+        // first of the listeners: it puts new songs in their place before the others look
+        val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
+        MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
 
         // the equalizer shapes both decks, so a crossfade doesn't jump between
         // an equalized song and a flat one. a deck can move to a new audio
@@ -511,7 +521,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                     null
                 }
                 val (items, start) = byId ?: bySearch ?: car.resolve(CarLibrary.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
-                MediaSession.MediaItemsWithStartPosition(items, start, C.TIME_UNSET)
+                MediaSession.MediaItemsWithStartPosition(items.withRows(), start, C.TIME_UNSET)
             }
         }
 
@@ -521,13 +531,13 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             mediaItems: MutableList<MediaItem>,
         ): com.google.common.util.concurrent.ListenableFuture<MutableList<MediaItem>> {
             if (mediaItems.all { it.localConfiguration != null }) {
-                return com.google.common.util.concurrent.Futures.immediateFuture(mediaItems)
+                return com.google.common.util.concurrent.Futures.immediateFuture(mediaItems.withRows())
             }
             return later {
                 mediaItems.flatMap { item ->
                     if (item.localConfiguration != null) listOf(item)
                     else car.resolve(item.mediaId)?.let { (items, start) -> items.drop(start).take(1) }.orEmpty()
-                }.toMutableList()
+                }.withRows()
             }
         }
     }
@@ -538,25 +548,16 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         cacheDataSourceFactory: CacheDataSource.Factory,
         prefs: SharedPreferences,
     ) {
+        // what it was loading may not be next any more
+        prefetchJob?.cancel()
         val count = prefs.getInt("prefetch_count", 10).coerceIn(0, 10)
-        if (count <= 0) return
-        val currIdx = player.currentMediaItemIndex
-        val total = player.mediaItemCount
-        if (currIdx < 0 || currIdx + 1 >= total) return
-
-        val upcoming = mutableListOf<MediaItem>()
-        val end = (currIdx + 1 + count).coerceAtMost(total)
-        for (i in (currIdx + 1) until end) {
-            val item = player.getMediaItemAt(i)
-            val uri = item.localConfiguration?.uri ?: continue
-            // Only prefetch remote HTTP/HTTPS audio streams (skip local file:// offline downloads)
-            if (uri.scheme == "http" || uri.scheme == "https") {
-                upcoming += item
-            }
-        }
+        if (count <= 0 || player.mediaItemCount == 0) return
+        // as they'll play: shuffled, the list's neighbours aren't what comes next.
+        // only remote audio: a download is here already
+        val upcoming = player.placesAhead(count).map(player::getMediaItemAt)
+            .filter { it.localConfiguration?.uri?.scheme in setOf("http", "https") }
         if (upcoming.isEmpty()) return
 
-        prefetchJob?.cancel()
         prefetchJob = serviceScope.launch(Dispatchers.IO) {
             // someone skipping through songs isn't where they want to be yet
             delay(PREFETCH_AFTER_MS)
@@ -654,24 +655,20 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 if (nextIdx == C.INDEX_UNSET || nextIdx >= player.mediaItemCount) continue
                 val next = player.getMediaItemAt(nextIdx)
 
-                val currExtras = curr.mediaMetadata.extras
-                val nextExtras = next.mediaMetadata.extras
-                val currType = currExtras?.getString("itemType") ?: "track"
-                val nextType = nextExtras?.getString("itemType") ?: "track"
-                if (currType != "track" || nextType != "track") continue
-
-                // Smart Album Gapless: disable crossfade for consecutive tracks from the same album
-                val smartGapless = prefs.getBoolean("smart_album_gapless", true)
-                val currParent = currExtras?.getString("parentId")
-                val nextParent = nextExtras?.getString("parentId")
-                if (smartGapless && !currParent.isNullOrBlank() && currParent == nextParent) continue
+                val fades = CrossfadeRules.fades(
+                    now = curr.albumSong(),
+                    next = next.albumSong(),
+                    repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
+                    smartGapless = prefs.getBoolean("smart_album_gapless", true),
+                )
+                if (!fades) continue
 
                 val dur = player.duration
                 val pos = player.currentPosition
                 val cfMs = cfSec * 1000L
                 if (dur <= cfMs + 2500L) continue
                 val remaining = dur - pos
-                val fadeKey = "${player.currentMediaItemIndex}:${curr.mediaId}"
+                val fadeKey = MusicQueue.rowOf(curr)
                 if (remaining in 400L..cfMs && lastCrossfadeMediaId != fadeKey) {
                     lastCrossfadeMediaId = fadeKey
                     performEqualPowerCrossfade(player, curr, pos, remaining.coerceAtMost(cfMs))
@@ -768,6 +765,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     override fun onDestroy() {
         // the queue goes with the service: the widget offers a shuffle instead
         runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
+        MusicQueue.close()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         prefetchJob?.cancel()

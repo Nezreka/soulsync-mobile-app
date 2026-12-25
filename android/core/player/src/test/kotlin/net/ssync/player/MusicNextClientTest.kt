@@ -58,6 +58,21 @@ class MusicNextClientTest {
     }
 
     @Test
+    fun theOrderBySoundIsAskedForTheQueuesSongs() = runTest {
+        answer("""{"success": true, "track_ids": [7, 4, 9, 4], "metrics": {"tracks": 3}}""")
+        assertEquals(Reply.Ok(listOf(7, 4, 9, 4)), next.flow(listOf(7, 9, 4, 4), seed = 7))
+        val asked = server.takeRequest()
+        assertEquals("POST /api/analysis/automix/flow", "${asked.method} ${asked.path}")
+        assertEquals("""{"track_ids":[7,9,4,4],"seed_track_id":7}""", asked.body.readUtf8())
+        // the song playing isn't in the library: no song to start from
+        answer("""{"success": true, "track_ids": []}""")
+        assertEquals(Reply.Ok(emptyList<Int>()), next.flow(listOf(9, 4), seed = null))
+        assertEquals("""{"track_ids":[9,4]}""", server.takeRequest().body.readUtf8())
+        answer("""{"success": false, "error": "No track IDs provided"}""", 400)
+        assertEquals(Reply.Refused(400, "No track IDs provided"), next.flow(emptyList(), null))
+    }
+
+    @Test
     fun anotherWayThereLeavesOutTheLastOne() = runTest {
         answer("""{"success": true, "kind": "adventure", "reason": null, "tracks": [{"track_id": 7, "title": "a"}, {"track_id": 9, "title": "b"}]}""")
         answer("""{"success": true, "kind": "none", "reason": "not_analysed", "tracks": []}""")
