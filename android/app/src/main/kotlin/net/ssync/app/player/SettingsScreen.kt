@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,9 +48,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -100,6 +105,7 @@ private fun CinemaSettingsCategoryPill(
     category: SettingsCategory,
     selected: Boolean,
     isTv: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -125,7 +131,7 @@ private fun CinemaSettingsCategoryPill(
 
     if (isTv) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(bg)
@@ -268,6 +274,7 @@ fun SettingsScreen(
     }
 
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
+    val rail = remember { FocusRequester() }
     // the bell's list opens settings straight on Notifications
     var activeCategory by remember {
         mutableStateOf(if (NotificationsSettingsJump.take()) SettingsCategory.NOTIFICATIONS else SettingsCategory.PLAYBACK)
@@ -345,14 +352,18 @@ fun SettingsScreen(
                         category = cat,
                         selected = activeCategory == cat,
                         isTv = true,
+                        modifier = if (activeCategory == cat) Modifier.focusRequester(rail) else Modifier,
                         onClick = { activeCategory = cat },
                     )
                 }
             }
         }
 
+    CompositionLocalProvider(LocalSettingsRail provides rail.takeIf { isTv }) {
     LazyColumn(
         modifier = Modifier.weight(1f),
+        // each page opens at its top, not where the one before was left
+        state = key(activeCategory) { rememberLazyListState() },
         contentPadding = PaddingValues(
             start = if (isTv) 8.dp else 16.dp,
             end = if (isTv) 32.dp else 16.dp,
@@ -614,7 +625,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            modifier = Modifier.choiceRow().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             listOf(
@@ -895,6 +906,7 @@ fun SettingsScreen(
                         )
                     }
                     FlowRow(
+                        modifier = Modifier.choiceRow(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -958,6 +970,7 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                         FlowRow(
+                            modifier = Modifier.choiceRow(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -1207,6 +1220,7 @@ fun SettingsScreen(
                         )
                     }
                     FlowRow(
+                        modifier = Modifier.choiceRow(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1411,7 +1425,7 @@ fun SettingsScreen(
                             fontSize = 12.sp,
                         )
                     }
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.choiceRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(PlayerDevicePrefs.CROSSFADE_OPTIONS.size) { idx ->
                             val sec = PlayerDevicePrefs.CROSSFADE_OPTIONS[idx]
                             val selected = devicePrefs.crossfadeSeconds == sec
@@ -1451,6 +1465,7 @@ fun SettingsScreen(
                 var eqOpen by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
+                        .choiceRow()
                         .fillMaxWidth()
                         .dpadFocusable(RoundedCornerShape(12.dp))
                         .clickable { eqOpen = true }
@@ -1516,7 +1531,7 @@ fun SettingsScreen(
                             fontSize = 12.sp,
                         )
                     }
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.choiceRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(PlayerDevicePrefs.PREFETCH_OPTIONS.size) { idx ->
                             val cnt = PlayerDevicePrefs.PREFETCH_OPTIONS[idx]
                             val selected = devicePrefs.prefetchCount == cnt
@@ -1564,6 +1579,7 @@ fun SettingsScreen(
                         )
                     }
                     FlowRow(
+                        modifier = Modifier.choiceRow(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1625,6 +1641,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Row(
                         modifier = Modifier
+                            .choiceRow()
                             .clip(RoundedCornerShape(999.dp))
                             .background(SoulSyncColors.Accent.copy(alpha = 0.16f))
                             .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
@@ -1708,6 +1725,7 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
     }
     }
     }
@@ -1840,6 +1858,7 @@ internal fun SettingsToggleRow(
 ) {
     Row(
         modifier = Modifier
+            .choiceRow()
             .fillMaxWidth()
             .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1886,6 +1905,7 @@ internal fun <T> SegmentedPillRow(
 ) {
     FlowRow(
         modifier = Modifier
+            .choiceRow()
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(Color.Black.copy(alpha = 0.3f))

@@ -50,7 +50,7 @@ internal fun SettingBlock(label: String, help: String, content: @Composable () -
 @Composable
 internal fun <T> SettingChoices(options: List<Pair<T, String>>, picked: T, enabled: Boolean = true, onPick: (T) -> Unit) {
     FlowRow(
-        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        modifier = Modifier.choiceRow().alpha(if (enabled) 1f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -72,7 +72,7 @@ internal fun SettingSteps(
     onChange: (Float) -> Unit,
 ) {
     Row(
-        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        modifier = Modifier.choiceRow().alpha(if (enabled) 1f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
