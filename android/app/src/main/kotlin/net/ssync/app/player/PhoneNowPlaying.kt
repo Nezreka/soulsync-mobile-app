@@ -3,6 +3,7 @@ package net.ssync.app.player
 import android.app.Activity
 import android.content.ContextWrapper
 import android.os.Build
+import android.view.Window
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -78,7 +79,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -177,7 +177,7 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         if (picking) picking = false else if (big) big = false else open(STAGE)
     }
 
-    BarsOf(look.ground, dark = !look.light || big)
+    BarsOf(dark = !look.light || big)
     BoxWithConstraints(Modifier.fillMaxSize().swipeDown(!picking, p.onDismiss)) {
         SkinBackdrop(look, p.item.artworkUrl, clock)
         val sideways = maxWidth > maxHeight * 1.15f
@@ -192,39 +192,48 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
 }
 
 /**
- * the clock and the battery readable on this skin: white ones are gone on
- * Paper. before Android 15 the strip behind them has a colour of its own, and
- * it's the skin's then. as they were when the player closes.
+ * the skin goes behind the clock and the battery, and they're readable on it:
+ * white ones are gone on Paper. android 15 draws that way by itself, before
+ * it the page is asked to, or a strip in one colour sits on top of the cover.
+ * as it was when the player closes.
  */
 @Composable
-private fun BarsOf(ground: Color, dark: Boolean) {
+private fun BarsOf(dark: Boolean) {
     val view = LocalView.current
     val window = remember(view) { generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window } ?: return
     DisposableEffect(window) {
         val bars = WindowCompat.getInsetsController(window, view)
         val top = bars.isAppearanceLightStatusBars
         val bottom = bars.isAppearanceLightNavigationBars
-        @Suppress("DEPRECATION")
-        val colors = window.statusBarColor to window.navigationBarColor
+        val undo = if (Build.VERSION.SDK_INT < 35) behindTheBars(window) else null
         onDispose {
             bars.isAppearanceLightStatusBars = top
             bars.isAppearanceLightNavigationBars = bottom
-            @Suppress("DEPRECATION")
-            window.statusBarColor = colors.first
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = colors.second
+            undo?.invoke()
         }
     }
-    LaunchedEffect(window, ground, dark) {
+    LaunchedEffect(window, dark) {
         val bars = WindowCompat.getInsetsController(window, view)
         bars.isAppearanceLightStatusBars = !dark
         bars.isAppearanceLightNavigationBars = !dark
-        if (Build.VERSION.SDK_INT < 35) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = ground.toArgb()
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = ground.toArgb()
-        }
+    }
+}
+
+/** android 14 and older: the page under see-through bars. gives back what undoes it */
+@Suppress("DEPRECATION")
+private fun behindTheBars(window: Window): () -> Unit {
+    val top = window.statusBarColor
+    val bottom = window.navigationBarColor
+    val guarded = Build.VERSION.SDK_INT >= 29 && window.isNavigationBarContrastEnforced
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.statusBarColor = android.graphics.Color.TRANSPARENT
+    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+    return {
+        WindowCompat.setDecorFitsSystemWindows(window, true)   // nothing else in the app turns it off
+        window.statusBarColor = top
+        window.navigationBarColor = bottom
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = guarded
     }
 }
 

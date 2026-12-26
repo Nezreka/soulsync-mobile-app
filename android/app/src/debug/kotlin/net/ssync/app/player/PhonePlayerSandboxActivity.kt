@@ -8,7 +8,6 @@ import android.graphics.Shader
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +58,6 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
     ).mapIndexed { i, line -> "[%02d:%02d.00]%s".format((72 + i * 6) / 60, (72 + i * 6) % 60, line) }.joinToString("\n")
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         PlayerDevicePrefs.init(this)
         PlayerDevicePrefs.update {
