@@ -406,7 +406,8 @@ internal fun tvMusicMoreActions(
     sleepLabel: String,
     speedLabel: String,
     volume: Int,
-    eqOn: Boolean,
+    /** what the equalizer is set to */
+    eqNow: String,
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
@@ -428,7 +429,7 @@ internal fun tvMusicMoreActions(
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
     }
     onVolume?.let { add(TvPlayerAction(Icons.AutoMirrored.Filled.VolumeUp, "Volume", net.ssync.player.VolumeRules.label(volume), onClick = it)) }
-    add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", if (eqOn) "On" else "Off", onClick = onEq))
+    add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", eqNow, onClick = onEq))
     add(
         TvPlayerAction(
             if (showVisualizer) Icons.Default.Image else Icons.Default.GraphicEq,

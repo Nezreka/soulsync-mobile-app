@@ -1463,6 +1463,7 @@ fun SettingsScreen(
 
                 // the equalizer: presets or a curve of your own, on every song this device plays
                 var eqOpen by remember { mutableStateOf(false) }
+                val eqNow = net.ssync.app.player.eq.equalizerNow()
                 Row(
                     modifier = Modifier
                         .choiceRow()
@@ -1475,14 +1476,14 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(text = "Volume and equalizer", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = if (devicePrefs.eqEnabled) eqLabel(devicePrefs).removePrefix("EQ \u00B7 ") + " is on" else "The music's volume, 0 to 150%, and presets like Bass boost, Vocal and Late night, or your own curve.",
+                            text = eqNow.takeIf { it != "Off" }?.let { "$it is on" } ?: "The right sound for your headphones, presets like Bass boost and Late night, or a curve of your own. And the music's volume, 0 to 150%.",
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
                         )
                     }
                     Text(text = "\u203A", color = SoulSyncColors.TextSecondary, fontSize = 22.sp)
                 }
-                if (eqOpen) EqualizerSheet(onDismiss = { eqOpen = false })
+                if (eqOpen) net.ssync.app.player.eq.EqualizerSheet(api, onDismiss = { eqOpen = false })
 
                 SettingsDivider()
 

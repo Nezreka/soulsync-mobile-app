@@ -165,10 +165,13 @@ private fun share(context: Context, skin: Skin) {
 }
 
 /** no more than a skin can be: what's picked may be anything */
-private suspend fun readSkin(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+private suspend fun readSkin(context: Context, uri: Uri): String? = readText(context, uri, Skin.MOST_LETTERS * 4)
+
+/** a picked file's text, no more than [most] bytes of it */
+internal suspend fun readText(context: Context, uri: Uri, most: Int): String? = withContext(Dispatchers.IO) {
     runCatching {
         context.contentResolver.openInputStream(uri)?.use { s ->
-            val buffer = ByteArray(Skin.MOST_LETTERS * 4 + 1)
+            val buffer = ByteArray(most + 1)
             var n = 0
             while (n < buffer.size) {
                 val got = s.read(buffer, n, buffer.size - n)

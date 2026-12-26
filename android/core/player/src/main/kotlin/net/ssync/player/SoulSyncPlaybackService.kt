@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
+import net.ssync.player.eq.MusicEqualizer
 import net.ssync.storage.KeystoreServerVault
 import okhttp3.OkHttpClient
 import java.io.File
@@ -109,8 +110,6 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         return future
     }
     private var fadeOutPlayer: ExoPlayer? = null
-    /** the equalizer on both decks (AudioEqualizer.kt) */
-    private var equalizer: AudioEqualizer? = null
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
     /** songs nobody has, passed over back to back (MissingSongs.kt) */
@@ -170,7 +169,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // Tap live PCM audio directly from ExoPlayer into AudioSpectrumBus for 60fps FFT visualizers
         // (before the volume: a quiet song dances as much as a loud one)
         val volume = PlayerVolumes.music(this)
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels)
+        // the equalizer shapes both decks, so a crossfade doesn't jump between
+        // an equalized song and a flat one
+        val equalizer = MusicEqualizer.of(this)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -179,7 +181,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels))
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
@@ -189,21 +191,6 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // first of the listeners: it puts new songs in their place before the others look
         val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
         MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
-
-        // the equalizer shapes both decks, so a crossfade doesn't jump between
-        // an equalized song and a flat one. a deck can move to a new audio
-        // session (a new audio track): the equalizer follows it
-        val eq = AudioEqualizer(prefs).also { equalizer = it }
-        listOfNotNull(player, fadeOutPlayer).forEach { deck ->
-            var session = deck.audioSessionId
-            eq.attach(session)
-            deck.addListener(object : Player.Listener {
-                override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                    eq.moveSession(session, audioSessionId)
-                    session = audioSessionId
-                }
-            })
-        }
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -235,6 +222,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    MusicEqualizer.look()
                     skippedInARow = 0
                     passedInARow = 0
                 }
@@ -808,8 +796,6 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         keeper?.release()
         levelBook?.release()
         keeper = null
-        equalizer?.release()
-        equalizer = null
         fadeOutPlayer?.release()
         fadeOutPlayer = null
         mediaSession?.run {

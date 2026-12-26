@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.eq.EqualizerSheet
+import net.ssync.app.player.eq.equalizerNow
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -132,7 +134,8 @@ fun AudioNowPlayingSheet(
     val toggleVisualizer: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::toggled) }
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
     var showEq by remember { mutableStateOf(false) }
-    if (showEq) EqualizerSheet(onDismiss = { showEq = false })
+    if (showEq) EqualizerSheet(coordinator.homeApi, casting = castConnected, onDismiss = { showEq = false })
+    val eqNow = equalizerNow()
     var showVolume by remember { mutableStateOf(false) }
     if (showVolume) MusicVolumeSheet(onDismiss = { showVolume = false })
     // a sonic adventure from the song playing to one you pick
@@ -206,7 +209,7 @@ fun AudioNowPlayingSheet(
             sleepLabel = if (sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem) sleepLabel(coordinator, sleepSecondsLeft) else "Off",
             speedLabel = speedLabel,
             volume = volumeNow,
-            eqOn = prefs.eqEnabled,
+            eqNow = eqNow,
             onAddToPlaylist = { addPlaylistTarget = songRef },
             onRadio = startRadioHere.takeIf { inLibrary },
             onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,

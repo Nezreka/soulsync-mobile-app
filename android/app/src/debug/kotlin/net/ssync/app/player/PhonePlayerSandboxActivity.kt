@@ -41,6 +41,21 @@ import kotlin.math.sin
  * `adb shell am start -n net.ssync.app/.player.PhonePlayerSandboxActivity --es skin turntable --ei song 1 --ez playing true --ei at 96`
  */
 class PhonePlayerSandboxActivity : ComponentActivity() {
+    private companion object {
+        /** made up, in the shape of a headphone's */
+        val LINES = """
+            Preamp: -6.1 dB
+            Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
+            Filter 2: ON PK Fc 210 Hz Gain -2.6 dB Q 0.80
+            Filter 3: ON PK Fc 1350 Hz Gain -1.4 dB Q 1.60
+            Filter 4: ON PK Fc 3200 Hz Gain -4.2 dB Q 2.50
+            Filter 5: OFF PK Fc 5900 Hz Gain 3.1 dB Q 4.00
+            Filter 6: ON HSC Fc 9500 Hz Gain 4.5 dB Q 0.70
+        """.trimIndent()
+        const val CURVE = """{"id":"own1","name":"HD 650","preampDb":-6.1,"filters":[{"on":true,"kind":"lowshelf","freq":105,"gain":6.4,"q":0.7},{"on":true,"kind":"peak","freq":210,"gain":-2.6,"q":0.8},{"on":true,"kind":"peak","freq":1350,"gain":-1.4,"q":1.6},{"on":true,"kind":"peak","freq":3200,"gain":-4.2,"q":2.5},{"on":false,"kind":"peak","freq":5900,"gain":3.1,"q":4},{"on":true,"kind":"highshelf","freq":9500,"gain":4.5,"q":0.7}]}"""
+        const val HEADPHONES = """{"headphones":[{"id":"a","name":"Sennheiser HD 650","by":"oratory1990"},{"id":"b","name":"Sennheiser HD 650","by":"crinacle"},{"id":"c","name":"Sennheiser HD 650 (worn earpads)","by":"Rtings"},{"id":"d","name":"Massdrop x Sennheiser HD 6XX","by":"oratory1990"}]}"""
+    }
+
     private class Song(val title: String, val artist: String, val album: String, val top: Int, val bottom: Int, val dot: Int)
 
     private val songs = listOf(
@@ -77,6 +92,8 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 path.startsWith("/art/") -> answer.code(200).body(cover(songs[path.substringAfterLast('/').substringBefore('.').toInt()]).toResponseBody("image/png".toMediaType())).build()
                 "/analysis/track/" in path -> answer.code(200).body("""{"success":true,"analysis":{"waveform":${levels()}}}""".toResponseBody("application/json".toMediaType())).build()
                 "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/headphones") -> answer.code(200).body((if (chain.request().url.queryParameter("id") != null) """{"text":"Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70\nFilter 2: ON PK Fc 2400 Hz Gain -3 dB Q 1.8\nFilter 3: ON AP Fc 90 Hz Q 1"}""" else HEADPHONES).toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()
             }
         }.build()
@@ -99,15 +116,30 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch(Dispatchers.Default) { drums(coordinator) }
+        val equalizer = intent.getStringExtra("eq")
+        if (equalizer != null) seed(equalizer)
+        val tv = intent.getBooleanExtra("tv", false)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CompositionLocalProvider(LocalIsTv provides false, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
+                CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
                     LaunchedEffect(Unit) { coordinator.showAudioSheet = true }
                     Box(Modifier.fillMaxSize()) {
-                        AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (!tv) AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })
                     }
                 }
             }
+        }
+    }
+
+    /** the equalizer as somebody left it: off, a preset's key, or "curve" */
+    private fun seed(to: String) {
+        getSharedPreferences("soulsync_player_device_prefs", MODE_PRIVATE).edit().remove("equalizer").commit()
+        val eq = net.ssync.player.eq.MusicEqualizer.of(this)
+        when (to) {
+            "off", "find" -> Unit
+            "curve" -> eq.play(net.ssync.player.eq.EqCurve("own1", "HD 650", -6.1, net.ssync.player.eq.EqFile.read(LINES)!!.bands))
+            else -> eq.preset(to.takeIf { it != "casting" } ?: "rock")
         }
     }
 

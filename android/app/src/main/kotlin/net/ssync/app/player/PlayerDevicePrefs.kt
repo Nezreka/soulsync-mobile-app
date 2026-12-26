@@ -37,9 +37,6 @@ data class DeviceDisplayPrefs(
     // lyrics: hide the translation or romanisation under each line
     val hideLyricTranslation: Boolean = false,
     // the equalizer (the playback service reads these keys: core/player AudioEqualizer.kt)
-    val eqEnabled: Boolean = false,
-    val eqPreset: String = "flat",
-    val eqCustom: String = "0,0,0,0,0",
     // the games touch pad on this phone: its size (s, m, l) and how see-through it is
     val touchPadSize: String = "m",
     val touchPadOpacity: Float = 0.55f,
@@ -74,9 +71,6 @@ object PlayerDevicePrefs {
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
     private const val KEY_HIDE_LYRIC_SUB = "hide_lyric_translation"
-    private const val KEY_EQ_ENABLED = net.ssync.player.EqCurves.KEY_ENABLED
-    private const val KEY_EQ_PRESET = net.ssync.player.EqCurves.KEY_PRESET
-    private const val KEY_EQ_CUSTOM = net.ssync.player.EqCurves.KEY_CUSTOM
     private const val KEY_PAD_SIZE = "touch_pad_size"
     private const val KEY_PAD_OPACITY = "touch_pad_opacity"
     private const val KEY_PAD_HAPTICS = "touch_pad_haptics"
@@ -202,9 +196,6 @@ object PlayerDevicePrefs {
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
             hideLyricTranslation = sp.getBoolean(KEY_HIDE_LYRIC_SUB, false),
-            eqEnabled = sp.getBoolean(KEY_EQ_ENABLED, false),
-            eqPreset = sp.getString(KEY_EQ_PRESET, "flat") ?: "flat",
-            eqCustom = sp.getString(KEY_EQ_CUSTOM, "0,0,0,0,0") ?: "0,0,0,0,0",
             touchPadSize = sp.getString(KEY_PAD_SIZE, "m")?.takeIf { it in listOf("s", "m", "l") } ?: "m",
             touchPadOpacity = sp.getFloat(KEY_PAD_OPACITY, 0.55f).coerceIn(0.15f, 1f),
             touchPadHaptics = sp.getInt(KEY_PAD_HAPTICS, 1).coerceIn(0, 2),
@@ -247,9 +238,6 @@ object PlayerDevicePrefs {
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)
             putBoolean(KEY_HIDE_LYRIC_SUB, next.hideLyricTranslation)
-            putBoolean(KEY_EQ_ENABLED, next.eqEnabled)
-            putString(KEY_EQ_PRESET, next.eqPreset)
-            putString(KEY_EQ_CUSTOM, next.eqCustom)
             putString(KEY_PAD_SIZE, next.touchPadSize)
             putFloat(KEY_PAD_OPACITY, next.touchPadOpacity)
             putInt(KEY_PAD_HAPTICS, next.touchPadHaptics)
