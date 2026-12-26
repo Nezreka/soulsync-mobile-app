@@ -26,6 +26,12 @@ import net.ssync.player.skins.CoverColors
 import net.ssync.player.skins.Skin
 import net.ssync.player.skins.SkinColor
 
+/** under white words on a light skin */
+internal val DARK_CARD = Color(0xFF12141B)
+
+/** the colour of what's on in a list: the skin's on the phone player, the app's own anywhere else */
+internal val LocalLit = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+
 /** a skin with the song's own colours filled in: what the screens draw with */
 @Immutable
 internal class SkinLook(val skin: Skin, private val cover: CoverColors) {
@@ -49,6 +55,8 @@ internal class SkinLook(val skin: Skin, private val cover: CoverColors) {
     val faint = ink.copy(alpha = 0.24f)
     val hair = ink.copy(alpha = 0.10f)
     val accent = Color(SkinColor.readable(read(skin.accent), groundArgb, 3.0))
+    /** for a button that's on: never dimmer than the ones that are off */
+    val bright = Color(SkinColor.readable(read(skin.accent), groundArgb, 6.0))
 
     /** on a button filled with the ink */
     val onInk = Color(SkinColor.readable(groundArgb, inkArgb))
@@ -56,6 +64,9 @@ internal class SkinLook(val skin: Skin, private val cover: CoverColors) {
 
     /** the same song's colours in another skin */
     fun of(other: Skin) = SkinLook(other, cover)
+
+    /** what's lit on the lyrics and the queue: those lie on [DARK_CARD] when the skin is light */
+    val lit: Color = if (!light) bright else Color(SkinColor.readable(read(skin.accent), DARK_CARD.toArgb(), 6.0))
 
     fun part(name: String, otherwise: String): Color = Color(read(skin.parts[name] ?: otherwise))
 

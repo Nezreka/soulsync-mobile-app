@@ -146,7 +146,8 @@ private fun Record(scene: SkinScene) {
                     cornerRadius = CornerRadius(size.width * 0.05f),
                 )
                 drawRoundRect(Color.White.copy(alpha = 0.10f), cornerRadius = CornerRadius(size.width * 0.05f), style = Stroke(1.dp.toPx()))
-                shade(deck.middle, deck.r * 1.03f, 0.55f)
+                // on a white deck a deep shadow looks like dirt
+                if (scene.look.light) shade(deck.middle, deck.r * 1.02f, 0.34f, reach = 1.05f) else shade(deck.middle, deck.r * 1.03f, 0.55f)
                 drawCircle(Color(0xFF1A1A1C), deck.r * 1.03f, deck.middle)
                 drawCircle(wax, deck.r, deck.middle)
                 grooves(deck, wave, shine)

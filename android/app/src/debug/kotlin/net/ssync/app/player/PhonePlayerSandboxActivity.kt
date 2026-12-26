@@ -52,6 +52,12 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         Song("Green Room", "Ada Fields", "Green Room", 0xFF1B998B.toInt(), 0xFF2D3047.toInt(), 0xFFE84855.toInt()),
     )
 
+    private val words = listOf(
+        "Paper lanterns on the water", "drifting where the river bends", "I wrote your name on every one", "and let them go again",
+        "Hold the light a little longer", "hold it till the morning comes", "all the things we never said", "are burning out like little suns",
+        "Oh, the quiet", "oh, the harbour lights", "carry me over", "carry me home tonight",
+    ).mapIndexed { i, line -> "[%02d:%02d.00]%s".format((72 + i * 6) / 60, (72 + i * 6) % 60, line) }.joinToString("\n")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -71,7 +77,8 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
             val answer = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
             when {
                 path.startsWith("/art/") -> answer.code(200).body(cover(songs[path.substringAfterLast('/').substringBefore('.').toInt()]).toResponseBody("image/png".toMediaType())).build()
-                "waveform" in path -> answer.code(200).body("""{"success":true,"waveform":${levels()}}""".toResponseBody("application/json".toMediaType())).build()
+                "/analysis/track/" in path -> answer.code(200).body("""{"success":true,"analysis":{"waveform":${levels()}}}""".toResponseBody("application/json".toMediaType())).build()
+                "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()
             }
         }.build()

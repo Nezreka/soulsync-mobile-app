@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,17 +65,18 @@ import net.ssync.player.skins.SkinStore
  * player above shows it with the song you're hearing. nothing to confirm.
  */
 @Composable
-internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, onDone: () -> Unit) {
+internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, modifier: Modifier = Modifier, low: Boolean = false, onDone: () -> Unit) {
     var changing by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(SHEET).padding(top = 14.dp, bottom = 12.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(SHEET)
+            .navigationBarsPadding().padding(top = if (low) 6.dp else 14.dp, bottom = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (changing) "Change ${on.name}" else "Skins", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Word(if (changing) "All skins" else "Change this one") { changing = !changing }
             Word("Done", strong = true, onClick = onDone)
         }
-        if (changing) SkinEditor(on, own) else SkinRow(look, scene, on, own)
+        if (changing) SkinEditor(on, own, low) else SkinRow(look, scene, on, own, low)
     }
 }
 
@@ -83,13 +87,13 @@ private fun put(skin: Skin) = PlayerDevicePrefs.update { it.copy(skin = skin.id)
 private fun keep(own: List<Skin>, on: Skin) = PlayerDevicePrefs.update { it.copy(ownSkins = SkinStore.write(own), skin = on.id) }
 
 @Composable
-private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>) {
+private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, low: Boolean) {
     val all = own + SkinShelf.ALL
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (all.indexOfFirst { it.id == on.id } - 1).coerceAtLeast(0))
     val feel = rememberFeel()
-    LazyRow(state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (low) 6.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(all, key = { it.id }) { skin ->
-            SkinCard(skin, scene, skin.id == on.id, look) {
+            SkinCard(skin, scene, skin.id == on.id, look, low) {
                 feel.tick()
                 put(skin)
             }
@@ -100,7 +104,7 @@ private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>)
 
 /** a small still picture of the player in that skin, with the song's own cover */
 @Composable
-private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, onClick: () -> Unit) {
+private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, low: Boolean, onClick: () -> Unit) {
     val mini = remember(skin, now) { now.of(skin) }
     val still = remember { SkinClock() }
     val small = SkinScene(
@@ -108,18 +112,18 @@ private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, o
         playing = false, progress = { 0.38f }, durationMs = scene.durationMs, wave = scene.wave, live = false,
     )
     Column(
-        Modifier.width(112.dp).semantics { selected = on }.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Use ${skin.name}", onClick = onClick),
+        Modifier.width(if (low) 84.dp else 112.dp).semantics { selected = on }.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Use ${skin.name}", onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.fillMaxWidth().height(148.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(if (low) 104.dp else 148.dp).clip(RoundedCornerShape(16.dp))
                 .border(if (on) 2.5.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
         ) {
             SkinBackdrop(mini, scene.artworkUrl, null)
-            Column(Modifier.fillMaxSize().padding(10.dp)) {
+            Column(Modifier.fillMaxSize().padding(if (low) 7.dp else 10.dp)) {
                 SkinStage(small, still, Modifier.fillMaxWidth().weight(1f))
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.height(22.dp)) { SkinSeek(small, remember { Held() }) }
+                Box(Modifier.height(if (low) 14.dp else 22.dp)) { SkinSeek(small, remember { Held() }) }
             }
         }
         Text(skin.name, color = if (on) Color.White else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 6.dp))
@@ -178,9 +182,10 @@ private suspend fun readSkin(context: Context, uri: Uri): String? = withContext(
 
 /** what can be changed on any skin. the first change to one of ours makes a copy that's yours */
 @Composable
-private fun SkinEditor(on: Skin, own: List<Skin>) {
+private fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
     fun change(by: (Skin) -> Skin) = SkinStore.change(own, on, by).let { (all, mine) -> keep(all, mine) }
-    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // never so tall that the player it changes is gone
+    Column(Modifier.heightIn(max = if (low) 210.dp else 390.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Choice("Behind it", listOf("blur" to "Cover, blurred", "cover" to "Cover", "flat" to "One colour", "fade" to "Fade", "glow" to "Glow"), on.back.kind) { k ->
             change { it.copy(back = backOf(it.back, k)) }
         }

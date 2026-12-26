@@ -59,6 +59,8 @@ internal fun SceneArt(scene: SkinScene, modifier: Modifier, maxPx: Int = 1080) =
 internal fun CoverStage(scene: SkinScene, modifier: Modifier) {
     val size by animateFloatAsState(if (scene.playing || !scene.live) 1f else 0.93f, spring(stiffness = Spring.StiffnessLow), label = "skinCover")
     val shape = RoundedCornerShape(scene.look.skin.corner.dp)
+    // on one plain dark colour a shadow can only be a grey glow
+    val lifted = scene.look.light || scene.look.skin.back.kind != "flat"
     Box(modifier, contentAlignment = Alignment.Center) {
         SceneArt(
             scene,
@@ -68,7 +70,7 @@ internal fun CoverStage(scene: SkinScene, modifier: Modifier) {
                     scaleX = size
                     scaleY = size
                 }
-                .shadow(26.dp, shape, ambientColor = Color.Black, spotColor = scene.look.accent)
+                .shadow(if (lifted) 26.dp else 0.dp, shape, ambientColor = Color.Black, spotColor = scene.look.accent)
                 .clip(shape)
                 .border(1.dp, scene.look.hair, shape)
                 .tap(scene.live, "Visuals", scene.onTap),

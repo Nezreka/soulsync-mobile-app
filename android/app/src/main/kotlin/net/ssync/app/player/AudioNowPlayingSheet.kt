@@ -759,11 +759,12 @@ internal class LyricsTvFocus {
 /** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */
 @Composable
 private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
-    val rest = if (hidden) Color.White.copy(alpha = 0.06f) else SoulSyncColors.Accent.copy(alpha = 0.18f)
+    val lit = net.ssync.app.player.skins.LocalLit.current ?: SoulSyncColors.Accent
+    val rest = if (hidden) Color.White.copy(alpha = 0.06f) else lit.copy(alpha = 0.18f)
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, if (hidden) Color.White.copy(alpha = 0.10f) else SoulSyncColors.Accent.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, if (hidden) Color.White.copy(alpha = 0.10f) else lit.copy(alpha = 0.45f)),
         modifier = Modifier
             .dpadFocusable(CircleShape)
             .tvFocusFill(CircleShape, rest, rest)

@@ -31,9 +31,9 @@ internal fun Color.darker(k: Float): Color = lerp(this, Color.Black.copy(alpha =
 
 internal fun polar(center: Offset, radius: Float, angle: Float): Offset = Offset(center.x + radius * cos(angle), center.y + radius * sin(angle))
 
-/** a soft shadow under something round */
-internal fun DrawScope.shade(center: Offset, radius: Float, strength: Float = 0.5f) {
-    val r = radius * 1.14f
+/** a soft shadow under something round, [reach] times its size */
+internal fun DrawScope.shade(center: Offset, radius: Float, strength: Float = 0.5f, reach: Float = 1.14f) {
+    val r = radius * reach
     drawCircle(Brush.radialGradient(0.80f to Color.Black.copy(alpha = strength), 1f to Color.Transparent, center = center, radius = r), r, center)
 }
 

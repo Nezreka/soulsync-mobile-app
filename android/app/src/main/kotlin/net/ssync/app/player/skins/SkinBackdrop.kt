@@ -101,8 +101,12 @@ private fun PosterPicture(look: SkinLook, url: String?) = Box(Modifier.fillMaxSi
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .fadeOut(),
     )
-    // a light bar at the top would hide the clock and the buttons on a bright cover
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to look.ground.copy(alpha = 0.55f), 0.16f to look.ground.copy(alpha = 0f))))
+    // the clock and the buttons are on it, and the cover can be as bright or as dark as they are
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(0f to look.ground.copy(alpha = 0.86f), 0.09f to look.ground.copy(alpha = 0.66f), 0.20f to look.ground.copy(alpha = 0f)),
+        ),
+    )
 }
 
 private fun Modifier.fadeOut(): Modifier = this.then(

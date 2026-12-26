@@ -1,5 +1,8 @@
 package net.ssync.app.player
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -59,6 +62,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,18 +78,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.skins.DARK_CARD
 import net.ssync.app.player.skins.Held
+import net.ssync.app.player.skins.LocalLit
 import net.ssync.app.player.skins.SkinBackdrop
 import net.ssync.app.player.skins.SkinClock
 import net.ssync.app.player.skins.SkinLook
@@ -166,6 +177,7 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         if (picking) picking = false else if (big) big = false else open(STAGE)
     }
 
+    BarsOf(look.ground, dark = !look.light || big)
     BoxWithConstraints(Modifier.fillMaxSize().swipeDown(!picking, p.onDismiss)) {
         SkinBackdrop(look, p.item.artworkUrl, clock)
         val sideways = maxWidth > maxHeight * 1.15f
@@ -177,6 +189,43 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         }
     }
     if (more) PhoneMoreSheet(p, api) { more = false }
+}
+
+/**
+ * the clock and the battery readable on this skin: white ones are gone on
+ * Paper. before Android 15 the strip behind them has a colour of its own, and
+ * it's the skin's then. as they were when the player closes.
+ */
+@Composable
+private fun BarsOf(ground: Color, dark: Boolean) {
+    val view = LocalView.current
+    val window = remember(view) { generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window } ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val top = bars.isAppearanceLightStatusBars
+        val bottom = bars.isAppearanceLightNavigationBars
+        @Suppress("DEPRECATION")
+        val colors = window.statusBarColor to window.navigationBarColor
+        onDispose {
+            bars.isAppearanceLightStatusBars = top
+            bars.isAppearanceLightNavigationBars = bottom
+            @Suppress("DEPRECATION")
+            window.statusBarColor = colors.first
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = colors.second
+        }
+    }
+    LaunchedEffect(window, ground, dark) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+        if (Build.VERSION.SDK_INT < 35) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = ground.toArgb()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = ground.toArgb()
+        }
+    }
 }
 
 /** the pieces every part of the page draws from */
@@ -219,7 +268,7 @@ private fun Modifier.swipeDown(on: Boolean, close: () -> Unit): Modifier {
 @Composable
 private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, low: Boolean, onPicked: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.weight(1f).widthIn(max = 620.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -232,9 +281,12 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
             label = "phonePicker",
         ) { skins ->
             if (skins) {
-                SkinPicker(s.look, s.scene, skin, own, onDone = onPicked)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Part { Sample(s, Modifier.widthIn(max = 620.dp).padding(horizontal = 24.dp)) }
+                    SkinPicker(s.look, s.scene, skin, own, low = low, onDone = onPicked)
+                }
             } else {
-                Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.navigationBarsPadding().widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Part { PageDots(s) }
                     Spacer(Modifier.height(if (low) 6.dp else 14.dp))
                     Part { TitleRow(s) }
@@ -261,10 +313,11 @@ private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.sk
         Middle(s, Modifier.weight(1f).fillMaxHeight())
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            Part { TopRow(s, Modifier) }
             if (picking) {
-                SkinPicker(s.look, s.scene, skin, own, onDone = onPicked)
+                Part { Sample(s, Modifier.padding(horizontal = 8.dp)) }
+                SkinPicker(s.look, s.scene, skin, own, Modifier.weight(1f, fill = false), low = true, onDone = onPicked)
             } else {
+                Part { TopRow(s, Modifier) }
                 Part { TitleRow(s) }
                 Part { SeekPart(s) }
                 Part { Transport(s, play = 58.dp) }
@@ -294,7 +347,7 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         if (s.p.onCast != null) {
-            RoundButton(if (s.p.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast", if (s.p.casting) s.look.accent else s.look.ink, 22.dp, onClick = s.p.onCast)
+            RoundButton(if (s.p.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast", if (s.p.casting) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
         } else {
             Spacer(Modifier.size(46.dp))
         }
@@ -318,7 +371,7 @@ private fun Middle(s: PhoneScreen, modifier: Modifier) {
                 )
             }
             QUEUE -> Panel(s.look) { QueuePage(s.coordinator, s.p.item) }
-            else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+            else -> Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
                 val visual = s.p.visual
                 AnimatedContent(visual != null, transitionSpec = { fadeIn(tween(260)).togetherWith(fadeOut(tween(180))) }, label = "phoneVisual") { on ->
                     if (on && visual != null) {
@@ -342,9 +395,11 @@ private fun Middle(s: PhoneScreen, modifier: Modifier) {
 @Composable
 private fun Panel(look: SkinLook, content: @Composable () -> Unit) {
     val card = if (!look.light) Modifier.padding(horizontal = 14.dp) else {
-        Modifier.padding(horizontal = 14.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xF012141B)).padding(horizontal = 6.dp)
+        Modifier.padding(horizontal = 14.dp).clip(RoundedCornerShape(22.dp)).background(DARK_CARD.copy(alpha = 0.94f)).padding(horizontal = 6.dp)
     }
-    Box(Modifier.fillMaxSize().then(card)) { content() }
+    CompositionLocalProvider(LocalLit provides look.lit) {
+        Box(Modifier.fillMaxSize().then(card)) { content() }
+    }
 }
 
 @Composable
@@ -355,21 +410,31 @@ private fun PageDots(s: PhoneScreen) = Row(Modifier.padding(top = 8.dp), horizon
     }
 }
 
+/** the name and the seek bar stay while a skin is picked: they're part of it */
+@Composable
+private fun Sample(s: PhoneScreen, modifier: Modifier) = Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    SongName(s, 21.sp)
+    SkinSeek(s.scene, s.held)
+}
+
+@Composable
+private fun SongName(s: PhoneScreen, size: TextUnit) = Text(
+    s.p.item.title,
+    color = s.look.ink,
+    fontFamily = s.look.font,
+    fontSize = size,
+    fontWeight = s.look.weight,
+    maxLines = 1,
+    modifier = Modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
+)
+
 @Composable
 private fun TitleRow(s: PhoneScreen) {
     // the big letters are the title already
     val quiet = s.look.skin.stage == "type" && s.pages.currentPage == STAGE && s.p.visual == null
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(
-                s.p.item.title,
-                color = s.look.ink,
-                fontFamily = s.look.font,
-                fontSize = if (quiet) 16.sp else 23.sp,
-                fontWeight = s.look.weight,
-                maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
-            )
+            SongName(s, if (quiet) 16.sp else 23.sp)
             if (s.p.item.subtitle.isNotBlank()) {
                 Text(MissingPlays.line(s.p.item), color = s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -434,7 +499,7 @@ private fun Transport(s: PhoneScreen, play: Dp) {
         RoundButton(Icons.Default.SkipNext, "Next", s.look.ink, 38.dp, box = 58.dp) { c.skipNext() }
         if (spoken) {
             Box(Modifier.size(46.dp).clip(CircleShape).clickable(onClickLabel = "Speed", role = Role.Button) { c.cycleSpeed() }, contentAlignment = Alignment.Center) {
-                Text(s.p.speed, color = if (c.playbackSpeed != 1f) s.look.accent else s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(s.p.speed, color = if (c.playbackSpeed != 1f) s.look.bright else s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         } else {
             val mode = c.repeatMode
@@ -468,8 +533,8 @@ internal fun RoundButton(icon: ImageVector, label: String, tint: Color, size: Dp
 /** on is the accent and a dot under it: colour alone doesn't tell everyone */
 @Composable
 private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onClick: () -> Unit) = Box(contentAlignment = Alignment.Center) {
-    RoundButton(icon, label, if (on) look.accent else look.soft, 23.dp, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" }, onClick = onClick)
-    if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.accent))
+    RoundButton(icon, label, if (on) look.bright else look.soft, 23.dp, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" }, onClick = onClick)
+    if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.bright))
 }
 
 @Composable
@@ -506,8 +571,11 @@ private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: Skin
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {
-    Icon(icon, null, tint = if (on) look.accent else look.soft, modifier = Modifier.size(22.dp))
-    Text(label, color = if (on) look.accent else look.soft, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+    // the one you're on is lit from behind. in the cover's colour alone it could be the darkest of the five
+    Box(Modifier.size(width = 46.dp, height = 26.dp).clip(CircleShape).background(if (on) look.accent.copy(alpha = 0.38f) else Color.Transparent), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = if (on) look.ink else look.soft, modifier = Modifier.size(21.dp))
+    }
+    Text(label, color = if (on) look.ink else look.soft, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
 }
 
 /** the visual on the whole screen, with the song in a corner. a tap goes back */
