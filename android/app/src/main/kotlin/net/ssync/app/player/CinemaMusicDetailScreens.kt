@@ -342,7 +342,7 @@ fun CinemaArtistDetailScreen(
         if (!warmHit) isLoading = true
         coroutineScope {
             launch {
-                when (val r = api.fetchArtistDetail(artistId, resolve = true)) {
+                when (val r = api.fetchArtistDetail(artistId, resolve = MissingPlays.here())) {
                     is MusicApiResult.Success -> {
                         artist = r.data
                         HomeWarmCache.artistDetails[artistId] = r.data
@@ -538,9 +538,11 @@ fun CinemaArtistDetailScreen(
                 // 1. Hero Header (TV landscape split vs Mobile centered)
                 item(key = "artist-hero") {
                     val releaseSummary = buildList {
-                        if (a.albums.isNotEmpty()) add("${a.albums.size} ${if (a.albums.size == 1) "Album" else "Albums"}")
-                        if (a.eps.isNotEmpty()) add("${a.eps.size} ${if (a.eps.size == 1) "EP" else "EPs"}")
-                        if (a.singles.isNotEmpty()) add("${a.singles.size} ${if (a.singles.size == 1) "Single" else "Singles"}")
+                        // what's in the library, not all they released
+                        fun count(of: List<LibAlbum>, one: String) = of.count { it.isHere }.let { n -> if (n > 0) add(if (n == 1) "1 $one" else "$n ${one}s") }
+                        count(a.albums, "Album")
+                        count(a.eps, "EP")
+                        count(a.singles, "Single")
                         fmtMusicBytes(a.totalSizeBytes)?.let { add(it) }
                     }.joinToString(" · ")
 

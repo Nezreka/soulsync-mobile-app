@@ -237,7 +237,7 @@ fun MusicScreen(
                                         val aid = ta.id ?: continue
                                         val det = (api.fetchArtistDetail(aid) as? MusicApiResult.Success)?.data ?: continue
                                         if (firstDetail == null) firstDetail = det
-                                        val owned = det.albums.filter { it.tracksPresent > 0 || it.trackCount > 0 }.take(16)
+                                        val owned = det.albums.filter { it.isHere && (it.tracksPresent > 0 || it.trackCount > 0) }.take(16)
                                         if (owned.size >= 2 && builtMore.size < 2) {
                                             builtMore += det.name to owned
                                         }
@@ -302,7 +302,7 @@ fun MusicScreen(
                                     val aid = ta.id ?: continue
                                     val det = (api.fetchArtistDetail(aid) as? MusicApiResult.Success)?.data ?: continue
                                     if (firstDetail == null) firstDetail = det
-                                    val owned = det.albums.filter { it.tracksPresent > 0 || it.trackCount > 0 }.take(16)
+                                    val owned = det.albums.filter { it.isHere && (it.tracksPresent > 0 || it.trackCount > 0) }.take(16)
                                     if (owned.size >= 2 && builtMore.size < 2) builtMore += det.name to owned
                                     if (builtMore.size >= 2 && firstDetail != null) break
                                 }
