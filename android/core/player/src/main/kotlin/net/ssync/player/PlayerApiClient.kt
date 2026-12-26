@@ -2305,12 +2305,19 @@ class PlayerApiClient(
             SidebarWeather.parse(body)
         }
 
-    suspend fun fetchVideoRequestOptions(): MusicApiResult<VideoRequestModes> =
-        getJson("$base/api/video/requests/options") { body ->
+    /**
+     * may this profile get or ask for a movie, a show, a youtube video.
+     * [showTmdbId]: the show the button is for. an anime show goes by the
+     * profile's anime setting, not tv's, and only the server knows which it is
+     */
+    suspend fun fetchVideoRequestOptions(showTmdbId: Int? = null): MusicApiResult<VideoRequestModes> =
+        getJson("$base/api/video/requests/options" + if (showTmdbId != null && showTmdbId > 0) "?kind=show&tmdb_id=$showTmdbId" else "") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val modes = root["modes"] as? JsonObject
             val movie = (modes?.get("movie") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            val show = (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
+            // the answer for the one show asked about, else the one for shows
+            val show = (root["mode"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             VideoRequestModes(movie = movie, show = show, youtube = youtube)
         }
