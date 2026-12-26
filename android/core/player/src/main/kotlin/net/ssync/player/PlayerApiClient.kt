@@ -429,12 +429,32 @@ class PlayerApiClient(
         }
     }
 
-    suspend fun fetchArtistDetail(artistId: Int): MusicApiResult<LibArtistDetail> =
-        getJson("$base/api/library/v2/artists/$artistId") { body ->
+    /** [resolve] for their own page: with the releases that aren't in the library, which the server looks up in the background */
+    suspend fun fetchArtistDetail(artistId: Int, resolve: Boolean = false): MusicApiResult<LibArtistDetail> =
+        getJson("$base/api/library/v2/artists/$artistId" + if (resolve) "?resolve=1" else "") { body ->
             requireNotNull(json.decodeFromString<ArtistDetailEnvelope>(body).artist) {
                 "Artist not found"
-            }
+            }.inPageOrder()
         }
+
+    /** asks again until the server has looked up everything the artist released, or [maxWaitMs] */
+    suspend fun pollArtistListing(
+        artistId: Int,
+        intervalMs: Long = 2_000L,
+        maxWaitMs: Long = 90_000L,
+        onUpdate: (LibArtistDetail) -> Unit,
+    ) {
+        var waited = 0L
+        while (waited < maxWaitMs) {
+            delay(intervalMs)
+            waited += intervalMs
+            val r = fetchArtistDetail(artistId, resolve = true)
+            if (r is MusicApiResult.DeviceRevoked) return
+            val now = (r as? MusicApiResult.Success)?.data ?: continue
+            if (now.isListingPending) continue
+            return onUpdate(now)
+        }
+    }
 
     suspend fun fetchAlbums(
         search: String = "",

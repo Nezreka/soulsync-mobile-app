@@ -234,19 +234,7 @@ internal fun PastedLinkCard(
                 if (MusicLinks.playsAlbum(ready) && albumId != null) {
                     add("Play" to {
                         scope.launch {
-                            val det = (api.fetchAlbumDetail(albumId, resolve = false) as? MusicApiResult.Success)?.data
-                            val cover = det?.let { api.artwork.resolve(it.imageUrl) } ?: api.artwork.albumArtwork(albumId)
-                            val songs = det?.tracks.orEmpty().filter { it.isOwned }.map { t ->
-                                ActivePlayable(
-                                    itemType = "track",
-                                    itemId = t.id.toString(),
-                                    title = t.title,
-                                    subtitle = det?.primaryArtist?.name ?: ready.artist,
-                                    artworkUrl = cover,
-                                    streamUrl = api.streamUrl("track", t.id.toString()),
-                                    parentId = albumId.toString(),
-                                )
-                            }
+                            val songs = api.albumSongs(albumId)
                             if (songs.isEmpty()) {
                                 note = "Couldn't load the album's songs"
                             } else {

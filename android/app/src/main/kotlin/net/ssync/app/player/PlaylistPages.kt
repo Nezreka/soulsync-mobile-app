@@ -79,7 +79,7 @@ internal class PlaylistPage(
 ) {
     /** what its Play plays: each song that plays, and where it sits on the page */
     fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
-        val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, song, api) }
+        val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, api.artwork.resolve(song.imageUrl), api) }
         plays?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
     }
 

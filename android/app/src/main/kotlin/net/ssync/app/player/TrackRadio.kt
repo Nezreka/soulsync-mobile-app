@@ -111,22 +111,6 @@ internal object TrackRadioStarter {
     }
 }
 
-/** an album's songs in the library, in its order */
-internal fun LibAlbumDetail.playables(api: PlayerApiClient): List<ActivePlayable> {
-    val cover = albumCoverUrl(api, id, imageUrl)
-    return tracks.filter { it.isOwned }.map { t ->
-        ActivePlayable(
-            itemType = "track",
-            itemId = t.id.toString(),
-            title = t.title,
-            subtitle = primaryArtist?.name ?: title,
-            artworkUrl = cover,
-            streamUrl = api.streamUrl("track", t.id.toString()),
-            parentId = id.toString(),
-        )
-    }
-}
-
 /** a playlist's song as it plays, when it's in the library */
 internal fun PlaylistTrackItem.playable(api: PlayerApiClient): ActivePlayable? = trackId?.let { n ->
     ActivePlayable(
