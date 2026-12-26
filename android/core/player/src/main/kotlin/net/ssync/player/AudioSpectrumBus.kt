@@ -43,6 +43,13 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
     @Volatile
     private var lastAudioNanos: Long = 0L
 
+    // how loud the last piece was, left and right (rms, 0..1), for the needles
+    @Volatile
+    private var rmsLeft = 0f
+
+    @Volatile
+    private var rmsRight = 0f
+
     private val ringLock = Any()
     private val pcmRing = FloatArray(FFT_SIZE)
     private var ringWritePos = 0
@@ -77,6 +84,10 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
         if (remaining <= 0) return
         val dup = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
         val ch = channelCount
+        val second = if (ch > 1) 1 else 0
+        var left = 0.0
+        var right = 0.0
+        var counted = 0
         synchronized(ringLock) {
             when (encoding) {
                 C.ENCODING_PCM_16BIT -> {
@@ -90,6 +101,11 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
                         for (c in 0 until ch) {
                             sum += dup.getShort(byteOffset + c * 2).toFloat() / 32768f
                         }
+                        val l = dup.getShort(byteOffset) / 32768.0
+                        val r = dup.getShort(byteOffset + second * 2) / 32768.0
+                        left += l * l
+                        right += r * r
+                        counted++
                         pcmRing[ringWritePos] = sum / ch
                         ringWritePos = (ringWritePos + 1) and (FFT_SIZE - 1)
                         f += step
@@ -106,6 +122,11 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
                         for (c in 0 until ch) {
                             sum += dup.getFloat(byteOffset + c * 4)
                         }
+                        val l = dup.getFloat(byteOffset).toDouble()
+                        val r = dup.getFloat(byteOffset + second * 4).toDouble()
+                        left += l * l
+                        right += r * r
+                        counted++
                         pcmRing[ringWritePos] = (sum / ch).coerceIn(-1f, 1f)
                         ringWritePos = (ringWritePos + 1) and (FFT_SIZE - 1)
                         f += step
@@ -113,9 +134,17 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
                 }
                 else -> return
             }
+            if (counted > 0) {
+                rmsLeft = sqrt(left / counted).toFloat()
+                rmsRight = sqrt(right / counted).toFloat()
+            }
             lastAudioNanos = System.nanoTime()
         }
     }
+
+    /** left and right right now (rms, 0..1). nothing playing here, paused or on a cast: null, so a needle rests */
+    fun loudness(isPlaying: Boolean): Pair<Float, Float>? =
+        if (isPlaying && System.nanoTime() - lastAudioNanos < 400_000_000L) rmsLeft to rmsRight else null
 
     /**
      * Populates [outFreq] (64 floats in 0..1) and [outWave] (256 floats in -1..1) from live ExoPlayer

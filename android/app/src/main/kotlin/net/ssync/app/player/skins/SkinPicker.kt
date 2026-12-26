@@ -1,0 +1,239 @@
+package net.ssync.app.player.skins
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.ssync.app.player.PlayerDevicePrefs
+import net.ssync.player.skins.Skin
+import net.ssync.player.skins.SkinBack
+import net.ssync.player.skins.SkinShelf
+import net.ssync.player.skins.SkinStore
+
+/**
+ * the skins, under the player they change: a tap puts one on, and the real
+ * player above shows it with the song you're hearing. nothing to confirm.
+ */
+@Composable
+internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, onDone: () -> Unit) {
+    var changing by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(SHEET).padding(top = 14.dp, bottom = 12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (changing) "Change ${on.name}" else "Skins", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Word(if (changing) "All skins" else "Change this one") { changing = !changing }
+            Word("Done", strong = true, onClick = onDone)
+        }
+        if (changing) SkinEditor(on, own) else SkinRow(look, scene, on, own)
+    }
+}
+
+private val SHEET = Color(0xF214161D)
+
+private fun put(skin: Skin) = PlayerDevicePrefs.update { it.copy(skin = skin.id) }
+
+private fun keep(own: List<Skin>, on: Skin) = PlayerDevicePrefs.update { it.copy(ownSkins = SkinStore.write(own), skin = on.id) }
+
+@Composable
+private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>) {
+    val all = own + SkinShelf.ALL
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (all.indexOfFirst { it.id == on.id } - 1).coerceAtLeast(0))
+    val feel = rememberFeel()
+    LazyRow(state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(all, key = { it.id }) { skin ->
+            SkinCard(skin, scene, skin.id == on.id, look) {
+                feel.tick()
+                put(skin)
+            }
+        }
+    }
+    Bring(on, own)
+}
+
+/** a small still picture of the player in that skin, with the song's own cover */
+@Composable
+private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, onClick: () -> Unit) {
+    val mini = remember(skin, now) { now.of(skin) }
+    val still = remember { SkinClock() }
+    val small = SkinScene(
+        look = mini, title = scene.title, artist = scene.artist, artworkUrl = scene.artworkUrl, itemType = scene.itemType,
+        playing = false, progress = { 0.38f }, durationMs = scene.durationMs, wave = scene.wave, live = false,
+    )
+    Column(
+        Modifier.width(112.dp).semantics { selected = on }.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Use ${skin.name}", onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(148.dp).clip(RoundedCornerShape(16.dp))
+                .border(if (on) 2.5.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+        ) {
+            SkinBackdrop(mini, scene.artworkUrl, null)
+            Column(Modifier.fillMaxSize().padding(10.dp)) {
+                SkinStage(small, still, Modifier.fillMaxWidth().weight(1f))
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.height(22.dp)) { SkinSeek(small, remember { Held() }) }
+            }
+        }
+        Text(skin.name, color = if (on) Color.White else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 6.dp))
+    }
+}
+
+/** hand one on, or take one in */
+@Composable
+private fun Bring(on: Skin, own: List<Skin>) {
+    val context = LocalContext.current
+    val clip = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val take: (String?) -> Unit = { text ->
+        Skin.read(text.orEmpty()).onSuccess {
+            val (all, mine) = SkinStore.add(own, it)
+            keep(all, mine)
+            say(context, "${mine.name} is added")
+        }.onFailure { say(context, it.message ?: "That isn't a skin file.") }
+    }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { take(readSkin(context, uri)) }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Share") { share(context, on) }
+        Pill("Paste a skin") { take(clip.getText()?.text) }
+        Pill("Open a file") { file.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+        if (own.any { it.id == on.id }) Pill("Delete ${on.name}") {
+            keep(SkinStore.remove(own, on.id), SkinShelf.DEFAULT)
+            say(context, "${on.name} is deleted")
+        }
+    }
+}
+
+private fun say(context: Context, line: String) = Toast.makeText(context.applicationContext, line, Toast.LENGTH_SHORT).show()
+
+private fun share(context: Context, skin: Skin) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "${skin.name}, a SoulSync skin").putExtra(Intent.EXTRA_TEXT, Skin.write(skin))
+    runCatching { context.startActivity(Intent.createChooser(send, "Share ${skin.name}")) }
+}
+
+/** no more than a skin can be: what's picked may be anything */
+private suspend fun readSkin(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { s ->
+            val buffer = ByteArray(Skin.MOST_LETTERS * 4 + 1)
+            var n = 0
+            while (n < buffer.size) {
+                val got = s.read(buffer, n, buffer.size - n)
+                if (got < 0) break
+                n += got
+            }
+            String(buffer, 0, n, Charsets.UTF_8)
+        }
+    }.getOrNull()
+}
+
+/** what can be changed on any skin. the first change to one of ours makes a copy that's yours */
+@Composable
+private fun SkinEditor(on: Skin, own: List<Skin>) {
+    fun change(by: (Skin) -> Skin) = SkinStore.change(own, on, by).let { (all, mine) -> keep(all, mine) }
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice("Behind it", listOf("blur" to "Cover, blurred", "cover" to "Cover", "flat" to "One colour", "fade" to "Fade", "glow" to "Glow"), on.back.kind) { k ->
+            change { it.copy(back = backOf(it.back, k)) }
+        }
+        Swatches("Colour", on.accent) { c -> change { it.copy(accent = c) } }
+        Choice("Seek bar", listOf("wave" to "The song", "line" to "Line", "dots" to "Dots", "ticks" to "Ruler"), on.seek) { k -> change { it.copy(seek = k) } }
+        Choice("Letters", listOf("sans" to "Plain", "condensed" to "Narrow", "serif" to "Book", "mono" to "Typed", "hand" to "By hand", "script" to "Script"), on.font) { k -> change { it.copy(font = k) } }
+        if (on.stage == "cover" || on.stage == "type") {
+            Choice("Corners", listOf("0" to "Square", "8" to "Small", "22" to "Round", "44" to "Rounder"), on.corner.toString()) { k -> change { it.copy(corner = k.toInt()) } }
+        }
+    }
+}
+
+private fun backOf(now: SkinBack, kind: String): SkinBack = when (kind) {
+    "glow", "fade" -> if (now.colors.size > 1) now.copy(kind = kind) else now.copy(kind = kind, colors = if (kind == "glow") listOf(now.colors.first(), "\$main", "\$accent") else listOf("\$main*0.45", now.colors.first()))
+    else -> now.copy(kind = kind)
+}
+
+@Composable
+private fun Choice(label: String, options: List<Pair<String, String>>, picked: String, onPick: (String) -> Unit) = Line(label) {
+    options.forEach { (key, name) -> Pill(name, key == picked) { onPick(key) } }
+}
+
+private val SWATCHES = listOf("\$main+0.25", "\$accent+0.25", "#FFFFFF", "#FF5A5F", "#FF9F43", "#FFD166", "#7CE0A3", "#38E1C6", "#46C7FF", "#8E7CFF", "#FF7AC6")
+
+@Composable
+private fun Swatches(label: String, picked: String, onPick: (String) -> Unit) = Line(label) {
+    SWATCHES.forEach { c ->
+        when (c) {
+            SWATCHES[0] -> Pill("Cover", c == picked) { onPick(c) }
+            SWATCHES[1] -> Pill("Cover, second", c == picked) { onPick(c) }
+            else -> Box(
+                Modifier.size(34.dp).clip(CircleShape).background(Color(net.ssync.player.skins.SkinColor.read(c, net.ssync.player.skins.CoverColors.OURS)))
+                    .border(if (c == picked) 3.dp else 1.dp, if (c == picked) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
+                    .semantics { selected = c == picked }.clickable(onClickLabel = "Use this colour", role = Role.Button) { onPick(c) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Line(label: String, content: @Composable () -> Unit) = Column {
+    Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, bottom = 6.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+@Composable
+private fun Pill(label: String, on: Boolean = false, onClick: () -> Unit) = Box(
+    Modifier.height(36.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.10f)).semantics { selected = on }.clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+    contentAlignment = Alignment.Center,
+) { Text(label, color = if (on) Color(0xFF14161D) else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+
+@Composable
+private fun Word(label: String, strong: Boolean = false, onClick: () -> Unit) = Box(
+    Modifier.height(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+    contentAlignment = Alignment.Center,
+) { Text(label, color = if (strong) Color.White else Color.White.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium) }

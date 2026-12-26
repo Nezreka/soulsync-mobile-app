@@ -23,6 +23,9 @@ data class DeviceDisplayPrefs(
     // what Now Playing shows: the cover or a visualizer, and the visualizer used last (MusicVisual)
     val musicVisual: String = MusicVisual.COVER,
     val lastVisual: String = DesktopVisualizerTheme.BARSCOPE.id,
+    // how Now Playing looks, and the skins of your own as the text SkinStore keeps
+    val skin: String = net.ssync.player.skins.SkinShelf.DEFAULT.id,
+    val ownSkins: String = "",
     val crossfadeSeconds: Int = 4,
     // how one song goes into the next (the playback service reads the key: core/player SongMix.kt)
     val autoMix: net.ssync.player.AutoMix = net.ssync.player.AutoMix.OFF,
@@ -62,6 +65,8 @@ object PlayerDevicePrefs {
     private const val KEY_OLD_VISUAL = "music_visual"
     private const val KEY_VISUAL = "now_playing_visual"
     private const val KEY_LAST_VISUAL = "now_playing_visual_last"
+    private const val KEY_SKIN = "now_playing_skin"
+    private const val KEY_OWN_SKINS = "now_playing_own_skins"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_AUTOMIX = net.ssync.player.AutoMix.PREF
     private const val KEY_KBPS_WIFI = net.ssync.player.SongSize.PREF_FREE
@@ -188,6 +193,8 @@ object PlayerDevicePrefs {
             subtitleBox = sp.getBoolean(KEY_SUB_BOX, true),
             musicVisual = MusicVisual.read(sp.getString(KEY_VISUAL, null), sp.getString(KEY_OLD_VISUAL, null)),
             lastVisual = sp.getString(KEY_LAST_VISUAL, null) ?: DesktopVisualizerTheme.BARSCOPE.id,
+            skin = sp.getString(KEY_SKIN, null) ?: net.ssync.player.skins.SkinShelf.DEFAULT.id,
+            ownSkins = sp.getString(KEY_OWN_SKINS, null).orEmpty(),
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
             autoMix = net.ssync.player.AutoMix.read(sp.getString(KEY_AUTOMIX, null)),
             songKbpsWifi = sp.getInt(KEY_KBPS_WIFI, 0),
@@ -231,6 +238,8 @@ object PlayerDevicePrefs {
             putBoolean(KEY_SUB_BOX, next.subtitleBox)
             putString(KEY_VISUAL, next.musicVisual)
             putString(KEY_LAST_VISUAL, next.lastVisual)
+            putString(KEY_SKIN, next.skin)
+            putString(KEY_OWN_SKINS, next.ownSkins)
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
             putString(KEY_AUTOMIX, next.autoMix.key)
             putInt(KEY_KBPS_WIFI, next.songKbpsWifi)
