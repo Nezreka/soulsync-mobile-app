@@ -97,6 +97,8 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtist
 import net.ssync.player.LibArtistDetail
+import net.ssync.app.player.year.rememberYearReady
+import net.ssync.app.player.year.yearInvite
 import net.ssync.player.LibSong
 import net.ssync.player.LibTrack
 import net.ssync.player.MusicApiResult
@@ -1348,7 +1350,10 @@ fun MusicScreen(
                     "top-tracks" to listOf(topTracksRows),
                     "all-time-artists" to listOf(allTimeRows),
                 )
+                val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                val year by rememberYearReady(api, list)
                 LazyColumn(
+                    state = list,
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                     modifier = Modifier.onPreviewKeyEvent {
@@ -1356,6 +1361,7 @@ fun MusicScreen(
                         false
                     },
                 ) {
+                    yearInvite(year, top = true, api, coordinator)
                     // a piece two rows share (heavy rotation and most played tracks) draws once
                     val drawn = mutableSetOf<LazyListScope.() -> Unit>()
                     pageRows.rows.forEach { row ->
@@ -1364,6 +1370,7 @@ fun MusicScreen(
                     // from your library, after the rows you arranged
                     genresRows()
                     eraRows()
+                    yearInvite(year, top = false, api, coordinator)
                     item(key = "customize") { CustomizePageButton { pageRows.editing = true } }
                 }
                 PageRowsEditor(pageRows, "Music")

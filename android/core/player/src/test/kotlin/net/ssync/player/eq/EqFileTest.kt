@@ -63,7 +63,9 @@ class EqFileTest {
         try {
             java.util.Locale.setDefault(java.util.Locale.GERMANY)
             val file = EqFile.read(EqSoundTest.PEQDB)!!
-            assertEquals(file, EqFile.read(EqFile.write(file.preampDb, file.bands)))
+            val written = EqFile.write(file.preampDb, file.bands)
+            assertEquals(file, EqFile.read(written))
+            assertTrue("other programs don't read a comma", ',' !in written)
             val odd = listOf(EqBand(on = false, kind = EqKind.NOTCH, freq = 3208.5, q = 5.0), EqBand(kind = EqKind.LOW_PASS, freq = 18_000.0))
             assertEquals(odd.map(EqBand::clean), EqFile.read(EqFile.write(0.0, odd))!!.bands)
         } finally {

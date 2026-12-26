@@ -89,9 +89,11 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
             val path = chain.request().url.encodedPath
             val answer = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
             when {
-                path.startsWith("/art/") -> answer.code(200).body(cover(songs[path.substringAfterLast('/').substringBefore('.').toInt()]).toResponseBody("image/png".toMediaType())).build()
+                path.startsWith("/art/") -> answer.code(200).body(cover(path.substringAfterLast('/').substringBefore('.').toInt()).toResponseBody("image/png".toMediaType())).build()
                 "/analysis/track/" in path -> answer.code(200).body("""{"success":true,"analysis":{"waveform":${levels()}}}""".toResponseBody("application/json".toMediaType())).build()
                 "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/year/playlist") -> answer.code(200).body("""{"success":true,"id":9,"name":"Your 2026","track_count":50,"created":true}""".toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/year") -> answer.code(200).body((if (chain.request().url.queryParameter("ready") != null) YearSandbox.ready(true) else YearSandbox.answer(intent.getStringExtra("year") ?: "whole")).toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/headphones") -> answer.code(200).body((if (chain.request().url.queryParameter("id") != null) """{"text":"Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70\nFilter 2: ON PK Fc 2400 Hz Gain -3 dB Q 1.8\nFilter 3: ON AP Fc 90 Hz Q 1"}""" else HEADPHONES).toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()
@@ -119,10 +121,16 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val equalizer = intent.getStringExtra("eq")
         if (equalizer != null) seed(equalizer)
         val tv = intent.getBooleanExtra("tv", false)
+        val year = intent.getStringExtra("year")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
                     LaunchedEffect(Unit) { coordinator.showAudioSheet = true }
+                    if (year != null) {
+                        if (intent.hasExtra("page")) net.ssync.app.player.year.YearStoryScreen(api, coordinator, intent.getIntExtra("page", 0)) { finish() }
+                        else Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { net.ssync.app.player.year.YearInvite(net.ssync.player.year.YearReady(true, 2026, year != "late"), api, coordinator) }
+                        return@CompositionLocalProvider
+                    }
                     Box(Modifier.fillMaxSize()) {
                         if (!tv) AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
                         if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })
@@ -168,12 +176,19 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         }
     }
 
+    /** another color for another cover */
+    private fun turned(color: Int, by: Float): Int = FloatArray(3).let { hsv ->
+        android.graphics.Color.colorToHSV(color, hsv)
+        android.graphics.Color.HSVToColor(floatArrayOf((hsv[0] + by) % 360f, hsv[1].coerceAtLeast(0.35f), hsv[2].coerceIn(0.3f, 0.95f)))
+    }
+
     private fun levels() = (0 until 200).joinToString(",", "[", "]") { i ->
         val part = if (i in 70..92) 0.35 else if (i > 178) 0.5 - (i - 178) * 0.02 else 0.72
         (255 * (part + 0.22 * sin(i * 0.9) * sin(i * 0.31))).toInt().coerceIn(6, 255).toString()
     }
 
-    private fun cover(song: Song): ByteArray {
+    private fun cover(n: Int): ByteArray {
+        val song = songs[n % songs.size].let { s -> if (n < songs.size) s else Song("", "", "", turned(s.dot, n * 47f), turned(s.top, n * 31f), turned(s.bottom, n * 70f)) }
         val bitmap = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, 500f, 800f, song.top, song.bottom, Shader.TileMode.CLAMP) }

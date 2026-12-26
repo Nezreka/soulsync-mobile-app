@@ -197,15 +197,18 @@ private fun HeardNow(curve: DoubleArray, room: Room, modifier: Modifier) {
     Canvas(modifier) {
         if (frame == 0L) return@Canvas
         val plot = EqPlot(size.width, size.height, SIDE.toPx(), room.span)
-        val path = Path().apply { moveTo(plot.x(40.0), size.height) }
+        fun y(high: Float) = size.height * (1 - high * 0.82f)
+        // it runs out to both edges: cut off where the meter's tones end, it looked broken
+        val path = Path().apply { moveTo(0f, size.height); lineTo(0f, y(soft.first() * 0.7f)) }
         for (i in soft.indices) {
             val hz = 40.0 * 400.0.pow(i / (soft.size - 1.0))
             // the meter's whole height is 68 db
             val up = now.value[(i * (TONES.size - 1) / (soft.size - 1))] / 68
             val high = if (soft[i] < 0.02f) 0f else (soft[i] + up.toFloat()).coerceIn(0f, 1f)
-            path.lineTo(plot.x(hz), size.height * (1 - high * 0.82f))
+            path.lineTo(plot.x(hz), y(high))
         }
-        path.lineTo(plot.x(16_000.0), size.height)
+        path.lineTo(size.width, y(soft.last() * 0.7f))
+        path.lineTo(size.width, size.height)
         path.close()
         drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = 0.34f), color.copy(alpha = 0.05f))))
     }
