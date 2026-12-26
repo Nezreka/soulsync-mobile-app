@@ -79,7 +79,7 @@ internal class PlaylistPage(
 ) {
     /** what its Play plays: each song that plays, and where it sits on the page */
     fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
-        val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, song, api) }
+        val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, api.artwork.resolve(song.imageUrl), api) }
         plays?.let { i to it.copy(playlistId = playlistId, mixKey = mixKey) }
     }
 
@@ -390,8 +390,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
             label = "Play next",
             modifier = Modifier.weight(1f),
             onClick = {
-                coordinator.playAudioNext(songs)
-                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
+                if (coordinator.playAudioNext(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
             },
         )
         PlaylistButton(
@@ -399,8 +398,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
             label = "Add to queue",
             modifier = Modifier.weight(1f),
             onClick = {
-                coordinator.enqueueAudio(songs)
-                android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
+                if (coordinator.enqueueAudio(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
             },
         )
     }

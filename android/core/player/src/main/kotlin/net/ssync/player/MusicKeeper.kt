@@ -9,7 +9,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ShuffleOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -23,7 +22,10 @@ object MusicPrefs {
     const val KEEP_GOING = "keep_music_going"
 
     fun write(prefs: SharedPreferences, settings: PlayerSettings) {
-        prefs.edit().putBoolean(KEEP_GOING, settings.keepMusicGoing == true).apply()
+        prefs.edit().putBoolean(KEEP_GOING, settings.keepMusicGoing == true)
+            .putString(SongSize.PREF_MADE, settings.server.songKbps.joinToString(","))
+            .also { LevelRules.write(it, settings) }
+            .apply()
     }
 }
 
@@ -49,6 +51,7 @@ internal fun songItem(
         putString(QueueMarks.STREAM, url)
         albumId?.let { putString(QueueMarks.PARENT, "$it") }
         cover?.let { putString(QueueMarks.ART, it) }
+        putString(QueueMarks.ROW, QueueRows.next())
         marks()
     }
     val meta = MediaMetadata.Builder()
@@ -88,6 +91,10 @@ internal class MusicKeeper(
     private var asking: Job? = null
     /** the last song wouldn't play and nothing came after it: go on when something does */
     var stuck = false
+    /** an edit is being made: it looks once that's done */
+    var wait = false
+    /** the rows left when what's next was cleared: the shuffle or the radio they came from is over */
+    private var over: Set<String> = emptySet()
 
     // held here: the preferences only keep a weak hold on their listeners
     private val switched = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -115,9 +122,20 @@ internal class MusicKeeper(
 
     override fun onRepeatModeChanged(repeatMode: Int) = look()
 
+    fun cleared(rows: Set<String>) {
+        over = rows
+        asking?.cancel()
+    }
+
+    /** a person changed the queue: with nothing left after this song it may ask once more */
+    fun edited() {
+        if (player.placesAhead(1).isEmpty()) asked = -1
+        look()
+    }
+
     private fun look() {
-        if (asked == run || player.mediaItemCount == 0) return
-        val ahead = walk(KeepGoing.AHEAD + 1) { player.currentTimeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) }
+        if (wait || asked == run || player.mediaItemCount == 0) return
+        val ahead = player.placesAhead(KeepGoing.AHEAD + 1)
         if (ahead.size > KeepGoing.AHEAD) return
         val at = player.currentMediaItemIndex
         val now = player.getMediaItemAt(at)
@@ -174,34 +192,19 @@ internal class MusicKeeper(
     /** the queue it was asked for: the song is still in it, and it still runs out */
     private fun stillOn(now: MediaItem): Boolean =
         (0 until player.mediaItemCount).any { player.getMediaItemAt(it) == now } &&
-            walk(KeepGoing.AHEAD + 1) { player.currentTimeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) }.size <= KeepGoing.AHEAD
+            player.placesAhead(KeepGoing.AHEAD + 1).size <= KeepGoing.AHEAD
 
     private fun append(items: List<MediaItem>) {
         if (items.isEmpty()) return
-        val from = player.mediaItemCount
-        val order = if (player.shuffleModeEnabled) shuffledOrder() else null
         val ranOut = player.playWhenReady && (stuck || player.playbackState == Player.STATE_ENDED)
+        // they play last, shuffled too (QueueOrder)
         player.addMediaItems(items)
-        // shuffled, new songs land anywhere, mostly before the one playing: they go last
-        if (order != null) {
-            val all = order + (from until from + items.size)
-            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(all.toIntArray(), System.nanoTime()))
-        }
         // it ran out while the answer was on its way: on with the first of them
         if (ranOut && player.hasNextMediaItem()) {
             stuck = false
             player.seekToNextMediaItem()
             player.prepare()
             player.play()
-        }
-    }
-
-    private fun shuffledOrder(): List<Int> = buildList {
-        val timeline = player.currentTimeline
-        var i = timeline.getFirstWindowIndex(true)
-        while (i != C.INDEX_UNSET) {
-            add(i)
-            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
         }
     }
 
@@ -217,13 +220,16 @@ internal class MusicKeeper(
 
     private fun song(item: MediaItem): KeepGoing.Song {
         val extras = item.mediaMetadata.extras
-        return KeepGoing.Song(
+        val row = MusicQueue.rowOf(item)
+        val song = KeepGoing.Song(
             id = item.mediaId,
             type = extras?.getString(QueueMarks.TYPE) ?: "track",
             added = extras?.getString(QueueMarks.ADDED),
             shuffle = QueueMarks.readShuffle(extras?.getString(QueueMarks.SHUFFLE)),
+            queued = QueueRows.number(row),
             closed = extras?.getBoolean(QueueMarks.CLOSED) == true ||
                 VisitPaths.friendId(item.localConfiguration?.uri?.toString()) != null,
         )
+        return if (row in over) song.leftOver() else song
     }
 }

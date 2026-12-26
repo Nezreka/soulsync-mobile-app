@@ -80,6 +80,36 @@ class KeepGoingTest {
     }
 
     @Test
+    fun aShuffleSortedByHandStillAsksForTheSongsItHasntHad() {
+        // the songs of the first batch were moved behind those of the second
+        val one = ShuffleSpot(emptyMap(), "abc", "1.1")
+        val two = one.copy(after = "2.2")
+        val q = listOf(
+            Song("3", "track", shuffle = two, queued = 3),
+            Song("4", "track", shuffle = two, queued = 4),
+            Song("1", "track", shuffle = one, queued = 1),
+            Song("2", "track", shuffle = one, queued = 2),
+        )
+        assertEquals(Ask.Shuffle(two), ask(q, 2, wanted = false))
+        // a radio put in the middle of it since takes over too
+        val radio = q.take(1) + Song("8", "track", added = QueueMarks.RADIO, queued = 9) + q.drop(1)
+        assertEquals(QueueMarks.RADIO, (ask(radio.take(3), 0) as Ask.Like).added)
+    }
+
+    @Test
+    fun clearingWhatsNextEndsTheShuffleOrRadio() {
+        val spot = ShuffleSpot(emptyMap(), "abc", "1.1")
+        val shuffle = listOf(Song("1", "track", shuffle = spot), Song("2", "track", shuffle = spot))
+        assertEquals(Ask.Shuffle(spot), ask(shuffle, 1, wanted = false))
+        assertNull(ask(shuffle.map { it.leftOver() }, 1, wanted = false))
+        val radio = listOf(Song("1", "track", added = QueueMarks.RADIO))
+        assertNull(ask(radio.map { it.leftOver() }, 0, wanted = false))
+        // "Keep the music going" still means what it says
+        assertEquals(QueueMarks.SIMILAR, (ask(radio.map { it.leftOver() }, 0) as Ask.Like).added)
+        assertEquals(QueueMarks.SIMILAR, Song("1", "track", added = QueueMarks.SIMILAR).leftOver().added)
+    }
+
+    @Test
     fun onlySongsTheQueueDoesntHaveAreAdded() {
         val more = (1..30).map { ArtistTopTrack(it, "t$it") }
         val got = KeepGoing.fresh(songs(2, 3), listOf(more[0]) + more)

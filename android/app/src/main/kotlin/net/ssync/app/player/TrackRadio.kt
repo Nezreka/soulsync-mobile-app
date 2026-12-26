@@ -63,7 +63,7 @@ internal object TrackRadioStarter {
         val upcoming = radio.tracks.map { playable(api, it, QueueMarks.RADIO) }
         val cur = coordinator.activeItem
         if (cur != null && cur.itemType == "track" && cur.itemId == trackId.toString()) {
-            coordinator.replaceUpNext(upcoming)
+            if (!coordinator.replaceUpNext(upcoming)) return QueueText.onCast(coordinator.castMusicOn)
         } else {
             val first = seed ?: radio.seed?.let { playable(api, it) }
             if (first != null) coordinator.playAudio(first, upcoming) else coordinator.playAudio(upcoming.first(), upcoming.drop(1))
@@ -111,22 +111,6 @@ internal object TrackRadioStarter {
     }
 }
 
-/** an album's songs in the library, in its order */
-internal fun LibAlbumDetail.playables(api: PlayerApiClient): List<ActivePlayable> {
-    val cover = albumCoverUrl(api, id, imageUrl)
-    return tracks.filter { it.isOwned }.map { t ->
-        ActivePlayable(
-            itemType = "track",
-            itemId = t.id.toString(),
-            title = t.title,
-            subtitle = primaryArtist?.name ?: title,
-            artworkUrl = cover,
-            streamUrl = api.streamUrl("track", t.id.toString()),
-            parentId = id.toString(),
-        )
-    }
-}
-
 /** a playlist's song as it plays, when it's in the library */
 internal fun PlaylistTrackItem.playable(api: PlayerApiClient): ActivePlayable? = trackId?.let { n ->
     ActivePlayable(
@@ -136,5 +120,6 @@ internal fun PlaylistTrackItem.playable(api: PlayerApiClient): ActivePlayable? =
         subtitle = artist,
         artworkUrl = api.artwork.albumArtwork(albumId),
         streamUrl = api.streamUrl("track", n.toString()),
+        parentId = albumId?.toString(),
     )
 }

@@ -1392,7 +1392,7 @@ fun SettingsScreen(
                 icon = Icons.Default.MusicNote,
                 title = "Music & home",
                 scopeBadge = "THIS SCREEN",
-                subtitle = "Crossfade, lookahead pre-caching, visuals, and your home dashboard.",
+                subtitle = "Crossfade, AutoMix, music quality, lookahead pre-caching, visuals, and your home dashboard.",
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1440,6 +1440,12 @@ fun SettingsScreen(
                 }
 
                 SettingsDivider()
+
+                AutoMixSetting(devicePrefs.autoMix) { mode -> updateDevice { it.copy(autoMix = mode) } }
+
+                SettingsDivider()
+
+                SongSizeRows(devicePrefs, profileSettings.server.songKbps) { updateDevice(it) }
 
                 // the equalizer: presets or a curve of your own, on every song this device plays
                 var eqOpen by remember { mutableStateOf(false) }
@@ -1552,7 +1558,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Animated backdrop shown in full-screen Now Playing.",
+                            text = "What Now Playing shows: the cover, or a visualizer that moves with the music.",
                             color = SoulSyncColors.TextSecondary,
                             fontSize = 12.sp,
                         )
@@ -1561,7 +1567,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PlayerDevicePrefs.MUSIC_VISUALS.forEach { (id, label) ->
+                        MusicVisual.CHOICES.forEach { (id, label) ->
                             val selected = devicePrefs.musicVisual == id
                             Box(
                                 modifier = Modifier
@@ -1577,7 +1583,7 @@ fun SettingsScreen(
                                         RoundedCornerShape(999.dp),
                                     )
                                     .dpadFocusable(RoundedCornerShape(999.dp))
-                                    .clickable { updateDevice { it.copy(musicVisual = id) } }
+                                    .clickable { updateDevice { MusicVisual.pick(it, id) } }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 Text(

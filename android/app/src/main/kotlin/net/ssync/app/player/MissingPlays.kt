@@ -10,10 +10,9 @@ import net.ssync.player.MissingSongFinder
 import net.ssync.player.MissingSongs
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlayerSettings
-import net.ssync.player.PlaylistTrackItem
 
 /**
- * the songs of a playlist or mix that aren't in the library, played anyway:
+ * the songs of an album, playlist or mix that aren't in the library, played anyway:
  * the profile wants it, and the server lets this device. an older server says
  * neither, and those songs stay listed and silent as before
  */
@@ -43,12 +42,12 @@ internal object MissingPlays {
     const val CLIP = "30 s clip"
 
     /** the song as it's queued: looked for when its turn comes */
-    fun playable(song: MissingSong, item: PlaylistTrackItem, api: PlayerApiClient) = ActivePlayable(
+    fun playable(song: MissingSong, artworkUrl: String?, api: PlayerApiClient) = ActivePlayable(
         itemType = "track",
         itemId = song.id,
         title = song.title,
         subtitle = "${song.artist} · $NOT_HERE",
-        artworkUrl = api.artwork.resolve(item.imageUrl),
+        artworkUrl = artworkUrl,
         streamUrl = song.uri(api.baseUrl),
         durationMs = song.durationMs,
     )

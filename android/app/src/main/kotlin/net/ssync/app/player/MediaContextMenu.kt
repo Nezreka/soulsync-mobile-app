@@ -366,19 +366,7 @@ fun MediaContextMenuSheet(
                                 val albumId = item.itemId.toIntOrNull()
                                 if (albumId != null) {
                                     scope.launch {
-                                        val res = api.fetchAlbumDetail(albumId)
-                                        val al = (res as? MusicApiResult.Success)?.data
-                                        val playable = al?.tracks?.filter { it.isOwned }?.map { t ->
-                                            ActivePlayable(
-                                                itemType = "track",
-                                                itemId = t.id.toString(),
-                                                title = t.title,
-                                                subtitle = al.primaryArtist?.name ?: al.title,
-                                                artworkUrl = api.artwork.resolve(al.imageUrl) ?: api.artwork.albumArtwork(al.id),
-                                                streamUrl = api.streamUrl("track", t.id.toString()),
-                                                parentId = al.id.toString(),
-                                            )
-                                        }.orEmpty()
+                                        val playable = api.albumSongs(albumId)
                                         if (playable.isNotEmpty()) {
                                             coordinator.playAudio(playable.first(), playable.drop(1))
                                         }
@@ -436,19 +424,7 @@ fun MediaContextMenuSheet(
                         val albumId = item.itemId.toIntOrNull()
                         if (albumId != null) {
                             scope.launch {
-                                val res = api.fetchAlbumDetail(albumId)
-                                val al = (res as? MusicApiResult.Success)?.data
-                                val playable = al?.tracks?.filter { it.isOwned }?.map { t ->
-                                    ActivePlayable(
-                                        itemType = "track",
-                                        itemId = t.id.toString(),
-                                        title = t.title,
-                                        subtitle = al.primaryArtist?.name ?: al.title,
-                                        artworkUrl = api.artwork.resolve(al.imageUrl) ?: api.artwork.albumArtwork(al.id),
-                                        streamUrl = api.streamUrl("track", t.id.toString()),
-                                        parentId = al.id.toString(),
-                                    )
-                                }?.shuffled().orEmpty()
+                                val playable = api.albumSongs(albumId).shuffled()
                                 if (playable.isNotEmpty()) {
                                     coordinator.playAudio(playable.first(), playable.drop(1))
                                 }

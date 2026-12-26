@@ -8,6 +8,7 @@ import net.ssync.player.PlayerSettings
 /** the music switches of a profile. an older server doesn't have them (and would refuse them): no row */
 @Composable
 internal fun MusicSettingRows(settings: PlayerSettings, enabled: Boolean, onChange: (PlayerSettings) -> Unit) {
+    LevelSettingRows(settings, enabled, onChange)
     settings.keepMusicGoing?.let { on ->
         SettingsToggleRow(
             label = "Keep the music going",
@@ -21,7 +22,7 @@ internal fun MusicSettingRows(settings: PlayerSettings, enabled: Boolean, onChan
     settings.playMissingSongs?.let { on ->
         SettingsToggleRow(
             label = "Play songs you don't have",
-            help = "Songs in a playlist or mix that aren't in your library are found online and played. Some are only a 30 second clip.",
+            help = "Songs of an album, playlist or mix that aren't in your library are found online and played. Some are only a 30 second clip.",
             checked = on,
             enabled = enabled,
             onCheckedChange = { onChange(settings.copy(playMissingSongs = it)) },

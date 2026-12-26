@@ -15,6 +15,8 @@ internal data class NowPlayingFacts(
     /** "FLAC · 24-bit · 96 kHz" or "MP3 · 320 kbps" */
     val quality: String? = null,
     val lossless: Boolean = false,
+    /** the file's own */
+    val kbps: Int? = null,
     /** the rows worth showing when there are no lyrics and nothing queued */
     val about: List<Pair<String, String>> = emptyList(),
 ) {
@@ -29,6 +31,17 @@ internal data class NowPlayingFacts(
                 (l == "Disc" && v.trim() == "1")
         },
     )
+
+    /**
+     * the same song sent in [size] kbps (SongSizes.kt): what's heard isn't the
+     * lossless file. one that's about that small already is sent as it is
+     * (song_convert.py on the server says when)
+     */
+    fun sentIn(size: Int): NowPlayingFacts = when {
+        size <= 0 || quality == null -> this
+        kbps != null && kbps <= size * (if (lossless) 1.0 else 1.25) -> this
+        else -> copy(quality = "AAC · $size kbps", lossless = false)
+    }
 
     /** "2026 · Ambient · Played 3 times" */
     val metaLine: String?
@@ -50,6 +63,7 @@ internal data class NowPlayingFacts(
                 plays = v("Plays")?.toIntOrNull()?.takeIf { it > 0 },
                 quality = quality(format, v("Bitrate"), v("Sample rate"), v("Bit depth")),
                 lossless = format != null && format.substringBefore(' ') in LOSSLESS,
+                kbps = v("Bitrate")?.filter { it.isDigit() }?.toIntOrNull(),
                 about = ABOUT.mapNotNull { l -> v(l)?.let { l to it } },
             )
         }
