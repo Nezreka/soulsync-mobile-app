@@ -40,7 +40,12 @@ class LevelDesk {
  * Everything is on the playback thread.
  */
 @OptIn(UnstableApi::class)
-class LevelSink(sink: AudioSink, private val desk: LevelDesk) : ForwardingAudioSink(sink) {
+class LevelSink(
+    sink: AudioSink,
+    private val desk: LevelDesk,
+    /** told what each song plays at, as it begins */
+    private val says: (String) -> Unit = {},
+) : ForwardingAudioSink(sink) {
     /** the songs the player reads, by where they lie on its clock: the next one long before it's heard */
     private val rows = object : LinkedHashMap<Long, String>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String>) = size > 16
@@ -85,7 +90,10 @@ class LevelSink(sink: AudioSink, private val desk: LevelDesk) : ForwardingAudioS
 
     private fun levelled(sound: ByteBuffer): ByteBuffer {
         val to = 10f.pow(desk.dbOf(row) / 20f)
-        if (at.isNaN()) at = to
+        if (at.isNaN()) {
+            at = to
+            says("$row at ${desk.dbOf(row)} dB")
+        }
         val wide = when (encoding) {
             C.ENCODING_PCM_16BIT -> 2
             C.ENCODING_PCM_24BIT -> 3

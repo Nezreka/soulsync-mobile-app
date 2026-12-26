@@ -121,7 +121,7 @@ class VolumeRenderers(
             .setAudioProcessors(arrayOf(*taps, VolumeBoost { volume.percent.value / 100f }))
             .build()
             .let { if (desk == null) it else SpliceSink(it, desk) }
-            .let { if (levels == null) it else LevelSink(it, levels).also { made -> levelled = made } },
+            .let { if (levels == null) it else LevelSink(it, levels) { song -> android.util.Log.i("SoulSyncLevels", song) }.also { made -> levelled = made } },
         volume,
     )
 }
