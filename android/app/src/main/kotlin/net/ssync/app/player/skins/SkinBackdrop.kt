@@ -4,12 +4,13 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
@@ -29,6 +30,9 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.random.Random
+
+/** wider than this many times its height, the player is laid out side by side */
+internal const val LYING = 1.15f
 
 /** what's behind everything, edge to edge */
 @Composable
@@ -88,18 +92,21 @@ private fun Glow(look: SkinLook, clock: SkinClock?) {
     }
 }
 
-/** the cover from edge to edge at the top, running out into the ground */
+/**
+ * the cover from edge to edge at the top, running out into the ground. a phone
+ * lying down has the buttons beside it, not under it: there it's on the left
+ * and runs out before them
+ */
 @Composable
-private fun PosterPicture(look: SkinLook, url: String?) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+private fun PosterPicture(look: SkinLook, url: String?) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val lying = maxWidth > maxHeight * LYING
     SoulSyncArtwork(
         url = PlayerArtwork.full(url),
         contentDescription = null,
         maxPx = 1440,
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.84f, matchHeightConstraintsFirst = false)
+        modifier = (if (lying) Modifier.fillMaxHeight().fillMaxWidth(0.56f) else Modifier.fillMaxWidth().aspectRatio(0.84f, matchHeightConstraintsFirst = false))
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-            .fadeOut(),
+            .fadeOut(lying),
     )
     // the clock and the buttons are on it, and the cover can be as bright or as dark as they are
     Box(
@@ -109,8 +116,11 @@ private fun PosterPicture(look: SkinLook, url: String?) = Box(Modifier.fillMaxSi
     )
 }
 
-private fun Modifier.fadeOut(): Modifier = this.then(
-    Modifier.drawWithContentThen { drawRect(Brush.verticalGradient(0.52f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn) },
+private fun Modifier.fadeOut(sideways: Boolean): Modifier = this.then(
+    Modifier.drawWithContentThen {
+        val out = if (sideways) Brush.horizontalGradient(0.48f to Color.Black, 0.92f to Color.Transparent) else Brush.verticalGradient(0.52f to Color.Black, 1f to Color.Transparent)
+        drawRect(out, blendMode = BlendMode.DstIn)
+    },
 )
 
 /** film grain: one small tile of noise, repeated */

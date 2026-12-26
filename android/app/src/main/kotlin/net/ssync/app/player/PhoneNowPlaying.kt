@@ -95,6 +95,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.player.skins.DARK_CARD
 import net.ssync.app.player.skins.Held
+import net.ssync.app.player.skins.LYING
 import net.ssync.app.player.skins.LocalLit
 import net.ssync.app.player.skins.SkinBackdrop
 import net.ssync.app.player.skins.SkinClock
@@ -180,7 +181,7 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
     BarsOf(dark = !look.light || big)
     BoxWithConstraints(Modifier.fillMaxSize().swipeDown(!picking, p.onDismiss)) {
         SkinBackdrop(look, p.item.artworkUrl, clock)
-        val sideways = maxWidth > maxHeight * 1.15f
+        val sideways = maxWidth > maxHeight * LYING
         val screen = PhoneScreen(coordinator, api, p, look, clock, scene, held, pages, open, onSkins = { picking = !picking }, onMore = { more = true }, onBig = { big = true })
         when {
             big && p.visual != null -> BigVisual(p, coordinator.isPlaying) { big = false }
