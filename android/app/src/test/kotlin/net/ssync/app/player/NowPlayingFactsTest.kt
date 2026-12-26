@@ -33,6 +33,19 @@ class NowPlayingFactsTest {
     }
 
     @Test
+    fun `a song sent in a smaller size doesn't claim to be lossless`() {
+        val flac = NowPlayingFacts.from(info("Format" to "FLAC", "Bitrate" to "1,411 kbps", "Bit depth" to "16-bit", "Sample rate" to "44.1 kHz"))
+        assertEquals("FLAC · 16-bit · 44.1 kHz", flac.sentIn(0).quality)
+        assertEquals("AAC · 256 kbps", flac.sentIn(256).quality)
+        assertFalse(flac.sentIn(256).lossless)
+        // small enough already: the server sends the file itself
+        val mp3 = NowPlayingFacts.from(info("Format" to "MP3", "Bitrate" to "160 kbps"))
+        assertEquals("MP3 · 160 kbps", mp3.sentIn(128).quality)
+        assertEquals("AAC · 96 kbps", mp3.sentIn(96).quality)
+        assertNull(NowPlayingFacts().sentIn(256).quality)
+    }
+
+    @Test
     fun `a year comes out of any date shape, or not at all`() {
         assertEquals("2026", NowPlayingFacts.yearOf("2026"))
         assertEquals("1999", NowPlayingFacts.yearOf("Jun 1, 1999"))

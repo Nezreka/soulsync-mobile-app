@@ -54,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,11 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ItemInfoApiClient
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SongSizes
 
 /** one row of the player's More panel; [keepOpen] rows change a setting in place */
 internal data class TvPlayerAction(
@@ -124,6 +127,8 @@ internal fun TvMusicNowPlaying(
         val client = ItemInfoApiClient(api.baseUrl, api.pinnedAuthenticatedClient)
         (client.fetch("track", item.itemId) as? MusicApiResult.Success)?.let { facts = NowPlayingFacts.from(it.data) }
     }
+
+    val sizes by SongSizes.open.collectAsState()
 
     // what fills the middle: lyrics if any, else what's next, else the song's facts
     val upcoming = QueueText.after(coordinator.queue, item)
@@ -192,7 +197,8 @@ internal fun TvMusicNowPlaying(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 // quality and playback chips
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    facts.quality?.let { Chip(if (facts.lossless) "LOSSLESS · $it" else it, accent = facts.lossless) }
+                    val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
+                    heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
                     if (mixLabel != null && isTrack) Chip(mixLabel)
                     if (item.streamUrl.startsWith("file://")) Chip("Offline")
                     if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)

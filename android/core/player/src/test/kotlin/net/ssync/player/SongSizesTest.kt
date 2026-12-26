@@ -34,6 +34,17 @@ class SongSizesTest {
         assertEquals(128, sizes.of("track:2"))
     }
 
+    @Test fun `a screen can say what size the open songs are`() {
+        wanted = 256
+        plays(1)
+        ahead(2)
+        assertEquals(mapOf("track:1" to 256), SongSizes.open.value)
+        wanted = 0
+        plays(2)
+        sizes.keep(setOf("track:2"))
+        assertEquals(mapOf("track:2" to 0), SongSizes.open.value)
+    }
+
     @Test fun `one that was only fetched ahead can still become another`() {
         assertEquals(0, ahead(1))
         assertNull(sizes.of("track:1"))

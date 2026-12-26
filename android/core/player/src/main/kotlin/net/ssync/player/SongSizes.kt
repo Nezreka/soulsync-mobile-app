@@ -9,6 +9,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import net.ssync.network.VisitPaths
 
 /** the sizes a song can be streamed in: kbps, 0 is the song as it is */
@@ -65,24 +67,36 @@ class SongSizes(
             want != null && want in all -> want
             else -> SongSize.ORIGINAL
         }
-        if (plays) opened[key] = size
+        if (plays) {
+            opened[key] = size
+            tell()
+        }
         return size
     }
 
     /** the song that plays and the ones beside it: any other is free to be another size next time */
     @Synchronized
     fun keep(keys: Set<String>) {
-        opened.keys.retainAll(keys)
+        if (opened.keys.retainAll(keys)) tell()
     }
 
     /** what a song that's open is played in. null: it isn't */
     @Synchronized
     fun of(key: String): Int? = opened[key]
 
+    private fun tell() {
+        _open.value = opened.toMap()
+    }
+
     private fun rank(size: Int) = if (size == SongSize.ORIGINAL) Int.MAX_VALUE else size
 
     companion object {
         private val STREAM = Regex("""^https?://.*/api/player/stream/track/\d+(\?|$)""")
+
+        private val _open = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+        /** the size of every song the player has open, for a screen that says how good it sounds */
+        val open: StateFlow<Map<String, Int>> = _open
 
         fun named(key: String, size: Int) = if (size == SongSize.ORIGINAL) key else "$key@$size"
     }
