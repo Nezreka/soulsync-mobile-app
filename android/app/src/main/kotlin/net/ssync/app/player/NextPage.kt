@@ -35,6 +35,12 @@ internal fun LoadsOn(page: Any, more: Boolean, busy: Boolean, below: () -> Int, 
     }
 }
 
+/** what a list needs to go on: the page it has, whether there's more, and how to get it */
+internal class ListEnd(private val page: Any, val more: Boolean, val busy: Boolean, private val sorting: Boolean, val load: () -> Unit) {
+    @Composable
+    fun LoadsOn(below: () -> Int) = LoadsOn(page, more && !sorting, busy, below, load)
+}
+
 /** "1,234 albums" where the server counts them, else what's here so far: "80+ albums" */
 internal fun howMany(here: Int, more: Boolean, total: Int?, one: String): String = when {
     !more -> "%,d %s".format(here, if (here == 1) one else one + "s")
