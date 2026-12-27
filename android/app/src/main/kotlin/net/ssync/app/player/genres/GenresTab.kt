@@ -139,12 +139,13 @@ private fun GenreTile(channel: MusicChannel, api: PlayerApiClient, modifier: Mod
         }
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 58.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                channel.name,
+                // a long word broke in its middle ("Singer-Songw/riter"): it may break at the dash
+                channel.name.replace("-", "-\u200B"),
                 color = Color.White,
                 fontSize = 16.sp,
                 lineHeight = 19.sp,
                 fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(songs(channel.count), color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
