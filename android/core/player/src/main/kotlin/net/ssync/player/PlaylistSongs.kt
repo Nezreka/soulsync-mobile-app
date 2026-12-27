@@ -67,9 +67,9 @@ object PlaylistSongs {
         failed -> "Couldn't work out an order. Try again in a moment."
         flow == null -> "Working out an order…"
         flow.tooLong -> "This playlist is too long to order by sound."
-        flow.order.isEmpty() || flow.analysed < 3 -> "SoulSync hasn't listened to enough of these songs yet."
+        flow.order.isEmpty() || flow.analysed < 3 -> "SoulSync doesn't know the sound of enough of these songs yet."
         flow.analysed >= flow.total -> "Each song leads into the next, by sound, key and tempo."
-        else -> "Ordered by ${flow.analysed} of ${flow.total} songs. The rest aren't in your library or haven't been listened to yet."
+        else -> "Ordered by the sound of ${flow.analysed} of ${flow.total} songs. The rest aren't in your library, or SoulSync doesn't know their sound yet."
     }
 
     /** there is an order by sound to play or keep */

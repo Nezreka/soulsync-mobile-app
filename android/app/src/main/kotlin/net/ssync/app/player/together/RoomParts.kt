@@ -26,10 +26,14 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -137,7 +141,10 @@ internal fun SongLine(title: String, line: String, art: String?, cover: Dp, modi
     }
 
 @Composable
-internal fun Field(value: String, placeholder: String, most: Int, modifier: Modifier = Modifier, send: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun Field(value: String, placeholder: String, most: Int, modifier: Modifier = Modifier, send: (() -> Unit)? = null, typing: Boolean = false, onChange: (String) -> Unit) {
+    // opened to be typed in: the keyboard comes with it
+    val focus = remember { FocusRequester() }
+    if (typing) LaunchedEffect(Unit) { focus.requestFocus() }
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
@@ -155,7 +162,7 @@ internal fun Field(value: String, placeholder: String, most: Int, modifier: Modi
             cursorBrush = SolidColor(SoulSyncColors.AccentLight),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (send != null) ImeAction.Send else ImeAction.Done),
             keyboardActions = if (send != null) KeyboardActions(onSend = { send() }) else KeyboardActions.Default,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = placeholder },
         )
     }
 }

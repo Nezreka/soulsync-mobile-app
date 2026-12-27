@@ -3,6 +3,7 @@ package net.ssync.app.player
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -50,6 +53,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.app.player.playlists.Fits
@@ -86,10 +90,16 @@ internal class PlaylistPage(
     /** what kind it is, over the name: "Smart playlist", "Mirrored from Deezer" */
     val kind: String? = null,
     val problem: SourceProblem? = null,
+    /** its own picture. null: made of its albums */
+    val cover: String? = null,
 ) {
     /** the same page with its songs in another order */
     fun listing(songs: List<PlaylistTrackItem>) =
-        if (songs === this.songs) this else PlaylistPage(name, about, songs, download, radioFrom, playlistId, mixKey, kind, problem)
+        if (songs === this.songs) this else PlaylistPage(name, about, songs, download, radioFrom, playlistId, mixKey, kind, problem, cover)
+
+    /** the covers of its first four albums */
+    fun tiles(api: PlayerApiClient): List<String> =
+        songs.mapNotNull { api.artwork.albumArtwork(it.albumId) ?: api.artwork.resolve(it.imageUrl) }.distinct().take(4)
 
     /** what its Play plays: each song that plays, and where it sits on the page */
     fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
@@ -126,6 +136,7 @@ internal fun playlistPage(pl: PlaylistDetail) = PlaylistPage(
     playlistId = pl.id,
     kind = PlaylistText.kind(pl),
     problem = pl.sourceProblem,
+    cover = pl.imageUrl,
 )
 
 @Composable
@@ -243,8 +254,9 @@ private fun PlaylistBody(
         },
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                PlaylistTitle(page, here)
+            val tv = LocalIsTv.current
+            Column(modifier = Modifier.padding(horizontal = 18.dp).padding(top = 10.dp)) {
+                PlaylistTitle(page, here, remember(whole) { whole.tiles(api) }, api)
                 Spacer(modifier = Modifier.height(14.dp))
                 PlaylistButtons(
                     page = page,
@@ -255,8 +267,13 @@ private fun PlaylistBody(
                         .focusRequester(playFocus)
                         .onFocusChanged { playFocused = it.isFocused || it.hasFocus },
                 )
-                PlaylistQueueRow(songs, coordinator)
-                PlaylistExtras(page, here, api)
+                if (tv) {
+                    PlaylistQueueRow(songs, coordinator)
+                    PlaylistExtras(page, here, api)
+                }
+            }
+            if (!tv) PlaylistMoreButtons(page, songs, here, api, coordinator)
+            Column(modifier = Modifier.padding(horizontal = 18.dp).padding(bottom = 10.dp)) {
                 if (page.songs.size > 1 || changes != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     // a friend's playlist: this server has nothing to say about its sound
@@ -279,21 +296,50 @@ private fun PlaylistBody(
     }
 }
 
+/** its picture, with the words beside it */
 @Composable
-private fun PlaylistTitle(page: PlaylistPage, plays: Int) {
+private fun PlaylistTitle(page: PlaylistPage, plays: Int, tiles: List<String>, api: PlayerApiClient) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tiles.isNotEmpty() || !page.cover.isNullOrBlank()) {
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier
+                    .size(if (LocalIsTv.current) 148.dp else 116.dp)
+                    .clip(shape)
+                    .background(SoulSyncColors.CardRaised)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.09f), shape),
+            ) {
+                MosaicArtwork(api.artwork.resolve(page.cover), tiles, contentDescription = "", modifier = Modifier.fillMaxSize())
+            }
+        }
+        Column(Modifier.weight(1f)) { PlaylistWords(page, plays) }
+    }
+    // a friend's playlist: theirs to sort out
+    if (page.problem != null && !LocalVisiting.current) SourceProblemNote(page.problem)
+}
+
+@Composable
+private fun PlaylistWords(page: PlaylistPage, plays: Int) {
     page.kind?.let {
         Text(text = it, color = SoulSyncColors.AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
     }
-    Text(text = page.name, color = SoulSyncColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    // a long name beside the picture, a very long one ends in dots
+    Text(
+        text = page.name,
+        color = SoulSyncColors.TextPrimary,
+        fontSize = if (page.name.length > 28 && !LocalIsTv.current) 20.sp else 24.sp,
+        lineHeight = 27.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+    )
     if (!page.about.isNullOrBlank()) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = page.about, color = SoulSyncColors.TextSecondary, fontSize = 13.5.sp)
     }
     Spacer(modifier = Modifier.height(4.dp))
     Text(text = PlaylistText.count(page.songs, plays), color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
-    // a friend's playlist: theirs to sort out
-    if (page.problem != null && !LocalVisiting.current) SourceProblemNote(page.problem)
 }
 
 /** the service it comes from took it away, or wants a new sign-in: the songs it had stay */
@@ -367,11 +413,12 @@ private fun PlaylistButtons(
     coordinator: PlaybackCoordinator,
     playModifier: Modifier,
 ) {
-    // three buttons with words don't fit a phone side by side: the last one wraps
+    // three buttons with words don't fit a phone side by side: its radio is in the row below
+    val tv = LocalIsTv.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        maxItemsInEachRow = if (LocalIsTv.current) 3 else 2,
+        maxItemsInEachRow = if (tv) 3 else 2,
     ) {
         TvAwareButton(
             onClick = { if (songs.isNotEmpty()) coordinator.playAudio(songs.first(), songs.drop(1)) },
@@ -397,10 +444,31 @@ private fun PlaylistButtons(
                 if (shuffled.isNotEmpty()) coordinator.playAudio(shuffled.first(), shuffled.drop(1))
             },
         )
-        if (page.radioFrom != null && songs.any { it.inLibrary } && !LocalVisiting.current) {
-            PlaylistRadioButton(page.radioFrom, page.name, api, coordinator, Modifier.weight(1f))
-        }
+        if (tv) PlaylistRadio(page, songs, api, coordinator, Modifier.weight(1f))
     }
+}
+
+@Composable
+private fun PlaylistRadio(page: PlaylistPage, songs: List<ActivePlayable>, api: PlayerApiClient, coordinator: PlaybackCoordinator, modifier: Modifier) {
+    if (page.radioFrom == null || LocalVisiting.current || songs.none { it.inLibrary }) return
+    PlaylistRadioButton(page.radioFrom, page.name, api, coordinator, modifier)
+}
+
+/** a phone: everything but play and shuffle in one row that scrolls sideways, so the songs start higher up */
+@Composable
+private fun PlaylistMoreButtons(page: PlaylistPage, songs: List<ActivePlayable>, plays: Int, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+    Row(
+        modifier = Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlaylistRadio(page, songs, api, coordinator, Modifier)
+        PlaylistQueueRow(songs, coordinator, wide = false)
+        if (plays > 0) PlaylistDownload(page, plays, api, Modifier)
+        PlaylistTaste(page, api, Modifier)
+    }
+    // a sentence, not a button
+    if (plays == 0) Column(Modifier.padding(horizontal = 18.dp).padding(top = 10.dp)) { PlaylistDownload(page, 0, api, Modifier) }
 }
 
 @Composable
@@ -422,19 +490,20 @@ private fun PlaylistRadioButton(id: Int, name: String, api: PlayerApiClient, coo
 
 /** something playing: the songs can go next or at the end of its queue (held while focused, for the tv) */
 @Composable
-private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackCoordinator) {
+private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackCoordinator, wide: Boolean = true) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     if (songs.isEmpty() || !(AudioQueueEdit.showsPlaylistQueueActions(songs.size, coordinator.activeItem) || focused)) return
-    Spacer(modifier = Modifier.height(10.dp))
+    if (wide) Spacer(modifier = Modifier.height(10.dp))
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 8.dp),
         modifier = Modifier.onFocusChanged { focused = it.hasFocus },
     ) {
+        val each = if (wide) Modifier.weight(1f) else Modifier
         PlaylistButton(
             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
             label = "Play next",
-            modifier = Modifier.weight(1f),
+            modifier = each,
             onClick = {
                 if (coordinator.playAudioNext(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
             },
@@ -442,7 +511,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
         PlaylistButton(
             icon = Icons.AutoMirrored.Filled.QueueMusic,
             label = "Add to queue",
-            modifier = Modifier.weight(1f),
+            modifier = each,
             onClick = {
                 if (coordinator.enqueueAudio(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
             },
@@ -450,7 +519,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
     }
 }
 
-/** download and taste: side by side on a tv, a phone wraps them */
+/** a tv's download and taste */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaylistExtras(page: PlaylistPage, plays: Int, api: PlayerApiClient) {

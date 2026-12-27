@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -52,13 +51,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import net.ssync.app.player.ActivePlayable
 import net.ssync.app.player.FullScreenDialog
 import net.ssync.app.player.QueueDrag
 import net.ssync.app.player.QueueHandle
 import net.ssync.app.player.QueueRow
+import net.ssync.app.player.heldRow
 import net.ssync.app.player.SwipeAway
 import net.ssync.app.player.stay
 import net.ssync.app.player.together.Field
@@ -251,7 +250,7 @@ private fun EditSongs(edit: PlaylistEdit, api: PlayerApiClient, bar: SnackbarHos
             SwipeAway(
                 enabled = edit.mayGo(placeOf(song.row)),
                 onGone = { takeOut(song); true },
-                modifier = if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.shift() } else Modifier.animateItem(),
+                modifier = if (held) Modifier.heldRow(drag) else Modifier.animateItem(),
             ) {
                 EditRow(song, rows, edit, list, drag, onOut = { takeOut(song) })
             }

@@ -99,9 +99,9 @@ class PlaylistSongsTest {
         assertEquals("Couldn't work out an order. Try again in a moment.", PlaylistSongs.soundLine(null, failed = true))
         assertEquals("Each song leads into the next, by sound, key and tempo.", PlaylistSongs.soundLine(SoundOrder(listOf(1, 2, 3), 3, 3), false))
         assertEquals(
-            "Ordered by 3 of 5 songs. The rest aren't in your library or haven't been listened to yet.",
+            "Ordered by the sound of 3 of 5 songs. The rest aren't in your library, or SoulSync doesn't know their sound yet.",
             PlaylistSongs.soundLine(SoundOrder(listOf(1, 2, 3, 4, 5), 3, 5), false),
         )
-        assertEquals("SoulSync hasn't listened to enough of these songs yet.", PlaylistSongs.soundLine(SoundOrder(listOf(1, 2), 1, 2), false))
+        assertEquals("SoulSync doesn't know the sound of enough of these songs yet.", PlaylistSongs.soundLine(SoundOrder(listOf(1, 2), 1, 2), false))
     }
 }

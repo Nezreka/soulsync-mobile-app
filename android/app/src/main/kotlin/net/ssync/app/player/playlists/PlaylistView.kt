@@ -86,6 +86,8 @@ internal fun PlaylistSongsBar(
 ) {
     val tv = LocalIsTv.current
     var picking by remember { mutableStateOf(false) }
+    // just opened, not come back to
+    var typing by remember { mutableStateOf(false) }
     var keeping by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val sorts = remember(songs, playlistId) { PlaylistSongs.sorts(songs, byServer = playlistId != null) }
@@ -99,6 +101,7 @@ internal fun PlaylistSongsBar(
             if (!tv) {
                 QueuePill(if (view.finding) "Stop finding" else "Find") {
                     view.finding = !view.finding
+                    typing = view.finding
                     view.typed = ""
                 }
             }
@@ -115,7 +118,7 @@ internal fun PlaylistSongsBar(
                 }
             }
         }
-        if (view.finding) Field(view.typed, "Find in this playlist", 80, Modifier.fillMaxWidth()) { view.typed = it }
+        if (view.finding) Field(view.typed, "Find in this playlist", 80, Modifier.fillMaxWidth(), typing = typing) { view.typed = it }
         if (view.sort == SongSort.SOUND) {
             Text(PlaylistSongs.soundLine(view.flow, view.failed), color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp)
         }

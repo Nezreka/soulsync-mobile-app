@@ -226,6 +226,11 @@ internal class QueueChanges(
     }
 }
 
+/** a row in the hand: over the others and solid, so their words don't show through */
+@Composable
+internal fun Modifier.heldRow(drag: QueueDrag): Modifier =
+    zIndex(1f).graphicsLayer { translationY = drag.shift() }.background(SoulSyncColors.CardRaised, RoundedCornerShape(12.dp))
+
 /** a row held by its handle: the queue as it would be, and where the row is on screen */
 @Stable
 internal class QueueDrag(private val list: LazyListState) {
@@ -426,7 +431,7 @@ private fun QueueRows(
             SwipeAway(
                 enabled = editable && !isCurrent,
                 onGone = { changes.remove(item) },
-                modifier = if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.shift() } else Modifier.animateItem(),
+                modifier = if (held) Modifier.heldRow(drag) else Modifier.animateItem(),
             ) {
                 QueueRow(
                     item = item,
