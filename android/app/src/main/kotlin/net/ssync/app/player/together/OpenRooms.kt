@@ -102,7 +102,7 @@ internal fun OpenRoom(p: ListeningParty, api: PlayerApiClient, modifier: Modifie
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (p.status == "playing") LiveDot()
                 Text(
-                    "${p.host.name} · ${RoomText.listening(p.here.size)}",
+                    RoomText.open(p),
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -114,7 +114,7 @@ internal fun OpenRoom(p: ListeningParty, api: PlayerApiClient, modifier: Modifie
             Text(RoomText.playing(p), color = SoulSyncColors.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.clip(CircleShape).background(SoulSyncColors.Accent).padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Text(if (mine) "Open" else "Join", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(RoomText.enter(p, mine), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

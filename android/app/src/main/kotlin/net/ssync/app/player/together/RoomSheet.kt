@@ -65,6 +65,8 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
     }
     var inviting by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf(emptySet<Int>()) }
+    var allComing by remember { mutableStateOf(false) }
+    val jukebox = room.party.jukebox
     val missing = everyone.filter { p -> room.party.here.none { it.profileId == p.id } }
     // something was said: it comes into view, when you're down there already
     LaunchedEffect(last) {
@@ -75,6 +77,10 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         Column(Modifier.weight(1f, fill = false).imePadding()) {
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().sheetPage()) {
                 item(key = "top") { Top(room, api) }
+                if (jukebox) {
+                    comingUp(room, api, allComing) { allComing = true }
+                    suggestions(room, api)
+                }
                 item(key = "people") { People(room.party, api, if (missing.isEmpty()) null else ({ inviting = !inviting })) }
                 if (inviting && missing.isNotEmpty()) item(key = "invite") {
                     Column {
@@ -93,7 +99,7 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
                 }
                 if (room.party.mayLink) item(key = "guests") { GuestLink(room, api) }
                 item(key = "rules") { Rules(room) }
-                suggestions(room, api)
+                if (!jukebox) suggestions(room, api)
                 chat(room.party.messages)
             }
             // a remote is no way to chat. what the others say is still there to read
@@ -101,8 +107,8 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         }
         Row(Modifier.sheetPage().padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PressButton("Leave", Press.PLAIN, Modifier.weight(1f)) {
+                ListeningRooms.line(RoomText.left(room.party))
                 ListeningRooms.tell { leave() }
-                ListeningRooms.line("You left. Your queue is yours again")
             }
             if (room.party.isHost) PressButton("End for everyone", Press.HARD, Modifier.weight(1.3f)) { ListeningRooms.tell { end() } }
         }
@@ -118,13 +124,17 @@ private fun Top(room: ListeningRoom, api: PlayerApiClient) = Column {
     if (room.away || room.party.music?.finished == true) {
         Text(RoomText.line(room), color = SoulSyncColors.AccentLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     }
+    if (room.party.elsewhere) JukeboxPanel(room)
+    RoomText.find(room.party)?.let { label ->
+        PressButton(label, if (room.party.jukebox) Press.MAIN else Press.PLAIN, Modifier.padding(top = 14.dp).fillMaxWidth()) { ListenTogether.picking = true }
+    }
 }
 
 @Composable
 private fun People(party: ListeningParty, api: PlayerApiClient, onInvite: (() -> Unit)?) = Column {
     val here = party.here
     var guest by remember { mutableStateOf<Int?>(null) }
-    Heading(RoomText.who(here.size))
+    Heading(RoomText.who(party))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(here, key = { it.profileId }) { m ->
             val mayGo = party.isHost && m.profile.guestId != null
@@ -166,10 +176,12 @@ private fun Modifier.pressable(says: String?, onClick: () -> Unit) =
 private fun Rules(room: ListeningRoom) {
     val music = room.party.music
     if (!room.party.isHost) {
-        Text(RoomText.how(music?.canAdd ?: "no"), color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
+        Text(RoomText.how(room.party), color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
         return
     }
     Column {
+        // an older server has no jukebox to make of it
+        if (music?.sound != null) Ask("Who hears it", RoomText.HEARD, room.party.jukebox) { ListeningRooms.tell { rules(jukebox = it) } }
         Ask("Who adds songs", RoomText.ADDS, PartyAdds.of(music?.adds)) { ListeningRooms.tell { rules(adds = it) } }
         Ask("Who skips, pauses and seeks", RoomText.STEERS, room.party.controlMode == "everyone") { ListeningRooms.tell { rules(everyoneSteers = it) } }
     }

@@ -116,13 +116,13 @@ import net.ssync.app.player.skins.rememberSkinLook
 import net.ssync.app.player.speakers.LocalSpeaker
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.WaveformBars
 import net.ssync.player.skins.SkinShelf
 import net.ssync.player.skins.SkinStore
 import net.ssync.player.together.ListeningRoom
-import net.ssync.player.together.ListeningRooms
 
 /** what the phone's player shows and does that isn't in the coordinator */
 internal class PhonePlayer(
@@ -398,7 +398,7 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
     val page = s.pages.currentPage
     Row(modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.Default.KeyboardArrowDown, "Close", s.look.ink, 28.dp, onClick = s.p.onDismiss)
-        val room by ListeningRooms.room.collectAsState()
+        val room = roomHere()
         val speaker = LocalSpeaker.current?.takeIf { it.ready }
         room?.takeIf { page != LYRICS && page != QUEUE }?.let {
             TogetherLine(it, s.look, Modifier.weight(1f))
@@ -580,7 +580,7 @@ private fun Transport(s: PhoneScreen, play: Dp) {
     // a book or a podcast isn't shuffled: it's started over, and played faster
     val spoken = s.p.item.itemType in AUDIO_RESUMABLE
     // the room has one order for everyone. a tap says so
-    val order = Modifier.alpha(if (ListeningRooms.room.collectAsState().value == null) 1f else 0.35f)
+    val order = Modifier.alpha(if (roomHere() == null) 1f else 0.35f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         if (spoken) {
             RoundButton(Icons.Default.Replay, "Start over", s.look.soft, 24.dp) { c.startOverAudio() }

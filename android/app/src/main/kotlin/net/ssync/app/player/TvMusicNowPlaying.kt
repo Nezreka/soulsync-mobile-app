@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.ssync.app.player.together.JukeboxCode
 import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
@@ -196,41 +197,46 @@ internal fun TvMusicNowPlaying(
             }
 
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                // quality and playback chips
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
-                    heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
-                    if (mixLabel != null && isTrack) Chip(mixLabel)
-                    if (item.streamUrl.startsWith("file://")) Chip("Offline")
-                    if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    item.title,
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    lineHeight = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.4).sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
                 val artist = item.subtitle.substringBefore(" · ").ifBlank { item.subtitle }
-                // a single's album is its own title: say it once
-                val album = (facts.album ?: MissingPlays.line(item).substringAfter(" · ", "").ifBlank { null })
-                    ?.takeUnless { it.equals(item.title, ignoreCase = true) }
-                Text(
-                    listOfNotNull(artist.ifBlank { null }, album).joinToString("  ·  "),
-                    color = Color.White.copy(alpha = 0.86f),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                facts.metaLine?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        // quality and playback chips
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
+                            heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
+                            if (mixLabel != null && isTrack) Chip(mixLabel)
+                            if (item.streamUrl.startsWith("file://")) Chip("Offline")
+                            if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            item.title,
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        // a single's album is its own title: say it once
+                        val album = (facts.album ?: MissingPlays.line(item).substringAfter(" · ", "").ifBlank { null })
+                            ?.takeUnless { it.equals(item.title, ignoreCase = true) }
+                        Text(
+                            listOfNotNull(artist.ifBlank { null }, album).joinToString("  ·  "),
+                            color = Color.White.copy(alpha = 0.86f),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        facts.metaLine?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    JukeboxCode()
                 }
 
                 // the middle: lyrics, what's next, or the song's facts

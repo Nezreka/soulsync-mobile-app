@@ -49,7 +49,10 @@ internal fun GuestLink(room: ListeningRoom, api: PlayerApiClient) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var made by remember(room.party.id) { mutableStateOf<ShareLinkMade?>(null) }
+    val party = room.party.id
+    // it stays while the room does: a tv with a jukebox shows it beside the music
+    val made = ListenTogether.link?.takeIf { it.first == party }?.second
+    fun keep(link: ShareLinkMade?) { ListenTogether.link = link?.let { party to it } }
     var busy by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -72,7 +75,7 @@ internal fun GuestLink(room: ListeningRoom, api: PlayerApiClient) {
 
     Column(Modifier.bringIntoViewRequester(view)) {
         Heading("People without an account")
-        Text(RoomText.GUESTS, color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
+        Text(if (room.party.jukebox) RoomText.GUESTS_PICK else RoomText.GUESTS, color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
         val ready = made
         if (ready != null) {
             Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -90,18 +93,29 @@ internal fun GuestLink(room: ListeningRoom, api: PlayerApiClient) {
         error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
         // one button for both: a remote stands on it when the link comes
         PressButton(
-            RoomText.guestLink(ready != null, busy, room.party.guestLink),
+            RoomText.guestLink(ready != null, busy, room.party.guestLink, room.party.jukebox),
             if (ready != null) Press.HARD else Press.PLAIN,
             Modifier.padding(top = 12.dp).fillMaxWidth(),
             enabled = !busy,
         ) {
             if (ready == null) {
                 copied = false
-                ask({ api.createShareLink(ShareLinks.party(room.party.id)) }) { made = it }
+                ask({ api.createShareLink(ShareLinks.party(party)) }) { keep(it) }
             } else {
-                ask({ api.endShareLink(ready.link.id) }) { made = null }
+                ask({ api.endShareLink(ready.link.id) }) { keep(null) }
             }
         }
+    }
+}
+
+/** on a tv that plays a jukebox: the code beside the music, once its host made one */
+@Composable
+internal fun JukeboxCode(modifier: Modifier = Modifier) {
+    val party = roomHere()?.party?.takeIf { it.jukebox } ?: return
+    val link = ListenTogether.link?.takeIf { it.first == party.id }?.second ?: return
+    Column(modifier.width(116.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        QrCode(link.url, "A code to scan, to pick songs", Modifier.fillMaxWidth())
+        Text("Scan to pick songs", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

@@ -12,6 +12,13 @@ internal object RoomQueue {
     private fun songOf(row: String?): Int? =
         if (!ListeningRooms.on || row == null) null else MusicQueue.shot.value?.items?.firstOrNull { MusicQueue.rowOf(it) == row }?.roomSong()
 
+    /** a jukebox: who picked it. null for the ones it began with, and in any other queue */
+    fun picker(item: ActivePlayable): String? {
+        val room = ListeningRooms.room.value?.takeIf { ListeningRooms.jukebox } ?: return null
+        val song = songOf(item.row) ?: return null
+        return room.songs.firstOrNull { it.id == song }?.let { RoomText.picker(it, room.party) }
+    }
+
     fun remove(item: ActivePlayable): Boolean {
         val song = songOf(item.row) ?: return false
         ListeningRooms.tell { remove(song) }

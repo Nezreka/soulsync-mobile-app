@@ -27,6 +27,7 @@ class RoomTextTest {
         assertEquals("Make a link", RoomText.guestLink(made = false, busy = false, link = "off"))
         assertEquals("Show the link", RoomText.guestLink(made = false, busy = false, link = "on"))
         assertEquals("Turn the link off", RoomText.guestLink(made = true, busy = false, link = "on"))
+        assertEquals("Make a code", RoomText.guestLink(made = false, busy = false, link = "off", jukebox = true))
     }
 
     @Test
@@ -36,7 +37,40 @@ class RoomTextTest {
         assertEquals("Paused here. Play joins the others", RoomText.line(room.copy(away = true)))
         assertEquals(RoomText.QUIET, RoomText.line(room.copy(away = true, quiet = 4)))
         assertEquals("The queue is done. Add something", RoomText.line(room.copy(party = party.copy(music = PartyMusic(finished = true)))))
-        assertEquals("Only you so far", RoomText.who(1))
+        assertEquals("Only you so far", RoomText.who(party.copy(members = party.members.take(1))))
+    }
+
+    /** [here]: it plays on this device */
+    private fun jukebox(here: Boolean, canAdd: String = "yes") = party.copy(music = PartyMusic(sound = "host", plays = here, canAdd = canAdd))
+
+    @Test
+    fun aJukeboxSaysWhereItPlaysAndHowToPick() {
+        val there = jukebox(here = false)
+        assertEquals("Jukebox · 2 here", RoomText.line(ListeningRoom(there)))
+        assertEquals("2 here", RoomText.who(there))
+        assertEquals("Ana's jukebox", RoomText.whose(there))
+        assertEquals("On another device of yours", RoomText.whose(there.copy(isHost = true)))
+        assertEquals("You left the jukebox", RoomText.left(there))
+        assertEquals("You left. Your queue is yours again", RoomText.left(jukebox(here = true)))
+        assertEquals("Ana · Jukebox", RoomText.open(there))
+        assertEquals("Ana · 2 listening", RoomText.open(party))
+        assertEquals(listOf("Pick songs", "Join", "Open"), listOf(RoomText.enter(there, false), RoomText.enter(party, false), RoomText.enter(there, true)))
+    }
+
+    @Test
+    fun whatYouCanAddIsOnTheButtons() {
+        assertEquals(listOf("Add to the jukebox", "Pick a song"), jukebox(false).let { listOf(RoomText.menu(it), RoomText.find(it)) })
+        assertEquals(listOf("Suggest for the jukebox", "Suggest a song"), jukebox(false, "suggest").let { listOf(RoomText.menu(it), RoomText.find(it)) })
+        assertEquals(listOf(null, null), jukebox(false, "no").let { listOf(RoomText.menu(it), RoomText.find(it)) })
+        assertEquals("Add a song", RoomText.find(party.copy(music = PartyMusic(canAdd = "yes"))))
+    }
+
+    @Test
+    fun aJukeboxSaysWhoPickedASongNotWhoItBeganWith() {
+        val there = jukebox(here = false)
+        assertEquals("Phoebe", RoomText.picked(song(1, by = 1), there))
+        assertEquals("Phoebe · you picked it", RoomText.picked(song(1, by = 2).copy(asked = 1), there))
+        assertEquals("Phoebe · Ben picked it", RoomText.under(song(1, by = 3).copy(asked = 1), there))
     }
 
     @Test

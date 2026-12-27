@@ -45,6 +45,7 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
     }
     var title by remember { mutableStateOf(ask.title.orEmpty()) }
     var adds by remember { mutableStateOf(PartyAdds.SUGGEST) }
+    var jukebox by remember { mutableStateOf(false) }
     var everyoneSteers by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf(emptySet<Int>()) }
     var busy by remember { mutableStateOf(false) }
@@ -71,6 +72,7 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
                     adds = adds,
                     everyoneSteers = everyoneSteers,
                     invite = invite.toList(),
+                    jukebox = jukebox,
                 ),
             )
             busy = false
@@ -88,11 +90,16 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).sheetPage()) {
             Text("Listen together", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text(RoomText.HOW, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+            Text(if (jukebox) RoomText.HOW_JUKEBOX else RoomText.HOW, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
             // on a tv the field took the focus and the keyboard covered the rest. it's named after who starts it there
             if (!LocalIsTv.current) Field(title, "Give it a name", 120, Modifier.fillMaxWidth()) { title = it }
+            Ask("Who hears it", RoomText.HEARD, jukebox) {
+                jukebox = it
+                // everyone picking is what a jukebox is for
+                adds = if (it) PartyAdds.EVERYONE else PartyAdds.SUGGEST
+            }
             if (people.isNotEmpty()) {
-                Heading("Who's listening?")
+                Heading(if (jukebox) "Who's there?" else "Who's listening?")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(people, key = { it.id }) { p ->
                         PickPerson(p, p.id in invite, api) { invite = if (p.id in invite) invite - p.id else invite + p.id }
@@ -107,7 +114,7 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
             PressButton(
                 when {
                     busy -> "Starting…"
-                    invite.isEmpty() -> "Start listening"
+                    invite.isEmpty() -> if (jukebox) "Start the jukebox" else "Start listening"
                     else -> "Invite ${invite.size} and start"
                 },
                 Press.MAIN,

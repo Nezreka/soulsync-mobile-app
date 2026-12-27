@@ -1188,6 +1188,9 @@ fun PlayerShell(
                         )
                     }
 
+                    // a jukebox this phone picks songs for. your own music may play under it
+                    if (!isTv) net.ssync.app.player.together.JukeboxBar(homeApi)
+
                     // Persistent Mini Transport Bar on Phone/Tablet (on TV, docked as a sleek top-right pill next to Profile)
                     val active = coordinator.activeItem
                     if (!isTv && !castController.isCastingMedia && active != null && !active.isVideo) {

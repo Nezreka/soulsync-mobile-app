@@ -73,6 +73,7 @@ import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -150,7 +151,8 @@ fun AudioNowPlayingSheet(
         SonicAdventureSheet(adventureFrom, item.title, api, coordinator, onDismiss = { showAdventure = false })
     }
     val repeatMode = coordinator.repeatMode
-    val room by ListeningRooms.room.collectAsState()
+    val room = roomHere()
+    val anyRoom by ListeningRooms.room.collectAsState()
     // no blend and no fade there, so it says that in their place
     val straight = DirectSound.now.collectAsState().value?.format?.let { DirectWords.TITLE }
     var addPlaylistTarget by remember { mutableStateOf<SongRefPayload?>(null) }
@@ -221,8 +223,8 @@ fun AudioNowPlayingSheet(
             onAddToPlaylist = { addPlaylistTarget = songRef },
             onRadio = startRadioHere.takeIf { inLibrary && room == null },
             onAdventure = if (adventureFrom != null && room == null) ({ showAdventure = true }) else null,
-            together = room?.let { RoomText.who(it.party.here.size) },
-            onTogether = if (room != null) ({ ListenTogether.open = true }) else ListenTogether.ofNow(coordinator)?.let { ask -> { ListenTogether.asking = ask } },
+            together = anyRoom?.let { RoomText.who(it.party) },
+            onTogether = if (anyRoom != null) ({ ListenTogether.open = true }) else ListenTogether.ofNow(coordinator)?.let { ask -> { ListenTogether.asking = ask } },
             onVolume = onVolume,
             onEq = { showEq = true },
             onToggleVisualizer = toggleVisualizer,

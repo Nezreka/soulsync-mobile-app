@@ -86,9 +86,9 @@ import net.ssync.app.player.skins.LocalLit
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomQueue
 import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.player.MissingSongs
 import net.ssync.player.QueueEditor
-import net.ssync.player.together.ListeningRooms
 
 /** a song of the queue, on a phone and on a tv. [end]: what it has on the right */
 @OptIn(ExperimentalFoundationApi::class)
@@ -139,7 +139,7 @@ internal fun QueueRow(
             )
             if (item.subtitle.isNotBlank()) {
                 Text(
-                    text = MissingPlays.line(item, clips),
+                    text = listOfNotNull(MissingPlays.line(item, clips), RoomQueue.picker(item)).joinToString(" · "),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = if (compact) 11.sp else 12.sp,
                     lineHeight = if (compact) 14.sp else TextUnit.Unspecified,
@@ -355,8 +355,7 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
         )
         return
     }
-    val room by ListeningRooms.room.collectAsState()
-    room?.let {
+    roomHere()?.let {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -415,8 +414,7 @@ private fun QueueRows(
     LaunchedEffect(drag.row) { drag.follow(edge, most = edge / 6f) { playing } }
     val shown = if (drag.row != null) drag.queue else queue
     val playingAt = shown.indexOfFirst { it.row == now }
-    val room by ListeningRooms.room.collectAsState()
-    val editable = room?.party?.steers ?: coordinator.queueEditable
+    val editable = roomHere()?.party?.steers ?: coordinator.queueEditable
     val places = remember(shown) { shown.withIndex().associate { (i, q) -> q.row to i } }
     LazyColumn(
         state = list,

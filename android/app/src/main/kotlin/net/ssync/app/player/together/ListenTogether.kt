@@ -19,13 +19,18 @@ import net.ssync.app.player.LocalVisiting
 import net.ssync.app.player.MediaContextItem
 import net.ssync.app.player.OfflineDownloads
 import net.ssync.app.player.PlaybackCoordinator
+import net.ssync.app.player.PlayerDevicePrefs
 import net.ssync.app.player.RadioMenu
 import net.ssync.app.player.TrackRadioStarter
 import net.ssync.app.player.inLibrary
 import net.ssync.app.player.toPlayable
 import net.ssync.network.VisitPaths
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.ShareLinkMade
+import net.ssync.player.together.ListeningRoom
 import net.ssync.player.together.ListeningRooms
+import net.ssync.player.together.RoomWhere
 
 /** a room to start: these songs, from this one on. [seconds] into it when it plays already */
 internal data class ListenAsk(val songs: List<ActivePlayable>, val index: Int = 0, val seconds: Double = 0.0, val title: String? = null)
@@ -37,6 +42,12 @@ internal object ListenTogether {
 
     /** the room's own sheet */
     var open by mutableStateOf(false)
+
+    /** the sheet that looks for a song to add */
+    var picking by mutableStateOf(false)
+
+    /** the link for people without an account, once it was made or asked for here, and the room it's for */
+    var link by mutableStateOf<Pair<String, ShareLinkMade>?>(null)
 
     /** the songs of [list] a room can play: this library's */
     fun songs(list: List<ActivePlayable>): List<ActivePlayable> =
@@ -60,18 +71,25 @@ internal object ListenTogether {
     }
 }
 
-/** "Listen together" in the long-press menu of a song, an album, an artist or a playlist */
+/** the room whose music this player plays. null too when it's a jukebox on another device: the player here is your own then */
+@Composable
+internal fun roomHere(): ListeningRoom? = ListeningRooms.room.collectAsState().value?.takeIf { !it.party.elsewhere }
+
+/** "Listen together" in the long-press menu of a song, an album, an artist or a playlist. near a jukebox: "Add to the jukebox" */
 @Composable
 internal fun ListenTogetherMenuRow(item: MediaContextItem, api: PlayerApiClient, onDone: () -> Unit) {
     val room by ListeningRooms.room.collectAsState()
+    if (!RadioMenu.offered(item.itemType, item.itemId, item.owned, LocalVisiting.current)) return
+    val jukebox = room?.party?.takeIf { it.elsewhere }
     // in a room already: playing it plays it there
-    if (room != null || !RadioMenu.offered(item.itemType, item.itemId, item.owned, LocalVisiting.current)) return
+    if (room != null && jukebox == null) return
+    val label = if (jukebox != null) RoomText.menu(jukebox) ?: return else "Listen together"
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
     var busy by remember { mutableStateOf(false) }
     ContextMenuRow(
         icon = Icons.Default.Groups,
-        label = "Listen together",
+        label = label,
         detail = if (busy) "Getting the songs…" else null,
         onClick = {
             if (!busy) {
@@ -79,7 +97,9 @@ internal fun ListenTogetherMenuRow(item: MediaContextItem, api: PlayerApiClient,
                 scope.launch {
                     val set = RadioMenu.SETS[item.itemType]
                     val songs = if (set != null) TrackRadioStarter.songsOf(api, set, item.itemId.toInt()) else listOfNotNull(item.toPlayable())
-                    if (ListenTogether.songs(songs).isEmpty()) Toast.makeText(context, "Nothing here can play in a room", Toast.LENGTH_SHORT).show()
+                    val ids = ListenTogether.songs(songs).map { it.itemId.toInt() }
+                    if (jukebox != null) ListeningRooms.tell { add(ids, RoomWhere.END, item.title) }
+                    else if (ListenTogether.songs(songs).isEmpty()) Toast.makeText(context, "Nothing here can play in a room", Toast.LENGTH_SHORT).show()
                     else ListenTogether.asking = ListenAsk(songs, 0, 0.0, item.title.takeIf { set != null })
                     onDone()
                 }
@@ -92,7 +112,8 @@ internal fun ListenTogetherMenuRow(item: MediaContextItem, api: PlayerApiClient,
 @Composable
 internal fun ListenTogetherHost(coordinator: PlaybackCoordinator, homeApi: PlayerApiClient, casting: Boolean) {
     val context = LocalContext.current
-    remember(homeApi) { ListeningRooms.use(homeApi) { OfflineDownloads.localUri("track", "$it") } }
+    val tv = LocalIsTv.current
+    remember(homeApi) { ListeningRooms.use(homeApi, PlayerDevicePrefs.layoutDeviceId(context, tv)) { OfflineDownloads.localUri("track", "$it") } }
     LaunchedEffect(Unit) {
         ListeningRooms.said.collect { Toast.makeText(context.applicationContext, it.text, Toast.LENGTH_SHORT).show() }
     }
@@ -104,5 +125,12 @@ internal fun ListenTogetherHost(coordinator: PlaybackCoordinator, homeApi: Playe
     }
     val now = room
     if (ListenTogether.open && now != null) RoomSheet(now, homeApi) { ListenTogether.open = false }
-    LaunchedEffect(now == null) { if (now == null) ListenTogether.open = false }
+    if (ListenTogether.picking && now != null) PickSongs(now, homeApi) { ListenTogether.picking = false }
+    LaunchedEffect(now?.party?.id) {
+        if (ListenTogether.link?.first != now?.party?.id) ListenTogether.link = null
+        if (now == null) {
+            ListenTogether.open = false
+            ListenTogether.picking = false
+        }
+    }
 }
