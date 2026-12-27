@@ -141,7 +141,7 @@ internal class AdventurePlanner(private val api: PlayerApiClient, val fromId: In
         val queue = way.map { TrackRadioStarter.playable(api, it) }
         val cur = coordinator.activeItem
         if (cur?.itemType == "track" && cur.itemId == queue.first().itemId) {
-            if (!coordinator.replaceUpNext(queue.drop(1))) return QueueText.onCast(coordinator.castMusicOn)
+            if (!coordinator.replaceUpNext(queue.drop(1))) return coordinator.queueElsewhere
         } else {
             coordinator.playAudio(queue.first(), queue.drop(1))
         }

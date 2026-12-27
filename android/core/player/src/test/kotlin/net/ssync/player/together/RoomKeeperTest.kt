@@ -93,11 +93,12 @@ class RoomKeeperTest {
         var refusesToPlay = false
         var deadFile: Int? = null
         var out = 0
+        var dead = false
         val song get() = list.getOrNull(at)
 
         override fun now() = RoomPlayer.Now(
             song = if (other) null else song?.id,
-            state = if (at < 0 && !other) RoomState.IDLE else if (plays) RoomState.PLAYING else RoomState.PAUSED,
+            state = if (dead || (at < 0 && !other)) RoomState.IDLE else if (plays) RoomState.PLAYING else RoomState.PAUSED,
             seconds = seconds,
             length = song?.seconds ?: 0.0,
         )
@@ -112,6 +113,7 @@ class RoomKeeperTest {
 
         override fun go(song: PartySong, seconds: Double, play: Boolean) {
             loads++
+            dead = dead && server.offline
             other = false
             at = list.indexOfFirst { it.id == song.id }
             this.seconds = seconds
@@ -126,7 +128,7 @@ class RoomKeeperTest {
         override fun released() { out++ }
 
         fun tick(by: Double) {
-            if (!plays) return
+            if (!plays || dead) return
             seconds += by * speed
             val length = song?.seconds ?: return
             if (seconds < length) return
@@ -136,7 +138,7 @@ class RoomKeeperTest {
 
     private lateinit var server: Server
     private val player = Player()
-    private val keeper by lazy { RoomKeeper(server, player, { wall }, { text, _ -> said += text }, { }) }
+    private val keeper by lazy { RoomKeeper({ server }, player, { wall }, { text, _ -> said += text }, { }) }
 
     /** time goes by: the clock, the two loops, and the song */
     private var follow = 0L
@@ -307,6 +309,32 @@ class RoomKeeperTest {
         server.gone = true
         pass(3.0)
         assertNull(keeper.room)
+    }
+
+    @Test
+    fun aConnectionThatWasGoneIsPickedUpWhereTheRoomIs() {
+        join(partySong(1, 300), host = true)
+        pass(5.0)
+        server.offline = true
+        player.dead = true
+        pass(40.0)
+        assertTrue("asked ${player.loads} times", player.loads in 3..8)
+        assertFalse(keeper.room!!.away)
+        server.offline = false
+        pass(17.0)
+        near(62.0)
+        assertTrue(player.plays)
+    }
+
+    @Test
+    fun theSleepTimerIsOnlyForThisPhone() = runBlocking {
+        join(partySong(1), host = true)
+        pass(3.0)
+        keeper.rest()
+        pass(4.0)
+        assertFalse(player.plays)
+        assertEquals("playing", server.party.status)
+        assertEquals(listOf("join"), server.asked)
     }
 
     @Test

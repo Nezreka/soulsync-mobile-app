@@ -42,6 +42,9 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effects
+import net.ssync.player.together.ListeningRooms
+import net.ssync.player.together.RoomControls
+import net.ssync.player.together.roomSong
 import net.ssync.storage.KeystoreServerVault
 import okhttp3.OkHttpClient
 import java.io.File
@@ -273,6 +276,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         serviceScope.launch { MusicQueue.shot.collect(book::follow) }
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
+        ListeningRooms.open(player, serviceScope)
         // the lock screen and the media notification: the song, its artist and its
         // cover. the cover is fetched over the same signed-in, pinned client the
         // music streams on (the stock loader had no token and got nothing), and a
@@ -295,7 +299,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        mediaSession = MediaLibrarySession.Builder(this, player, LockScreenActions())
+        // in a listening party the buttons are the room's (RoomControls)
+        val controls = RoomControls(player)
+        mediaSession = MediaLibrarySession.Builder(this, controls, LockScreenActions())
             .setBitmapLoader(artLoader)
             .apply { if (openApp != null) setSessionActivity(openApp) }
             .build()
@@ -675,7 +681,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val nextIdx = player.nextMediaItemIndex
                 val next = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx) else null
 
-                val fades = next != null && !SongEnd.stops && CrossfadeRules.fades(
+                // a room's songs start for everyone at once, a blend would be ahead of them
+                val fades = next != null && !SongEnd.stops && curr.roomSong() == null && CrossfadeRules.fades(
                     now = curr.albumSong(),
                     next = next.albumSong(),
                     repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
@@ -794,6 +801,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // the queue goes with the service: the widget offers a shuffle instead
         runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
         MusicQueue.close()
+        ListeningRooms.close()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         mixer?.forget()

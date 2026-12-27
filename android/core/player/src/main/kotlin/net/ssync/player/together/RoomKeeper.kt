@@ -41,7 +41,7 @@ data class ListeningRoom(
  * not thread safe: everything on the thread the player is used on.
  */
 class RoomKeeper(
-    private val server: RoomServer,
+    private val server: () -> RoomServer,
     private val player: RoomPlayer,
     private val now: () -> Long,
     /** a line to show. [open]: with a way into the room */
@@ -71,6 +71,10 @@ class RoomKeeper(
     /** how often the player was sent to a song it didn't stay on */
     private var sent = 0 to 0
 
+    /** it stopped on the room's song (no connection, say): when it may try again, and how long after that */
+    private var againAt = 0L
+    private var againIn = AGAIN_MS
+
     /** seconds on the server's clock */
     private fun clock() = now() / 1000.0 + ahead
 
@@ -85,7 +89,7 @@ class RoomKeeper(
         if (room?.party?.id == id) return true
         if (room != null) leave()
         val asked = now()
-        return when (val answer = server.join(id)) {
+        return when (val answer = server().join(id)) {
             is RoomReply.Ok -> { enter(answer.data, asked); room != null }
             is RoomReply.No -> { say(answer.why.ifBlank { "Couldn't join" }, false); false }
             RoomReply.Unreachable -> { say("The server didn't answer", false); false }
@@ -96,7 +100,7 @@ class RoomKeeper(
     suspend fun start(what: RoomStart): String? {
         if (room != null) leave()
         val asked = now()
-        return when (val answer = server.start(what)) {
+        return when (val answer = server().start(what)) {
             is RoomReply.Ok -> { enter(answer.data, asked); null }
             is RoomReply.No -> answer.why.ifBlank { "Couldn't start it" }
             RoomReply.Unreachable -> "The server didn't answer"
@@ -106,14 +110,14 @@ class RoomKeeper(
     suspend fun leave() {
         val id = room?.party?.id ?: return
         out()
-        server.leave(id)
+        server().leave(id)
     }
 
     /** the host is done: over for everyone */
     suspend fun end() {
         val id = room?.party?.id ?: return
         out()
-        server.end(id)
+        server().end(id)
     }
 
     private fun enter(party: ListeningParty, asked: Long) {
@@ -124,6 +128,8 @@ class RoomKeeper(
         seekedAt = 0
         tries = 0
         sent = 0 to 0
+        againAt = 0
+        againIn = AGAIN_MS
         played = player.now().state == RoomState.PLAYING
         room = ListeningRoom(party, suggestions = party.music?.suggestions.orEmpty())
         take(party, asked)
@@ -165,6 +171,14 @@ class RoomKeeper(
             return again
         }
         if (r.quiet != null) room = r.copy(quiet = null)
+        if (at.state == RoomState.PLAYING) againIn = AGAIN_MS
+        if (at.state == RoomState.IDLE && at.song == song.id && there.playing) {
+            if (now() < againAt) return again
+            againAt = now() + againIn
+            againIn = (againIn * 2).coerceAtMost(AGAIN_MOST_MS)
+            player.go(song, there.seconds, true)
+            return again
+        }
         val here = RoomHere(r.songs.indexOfFirst { it.id == at.song }, at.state, at.seconds, at.length)
         when (val step = RoomClock.step(here, there, song.seconds, seeked = now() - seekedAt < SEEK_REST_MS)) {
             RoomStep.Nothing -> Unit
@@ -208,7 +222,7 @@ class RoomKeeper(
         try {
             val asked = now()
             val before = done
-            val answer = server.get(r.party.id, r.party.music?.rev?.takeIf { r.songs.isNotEmpty() })
+            val answer = server().get(r.party.id, r.party.music?.rev?.takeIf { r.songs.isNotEmpty() })
             if (room?.party?.id != r.party.id || before != done) return
             when (answer) {
                 is RoomReply.Ok -> take(answer.data, asked)
@@ -274,7 +288,7 @@ class RoomKeeper(
     }
 
     private suspend fun steer(action: String, seconds: Double? = null, song: Int? = null) =
-        ask({ server.steer(it, action, seconds, song) }) { it }
+        ask({ server().steer(it, action, seconds, song) }) { it }
 
     private fun mine(): Boolean {
         if (room?.party?.steers == true) return true
@@ -293,6 +307,13 @@ class RoomKeeper(
         done++
         room = r.copy(party = r.party.copy(status = "paused", position = seconds, positionAt = clock()))
         steer("pause", seconds)
+    }
+
+    /** the sleep timer: quiet here, and the others don't notice */
+    fun rest() {
+        val r = room ?: return
+        player.pause()
+        room = r.copy(away = true)
     }
 
     suspend fun resume() {
@@ -324,17 +345,17 @@ class RoomKeeper(
 
     suspend fun jump(song: Int) { if (room != null && mine()) steer("song", song = song) }
 
-    suspend fun remove(song: Int) = ask({ server.change(it, song, SongAct.REMOVE) }) { it } != null
+    suspend fun remove(song: Int) = ask({ server().change(it, song, SongAct.REMOVE) }) { it } != null
 
     /** [before] null: to the end */
-    suspend fun move(song: Int, before: Int?) = ask({ server.change(it, song, SongAct.MOVE, before) }) { it } != null
+    suspend fun move(song: Int, before: Int?) = ask({ server().change(it, song, SongAct.MOVE, before) }) { it } != null
 
-    suspend fun accept(song: Int) = ask({ server.change(it, song, SongAct.ACCEPT) }) { it } != null
+    suspend fun accept(song: Int) = ask({ server().change(it, song, SongAct.ACCEPT) }) { it } != null
 
-    suspend fun dismiss(song: Int) = ask({ server.change(it, song, SongAct.DISMISS) }) { it } != null
+    suspend fun dismiss(song: Int) = ask({ server().change(it, song, SongAct.DISMISS) }) { it } != null
 
     suspend fun rules(adds: PartyAdds? = null, everyoneSteers: Boolean? = null) =
-        ask({ server.rules(it, adds, everyoneSteers) }) { it } != null
+        ask({ server().rules(it, adds, everyoneSteers) }) { it } != null
 
     /** [what]: how to call them, "Blue" or "12 songs" */
     suspend fun add(tracks: List<Int>, where: RoomWhere, what: String): Boolean {
@@ -347,7 +368,7 @@ class RoomKeeper(
             say("Only songs in the library can play here", false)
             return false
         }
-        val answer = ask({ server.add(it, tracks, where) }) { it.party } ?: return false
+        val answer = ask({ server().add(it, tracks, where) }) { it.party } ?: return false
         if (answer.suggested) say("Suggested $what to the host", false)
         else if (where != RoomWhere.NOW) say("Added $what for everyone", false)
         return true
@@ -355,15 +376,16 @@ class RoomKeeper(
 
     suspend fun chat(text: String): Boolean {
         val id = room?.party?.id ?: return false
-        val answer = server.say(id, text)
+        val answer = server().say(id, text)
         if (answer is RoomReply.Ok) poll() else say((answer as? RoomReply.No)?.why?.ifBlank { null } ?: "That didn't send", false)
         return answer is RoomReply.Ok
     }
 
     /** shuffle, repeat, a faster speed: not for one player to pick */
-    fun sameForEveryone() = say("Everyone hears the same order here", false)
+    fun sameForEveryone() = say(SAME_ORDER, false)
 
     companion object {
+        const val SAME_ORDER = "Everyone hears the same order here"
         const val POLL_MS = 1_800L
         const val FOLLOW_MS = 500L
 
@@ -371,5 +393,7 @@ class RoomKeeper(
         private const val SEEK_REST_MS = 3_000L
         private const val PLAY_TRIES = 3
         private const val SONG_TRIES = 4
+        private const val AGAIN_MS = 2_000L
+        private const val AGAIN_MOST_MS = 16_000L
     }
 }

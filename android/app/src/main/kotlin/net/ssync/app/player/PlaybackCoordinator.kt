@@ -29,6 +29,10 @@ import net.ssync.player.VideoPlaylistEntry
 import net.ssync.player.VideoPrevious
 import net.ssync.player.VideoUpNext
 import net.ssync.player.playOrder
+import net.ssync.player.together.ListeningRooms
+import net.ssync.player.together.RoomKeeper
+import net.ssync.player.together.RoomWhere
+import net.ssync.player.together.roomSong
 import net.ssync.network.VisitPaths
 
 data class ActivePlayable(
@@ -336,7 +340,29 @@ class PlaybackCoordinator(
         ProgressTicks.tick++
     }
 
+    // ── listening together: what's played or queued here goes to the room (ListeningRooms) ──
+
+    /** true: it was for the room, which says what came of it */
+    private fun roomTakes(items: List<ActivePlayable>, where: RoomWhere): Boolean {
+        if (!ListeningRooms.on) return false
+        val songs = items.mapNotNull { s -> s.itemId.toIntOrNull()?.takeIf { s.itemType == "track" && s.inLibrary && !isFriends(s) }?.let { it to s.title } }
+        ListeningRooms.tell { add(songs.map { it.first }, where, songs.singleOrNull()?.second ?: AudioQueueEdit.songCount(songs.size)) }
+        return true
+    }
+
+    /** a film, a book, a cast device: that's not for the room */
+    fun leaveRoom() {
+        if (!ListeningRooms.on) return
+        ListeningRooms.tell { leave() }
+        ListeningRooms.line("You left the listening party")
+    }
+
     fun playAudio(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
+        if (item.itemType == "track" && !item.isLiveGuide) {
+            if (roomTakes(listOf(item) + upcoming, RoomWhere.NOW)) return
+        } else {
+            leaveRoom()
+        }
         holds.clear(holdKey(item))
         // an audiobook or a podcast episode picks up where it was left, like a video
         if (item.partyId.isNullOrBlank() && item.itemType in setOf("audiobook", "podcast_episode")) {
@@ -396,7 +422,7 @@ class PlaybackCoordinator(
             playAudio(item)
             return
         }
-        if (queueIsAway()) return
+        if (roomTakes(listOf(item), RoomWhere.END) || queueIsAway()) return
         val song = asRow(item)
         queue = queue + song
         controllerProvider()?.addMediaItem(toMediaItem(song))
@@ -413,7 +439,7 @@ class PlaybackCoordinator(
             playAudio(items.first(), items.drop(1))
             return true
         }
-        if (queueIsAway()) return false
+        if (roomTakes(items, RoomWhere.NEXT) || queueIsAway()) return false
         val resolved = items.map { asRow(it) }
         val at = AudioQueueEdit.currentIndex(queue, cur)
         queue = AudioQueueEdit.insertAfter(queue, at, resolved)
@@ -428,7 +454,7 @@ class PlaybackCoordinator(
     /**
      * everything after the song playing becomes [items] (a radio started from
      * it): the song keeps playing, what was queued after it goes. nothing
-     * playing, or a video: they play. false: a cast device has the queue
+     * playing, or a video: they play. false: a cast device or a room has the queue
      */
     fun replaceUpNext(items: List<ActivePlayable>): Boolean {
         if (items.isEmpty()) return false
@@ -437,7 +463,7 @@ class PlaybackCoordinator(
             playAudio(items.first(), items.drop(1))
             return true
         }
-        if (queueOnCast) return false
+        if (queueOnCast || ListeningRooms.on) return false
         val resolved = items.map { asRow(it) }
         val controller = controllerProvider()
         // it comes in an order of its own: the shuffle of what was there ends
@@ -463,7 +489,7 @@ class PlaybackCoordinator(
             playAudio(items.first(), items.drop(1))
             return true
         }
-        if (queueIsAway()) return false
+        if (roomTakes(items, RoomWhere.END) || queueIsAway()) return false
         val resolved = items.map { asRow(it) }
         queue = queue + resolved
         controllerProvider()?.addMediaItems(resolved.map { toMediaItem(it) })
@@ -481,7 +507,10 @@ class PlaybackCoordinator(
 
     /** the list on screen is the player's own, so it can be changed */
     private var queueLive by mutableStateOf(false)
-    val queueEditable: Boolean get() = queueLive && !queueOnCast
+    val queueEditable: Boolean get() = queueLive && !queueOnCast && !ListeningRooms.on
+
+    /** why the queue wasn't changed */
+    val queueElsewhere: String get() = if (ListeningRooms.on) RoomKeeper.SAME_ORDER else QueueText.onCast(castMusicOn)
 
     /** a line to show once: a change that couldn't be made */
     var queueNotice by mutableStateOf<String?>(null)
@@ -504,6 +533,11 @@ class PlaybackCoordinator(
         val at = queue.indexOfFirst { it.row == row }
         val item = queue.getOrNull(at) ?: return
         val controller = controllerProvider()
+        if (ListeningRooms.on) {
+            val song = MusicQueue.shot.value?.items?.firstOrNull { MusicQueue.rowOf(it) == row }?.roomSong() ?: return
+            ListeningRooms.tell { jump(song) }
+            return
+        }
         val place = controller?.let { c -> (0 until c.mediaItemCount).firstOrNull { MusicQueue.rowOf(c.getMediaItemAt(it)) == row } }
         // a book or a podcast resumes where it was left, and a cast device gets the queue from there
         if (controller == null || place == null || !queueEditable || castConnected || item.itemType != "track") {
@@ -600,6 +634,7 @@ class PlaybackCoordinator(
      * always started at 0:00.
      */
     fun playVideo(item: ActivePlayable, upcoming: List<ActivePlayable> = emptyList()) {
+        leaveRoom()
         // a fresh pick starts a fresh run: previous won't step back into the last one
         videoHistory = emptyList()
         holds.clear(holdKey(item))
@@ -1233,7 +1268,7 @@ class PlaybackCoordinator(
     }
 
     private fun sleepNow() {
-        if (isPlaying) togglePlayPause()
+        if (ListeningRooms.on) ListeningRooms.tell { rest() } else if (isPlaying) togglePlayPause()
         restoreVolume()
         sleepEndsAtMs = 0L
         stopAtEnd(false)
@@ -1244,6 +1279,11 @@ class PlaybackCoordinator(
     }
 
     fun togglePlayPause() {
+        if (ListeningRooms.on) {
+            val on = controllerProvider()?.isPlaying == true
+            ListeningRooms.tell { if (on) pause() else resume() }
+            return
+        }
         val controller = controllerProvider() ?: return
         if (controller.isPlaying) {
             controller.pause()
@@ -1257,10 +1297,12 @@ class PlaybackCoordinator(
     }
 
     fun skipNext() {
+        if (ListeningRooms.on) return ListeningRooms.tell { next() }
         controllerProvider()?.seekToNextMediaItem()
     }
 
     fun skipPrevious() {
+        if (ListeningRooms.on) return ListeningRooms.tell { previous() }
         controllerProvider()?.seekToPreviousMediaItem()
     }
 
@@ -1286,11 +1328,17 @@ class PlaybackCoordinator(
     }
 
     fun seekTo(ms: Long) {
+        if (ListeningRooms.on) {
+            if (ListeningRooms.room.value?.party?.steers == true) positionMs = ms.coerceAtLeast(0L)
+            ListeningRooms.tell { seek(ms / 1000.0) }
+            return
+        }
         controllerProvider()?.seekTo(ms.coerceAtLeast(0L))
         positionMs = ms.coerceAtLeast(0L)
     }
 
     fun cycleSpeed() {
+        if (ListeningRooms.on) return ListeningRooms.line(RoomKeeper.SAME_ORDER)
         val next = when (playbackSpeed) {
             1.0f -> 1.25f
             1.25f -> 1.5f
@@ -1302,12 +1350,14 @@ class PlaybackCoordinator(
     }
 
     fun toggleShuffle() {
+        if (ListeningRooms.on) return ListeningRooms.line(RoomKeeper.SAME_ORDER)
         val next = !shuffleEnabled
         shuffleEnabled = next
         controllerProvider()?.shuffleModeEnabled = next
     }
 
     fun cycleRepeatMode() {
+        if (ListeningRooms.on) return ListeningRooms.line(RoomKeeper.SAME_ORDER)
         val next = when (repeatMode) {
             androidx.media3.common.Player.REPEAT_MODE_OFF -> androidx.media3.common.Player.REPEAT_MODE_ALL
             androidx.media3.common.Player.REPEAT_MODE_ALL -> androidx.media3.common.Player.REPEAT_MODE_ONE
