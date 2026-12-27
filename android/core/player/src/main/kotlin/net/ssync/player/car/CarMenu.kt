@@ -45,7 +45,7 @@ internal class CarMenu(
         CarIds.ARTISTS -> artists("")
         CarIds.ALBUMS -> albums("")
         else -> CarIds.thing(id)?.let { inside(it) }.orEmpty()
-    }.ifEmpty { listOf(note("Nothing here yet")) }
+    }.ifEmpty { listOf(note(id, "Nothing here yet")) }
 
     private suspend fun inside(what: CarIds.Thing): List<CarRow> = when (what.kind) {
         "artists" -> artists(what.key)
@@ -254,7 +254,7 @@ internal class CarMenu(
         /** a car gives up on a list that takes longer */
         const val LONGEST_MS = 6_000L
 
-        fun note(text: String, about: String? = null) = CarRow(CarIds.NOTE, text, about)
+        fun note(list: String, text: String, about: String? = null) = CarRow("${CarIds.AGAIN}:$list", text, about)
         fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
     }
 }
@@ -267,7 +267,7 @@ internal class KeptMenu(private val kept: KeptSongs, private val random: Random 
     fun rows(id: String): List<CarRow>? {
         if (id == CarIds.KEPT) {
             val groups = kept.groups()
-            if (groups.isEmpty()) return listOf(CarMenu.note("Nothing downloaded", "Downloads from the app are here with no signal"))
+            if (groups.isEmpty()) return listOf(CarMenu.note(id, "Nothing downloaded yet", "What you download in the app plays here with no signal"))
             return listOf(CarRow(CarIds.play(How.SHUFFLE, CarIds.KEPT), "Shuffle downloads", CarMenu.count(kept.songs().size), icon = CarIcon.SHUFFLE, plays = true)) +
                 groups.take(CarMenu.MOST_ROWS).map { g ->
                     CarRow("kept:${g.key}", g.title, CarMenu.count(g.tasks.size), g.tasks.firstOrNull { it.localArtwork.isNotBlank() }?.let { "file/${it.localArtwork}" }, card = true)
@@ -298,6 +298,15 @@ internal class KeptMenu(private val kept: KeptSongs, private val random: Random 
             if (song != null) g.tasks.any { it.itemId == "$song" } else id != null && CarIds.playing(id)?.second?.toString() == g.key
         } ?: return play(CarIds.play(How.SHUFFLE, CarIds.KEPT))
         return play(if (song != null) CarIds.song(song, "kept:${group.key}") else "kept:${group.key}")
+    }
+
+    /** the same for something said: an album or a playlist, an artist, a song, or any of it */
+    fun asked(ask: CarAsk): CarQueue? {
+        val said = setOf(CarSearch.plain(ask.query), CarSearch.plain(CarSearch.split(ask).first)) - ""
+        kept.groups().firstOrNull { CarSearch.plain(it.title) in said }?.let { return play("kept:${it.key}") }
+        val theirs = kept.songs().filter { CarSearch.plain(it.carSong().artist) in said }
+        if (theirs.isNotEmpty()) return CarQueue(theirs.shuffled(random).map { it.carSong() })
+        return instead(kept.songs().firstOrNull { CarSearch.plain(it.title) in said }?.let { CarIds.song(it.itemId.toInt()) })
     }
 
     fun search(query: String): List<CarRow> {

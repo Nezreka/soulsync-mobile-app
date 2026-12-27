@@ -114,7 +114,18 @@ class CarPartsTest {
         assertEquals(listOf("track:2@kept:album:12"), menu.search("song 2").map { it.id })
         assertNull(kept().instead("shuffle"))
         assertFalse(kept().any())
-        assertEquals(listOf("note"), kept().rows("kept")!!.map { it.id })
+        assertEquals(listOf("again:kept"), kept().rows("kept")!!.map { it.id })
+    }
+
+    @Test
+    fun withNoServerSomethingSaidIsLookedForInTheDownloads() {
+        val menu = kept(song(1, 12), song(2, 12), song(4, null).copy(title = "Kyoto", artist = "Phoebe Bridgers"))
+        assertEquals(listOf(1, 2), menu.asked(CarAsk("isles"))!!.songs.map { it.id })
+        assertEquals(listOf(1, 2), menu.asked(CarAsk("Isles by Bicep"))!!.songs.map { it.id })
+        assertEquals(setOf(1, 2), menu.asked(CarAsk("bicep"))!!.songs.map { it.id }.toSet())
+        assertEquals(4, menu.asked(CarAsk("kyoto"))!!.let { it.songs[it.start].id })
+        assertEquals(3, menu.asked(CarAsk("something else"))!!.songs.size)
+        assertNull(kept().asked(CarAsk("isles")))
     }
 
     // ── what the voice meant ──

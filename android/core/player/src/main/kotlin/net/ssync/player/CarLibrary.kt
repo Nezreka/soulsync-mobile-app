@@ -95,6 +95,10 @@ internal class CarLibrary(private val context: Context) {
     suspend fun children(parentId: String): List<MediaItem> = rows(parentId).map(::item)
 
     private suspend fun rows(parentId: String): List<CarRow> {
+        CarIds.thing(parentId)?.takeIf { it.kind == CarIds.AGAIN }?.let {
+            finding.withLock { missedAt = 0L }
+            return rows(it.key)
+        }
         // the tabs need no server: a car that starts in a garage has them at once
         if (parentId == CarIds.ROOT) {
             return listOf(
@@ -107,7 +111,7 @@ internal class CarLibrary(private val context: Context) {
         withContext(Dispatchers.IO) { kept.rows(parentId) }?.let { return it }
         ask { it.rows(parentId) }?.let { return it }
         val here = withContext(Dispatchers.IO) { if (kept.any()) kept.rows(CarIds.KEPT) else null }.orEmpty()
-        return listOf(CarMenu.note("Can't reach your SoulSync server", if (here.isEmpty()) null else "Your downloads still play")) + here
+        return listOf(CarMenu.note(parentId, "Can't reach your SoulSync server", if (here.isEmpty()) "Try again" else "Try again, or play what's downloaded")) + here
     }
 
     suspend fun search(query: String): List<MediaItem> =
@@ -115,16 +119,16 @@ internal class CarLibrary(private val context: Context) {
 
     /** a picked row as what to play, and where to start */
     suspend fun resolve(mediaId: String): Pair<List<MediaItem>, Int>? =
-        (withContext(Dispatchers.IO) { kept.play(mediaId) } ?: orKept(mediaId) { it.play(mediaId) })?.let { items(it) }
+        (withContext(Dispatchers.IO) { kept.play(mediaId) } ?: orKept({ kept.instead(mediaId) }) { it.play(mediaId) })?.let { items(it) }
 
     /** what somebody asked for by voice */
-    suspend fun asked(what: CarAsk): Pair<List<MediaItem>, Int>? = orKept(null) { it.asked(what) }?.let { items(it) }
+    suspend fun asked(what: CarAsk): Pair<List<MediaItem>, Int>? = orKept({ kept.asked(what) }) { it.asked(what) }?.let { items(it) }
 
-    /** no server: the downloads, starting with what was picked if that's one of them */
-    private suspend fun orKept(mediaId: String?, work: suspend (CarMenu) -> CarQueue?): CarQueue? {
+    /** no server: the downloads, what was picked first if that's one of them */
+    private suspend fun orKept(here: () -> CarQueue?, work: suspend (CarMenu) -> CarQueue?): CarQueue? {
         var answered = false
         val queue = ask { menu -> work(menu).also { answered = true } }
-        return queue ?: if (answered) null else withContext(Dispatchers.IO) { kept.instead(mediaId) }
+        return queue ?: if (answered) null else withContext(Dispatchers.IO) { here() }
     }
 
     private suspend fun items(queue: CarQueue): Pair<List<MediaItem>, Int> {
@@ -144,7 +148,7 @@ internal class CarLibrary(private val context: Context) {
     // ── a row as media3 has it ──
 
     private fun item(row: CarRow): MediaItem {
-        val opens = !row.plays && row.id != CarIds.NOTE
+        val opens = !row.plays
         val extras = Bundle().apply {
             row.group?.let { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, it) }
             putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, look(row.card))
@@ -156,6 +160,8 @@ internal class CarLibrary(private val context: Context) {
         return MediaItem.Builder().setMediaId(row.id).setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(row.title)
+                // without this one media3 leaves the line under it out
+                .setDisplayTitle(row.title)
                 .setSubtitle(row.about)
                 .setArtist(row.about.takeIf { row.plays })
                 .setArtworkUri(row.art?.let(::picture) ?: row.icon?.let(::icon))

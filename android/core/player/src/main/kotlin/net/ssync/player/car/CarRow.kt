@@ -51,7 +51,8 @@ internal object CarIds {
     const val ARTISTS = "artists"
     const val ALBUMS = "albums"
     const val SHUFFLE = "shuffle"
-    const val NOTE = "note"
+    /** a line that only says something. a tap asks for the list it stands in once more */
+    const val AGAIN = "again"
 
     enum class How { PLAY, SHUFFLE, RADIO }
 

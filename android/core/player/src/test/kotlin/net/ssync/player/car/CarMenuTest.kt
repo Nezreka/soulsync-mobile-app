@@ -199,9 +199,9 @@ class CarMenuTest {
     @Test
     fun aRowThatsGoneSaysSo() {
         answers["/api/player/playlists/3"] = """{"playlist": {"id": 3, "name": "Road trip", "songs": []}}"""
-        assertEquals(listOf("note"), rows("playlist:3").map { it.id })
+        assertEquals(listOf("again:playlist:3"), rows("playlist:3").map { it.id })
         assertNull(play("play:playlist:3"))
         assertNull(play("whatever"))
-        assertNull(play("note"))
+        assertNull(play("again:playlist:3"))
     }
 }
