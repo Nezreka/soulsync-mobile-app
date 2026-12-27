@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -514,7 +513,7 @@ fun CinemaArtistDetailScreen(
                 ),
         )
 
-        val artistListState = rememberLazyListState()
+        val artistListState = keptList("page")
         // a tv opens the artist on play, not the sidebar; a key press stops it pulling focus
         val artistPlayFocus = remember { FocusRequester() }
         var artistHeroFocused by remember(artistId) { mutableStateOf(false) }
@@ -1028,6 +1027,7 @@ fun CinemaArtistDetailScreen(
                                 modifier = Modifier.padding(start = sideStart, end = sideEnd),
                             )
                             LazyRow(
+                                state = keptList("similar"),
                                 contentPadding = PaddingValues(start = sideStart, end = sideEnd),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -1040,7 +1040,7 @@ fun CinemaArtistDetailScreen(
                                         artworkUrl = simArt,
                                         tracksPresent = sim.tracksPresent,
                                         trackCount = sim.trackCount,
-                                        modifier = Modifier.width(if (isTv) 156.dp else 138.dp),
+                                        modifier = Modifier.width(if (isTv) 156.dp else 138.dp).keptCard("similar-${sim.id}"),
                                         onClick = {
                                             if (sim.artistId != null) {
                                                 onNavigate(PlayerDestination.ArtistDetail(sim.artistId!!, sim.artistName?.takeIf { it.isNotBlank() }?.let { ArtistSeed(it) }))
@@ -1183,6 +1183,7 @@ private fun CinemaDiscographyRail(
             )
         }
         LazyRow(
+            state = keptList("albums-$title"),
             contentPadding = PaddingValues(start = startPad, end = endPad),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1208,7 +1209,7 @@ private fun CinemaDiscographyRail(
                         onOpenDetails = { onAlbumClick(album) },
                     ),
                     onClick = { onAlbumClick(album) },
-                    modifier = Modifier.width(if (isTv) 162.dp else 144.dp),
+                    modifier = Modifier.width(if (isTv) 162.dp else 144.dp).keptCard("albums-$title-${album.id}"),
                 )
             }
         }
@@ -1377,7 +1378,7 @@ fun CinemaAlbumDetailScreen(
         }
     }
 
-    val albumListState = rememberLazyListState()
+    val albumListState = keptList("page")
     val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
     JumpToReviews(albumListState)
     LaunchedEffect(al.tracks, highlightTrackId) {

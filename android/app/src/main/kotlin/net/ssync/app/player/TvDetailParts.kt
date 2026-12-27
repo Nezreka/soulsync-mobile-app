@@ -591,7 +591,13 @@ internal fun FocusOnOpen(
     /** the video player is up over this page */
     playerOpen: Boolean = false,
 ) {
+    val cards = LocalCardReturn.current
     LaunchedEffect(key) {
+        // Back came here: the card you left goes first, the page's own start only when that one is gone
+        if (cards?.back != null && cards.focus !== target) repeat(16) {
+            kotlinx.coroutines.delay(75L)
+            if (cards.isBack || cards.acted || userActed()) return@LaunchedEffect
+        }
         repeat(16) {
             kotlinx.coroutines.delay(75L)
             if (userActed()) return@LaunchedEffect

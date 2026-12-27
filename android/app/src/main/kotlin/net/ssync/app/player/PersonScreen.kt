@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -190,7 +189,7 @@ private fun PersonBody(
     val shown = PersonPage.sort(PersonPage.filter(credits, film.department, film.show), film.sort)
     val cols = if (isTv) 7 else 3
     val rows = buildRows(person, library, credits, scenes, shown, film.grid, cols)
-    val listState = rememberLazyListState()
+    val listState = keptList("page")
 
     fun open(c: PersonCredit) {
         val libId = c.libraryId
@@ -399,11 +398,11 @@ private fun Bio(text: String) {
 @Composable
 private fun UpNextRail(library: PersonLibrary?, person: PersonDetail?, api: PlayerApiClient, onNavigate: (PlayerDestination) -> Unit) {
     val titles = upNextOf(person, library)
-    MediaRail(title = "Up next for you") {
+    MediaRail(title = "Up next for you", state = keptList("next")) {
         items(titles.size, key = { "next-${titles[it].kind}-${titles[it].libraryId}" }) { i ->
             val t = titles[i]
             val show = t.kind == "show"
-            CreditPosterCard(
+            Box(Modifier.keptCard("next-${t.kind}-${t.libraryId}")) { CreditPosterCard(
                 title = t.title,
                 subtitle = PersonPage.upNextLine(t),
                 artworkUrl = if (show) api.artwork.showPoster(t.libraryId) else api.artwork.moviePoster(t.libraryId),
@@ -411,16 +410,16 @@ private fun UpNextRail(library: PersonLibrary?, person: PersonDetail?, api: Play
                 width = 124.dp,
                 progress = t.watch?.takeIf { it.state == "started" }?.progress,
                 onClick = { onNavigate(if (show) PlayerDestination.ShowDetail(t.libraryId) else PlayerDestination.MovieDetail(t.libraryId)) },
-            )
+            ) }
         }
     }
 }
 
 @Composable
 private fun CreditRail(title: String, credits: List<PersonCredit>, api: PlayerApiClient, onOpen: (PersonCredit) -> Unit) {
-    MediaRail(title = title) {
+    MediaRail(title = title, state = keptList("known")) {
         items(credits.size, key = { "kf-${credits[it].kind}-${credits[it].tmdbId}" }) { i ->
-            CreditCard(credits[i], null, api, 124, onOpen)
+            Box(Modifier.keptCard("kf-${credits[i].kind}-${credits[i].tmdbId}")) { CreditCard(credits[i], null, api, 124, onOpen) }
         }
     }
 }
@@ -554,14 +553,14 @@ private fun FilmGridRow(cards: List<PersonCredit>, cols: Int, department: String
         modifier = Modifier.fillMaxWidth().padding(horizontal = if (isTv) 24.dp else 18.dp),
         horizontalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 10.dp),
     ) {
-        cards.forEach { c -> Box(Modifier.weight(1f)) { CreditCard(c, department, api, null, onOpen) } }
+        cards.forEach { c -> Box(Modifier.weight(1f).keptCard("film-${c.kind}-${c.tmdbId}")) { CreditCard(c, department, api, null, onOpen) } }
         repeat(cols - cards.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
 @Composable
 private fun FilmListRow(c: PersonCredit, department: String?, api: PlayerApiClient, onOpen: (PersonCredit) -> Unit) {
-    Box(Modifier.padding(horizontal = 18.dp)) {
+    Box(Modifier.padding(horizontal = 18.dp).keptCard("film-${c.kind}-${c.tmdbId}")) {
         FilmographyListCard(
             title = c.title,
             year = if (c.upcoming) PersonPage.subtitle(c, null).substringBefore(" · ") else c.yearText,
@@ -576,9 +575,11 @@ private fun FilmListRow(c: PersonCredit, department: String?, api: PlayerApiClie
 
 @Composable
 private fun CollaboratorRail(people: List<PersonCollaborator>, api: PlayerApiClient, onNavigate: (PlayerDestination) -> Unit) {
-    MediaRail(title = "Works often with") {
+    MediaRail(title = "Works often with", state = keptList("with")) {
         items(people.size, key = { "co-${people[it].tmdbId}" }) { i ->
-            CollaboratorCard(people[i], api) { onNavigate(PlayerDestination.PersonDetail(people[i].tmdbId, people[i].name)) }
+            Box(Modifier.keptCard("co-${people[i].tmdbId}")) {
+                CollaboratorCard(people[i], api) { onNavigate(PlayerDestination.PersonDetail(people[i].tmdbId, people[i].name)) }
+            }
         }
     }
 }

@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -263,7 +262,7 @@ internal fun TvCinemaMovieDetail(
     var textPanel by remember(movie.id) { mutableStateOf<Triple<String, String?, String>?>(null) }
     textPanel?.let { (t, sub, body) -> TvTextPanel(title = t, subtitle = sub, body = body, onDismiss = { textPanel = null }) }
 
-    val listState = rememberLazyListState()
+    val listState = keptList("page")
     val movieRate = remember(movie.id) { RateTarget("movie", movie.id.toString()) }
     JumpToReviews(listState)
     val backdropAlpha = rememberBackdropAlpha(listState)
@@ -850,7 +849,7 @@ internal fun TvCinemaShowDetail(
         (extras?.recommendations.orEmpty() + extras?.similar.orEmpty()).distinctBy { it.tmdbId }.take(18)
     }
 
-    val listState = rememberLazyListState()
+    val listState = keptList("page")
     val showRate = remember(show.id) { RateTarget("show", show.id.toString()) }
     JumpToReviews(listState)
     val backdropAlpha = rememberBackdropAlpha(listState)
@@ -1485,6 +1484,7 @@ internal fun TvDetailCastShelf(
         )
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(
+                state = keptList("cast-$title"),
                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1504,6 +1504,7 @@ internal fun TvDetailCastShelf(
                                 scaleX = scale
                                 scaleY = scale
                             }
+                            .keptCard("cast-$title-$i-${person.name}")
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             // the ring on the photo shows focus; the default highlight
                             // drew a grey square round the whole column
@@ -1610,6 +1611,7 @@ internal fun TvDetailOwnedDiscoveryShelf(
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(
+                state = keptList("rail-${rail.title}"),
                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1628,6 +1630,7 @@ internal fun TvDetailOwnedDiscoveryShelf(
                                 scaleX = scale
                                 scaleY = scale
                             }
+                            .keptCard("rail-${rail.title}-${item.key}")
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clickable { onOpenItem(item) },
                         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -1691,6 +1694,7 @@ internal fun TvDetailExtraTitlesShelf(
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
             LazyRow(
+                state = keptList("titles-$title"),
                 contentPadding = PaddingValues(start = 78.dp, end = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1717,6 +1721,7 @@ internal fun TvDetailExtraTitlesShelf(
                                 scaleX = scale
                                 scaleY = scale
                             }
+                            .keptCard("titles-$title-${item.tmdbId}")
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clickable {
                                 if (ownedId != null) {

@@ -135,6 +135,7 @@ private fun Shelf(title: String, note: String? = null, content: LazyListScope.()
             if (!note.isNullOrBlank()) Text(note, color = Color.White.copy(alpha = 0.5f), fontSize = 12.5.sp, maxLines = 1)
         }
         LazyRow(
+            state = keptList("shelf-$title"),
             contentPadding = PaddingValues(start = edge(), end = 32.dp, top = if (isTv) 6.dp else 0.dp, bottom = if (isTv) 6.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp),
             content = content,
@@ -199,6 +200,8 @@ private fun ListenArt(
 /** a card on a shelf: art, title, one line under it */
 @Composable
 private fun ListenCard(
+    /** its own on the page, for Back */
+    id: String,
     title: String,
     line: String?,
     artUrl: String?,
@@ -214,6 +217,7 @@ private fun ListenCard(
     Column(
         Modifier
             .width(width)
+            .keptCard(id)
             .dpadFocusable(CardShape, scaleOnFocus = true, drawRim = false)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
@@ -521,7 +525,7 @@ fun AudiobooksScreen(
             val room = maxWidth - edge() - 16.dp
             val columns = ((room + gap) / (cardW + gap)).toInt().coerceAtLeast(2)
             val gridW = (room - gap * (columns - 1)) / columns
-            val hubState = rememberLazyListState()
+            val hubState = keptList("hub")
             LazyColumn(state = hubState, contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.fillMaxSize()) {
                 val bookTitle: @Composable () -> Unit = { HubTitle("Audiobooks", listOfNotNull("${books.size} ${if (books.size == 1) "book" else "books"}", hours.takeIf { it > 0 }?.let { "$it hours" }).joinToString(" · ")) }
                 if (heroBook == null) item(key = "title") { bookTitle() }
@@ -556,7 +560,7 @@ fun AudiobooksScreen(
                 if (moreListening.isNotEmpty()) item(key = "listening") {
                     Shelf("Continue listening") {
                         items(moreListening, key = { "l-" + it.book.asin }) { l ->
-                            ListenCard(l.book.title, l.left, api.artwork.resolve(l.book.coverUrl), Icons.Default.Headphones, cardW, fraction = l.fraction) {
+                            ListenCard("l-" + l.book.asin, l.book.title, l.left, api.artwork.resolve(l.book.coverUrl), Icons.Default.Headphones, cardW, fraction = l.fraction) {
                                 coordinator.playAudio(bookPlayable(api, l.book).resumeAt((l.positionSec * 1000).toLong()))
                             }
                         }
@@ -569,7 +573,7 @@ fun AudiobooksScreen(
                             items(s.books, key = { "s-" + s.title + it.asin }) { b ->
                                 val l = listening.firstOrNull { it.book.asin == b.asin }
                                 ListenCard(
-                                    b.title, l?.left ?: BookShelf.runtime(b.runtimeMinutes) ?: b.author, api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, cardW,
+                                    "s-" + s.title + b.asin, b.title, l?.left ?: BookShelf.runtime(b.runtimeMinutes) ?: b.author, api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, cardW,
                                     fraction = l?.fraction ?: 0f,
                                     done = b.asin in finished,
                                     corner = BookShelf.sequenceNumber(b.seriesSequence)?.let { n -> "#" + (if (n % 1.0 == 0.0) n.toLong() else n) },
@@ -581,7 +585,7 @@ fun AudiobooksScreen(
                 item(key = "recent") {
                     Shelf("Recently added") {
                         items(recent, key = { "r-" + it.asin }) { b ->
-                            ListenCard(b.title, bookLine(b), api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, cardW, done = b.asin in finished) { onBookClick(b) }
+                            ListenCard("r-" + b.asin, b.title, bookLine(b), api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, cardW, done = b.asin in finished) { onBookClick(b) }
                         }
                     }
                 }
@@ -602,7 +606,7 @@ fun AudiobooksScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp), modifier = Modifier.padding(start = edge(), end = 16.dp, bottom = 16.dp)) {
                             row.forEach { b ->
                                 val l = listening.firstOrNull { it.book.asin == b.asin }
-                                ListenCard(b.title, b.author, api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, gridW, fraction = l?.fraction ?: 0f, done = b.asin in finished) { onBookClick(b) }
+                                ListenCard("a-" + b.asin, b.title, b.author, api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, gridW, fraction = l?.fraction ?: 0f, done = b.asin in finished) { onBookClick(b) }
                             }
                         }
                     }
@@ -699,7 +703,7 @@ fun AudiobookDetailScreen(
     val currentChapter = chapters.indexOfLast { it.startMs <= resumeMs }.takeIf { resumeMs > 0 }
     val (playFocus, onPlayFocus, keyWatch) = rememberOpenOnPlay("book:" + book.asin)
     var showChapters by remember(book.asin) { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = keptList("page")
     val openContext = LocalMediaContextMenu.current
     val meta = listOfNotNull(
         BookShelf.runtime(book.runtimeMinutes),
@@ -758,6 +762,7 @@ fun AudiobookDetailScreen(
                     items(series, key = { "s-" + it.asin }) { b ->
                         val here = b.asin == book.asin
                         ListenCard(
+                            "series-" + b.asin,
                             b.title,
                             if (here) "You're here" else bookLine(b),
                             api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, if (isTv) 150.dp else 118.dp,
@@ -771,7 +776,7 @@ fun AudiobookDetailScreen(
             if (byAuthor.isNotEmpty()) item(key = "author") {
                 Shelf("More by ${book.author ?: "this author"}") {
                     items(byAuthor, key = { "a-" + it.asin }) { b ->
-                        ListenCard(b.title, BookShelf.seriesLine(b) ?: BookShelf.runtime(b.runtimeMinutes), api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, if (isTv) 150.dp else 118.dp) { onBookClick(b) }
+                        ListenCard("more-" + b.asin, b.title, BookShelf.seriesLine(b) ?: BookShelf.runtime(b.runtimeMinutes), api.artwork.resolve(b.coverUrl), Icons.Default.Headphones, if (isTv) 150.dp else 118.dp) { onBookClick(b) }
                     }
                 }
             }
@@ -938,7 +943,7 @@ fun PodcastsScreen(
             val room = maxWidth - edge() - 16.dp
             val columns = ((room + gap) / (cardW + gap)).toInt().coerceAtLeast(2)
             val gridW = (room - gap * (columns - 1)) / columns
-            val hubState = rememberLazyListState()
+            val hubState = keptList("hub")
             LazyColumn(state = hubState, contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.fillMaxSize()) {
                 val podTitle: @Composable () -> Unit = { HubTitle("Podcasts", "${subs.size} ${if (subs.size == 1) "show" else "shows"}") }
                 if (heroEp == null) item(key = "title") { podTitle() }
@@ -973,7 +978,7 @@ fun PodcastsScreen(
                 if (moreProgress.isNotEmpty()) item(key = "listening") {
                     Shelf("Continue listening") {
                         items(moreProgress, key = { "p-" + it.first.itemId }) { (row, sub, ep) ->
-                            ListenCard(ep.title, sub.title, api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl), Icons.Default.Podcasts, cardW, fraction = row.progressFraction) {
+                            ListenCard("p-" + row.itemId, ep.title, sub.title, api.artwork.resolve(ep.artworkUrl ?: sub.artworkUrl), Icons.Default.Podcasts, cardW, fraction = row.progressFraction) {
                                 coordinator.playAudio(episodePlayable(api, sub, ep, (row.positionSeconds * 1000).toLong()))
                             }
                         }
@@ -984,6 +989,7 @@ fun PodcastsScreen(
                         items(latest, key = { "n-" + it.sub.id + PodcastShelf.episodeKey(it.episode) }) { l ->
                             val key = PodcastShelf.episodeKey(l.episode)
                             ListenCard(
+                                "n-" + l.sub.id + key,
                                 l.episode.title,
                                 listOfNotNull(l.sub.title, PodcastShelf.age(l.epochSec, now)).joinToString(" · "),
                                 api.artwork.resolve(l.episode.artworkUrl ?: l.sub.artworkUrl), Icons.Default.Podcasts, if (isTv) 190.dp else 150.dp,
@@ -1005,7 +1011,7 @@ fun PodcastsScreen(
                             row.forEach { sub ->
                                 val n = newCount[sub.id] ?: 0
                                 ListenCard(
-                                    sub.title, sub.author, api.artwork.resolve(sub.artworkUrl), Icons.Default.Podcasts, gridW,
+                                    "show-" + sub.id, sub.title, sub.author, api.artwork.resolve(sub.artworkUrl), Icons.Default.Podcasts, gridW,
                                     corner = n.takeIf { it > 0 }?.let { "$it new" },
                                 ) { onPodcastClick(sub) }
                             }
@@ -1086,7 +1092,7 @@ fun PodcastDetailScreen(
     }
     var reportFor by remember { mutableStateOf<PodcastEpisode?>(null) }
 
-    val podState = rememberLazyListState()
+    val podState = keptList("page")
     ListenBackdrop(art) {
         LazyColumn(state = podState, contentPadding = PaddingValues(top = if (isTv) 26.dp else 60.dp, bottom = 48.dp), modifier = Modifier.fillMaxSize().then(keyWatch)) {
             item(key = "hero") {

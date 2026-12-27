@@ -480,6 +480,8 @@ private fun PlaylistRadioButton(id: Int, name: String, api: PlayerApiClient, coo
         icon = Icons.Default.Radio,
         label = if (busy) "Starting…" else "Start radio",
         modifier = modifier,
+        // a tv has it beside play
+        small = !LocalIsTv.current,
         onClick = {
             if (!busy) {
                 busy = true
@@ -505,6 +507,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
             label = "Play next",
             modifier = each,
+            small = !wide,
             onClick = {
                 if (coordinator.playAudioNext(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} up next", android.widget.Toast.LENGTH_SHORT).show()
             },
@@ -513,6 +516,7 @@ private fun PlaylistQueueRow(songs: List<ActivePlayable>, coordinator: PlaybackC
             icon = Icons.AutoMirrored.Filled.QueueMusic,
             label = "Add to queue",
             modifier = each,
+            small = !wide,
             onClick = {
                 if (coordinator.enqueueAudio(songs)) android.widget.Toast.makeText(context, "${AudioQueueEdit.songCount(songs.size)} added to the queue", android.widget.Toast.LENGTH_SHORT).show()
             },
@@ -550,7 +554,7 @@ private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClien
 @Composable
 private fun PlaylistTaste(page: PlaylistPage, api: PlayerApiClient, modifier: Modifier) {
     val taste = rememberTasteSwitch(remember(page) { page.taste }, api) ?: return
-    PlaylistButton(icon = tasteIcon(taste), label = taste.label, modifier = modifier, onClick = taste.toggle)
+    PlaylistButton(icon = tasteIcon(taste), label = taste.label, modifier = modifier, small = true, onClick = taste.toggle)
 }
 
 @Composable
@@ -593,7 +597,15 @@ private fun PlaylistSongRow(
 
 /** a playlist's second buttons: shuffle, a radio, play next, add to queue */
 @Composable
-private fun PlaylistButton(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun PlaylistButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    /** as small as the download pill beside it */
+    small: Boolean = false,
+    onClick: () -> Unit,
+) {
     TvAwareOutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -603,11 +615,12 @@ private fun PlaylistButton(icon: ImageVector, label: String, modifier: Modifier,
             containerColor = SoulSyncColors.Card,
             contentColor = SoulSyncColors.TextPrimary,
         ),
-        modifier = modifier.height(44.dp).dpadFocusable(),
+        contentPadding = if (small) PaddingValues(horizontal = 14.dp) else ButtonDefaults.ContentPadding,
+        modifier = modifier.height(if (small) 36.dp else 44.dp).dpadFocusable(),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(if (small) 16.dp else 18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, fontSize = if (small) 12.5.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
