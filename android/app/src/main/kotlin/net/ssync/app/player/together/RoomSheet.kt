@@ -95,7 +95,8 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
                 suggestions(room, api)
                 chat(room.party.messages)
             }
-            Say()
+            // a remote is no way to chat. what the others say is still there to read
+            if (!LocalIsTv.current) Say()
         }
         Row(Modifier.sheetPage().padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PressButton("Leave", Press.PLAIN, Modifier.weight(1f)) {
@@ -224,6 +225,6 @@ private fun Say() {
     }
     Row(Modifier.sheetPage().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Field(text, "Say something", 300, Modifier.weight(1f), send = ::send) { text = it }
-        if (text.isNotBlank() || LocalIsTv.current) PressButton("Send", Press.MAIN, enabled = text.isNotBlank() && !sending, onClick = ::send)
+        if (text.isNotBlank()) PressButton("Send", Press.MAIN, enabled = text.isNotBlank() && !sending, onClick = ::send)
     }
 }
