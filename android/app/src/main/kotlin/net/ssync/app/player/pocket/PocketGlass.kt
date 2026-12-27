@@ -243,7 +243,7 @@ private fun Rows(hands: PocketHands, scene: SkinScene, page: PocketPage, row: Dp
         }
         // beside a menu the covers go by: what the line is on, or what's playing
         val songs = rows?.any { it.id.startsWith("track:") || it.id.startsWith(PocketHands.QUEUED) } == true
-        if (!look.dots && !songs && rows != null) Beside(page.row?.art ?: scene.artworkUrl)
+        if (!look.dots && !songs && rows != null) Beside(page.row?.art, scene.artworkUrl)
     }
 }
 
@@ -266,8 +266,8 @@ private fun OneRow(row: PocketRow, on: Boolean, high: Dp, onTouch: () -> Unit) {
 }
 
 @Composable
-private fun Beside(url: String?) = Box(Modifier.fillMaxHeight().width(112.dp).clipToBounds()) {
-    SoulSyncArtwork(url, null, Modifier.fillMaxSize(), maxPx = 500)
+private fun Beside(url: String?, playing: String?) = Box(Modifier.fillMaxHeight().width(112.dp).clipToBounds()) {
+    SoulSyncArtwork(url, null, Modifier.fillMaxSize(), fallbackUrl = playing, maxPx = 500)
     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), 0f, 14.dp.toPx())) }
 }
 
