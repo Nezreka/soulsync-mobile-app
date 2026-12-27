@@ -22,6 +22,9 @@
          (games/GameStream.kt): without it android refuses and nothing buzzes -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- a usb dac gets a song as it is: android's mixer is asked to stay out of it -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <!-- fire tv: alexa's play, pause, skip and seek reach the media session.
          every other device ignores a permission it doesn't know -->
     <uses-permission android:name="com.amazon.permission.media.session.voicecommandcontrol" />

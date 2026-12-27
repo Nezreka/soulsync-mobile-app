@@ -64,6 +64,9 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlayerVolumes
+import net.ssync.player.direct.DirectSound
+import net.ssync.player.direct.DirectWords
+import net.ssync.player.direct.UsbDac
 import net.ssync.player.eq.AudioOutput
 import net.ssync.player.eq.EqSetting
 import net.ssync.player.eq.EqSliders
@@ -79,6 +82,7 @@ internal fun equalizerNow(): String {
     val eq = MusicEqualizer.of(LocalContext.current)
     val book by eq.book.collectAsState()
     val output by eq.output.collectAsState()
+    if (book.straight(output)) return DirectWords.TITLE
     return book.of(output).let { listOfNotNull(it.name().takeIf { _ -> it.on }, "effects".takeIf { _ -> it.effects.any }) }
         .joinToString(" + ").ifEmpty { "Off" }.replaceFirstChar(Char::uppercase)
 }
@@ -157,7 +161,7 @@ private fun EqHead(eq: MusicEqualizer, setting: EqSetting, output: AudioOutput, 
             Text("Equalizer & effects", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(picture(output), contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(13.dp))
-                Text(if (casting) "Not heard on what you're casting to" else output.name, color = SoulSyncColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (casting) "Not heard on what you're casting to" else if (eq.book.collectAsState().value.straight(output)) "${output.name}, ${DirectWords.RESTS}" else output.name, color = SoulSyncColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val first = remember { FocusRequester() }
@@ -207,6 +211,7 @@ private fun Readout(setting: EqSetting, hand: EqHand) = Row(Modifier.fillMaxWidt
 @Composable
 private fun ColumnScope.EqRest(eq: MusicEqualizer, book: MusicEqualizer.Book, setting: EqSetting, output: AudioOutput, hand: EqHand, said: String?, onFind: () -> Unit) {
     if (said != null) Text(said, color = Color(0xFFFFC46B), fontSize = 12.5.sp, lineHeight = 17.sp)
+    DacLine(eq, book, output)
     setting.curve?.let { EqCurveEditor(eq, it, hand) }
     EffectDials(eq, setting.effects)
     OpenLine("Find your headphones", "Thousands of pairs, measured. Pick yours and the music is set right for them.", Icons.Default.Headphones, onFind)
@@ -232,6 +237,18 @@ private fun ColumnScope.EqRest(eq: MusicEqualizer, book: MusicEqualizer.Book, se
             output.key in book.own,
         ) { own -> eq.ownForThis(own) }
     }
+}
+
+/** only with a dac that takes a song as it is: usb, and android 14 or newer */
+@Composable
+private fun DacLine(eq: MusicEqualizer, book: MusicEqualizer.Book, output: AudioOutput) {
+    val context = LocalContext.current
+    val offered = remember(output.key) { output.kind == AudioOutput.Kind.USB && UsbDac(context).offers().isNotEmpty() }
+    if (!offered) return
+    val now by DirectSound.now.collectAsState()
+    val volume by PlayerVolumes.music(context).percent.collectAsState()
+    val on = book.straight(output)
+    SwitchLine(DirectWords.TITLE, DirectWords.line(on, now, volume), on) { eq.straight(it) }
 }
 
 private fun thing(output: AudioOutput) = when (output.kind) {

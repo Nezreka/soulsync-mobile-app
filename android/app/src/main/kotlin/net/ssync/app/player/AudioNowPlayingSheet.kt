@@ -79,6 +79,8 @@ import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
+import net.ssync.player.direct.DirectSound
+import net.ssync.player.direct.DirectWords
 import net.ssync.player.together.ListeningRooms
 
 private val SLEEP_PRESETS_MIN = listOf(0, 15, 30, 45, 60)
@@ -149,6 +151,8 @@ fun AudioNowPlayingSheet(
     }
     val repeatMode = coordinator.repeatMode
     val room by ListeningRooms.room.collectAsState()
+    // no blend and no fade there, so it says that in their place
+    val straight = DirectSound.now.collectAsState().value?.format?.let { DirectWords.TITLE }
     var addPlaylistTarget by remember { mutableStateOf<SongRefPayload?>(null) }
     var showReportIssue by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
@@ -287,7 +291,7 @@ fun AudioNowPlayingSheet(
                 durationMs = dur,
                 liked = liked,
                 onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                mixLabel = mixLabel(prefs).takeIf { room == null },
+                mixLabel = straight ?: mixLabel(prefs).takeIf { room == null },
                 sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
                 sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
                 showVisualizer = showVisualizer,
@@ -309,7 +313,7 @@ fun AudioNowPlayingSheet(
                         durationMs = dur,
                         liked = liked,
                         onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                        sound = rememberSoundLine(item, api, mixLabel(prefs).takeIf { isTrack && room == null }),
+                        sound = rememberSoundLine(item, api, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
                         sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
                         onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
                         speed = speedLabel,

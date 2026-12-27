@@ -46,6 +46,20 @@ class MusicEqualizerTest {
         assertEquals(eq.now, equalizer().now)
     }
 
+    @Test fun `straight to a dac is for that dac, and for nothing without one`() {
+        val eq = equalizer()
+        eq.straight(true)
+        assertEquals("the speaker is no dac", false, eq.book.value.straight(eq.output.value))
+        val dac = AudioOutput(AudioOutput.Kind.USB, "FiiO", "usb:FiiO")
+        eq.movedTo(dac)
+        assertEquals(false, eq.book.value.straight(dac))
+        eq.straight(true)
+        assertEquals(true, equalizer().book.value.straight(dac))
+        assertEquals(false, eq.book.value.straight(dac.copy(key = "usb:other")))
+        eq.straight(false)
+        assertEquals(false, equalizer().book.value.straight(dac))
+    }
+
     @Test fun `under a finger it's heard at once and written down at the end`() {
         val eq = equalizer()
         eq.slide(0, 4f)

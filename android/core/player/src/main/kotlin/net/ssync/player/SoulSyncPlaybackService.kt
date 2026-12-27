@@ -12,6 +12,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -40,6 +41,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import net.ssync.player.direct.DirectRules
 import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effects
 import net.ssync.player.together.ListeningRooms
@@ -116,6 +120,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private var fadeOutPlayer: ExoPlayer? = null
     /** a book or a podcast is on. the decks read it from their own thread */
     @Volatile private var spoken = false
+    /** songs go past everything here, to a usb dac */
+    @Volatile private var straight = false
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
     /** songs nobody has, passed over back to back (MissingSongs.kt) */
@@ -180,7 +186,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val equalizer = MusicEqualizer.of(this)
         // the dials are for songs: nobody reads a book aloud in a hall
         val effects = { if (spoken) Effects.NONE else equalizer.effects }
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects, direct = { straight }, listen = AudioSpectrumBus)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -196,6 +202,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         listOfNotNull(player, fadeOutPlayer).forEach { deck -> serviceScope.launch { VolumeFollower(deck, volume).run() } }
 
+        serviceScope.launch { combine(equalizer.book, equalizer.output) { b, o -> b.straight(o) }.distinctUntilChanged().collect { settle(player) } }
+
         // first of the listeners: it puts new songs in their place before the others look
         val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
         MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
@@ -203,6 +211,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 spoken = mediaItem?.mediaMetadata?.extras?.getString("itemType") in listOf("audiobook", "podcast_episode", "podcast")
+                settle(player)
                 val at = player.currentMediaItemIndex
                 val near = listOf(at, player.previousMediaItemIndex, player.nextMediaItemIndex).filter { it in 0 until player.mediaItemCount }
                 sizes.keep(near.mapNotNull { player.getMediaItemAt(it).localConfiguration }.map { it.customCacheKey ?: "${it.uri}" }.toSet())
@@ -228,6 +237,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                     player.play()
                 }
             }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = settle(player)
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
@@ -664,6 +675,17 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** whether songs go straight to the dac or not. a song's sound picks its way when it begins, so it begins again where it is */
+    private fun settle(player: ExoPlayer) {
+        val eq = MusicEqualizer.of(this)
+        val want = DirectRules.wanted(eq.book.value.straight(eq.output.value), spoken, player.playbackParameters.speed)
+        if (want == straight) return
+        straight = want
+        if (player.playbackState != Player.STATE_BUFFERING && player.playbackState != Player.STATE_READY) return
+        player.stop()
+        player.prepare()
+    }
+
     /** a downloaded song names no server: the paired one */
     private suspend fun homeBase(): String? =
         runCatching { KeystoreServerVault(applicationContext).load()?.lastWorkingBaseUrl?.trimEnd('/') }.getOrNull()
@@ -682,7 +704,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val next = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx) else null
 
                 // a room's songs start for everyone at once, a blend would be ahead of them
-                val fades = next != null && !SongEnd.stops && curr.roomSong() == null && CrossfadeRules.fades(
+                // and one that goes straight to a dac is left as it is, its end too
+                val fades = next != null && !straight && !SongEnd.stops && curr.roomSong() == null && CrossfadeRules.fades(
                     now = curr.albumSong(),
                     next = next.albumSong(),
                     repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
