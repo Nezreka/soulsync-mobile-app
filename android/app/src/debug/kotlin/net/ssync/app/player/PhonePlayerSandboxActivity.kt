@@ -127,9 +127,10 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val tv = intent.getBooleanExtra("tv", false)
         val year = intent.getStringExtra("year")
         val room = intent.getStringExtra("room")
+        val speakers = intent.getStringExtra("speakers")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
+                CompositionLocalProvider(net.ssync.app.player.speakers.LocalSpeaker provides SpeakerSandbox.on(speakers), LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
                     LaunchedEffect(Unit) { coordinator.showAudioSheet = true }
                     if (year != null) {
                         if (intent.hasExtra("page")) net.ssync.app.player.year.YearStoryScreen(api, coordinator, intent.getIntExtra("page", 0)) { finish() }
@@ -138,6 +139,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                     }
                     Box(Modifier.fillMaxSize()) {
                         if (!tv && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (speakers != null) SpeakerSandbox.Show(speakers, api, coordinator)
                         if (room != null) RoomSandbox.Show(room, this@PhonePlayerSandboxActivity, coordinator, api)
                         if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })
                     }

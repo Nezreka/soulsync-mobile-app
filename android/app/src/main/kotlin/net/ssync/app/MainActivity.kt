@@ -304,24 +304,26 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                     },
                 )
             } else {
-                PlayerShell(
-                    record = activeRecord,
-                    mediaController = controller,
-                    onDeviceRevoked = {
-                        scope.launch {
-                            vault.clear()
-                            revokedNotice = "This device was revoked in SoulSync. Pair again to continue listening."
-                            pairedRecord = null
-                        }
-                    },
-                    onUnpair = {
-                        scope.launch {
-                            vault.clear()
-                            revokedNotice = null
-                            pairedRecord = null
-                        }
-                    },
-                )
+                net.ssync.app.player.speakers.SpeakerHost {
+                    PlayerShell(
+                        record = activeRecord,
+                        mediaController = controller,
+                        onDeviceRevoked = {
+                            scope.launch {
+                                vault.clear()
+                                revokedNotice = "This device was revoked in SoulSync. Pair again to continue listening."
+                                pairedRecord = null
+                            }
+                        },
+                        onUnpair = {
+                            scope.launch {
+                                vault.clear()
+                                revokedNotice = null
+                                pairedRecord = null
+                            }
+                        },
+                    )
+                }
             }
         }
         SoulSyncBootOverlay(ready = loaded)

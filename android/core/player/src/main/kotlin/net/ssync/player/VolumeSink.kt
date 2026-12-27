@@ -22,6 +22,7 @@ import net.ssync.player.eq.EqProcessor
 import net.ssync.player.eq.EqSound
 import net.ssync.player.fx.EffectProcessor
 import net.ssync.player.fx.Effects
+import net.ssync.player.speakers.SpeakerTracks
 import java.nio.ByteBuffer
 
 /**
@@ -106,6 +107,8 @@ class VolumeRenderers(
     /** songs go straight to a dac when it says so. its visuals hear them there */
     private val direct: (() -> Boolean)? = null,
     private val listen: TeeAudioProcessor.AudioBufferSink? = null,
+    /** its sound goes to a speaker on the network when one is on. a film's stays where the picture is */
+    private val speakers: Boolean = false,
 ) : DefaultRenderersFactory(context) {
     private var levelled: LevelSink? = null
 
@@ -133,6 +136,7 @@ class VolumeRenderers(
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioTrackProvider(if (speakers) SpeakerTracks else DefaultAudioSink.AudioTrackProvider.DEFAULT)
             .setAudioProcessors(arrayOf(*taps, *listOfNotNull(equalizer?.let(::EqProcessor), effects?.let(::EffectProcessor)).toTypedArray(), VolumeBoost { volume.percent.value / 100f }))
             .build()
             .let<AudioSink, AudioSink> { if (desk == null) it else SpliceSink(it, desk) }

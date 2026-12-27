@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
@@ -187,6 +188,7 @@ private fun picture(output: AudioOutput): ImageVector = when (output.kind) {
     AudioOutput.Kind.USB -> Icons.Default.Usb
     AudioOutput.Kind.HDMI -> Icons.Default.Tv
     AudioOutput.Kind.SPEAKER -> Icons.Default.Speaker
+    AudioOutput.Kind.NETWORK -> Icons.Default.SpeakerGroup
 }
 
 /** what's on, and the band you're at */

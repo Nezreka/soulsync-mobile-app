@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -112,6 +113,7 @@ import net.ssync.app.player.skins.SkinSeek
 import net.ssync.app.player.skins.SkinStage
 import net.ssync.app.player.skins.rememberSkinClock
 import net.ssync.app.player.skins.rememberSkinLook
+import net.ssync.app.player.speakers.LocalSpeaker
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
 import net.ssync.pairing.theme.SoulSyncColors
@@ -397,13 +399,14 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
     Row(modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.Default.KeyboardArrowDown, "Close", s.look.ink, 28.dp, onClick = s.p.onDismiss)
         val room by ListeningRooms.room.collectAsState()
+        val speaker = LocalSpeaker.current?.takeIf { it.ready }
         room?.takeIf { page != LYRICS && page != QUEUE }?.let {
             TogetherLine(it, s.look, Modifier.weight(1f))
         } ?: Text(
             when (page) {
                 LYRICS -> "Lyrics"
                 QUEUE -> QueueText.upNext(QueueText.after(s.coordinator.queue, s.p.item))
-                else -> if (s.p.item.streamUrl.startsWith("file://")) "Playing from this phone" else "Now playing"
+                else -> speaker?.let { "Playing on ${it.speaker.title}" } ?: if (s.p.item.streamUrl.startsWith("file://")) "Playing from this phone" else "Now playing"
             },
             color = s.look.soft,
             fontSize = 13.sp,
@@ -414,7 +417,8 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         if (s.p.onCast != null) {
-            RoundButton(if (s.p.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast", if (s.p.casting) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
+            val away = s.p.casting || speaker != null
+            RoundButton(if (speaker != null) Icons.Default.Speaker else if (away) Icons.Default.CastConnected else Icons.Default.Cast, "Play somewhere else", if (away) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
         } else {
             Spacer(Modifier.size(46.dp))
         }

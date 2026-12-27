@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- how fast the wi-fi is linked, so a PC isn't asked for more picture than it carries (games/StreamScreen.kt) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- a speaker on the network is fed by the phone, also with its screen off (core/player speakers/) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- offline downloads keep going with the app closed, with a progress notification -->

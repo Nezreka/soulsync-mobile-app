@@ -150,6 +150,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.R
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
+import net.ssync.app.player.speakers.LocalSpeaker
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -1693,6 +1694,7 @@ private fun FloatingTopHeader(
             }
 
             if (showCastButton) {
+                val castConnected = castConnected || LocalSpeaker.current?.ready == true
                 IconButton(
                     onClick = onCastClick,
                     modifier = Modifier
@@ -3366,7 +3368,7 @@ private fun MiniTransportBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val line = mutedLine(video = false, item.subtitle)
+                    val line = mutedLine(video = false, item.subtitle).let { l -> LocalSpeaker.current?.takeIf { it.ready }?.let { "On ${it.speaker.title} · $l" } ?: l }
                     if (line.isNotBlank()) {
                         Text(
                             text = line,

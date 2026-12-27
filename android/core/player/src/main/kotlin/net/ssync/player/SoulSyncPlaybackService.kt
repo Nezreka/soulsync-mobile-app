@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import net.ssync.player.direct.DirectRules
 import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effects
+import net.ssync.player.speakers.SpeakerControls
+import net.ssync.player.speakers.Speakers
 import net.ssync.player.together.ListeningRooms
 import net.ssync.player.together.RoomControls
 import net.ssync.player.together.roomSong
@@ -186,7 +188,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val equalizer = MusicEqualizer.of(this)
         // the dials are for songs: nobody reads a book aloud in a hall
         val effects = { if (spoken) Effects.NONE else equalizer.effects }
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects, direct = { straight }, listen = AudioSpectrumBus)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects, direct = { straight }, listen = AudioSpectrumBus, speakers = true)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -195,7 +197,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound, effects = effects))
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound, effects = effects, speakers = true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
@@ -310,8 +312,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        // in a listening party the buttons are the room's (RoomControls)
-        val controls = RoomControls(player)
+        // in a listening party the buttons are the room's (RoomControls), with a speaker on some of them are its own
+        val controls = SpeakerControls(RoomControls(player), serviceScope, alone = { !ListeningRooms.on })
+        Speakers.moved = { back, wait -> elsewhere(player, back, wait) }
         mediaSession = MediaLibrarySession.Builder(this, controls, LockScreenActions())
             .setBitmapLoader(artLoader)
             .apply { if (openApp != null) setSessionActivity(openApp) }
@@ -678,11 +681,28 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     /** whether songs go straight to the dac or not. a song's sound picks its way when it begins, so it begins again where it is */
     private fun settle(player: ExoPlayer) {
         val eq = MusicEqualizer.of(this)
-        val want = DirectRules.wanted(eq.book.value.straight(eq.output.value), spoken, player.playbackParameters.speed)
+        val want = !Speakers.on && DirectRules.wanted(eq.book.value.straight(eq.output.value), spoken, player.playbackParameters.speed)
         if (want == straight) return
         straight = want
         if (player.playbackState != Player.STATE_BUFFERING && player.playbackState != Player.STATE_READY) return
         player.stop()
+        player.prepare()
+    }
+
+    /** the sound goes to a speaker now, or comes back from one. [back]: what wasn't heard yet */
+    private fun elsewhere(player: ExoPlayer, back: Long, wait: Boolean) {
+        if (wait) player.pause()
+        player.setHandleAudioBecomingNoisy(!Speakers.on)
+        MusicEqualizer.look()
+        settle(player)
+        if (player.playbackState != Player.STATE_BUFFERING && player.playbackState != Player.STATE_READY) return
+        activeFadeJob?.cancel()
+        activeFadeJob = null
+        fadeOutPlayer?.stop()
+        player.volume = 1f
+        val at = (player.currentPosition - back).coerceAtLeast(0)
+        player.stop()
+        player.seekTo(at)
         player.prepare()
     }
 
@@ -825,6 +845,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
         MusicQueue.close()
         ListeningRooms.close()
+        Speakers.moved = null
+        Speakers.leave()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         mixer?.forget()
