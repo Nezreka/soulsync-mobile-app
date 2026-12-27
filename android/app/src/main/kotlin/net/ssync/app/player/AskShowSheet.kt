@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ShowSeasons
 
@@ -59,17 +60,19 @@ internal fun AskShowSheet(
     var seasons by remember { mutableStateOf(ShowSeasons.ALL) }
     // null until somebody sets it: it goes along with the seasons till then
     var follow by remember { mutableStateOf<Boolean?>(null) }
+    // a tv shows all of it at once: a button below the edge is one nobody knows of
+    val tv = LocalIsTv.current
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(bottom = if (tv) 0.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 8.dp),
         ) {
-            Text("Which seasons?", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(title, color = SoulSyncColors.TextSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
+            Text("Which seasons?", color = Color.White, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = SoulSyncColors.TextSoft, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
             ShowSeasons.entries.forEach { s -> SeasonChoice(s, s == seasons) { seasons = s } }
             // only new episodes without new episodes would be nothing
             if (mayFollow && seasons != ShowSeasons.NEW) {
@@ -100,11 +103,11 @@ private fun SeasonChoice(s: ShowSeasons, on: Boolean, onPick: () -> Unit) {
             .border(1.dp, if (on) SoulSyncColors.Accent.copy(alpha = 0.55f) else SoulSyncColors.Line, shape)
             .dpadFocusable(shape)
             .selectable(selected = on, role = Role.RadioButton, onClick = onPick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+            .padding(horizontal = 14.dp, vertical = if (LocalIsTv.current) 8.dp else 11.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(name, color = Color.White, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold)
-        Text(hint, color = SoulSyncColors.TextSoft, fontSize = 12.sp)
+        Text(name, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold)
+        Text(hint, color = SoulSyncColors.TextSoft, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }
 
@@ -123,9 +126,9 @@ private fun NewEpisodesRow(on: Boolean, onChange: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("New episodes too", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text("As they come out, later seasons included", color = SoulSyncColors.TextSoft, fontSize = 12.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("New episodes too", color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("As they come out, later seasons included", color = SoulSyncColors.TextSoft, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(
             checked = on,
