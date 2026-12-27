@@ -143,6 +143,24 @@ object SkinShelf {
             parts = mapOf("body" to "#B6D957", "body2" to "#7FA62E", "wheel" to "#F0F2E6", "key" to "#C8E472", "signs" to "#5E6B3A", "paper" to "#A9BE86", "ink" to "#1C2A12", "frame" to "#5F7A24"),
         ),
 
+        Skin("silver-stack", "Silver Stack", stage = "rack", back = SkinBack("flat", listOf("#0C0B0A"))),
+        Skin(
+            "black-stack", "Black Stack", stage = "rack", back = SkinBack("flat", listOf("#08080A")),
+            parts = mapOf("metal" to "#26282C", "key" to "#3B3E44", "print" to "#D8DBE0", "wood" to "#17181A", "glow" to "#FFB347", "warn" to "#FF5A3C", "face" to "#F0DFB2"),
+        ),
+        Skin(
+            "champagne-stack", "Champagne Stack", stage = "rack", back = SkinBack("flat", listOf("#120E0A")),
+            parts = mapOf("metal" to "#D6C49C", "key" to "#E5D8B8", "print" to "#3B2E1A", "wood" to "#6B3F22", "glow" to "#7FE7FF", "face" to "#FFF1CC"),
+        ),
+        Skin(
+            "blue-needles", "Blue Needles", stage = "rack", back = SkinBack("flat", listOf("#050608")),
+            parts = mapOf("metal" to "#15171B", "key" to "#C8CDD4", "print" to "#8FD0FF", "wood" to "#0B0C0E", "glow" to "#46E08A", "face" to "#0E4C8A", "mark" to "#CFE9FF", "needle" to "#FF4A3A"),
+        ),
+        Skin(
+            "cover-stack", "Cover Stack", stage = "rack", back = SkinBack("flat", listOf("#08080A")),
+            parts = mapOf("metal" to "\$main*0.7", "key" to "\$main*0.95", "wood" to "\$main*0.35", "glow" to "\$accent+0.3", "face" to "#F6EEDD", "needle" to "\$accent*0.7"),
+        ),
+
         Skin("snow-globe", "Snow Globe", stage = "globe", back = SkinBack("glow", listOf("#0A1526", "#4F7FB8", "#C9DDF2@0.6")), accent = "#CFE6FF", seek = "dots", font = "script", parts = mapOf("base" to "#4A2F1C", "snow" to "#FFFFFF")),
     )
 

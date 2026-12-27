@@ -53,10 +53,10 @@ data class Skin(
         const val VERSION = 1
         const val MOST_LETTERS = 20_000
         val ID = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
-        val STAGES = listOf("cover", "poster", "polaroid", "vinyl", "cassette", "reel", "disc", "meters", "tuner", "orbit", "type", "globe", "desktop", "pocket")
+        val STAGES = listOf("cover", "poster", "polaroid", "vinyl", "cassette", "reel", "disc", "meters", "tuner", "orbit", "type", "globe", "desktop", "pocket", "rack")
 
         /** these are the whole player, buttons and all, not only what's in the middle */
-        val WHOLE = setOf("desktop", "pocket")
+        val WHOLE = setOf("desktop", "pocket", "rack")
         val SEEKS = listOf("wave", "line", "dots", "ticks")
         val FONTS = listOf("sans", "condensed", "serif", "mono", "hand", "script")
         val BACKS = listOf("blur", "cover", "flat", "fade", "glow")

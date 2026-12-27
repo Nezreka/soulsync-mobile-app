@@ -134,6 +134,7 @@ internal fun SkinStage(scene: SkinScene, clock: SkinClock, modifier: Modifier = 
         "type" -> TypeStage(scene, modifier)
         "globe" -> GlobeStage(scene, clock, modifier)
         "desktop" -> net.ssync.app.player.desktop.DesktopStage(scene, modifier)
+        "rack" -> net.ssync.app.player.rack.RackStage(scene, modifier)
         "pocket" -> net.ssync.app.player.pocket.PocketStage(scene, modifier)
         else -> CoverStage(scene, modifier)
     }

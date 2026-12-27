@@ -247,6 +247,9 @@ private fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
             Choice("Glass", listOf("sans" to "In colour", "mono" to "Two colours"), if (on.font == "mono") "mono" else "sans") { f -> change { it.copy(font = f) } }
             Choice("Case", CASES, on.parts["body"].orEmpty()) { c -> change { it.copy(parts = it.parts + ("body" to c) + ("body2" to c.substringBefore('*') + "*0.72")) } }
             Swatches("Highlight", on.parts["bar"].orEmpty()) { c -> change { it.copy(parts = it.parts + ("bar" to c)) } }
+        } else if (on.stage == "rack") {
+            Choice("Front", FRONTS, on.parts["metal"] ?: "#C9CCD1") { c -> change { it.copy(parts = it.parts + ("metal" to c)) } }
+            Swatches("Display", on.parts["glow"].orEmpty()) { c -> change { it.copy(parts = it.parts + ("glow" to c)) } }
         } else {
             Swatches("Colour", on.accent) { c -> change { it.copy(accent = c) } }
         }
@@ -269,6 +272,8 @@ private fun backOf(now: SkinBack, kind: String): SkinBack = when (kind) {
 private fun Choice(label: String, options: List<Pair<String, String>>, picked: String, onPick: (String) -> Unit) = Line(label) {
     options.forEach { (key, name) -> Pill(name, key == picked) { onPick(key) } }
 }
+
+private val FRONTS = listOf("#C9CCD1" to "Silver", "#26282C" to "Black", "#D6C49C" to "Champagne", "\$main*0.7" to "Cover", "#8A5A3A" to "Copper", "#5C6B7A" to "Steel")
 
 private val CASES = listOf("#F3F4F1" to "White", "#C9CDD3" to "Silver", "#2A2C31" to "Black", "\$main*0.9" to "Cover", "#D9483B" to "Red", "#3F7FC4" to "Blue", "#B6D957" to "Lime", "#F09CC0" to "Pink", "#E8B23A" to "Gold")
 

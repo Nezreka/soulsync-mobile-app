@@ -98,28 +98,33 @@ internal fun Clocks(p: PhonePlayer, clock: SkinClock, held: Held) = Row(Modifier
 @Composable
 private fun Glass(text: String, name: String, onClick: (() -> Unit)? = null) {
     val o = LocalOld.current
-    val wide = text.sumOf { if (it == ':') 5 else 11.toInt() } + 9
+    val wide = text.sumOf { if (it == ':') 5.toInt() else 11 } + 9
     Box(
         Modifier.width(max(wide, 62).dp).fillMaxHeight().sunken(o.glass).semantics { contentDescription = "$name $text" }
             .then(if (onClick == null) Modifier else Modifier.tapped(onClick)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size((wide - 9).dp, 15.dp)) {
-            val d = 1.dp.toPx()
-            var x = 0f
-            for (c in text) {
-                if (c == ':') {
-                    drawRect(o.lamp, Offset(x + d, 4 * d), Size(2 * d, 2 * d))
-                    drawRect(o.lamp, Offset(x + d, 9 * d), Size(2 * d, 2 * d))
-                    x += 5 * d
-                    continue
-                }
-                val lit = OldDigits.lit(c)
-                for ((bar, r) in BARS) drawRect(if (bar in lit) o.lamp else o.lamp.copy(alpha = 0.13f), Offset(x + r[0] * d, r[1] * d), Size(r[2] * d, r[3] * d))
-                x += 11 * d
-            }
+            sevenBars(text, Offset.Zero, 1.dp.toPx(), o.lamp)
         }
     }
+}
+
+/** [text] as a display shows it, 15 dots high and 11 a digit. how wide it was */
+internal fun DrawScope.sevenBars(text: String, at: Offset, d: Float, lamp: Color): Float {
+    var x = at.x
+    for (c in text) {
+        if (c == ':') {
+            drawRect(lamp, Offset(x + d, at.y + 4 * d), Size(2 * d, 2 * d))
+            drawRect(lamp, Offset(x + d, at.y + 9 * d), Size(2 * d, 2 * d))
+            x += 5 * d
+            continue
+        }
+        val lit = OldDigits.lit(c)
+        for ((bar, r) in BARS) drawRect(if (bar in lit) lamp else lamp.copy(alpha = lamp.alpha * 0.13f), Offset(x + r[0] * d, at.y + r[1] * d), Size(r[2] * d, r[3] * d))
+        x += 11 * d
+    }
+    return x - at.x
 }
 
 private val BARS = mapOf(

@@ -104,6 +104,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.player.desktop.DesktopPlayer
 import net.ssync.app.player.desktop.DesktopWays
 import net.ssync.app.player.pocket.PocketPlayer
+import net.ssync.app.player.rack.RackPlayer
 import net.ssync.app.player.skins.DARK_CARD
 import net.ssync.app.player.skins.Held
 import net.ssync.app.player.skins.LYING
@@ -393,6 +394,7 @@ private fun Whole(s: PhoneScreen, picking: Boolean, skin: Skin, own: List<Skin>,
     val still = rememberReducedMotion()
     val player: @Composable (Modifier) -> Unit = { m ->
         if (skin.stage == "pocket") PocketPlayer(s.coordinator, s.p, s.scene, ways, still, m, live = !picking)
+        else if (skin.stage == "rack") RackPlayer(s.coordinator, s.p, s.scene, s.held, s.clock, ways, s.onMore, m, live = !picking) { Panel(s.look) { QueuePage(s.coordinator, s.p.item) } }
         else DesktopPlayer(s.coordinator, s.p, s.scene, s.held, s.clock, ways, m, live = !picking) { Panel(s.look) { QueuePage(s.coordinator, s.p.item) } } }
     if (!picking) {
         player(Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding().navigationBarsPadding())
