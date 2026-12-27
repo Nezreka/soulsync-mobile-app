@@ -11,6 +11,10 @@ object CrossfadeRules {
         else -> !(smartGapless && SameAlbum.of(now, next))
     }
 
+    /** the two by their places in the queue: a fade made here needs no more */
+    fun rows(now: MediaItem, next: MediaItem): MixPair =
+        MixPair(MusicQueue.rowOf(now), MusicQueue.rowOf(next), MixPair.NOBODYS, MixPair.NOBODYS, null)
+
     /** the two as the server knows them, to ask it for the sound between them. null: it doesn't have both */
     fun pair(now: MediaItem, next: MediaItem): MixPair? = pair(
         MusicQueue.rowOf(now), now.mediaId, now.localConfiguration?.uri?.toString(),

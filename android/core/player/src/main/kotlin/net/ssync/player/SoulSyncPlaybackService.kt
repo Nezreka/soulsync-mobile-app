@@ -133,6 +133,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
+    /** how long the second player took to be heard the last time */
+    private var deckBeginsMs = 250L
     /** the sound between two songs in smart fades and dj mode (SongMixer.kt) */
     private val mixes = MixDesk()
     private var mixer: SongMixer? = null
@@ -277,6 +279,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             client = { MusicNextClient(it, httpClient) },
             home = ::homeBase,
             again = { player.seekTo(player.currentPosition) },
+            plain = { pair, seconds, rate -> phoneFade(player, playbackDataSourceFactory, pair, seconds, rate) },
         )
         val book = SongLevelBook(
             levels,
@@ -742,10 +745,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val mixed = mixer?.watch(
                     now = MusicQueue.rowOf(curr),
                     next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else next?.let(MusicQueue::rowOf),
-                    pair = if (fades) CrossfadeRules.pair(curr, next!!)?.let { it.copy(fromDb = levels.dbOf(it.from), toDb = levels.dbOf(it.to)) } else null,
+                    pair = if (fades) (CrossfadeRules.pair(curr, next!!) ?: CrossfadeRules.rows(curr, next)).let { it.copy(fromDb = levels.dbOf(it.from), toDb = levels.dbOf(it.to)) } else null,
                     mode = autoMix,
                     longest = if (autoMix == AutoMix.SMART && cfSec > 0) cfSec else AutoMix.LONGEST,
                     leftMs = dur - pos,
+                    fade = cfSec,
                 ) == true
                 if (mixed || !fades || cfSec <= 0) continue
 
@@ -761,6 +765,17 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** the ordinary fade between the song that plays and the next, mixed here ([PhoneFade]) */
+    @OptIn(UnstableApi::class)
+    private suspend fun phoneFade(player: ExoPlayer, songs: androidx.media3.datasource.DataSource.Factory, pair: MixPair, seconds: Int, rate: Int): SongMix? {
+        val from = player.currentMediaItem?.takeIf { MusicQueue.rowOf(it) == pair.from } ?: return null
+        val next = player.nextMediaItemIndex.takeIf { it in 0 until player.mediaItemCount }?.let(player::getMediaItemAt) ?: return null
+        if (MusicQueue.rowOf(next) != pair.to || from.localConfiguration == null || next.localConfiguration == null) return null
+        val lastS = player.duration.takeIf { it > 0 }?.div(1000.0) ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) { PhoneFade.make(songs, from, next, lastS, seconds, rate, pair.fromDb, pair.toDb) }
+    }
+
+    /** what's left for songs the phone couldn't mix, and a jump to a song's last seconds */
     @OptIn(UnstableApi::class)
     private fun performEqualPowerCrossfade(
         primary: ExoPlayer,
@@ -771,20 +786,34 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val outDeck = fadeOutPlayer ?: return
         activeFadeJob?.cancel()
 
-        // Start outgoing track on secondary deck at exact current position (instant from SimpleCache!)
+        // the second player takes the song over. it needs a moment to begin: it's sent
+        // that far ahead, and the first one plays on until it's really there
+        val from = outgoingPosMs + deckBeginsMs
         outDeck.stop()
         outDeck.setMediaItem(outgoingItem)
-        outDeck.seekTo(outgoingPosMs)
-        outDeck.volume = 1f
+        outDeck.seekTo(from)
+        outDeck.volume = 0f
         outDeck.prepare()
         outDeck.playWhenReady = true
 
-        // Advance primary deck to the next pre-cached track and ramp in from 0
-        primary.volume = 0f
-        primary.seekToNextMediaItem()
-        primary.playWhenReady = true
-
         activeFadeJob = serviceScope.launch {
+            var waited = 0L
+            while (outDeck.currentPosition < from + 20 && waited < 1_500L) {
+                delay(10L)
+                waited += 10
+            }
+            if (primary.currentMediaItem?.let(MusicQueue::rowOf) != MusicQueue.rowOf(outgoingItem)) {
+                // it's on another song by itself already
+                outDeck.stop()
+                outDeck.clearMediaItems()
+                return@launch
+            }
+            deckBeginsMs = (deckBeginsMs + primary.currentPosition - outDeck.currentPosition).coerceIn(0L, 1_000L)
+            outDeck.volume = 1f
+            primary.volume = 0f
+            primary.seekToNextMediaItem()
+            primary.playWhenReady = true
+
             val steps = (fadeDurationMs / 50L).coerceAtLeast(8L)
             for (step in 1..steps) {
                 if (!isActive) break
