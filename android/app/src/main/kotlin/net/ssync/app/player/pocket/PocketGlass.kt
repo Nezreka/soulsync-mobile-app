@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -67,9 +68,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import net.ssync.app.player.AudioQueueEdit
+import net.ssync.app.player.LocalSoulSyncImageLoader
 import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.SoulSyncArtwork
@@ -267,7 +270,21 @@ private fun OneRow(row: PocketRow, on: Boolean, high: Dp, onTouch: () -> Unit) {
 
 @Composable
 private fun Beside(url: String?, playing: String?) = Box(Modifier.fillMaxHeight().width(112.dp).clipToBounds()) {
-    SoulSyncArtwork(url, null, Modifier.fillMaxSize(), fallbackUrl = playing, maxPx = 500)
+    // the picture before stays until the next one is here, and a quick turn of the wheel asks for none on its way
+    var under by remember { mutableStateOf(playing) }
+    var over by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(url, playing) {
+        delay(140)
+        over = url
+        if (url == null) under = playing
+    }
+    SoulSyncArtwork(under, null, Modifier.fillMaxSize(), maxPx = 500)
+    over?.let { next ->
+        AsyncImage(
+            next, null, LocalSoulSyncImageLoader.current, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            onSuccess = { under = next }, onError = { under = playing },
+        )
+    }
     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), 0f, 14.dp.toPx())) }
 }
 
