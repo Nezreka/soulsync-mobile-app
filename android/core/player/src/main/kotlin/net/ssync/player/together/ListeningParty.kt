@@ -78,12 +78,16 @@ data class ListeningParty(
     val position: Double = 0.0,
     @SerialName("position_at") val positionAt: Double = 0.0,
     @SerialName("server_now") val serverNow: Double = 0.0,
+    /** the link for people without an account: "on", "off", or "no" when this host may not share. null: an older server */
+    @SerialName("guest_link") val guestLink: String? = null,
     val members: List<RoomMember> = emptyList(),
     val messages: List<WatchPartyMessage> = emptyList(),
     val music: PartyMusic? = null,
 ) {
     /** may skip, pause and seek for everyone */
     val steers: Boolean get() = isHost || controlMode == "everyone"
+
+    val mayLink: Boolean get() = isHost && (guestLink == "on" || guestLink == "off")
 
     /** whose player asked for the room in the last minute */
     val here: List<RoomMember> get() = members.filter { serverNow - it.seenAt < HERE_SEC }

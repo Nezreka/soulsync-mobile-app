@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,9 +70,24 @@ class ListeningClientTest {
     }
 
     @Test
+    fun aGuestByLinkIsAMemberWithNoAccount() = runBlocking {
+        val party = """{"party": {"id": "r", "item_type": "track", "is_host": true, "guest_link": "%s", "server_now": 100.0, "members": [
+            {"profile_id": -1000000012, "seen_at": 99.0, "profile": {"name": "Mia (guest)", "guest": true, "guest_id": 12}}]}}"""
+        answer(party.format("on"))
+        val got = (rooms.get("r", null) as RoomReply.Ok).data
+        assertEquals(12, got.here.single().profile.guestId)
+        assertTrue(got.mayLink)
+        answer(party.format("no"))
+        assertFalse((rooms.get("r", null) as RoomReply.Ok).data.mayLink)
+        // a server from before this doesn't say
+        answer("""{"party": {"id": "r", "item_type": "track", "is_host": true}}""")
+        assertFalse((rooms.get("r", null) as RoomReply.Ok).data.mayLink)
+    }
+
+    @Test
     fun startsJoinsSteersAndAdds() = runBlocking {
         val one = """{"success": true, "party": ${room.format(songs)}}"""
-        repeat(8) { answer(one) }
+        repeat(9) { answer(one) }
         rooms.start(RoomStart(listOf(7, 8), 1, 12.5, "Friday", PartyAdds.EVERYONE, true, listOf(2)))
         assertEquals(
             """POST /api/player/parties {"item_type":"track","tracks":[7,8],"index":1,"position":12.5,"title":"Friday",""" +
@@ -94,6 +110,8 @@ class ListeningClientTest {
         assertEquals("""POST /api/player/parties/r/chat {"kind":"chat","body":"hi"}""", asked())
         rooms.invite("r", listOf(3))
         assertEquals("""POST /api/player/parties/r/invite {"invite":[3]}""", asked())
+        rooms.putOut("r", 12)
+        assertEquals("DELETE /api/player/parties/r/guests/12", asked())
     }
 
     @Test

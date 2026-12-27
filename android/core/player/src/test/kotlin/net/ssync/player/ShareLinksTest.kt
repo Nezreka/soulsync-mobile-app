@@ -39,5 +39,9 @@ class ShareLinksTest {
         val open = ShareLinks.warnings(made(""","reach":"maybe","no_login":true"""))
         assertEquals(2, open.size)
         assertFalse(open.any { it.first.contains("home network") })
+        // a party's isn't used up by anyone
+        val said = { once: Boolean -> ShareLinks.warnings(made(""","reach":"maybe""""), once).single().second }
+        assertTrue("only Play does" in said(true))
+        assertFalse("use it up" in said(false))
     }
 }

@@ -34,7 +34,9 @@ internal object RoomSandbox {
     private fun song(id: Int, title: String, artist: String, by: Int, play: Boolean = true) =
         """{"id":$id,"track_id":$id,${if (play) """"title":"$title","artist":"$artist","artwork":"/api/art/${id % 5}.png",""" else ""}"duration_ms":252000,"added_by":${by + 1},"profile":${who(by)},"may_play":$play}"""
 
-    /** [kind] host: yours, with suggestions waiting. guest: Ana's. quiet: her song isn't for you */
+    const val LINK = """{"success":true,"link":{"id":7,"kind":"party","title":"Friday kitchen","state":"live"},"url":"https://soulsync.example.net/share/3fKq9sVd2LhXw8RzTb6NpYcM0aGe5uJi","reach":"anywhere","no_login":false}"""
+
+    /** [kind] host: yours, with suggestions waiting and Mia by link. guest: Ana's. quiet: her song isn't for you */
     fun party(kind: String): String {
         val now = System.currentTimeMillis() / 1000.0
         val host = kind != "guest" && kind != "quiet"
@@ -43,8 +45,8 @@ internal object RoomSandbox {
         val asked = listOf(song(11, "Everything We Said When the Lights Went Out in September", "Marlow & the Long Way Home", 1), song(12, "Green Room", "Ada Fields", 3))
         val said = listOf(Triple(0, "system", "started listening"), Triple(1, "system", "joined"), Triple(1, "chat", "this one takes me back"), Triple(0, "chat", "wait for the last chorus"), Triple(3, "chat", "Turn it up!"))
         return """{"id":"demo","title":"Friday kitchen","item_type":"track","status":"playing","position":96.0,"position_at":$now,"server_now":$now,
-            "is_host":$host,"is_member":true,"control_mode":"host","host_profile":${who(0)},
-            "members":[${(0..3).joinToString { """{"profile_id":${it + 1},"is_host":${it == 0},"you":${it == me},"seen_at":${now - 1},"profile":${who(it)}}""" }}],
+            "is_host":$host,"guest_link":"off","is_member":true,"control_mode":"host","host_profile":${who(0)},
+            "members":[${(0..3).joinToString { """{"profile_id":${it + 1},"is_host":${it == 0},"you":${it == me},"seen_at":${now - 1},"profile":${who(it)}}""" }},{"profile_id":-1000000012,"seen_at":${now - 1},"profile":{"name":"Mia (guest)","avatar_color":"#d9480f","guest":true,"guest_id":12}}],
             "messages":[${said.mapIndexed { i, (p, k, b) -> """{"id":${i + 1},"kind":"$k","body":"$b","you":${p == me},"profile":${who(p)}}""" }.joinToString()}],
             "music":{"song_id":1,"adds":"suggest","can_add":"${if (host) "yes" else "suggest"}","finished":false,"rev":1,"song":${songs[0]},
                 "songs":[${songs.joinToString()}],"suggestions":[${asked.joinToString()}]}}"""

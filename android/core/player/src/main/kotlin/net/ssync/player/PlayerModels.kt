@@ -1551,6 +1551,10 @@ data class SocialProfileRef(
     val avatarColor: String? = null,
     @SerialName("avatar_url")
     val avatarUrl: String? = null,
+    /** came by a listening party's link: a browser and a name, no account */
+    val guest: Boolean = false,
+    @SerialName("guest_id")
+    val guestId: Int? = null,
 )
 
 @Serializable

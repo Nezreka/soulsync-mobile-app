@@ -64,6 +64,9 @@ interface RoomServer {
 
     /** ask more people along. an older server doesn't know this */
     suspend fun invite(id: String, people: List<Int>): RoomReply<Unit>
+
+    /** a guest who came by link has to go */
+    suspend fun putOut(id: String, guest: Int): RoomReply<ListeningParty>
 }
 
 /** the party routes, as far as they're about music (api/player.py, api/player_listening.py) */
@@ -130,6 +133,8 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
     override suspend fun invite(id: String, people: List<Int>) = post("${of(id)}/invite", { }) {
         put("invite", JsonArray(people.map(::JsonPrimitive)))
     }
+
+    override suspend fun putOut(id: String, guest: Int) = send(Request.Builder().url("${of(id)}/guests/$guest").delete(), ::party)
 
     private fun of(id: String) = "$url/${URLEncoder.encode(id, "UTF-8")}"
 

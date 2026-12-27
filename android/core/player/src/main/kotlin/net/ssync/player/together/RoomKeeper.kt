@@ -391,6 +391,12 @@ class RoomKeeper(
         return answer is RoomReply.Ok
     }
 
+    suspend fun putOut(guest: Int, name: String): Boolean {
+        ask({ server().putOut(it, guest) }) { it } ?: return false
+        say("$name is out. The link still works until you turn it off", false)
+        return true
+    }
+
     /** shuffle, repeat, a faster speed: not for one player to pick */
     fun sameForEveryone() = say(SAME_ORDER, false)
 

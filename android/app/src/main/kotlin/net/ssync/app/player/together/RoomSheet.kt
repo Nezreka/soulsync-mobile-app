@@ -49,10 +49,10 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SocialPerson
 import net.ssync.player.WatchPartyMessage
+import net.ssync.player.together.ListeningParty
 import net.ssync.player.together.ListeningRoom
 import net.ssync.player.together.ListeningRooms
 import net.ssync.player.together.PartyAdds
-import net.ssync.player.together.RoomMember
 
 /** the room: what's on, who's here, who adds, what was suggested, a chat */
 @Composable
@@ -75,7 +75,7 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         Column(Modifier.weight(1f, fill = false).imePadding()) {
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().sheetPage()) {
                 item(key = "top") { Top(room, api) }
-                item(key = "people") { People(room.party.here, api, if (missing.isEmpty()) null else ({ inviting = !inviting })) }
+                item(key = "people") { People(room.party, api, if (missing.isEmpty()) null else ({ inviting = !inviting })) }
                 if (inviting && missing.isNotEmpty()) item(key = "invite") {
                     Column {
                         Heading("Invite")
@@ -91,6 +91,7 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
                         }
                     }
                 }
+                if (room.party.mayLink) item(key = "guests") { GuestLink(room, api) }
                 item(key = "rules") { Rules(room) }
                 suggestions(room, api)
                 chat(room.party.messages)
@@ -120,11 +121,15 @@ private fun Top(room: ListeningRoom, api: PlayerApiClient) = Column {
 }
 
 @Composable
-private fun People(here: List<RoomMember>, api: PlayerApiClient, onInvite: (() -> Unit)?) = Column {
+private fun People(party: ListeningParty, api: PlayerApiClient, onInvite: (() -> Unit)?) = Column {
+    val here = party.here
+    var guest by remember { mutableStateOf<Int?>(null) }
     Heading(RoomText.who(here.size))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(here, key = { it.profileId }) { m ->
-            Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val mayGo = party.isHost && m.profile.guestId != null
+            val tap = if (mayGo) Modifier.pressable("Ask ${m.profile.name} to leave") { guest = m.profileId.takeIf { it != guest } } else Modifier
+            Column(Modifier.width(72.dp).then(tap), horizontalAlignment = Alignment.CenterHorizontally) {
                 Face(m.profile, m.profileId, 46.dp, api)
                 Text(
                     if (m.you) "You" else m.profile.name,
@@ -140,7 +145,7 @@ private fun People(here: List<RoomMember>, api: PlayerApiClient, onInvite: (() -
         }
         if (onInvite != null) item(key = "more") {
             Column(
-                Modifier.width(72.dp).tvArtFocus(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onInvite),
+                Modifier.width(72.dp).pressable(null, onInvite),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
@@ -150,7 +155,12 @@ private fun People(here: List<RoomMember>, api: PlayerApiClient, onInvite: (() -
             }
         }
     }
+    here.firstOrNull { it.profileId == guest }?.let { GuestOut(it) { guest = null } }
 }
+
+@Composable
+private fun Modifier.pressable(says: String?, onClick: () -> Unit) =
+    tvArtFocus(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = says, onClick = onClick)
 
 @Composable
 private fun Rules(room: ListeningRoom) {

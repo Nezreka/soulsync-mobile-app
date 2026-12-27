@@ -79,6 +79,7 @@ class RoomKeeperTest {
         }
         override suspend fun change(id: String, song: Int, act: SongAct, before: Int?) = did(listOfNotNull(act.key, song, before).joinToString(" "))
         override suspend fun say(id: String, text: String): RoomReply<Unit> { asked += "say $text"; return RoomReply.Ok(Unit) }
+        override suspend fun putOut(id: String, guest: Int) = did("put out $guest")
         override suspend fun invite(id: String, people: List<Int>): RoomReply<Unit> { asked += "invite $people"; return if (gone) RoomReply.No(404, "") else RoomReply.Ok(Unit) }
     }
 
@@ -408,6 +409,17 @@ class RoomKeeperTest {
         server.gone = true
         assertFalse(keeper.invite(4))
         assertEquals("a server from before this", RoomKeeper.OLD_SERVER, said.last())
+    }
+
+    @Test
+    fun aGuestIsPutOutByName() = runBlocking {
+        join(partySong(1))
+        assertTrue(keeper.putOut(12, "Mia (guest)"))
+        assertEquals("put out 12", server.asked.last())
+        assertEquals("Mia (guest) is out. The link still works until you turn it off", said.last())
+        server.refuses = "Only the host can ask someone to leave"
+        assertFalse(keeper.putOut(12, "Mia (guest)"))
+        assertEquals("Only the host can ask someone to leave", said.last())
     }
 
     @Test

@@ -23,6 +23,13 @@ class RoomTextTest {
     )
 
     @Test
+    fun theGuestLinksButtonSaysWhatItDoes() {
+        assertEquals("Make a link", RoomText.guestLink(made = false, busy = false, link = "off"))
+        assertEquals("Show the link", RoomText.guestLink(made = false, busy = false, link = "on"))
+        assertEquals("Turn the link off", RoomText.guestLink(made = true, busy = false, link = "on"))
+    }
+
+    @Test
     fun theLineSaysWhatsNotAsItShouldBeFirst() {
         val room = ListeningRoom(party)
         assertEquals("2 listening together", RoomText.line(room))

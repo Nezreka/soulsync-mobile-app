@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 /**
  * one-time share links (the server's /api/share-links): a movie, show, season,
  * episode, album or song for someone with no account. it opens once, in a
- * browser, on a page with only the player and only this title.
+ * browser, on a page with only the player and only this title. a listening
+ * party's opens for anyone, as long as the party goes on.
  */
 data class ShareLinkAsk(val kind: String, val id: String, val season: Int? = null)
 
@@ -30,6 +31,9 @@ object ShareLinks {
     fun ask(itemType: String, itemId: String): ShareLinkAsk? =
         if (itemType in KINDS && itemId.isNotEmpty() && itemId.all { it in '0'..'9' }) ShareLinkAsk(itemType, itemId) else null
 
+    /** a listening party you host. asking again gives the same link */
+    fun party(id: String) = ShareLinkAsk("party", id)
+
     fun season(showId: Int, number: Int) = ShareLinkAsk("season", showId.toString(), number)
 
     /** may this profile make links: the server's answer to asking for its list, or null when it didn't say */
@@ -40,15 +44,16 @@ object ShareLinks {
         MusicApiResult.DeviceRevoked -> null
     }
 
-    /** what the person sharing should know before they send it: a heading and the rest */
-    fun warnings(made: ShareLinkMade): List<Pair<String, String>> = buildList {
+    /** what the person sharing should know before they send it: a heading and the rest. [once]: pressing play uses it up */
+    fun warnings(made: ShareLinkMade, once: Boolean = true): List<Pair<String, String>> = buildList {
         if (made.reach == "home") {
             add("This only opens on your home network." to
                 "For someone elsewhere, the server needs an address that works from outside. An admin can set that up in Settings, under Devices.")
         }
         if (made.reach == "maybe") {
             add("Not tried from outside yet." to
-                "Open the link on a phone that isn't on your wifi and make sure the page shows. Looking doesn't use it up, only Play does.")
+                "Open the link on a phone that isn't on your wifi and make sure the page shows." +
+                if (once) " Looking doesn't use it up, only Play does." else "")
         }
         if (made.noLogin) {
             add("This server doesn't ask anyone to sign in." to

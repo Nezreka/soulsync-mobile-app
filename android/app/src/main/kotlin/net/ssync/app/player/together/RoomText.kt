@@ -11,6 +11,9 @@ internal object RoomText {
     const val NOT_YOURS = "A song that isn't for this profile"
     const val QUIET = "It's quiet here until the next one"
 
+    const val GUESTS =
+        "A link lets anyone in by name, in their browser. They hear the songs of this party and nothing else, and it ends with the party."
+
     val ADDS = listOf(PartyAdds.HOST to "Host", PartyAdds.SUGGEST to "Others suggest", PartyAdds.EVERYONE to "Everyone")
     val STEERS = listOf(false to "Host", true to "Everyone")
 
@@ -60,6 +63,13 @@ internal object RoomText {
     fun playing(party: ListeningParty): String {
         val song = party.music?.song ?: return host(party)
         return if (song.mayPlay) join(song.title, song.artist) else NOT_YOURS
+    }
+
+    /** [link]: what the server says of it, "on" when it was made before */
+    fun guestLink(made: Boolean, busy: Boolean, link: String?): String = when {
+        made -> if (busy) "Turning it off\u2026" else "Turn the link off"
+        busy -> "One moment\u2026"
+        else -> if (link == "on") "Show the link" else "Make a link"
     }
 
     fun leftOut(songs: Int): String = "${if (songs == 1) "1 song" else "$songs songs"} left out: ${if (songs == 1) "it isn't" else "they aren't"} in the library"

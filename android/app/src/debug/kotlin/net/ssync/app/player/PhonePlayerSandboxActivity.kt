@@ -96,6 +96,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 path.endsWith("/player/year/playlist") -> answer.code(200).body("""{"success":true,"id":9,"name":"Your 2026","track_count":50,"created":true}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year") -> answer.code(200).body((if (chain.request().url.queryParameter("ready") != null) YearSandbox.ready(true) else YearSandbox.answer(intent.getStringExtra("year") ?: "whole")).toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/social/people") -> answer.code(200).body(RoomSandbox.people().toResponseBody("application/json".toMediaType())).build()
+                "/share-links" in path -> answer.code(200).body(RoomSandbox.LINK.toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/parties") -> answer.code(200).body("""{"parties":[${RoomSandbox.party("guest")}]}""".toResponseBody("application/json".toMediaType())).build()
                 "/player/parties/" in path -> answer.code(200).body("""{"party":${RoomSandbox.party(intent.getStringExtra("room") ?: "host")}}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
