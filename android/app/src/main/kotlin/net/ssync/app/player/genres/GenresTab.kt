@@ -92,12 +92,12 @@ internal fun GenresTab(api: PlayerApiClient, onNavigate: (PlayerDestination) -> 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        tiles("Moods", moods, api) { onNavigate(PlayerDestination.MusicMood(it.id, it.name)) }
-        tiles("Genres", genres, api) { onNavigate(PlayerDestination.MusicGenre(it.name)) }
+        genreGrid("Moods", moods, api) { onNavigate(PlayerDestination.MusicMood(it.id, it.name)) }
+        genreGrid("Genres", genres, api) { onNavigate(PlayerDestination.MusicGenre(it.name)) }
     }
 }
 
-private fun LazyGridScope.tiles(title: String, of: List<MusicChannel>, api: PlayerApiClient, onOpen: (MusicChannel) -> Unit) {
+private fun LazyGridScope.genreGrid(title: String, of: List<MusicChannel>, api: PlayerApiClient, onOpen: (MusicChannel) -> Unit) {
     if (of.isEmpty()) return
     item(key = title, span = { GridItemSpan(maxLineSpan) }) {
         Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
