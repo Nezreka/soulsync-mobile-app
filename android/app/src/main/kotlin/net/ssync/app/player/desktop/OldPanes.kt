@@ -66,14 +66,14 @@ import net.ssync.player.desktop.OldSound
 
 /** a cover as few dots as this screen has, in as few colours as you like. null while it's loading, or when there is none */
 @Composable
-internal fun rememberOldCover(url: String?, side: Int, colours: OldColours): State<ImageBitmap?> {
+internal fun rememberOldCover(url: String?, side: Int, colours: OldColours, ends: Pair<Int, Int>? = null): State<ImageBitmap?> {
     val loader = LocalSoulSyncImageLoader.current
     val context = LocalContext.current
     // the last one stays until the next is there: a black square between two songs looks broken
-    return produceState<ImageBitmap?>(null, url, side, colours, loader) {
+    return produceState<ImageBitmap?>(null, url, side, colours, ends, loader) {
         if (url == null || side < 8) { value = null; return@produceState }
         val px = readDots(context, loader, url, side)
-        value = px?.let { withContext(Dispatchers.Default) { colours.paint(it, side); Bitmap.createBitmap(it, side, side, Bitmap.Config.ARGB_8888).asImageBitmap() } }
+        value = px?.let { withContext(Dispatchers.Default) { colours.paint(it, side); ends?.let { (dark, lit) -> for (i in it.indices) it[i] = if (it[i] == OldColours.WHITE) lit else dark }; Bitmap.createBitmap(it, side, side, Bitmap.Config.ARGB_8888).asImageBitmap() } }
     }
 }
 
@@ -138,7 +138,16 @@ private val WARM = androidx.compose.ui.graphics.Color(0xFFE8D21E)
 @Composable
 internal fun Monitor(look: SkinLook, covers: List<String>, show: OldShow, playing: Boolean, away: Boolean, modifier: Modifier) {
     val o = LocalOld.current
-    BoxWithConstraints(modifier.sunken(o.glass).padding(2.dp).semantics { contentDescription = "Monitor: ${show.label}" }, contentAlignment = Alignment.Center) {
+    Box(modifier.sunken(o.glass).padding(2.dp).semantics { contentDescription = "Monitor: ${show.label}" }, contentAlignment = Alignment.Center) {
+        OldGlass(look, covers, show, playing)
+        if (away) Words("It plays on another device", Modifier.background(o.glass).padding(6.dp), color = o.lamp, align = TextAlign.Center, lines = 3)
+    }
+}
+
+/** one of the moving pictures, dot for dot. [ends]: a glass that only has two colours, the dark one and the lit one */
+@Composable
+internal fun OldGlass(look: SkinLook, covers: List<String>, show: OldShow, playing: Boolean, ends: Pair<Int, Int>? = null) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // a whole window of single dots would keep the phone warm for nothing
         val coarse = if (maxWidth.value * maxHeight.value > 62_000) 2 else 1
         val w = (maxWidth.value / coarse).toInt().coerceIn(32, 420)
@@ -173,13 +182,13 @@ internal fun Monitor(look: SkinLook, covers: List<String>, show: OldShow, playin
                 val into = glass[(frame + 1) % 2]
                 withContext(Dispatchers.Default) {
                     screen.step(sound, dt)
-                    into.setPixels(screen.px, 0, w, 0, 0, w, h)
+                    val px = if (ends == null) screen.px else screen.px.copyOf().also { OldColours.glass(it, w, ends.first, ends.second) }
+                    into.setPixels(px, 0, w, 0, 0, w, h)
                 }
                 frame++
             }
         }
         Canvas(Modifier.fillMaxSize()) { if (frame > 0) drawImage(pics[frame % 2], dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.None) }
-        if (away) Words("It plays on another device", Modifier.background(o.glass).padding(6.dp), color = o.lamp, align = TextAlign.Center, lines = 3)
     }
 }
 

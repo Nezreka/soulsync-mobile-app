@@ -30,6 +30,15 @@ enum class OldColours(val key: String, val label: String) {
     }
 
     companion object {
+        /** two colours that move: the ends stay where they are, or a dark moment would flicker */
+        fun glass(px: IntArray, width: Int, dark: Int, lit: Int) {
+            for (i in px.indices) {
+                val c = px[i]
+                val dot = (GRID[(i / width and 7) * 8 + (i % width and 7)] + 0.5f) / 64f
+                px[i] = if (light(c shr 16 and 255, c shr 8 and 255, c and 255) * 1.35f > dot * 0.9f + 0.05f) lit else dark
+            }
+        }
+
         const val BLACK = 0xFF000000.toInt()
         const val WHITE = 0xFFFFFFFF.toInt()
 

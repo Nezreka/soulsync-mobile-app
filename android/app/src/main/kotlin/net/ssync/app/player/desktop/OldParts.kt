@@ -96,8 +96,8 @@ internal fun rememberOldFont(): FontFamily {
  * sharp: inside, a dp is one such dot, and the short side is about 360 of them
  */
 @Composable
-internal fun OldDots(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(modifier) {
-    val one = (minOf(constraints.maxWidth, constraints.maxHeight) / 336).coerceAtLeast(1)
+internal fun OldDots(modifier: Modifier = Modifier, dots: Int = 336, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(modifier) {
+    val one = (minOf(constraints.maxWidth, constraints.maxHeight) / dots).coerceAtLeast(1)
     CompositionLocalProvider(LocalDensity provides Density(one.toFloat(), 1f)) { Box(Modifier, content = content) }
 }
 

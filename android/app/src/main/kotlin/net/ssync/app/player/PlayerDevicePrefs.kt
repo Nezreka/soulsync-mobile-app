@@ -31,6 +31,8 @@ data class DeviceDisplayPrefs(
     val classicSkin: String = "",
     // the desktop skin's open tab, what its monitor shows and the picture's colours (DesktopPlayer)
     val desktop: String = "",
+    // the pocket player: whether the wheel ticks, and the best game of bricks (PocketPlayer)
+    val pocket: String = "",
     val crossfadeSeconds: Int = 4,
     // how one song goes into the next (the playback service reads the key: core/player SongMix.kt)
     val autoMix: net.ssync.player.AutoMix = net.ssync.player.AutoMix.OFF,
@@ -72,6 +74,7 @@ object PlayerDevicePrefs {
     private const val KEY_CLASSIC = "now_playing_classic"
     private const val KEY_CLASSIC_SKIN = "now_playing_classic_skin"
     private const val KEY_DESKTOP = "now_playing_desktop"
+    private const val KEY_POCKET = "now_playing_pocket"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_AUTOMIX = net.ssync.player.AutoMix.PREF
     private const val KEY_KBPS_WIFI = net.ssync.player.SongSize.PREF_FREE
@@ -200,6 +203,7 @@ object PlayerDevicePrefs {
             classic = sp.getBoolean(KEY_CLASSIC, false),
             classicSkin = sp.getString(KEY_CLASSIC_SKIN, null).orEmpty(),
             desktop = sp.getString(KEY_DESKTOP, null).orEmpty(),
+            pocket = sp.getString(KEY_POCKET, null).orEmpty(),
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
             autoMix = net.ssync.player.AutoMix.read(sp.getString(KEY_AUTOMIX, null)),
             songKbpsWifi = sp.getInt(KEY_KBPS_WIFI, 0),
@@ -245,6 +249,7 @@ object PlayerDevicePrefs {
             putBoolean(KEY_CLASSIC, next.classic)
             putString(KEY_CLASSIC_SKIN, next.classicSkin)
             putString(KEY_DESKTOP, next.desktop)
+            putString(KEY_POCKET, next.pocket)
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
             putString(KEY_AUTOMIX, next.autoMix.key)
             putInt(KEY_KBPS_WIFI, next.songKbpsWifi)

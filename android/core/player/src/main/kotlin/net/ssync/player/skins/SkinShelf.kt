@@ -122,6 +122,27 @@ object SkinShelf {
             parts = mapOf("face" to "#EFC7DE", "title" to "#A2327E", "title2" to "#F07AB8", "played" to "#C2338C", "ahead" to "#8FB9F2", "lamp" to "#FF8AD8"),
         ),
 
+        Skin(
+            "pocket-chalk", "Pocket Chalk", stage = "pocket", back = SkinBack("blur", listOf("#101114"), dim = 0.45f),
+            parts = mapOf("body" to "#F3F4F1", "body2" to "#CFD2CE", "wheel" to "#DEE0DD", "key" to "#F3F4F1"),
+        ),
+        Skin(
+            "pocket-coal", "Pocket Coal", stage = "pocket", back = SkinBack("glow", listOf("#08090B", "\$main*0.6", "\$accent*0.5")),
+            parts = mapOf("body" to "#2A2C31", "body2" to "#131417", "wheel" to "#1C1E22", "key" to "#2F3238", "signs" to "#B9BEC8", "paper" to "#0C0D10", "ink" to "#F2F4F8", "bar" to "\$main*0.85", "frame" to "#000000"),
+        ),
+        Skin(
+            "pocket-cover", "Pocket Cover", stage = "pocket", back = SkinBack("flat", listOf("#0A0B0E")),
+            parts = mapOf("body" to "\$main*0.9", "body2" to "\$main*0.55", "wheel" to "#F4F4F4", "key" to "\$main*0.8", "signs" to "#6B6E76", "bar" to "\$accent*0.8"),
+        ),
+        Skin(
+            "pocket-2001", "Pocket 2001", stage = "pocket", font = "mono", back = SkinBack("fade", listOf("#8C98A4", "#3A424C")),
+            parts = mapOf("body" to "#F7F7F4", "body2" to "#DADCDD", "wheel" to "#ECECEA", "key" to "#F7F7F4", "paper" to "#C3D3E6", "ink" to "#16233A", "frame" to "#A9B0B8"),
+        ),
+        Skin(
+            "pocket-lime", "Pocket Lime", stage = "pocket", font = "mono", back = SkinBack("flat", listOf("#24301A")),
+            parts = mapOf("body" to "#B6D957", "body2" to "#7FA62E", "wheel" to "#F0F2E6", "key" to "#C8E472", "signs" to "#5E6B3A", "paper" to "#A9BE86", "ink" to "#1C2A12", "frame" to "#5F7A24"),
+        ),
+
         Skin("snow-globe", "Snow Globe", stage = "globe", back = SkinBack("glow", listOf("#0A1526", "#4F7FB8", "#C9DDF2@0.6")), accent = "#CFE6FF", seek = "dots", font = "script", parts = mapOf("base" to "#4A2F1C", "snow" to "#FFFFFF")),
     )
 

@@ -26,7 +26,8 @@ class DesktopPlayerTest {
         val phone = src("PhoneNowPlaying.kt")
         assertTrue(phone.contains("skin.stage in Skin.WHOLE -> Whole("))
         assertTrue("the classic one still comes first lying down", phone.indexOf("classic -> ClassicPlayer(") < phone.indexOf("skin.stage in Skin.WHOLE ->"))
-        for (s in SkinShelf.ALL.filter { it.stage in Skin.WHOLE }) assertEquals("desktop", s.stage)
+        // one that isn't named there would come up as the desktop
+        for (stage in Skin.WHOLE - "desktop") assertTrue(stage, phone.contains("skin.stage == \"$stage\""))
         assertFalse(SkinShelf.DEFAULT.stage in Skin.WHOLE)
     }
 
