@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -138,7 +139,10 @@ class CarSandboxActivity : ComponentActivity() {
                 delay(500)
             }
         }
-        coordinator.activeItem?.let { MiniTransportBarHost(coordinator, it) }
+        val pictures = remember { createPinnedImageLoader(applicationContext, "http://sandbox.invalid", OkHttpClient()) }
+        CompositionLocalProvider(LocalSoulSyncImageLoader provides pictures) {
+            coordinator.activeItem?.let { MiniTransportBarHost(coordinator, it) }
+        }
     }
 
     override fun onDestroy() {
