@@ -934,6 +934,12 @@ data class PlaylistTrackItem(
     /** its cover from where the playlist is from, when it isn't in the library */
     @SerialName("image_url")
     val imageUrl: String? = null,
+    /** its place in the playlist, from 1. null: an old server */
+    val position: Int? = null,
+    /** which row it is, for taking it out. null: the server can't tell it from another */
+    val key: String? = null,
+    @SerialName("added_at")
+    val addedAt: String? = null,
 ) {
     /** looked for and played when its turn comes. never one the profile hides */
     val missing: MissingSong?
@@ -961,7 +967,13 @@ data class PlaylistDetail(
     val sharedBy: String? = null,
     @SerialName("source_problem")
     val sourceProblem: SourceProblem? = null,
+    /** what this profile may change in it. null: a server where only the web can */
+    val may: PlaylistMay? = null,
 )
+
+/** [songs]: put in, taken out and in another order. [playlist]: its name, and deleting it */
+@Serializable
+data class PlaylistMay(val songs: Boolean = false, val playlist: Boolean = false)
 
 @Serializable
 data class SongRefPayload(

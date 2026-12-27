@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -854,7 +855,8 @@ fun MusicScreen(
             }
 
             MusicSubTab.PLAYLISTS -> {
-                if (playlists.isEmpty() && discoverPlaylists.isEmpty()) {
+                val mayCreate by api.playlists.mayCreate.collectAsState()
+                if (playlists.isEmpty() && discoverPlaylists.isEmpty() && (!mayCreate || LocalIsTv.current)) {
                     EmptyBox("No playlists yet.")
                 } else {
                     PlaylistsHub(

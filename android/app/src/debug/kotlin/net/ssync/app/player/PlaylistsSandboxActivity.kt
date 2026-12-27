@@ -20,10 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import coil.ImageLoader
 import kotlinx.coroutines.MainScope
+import net.ssync.app.player.playlists.EditPlaylistScreen
+import net.ssync.app.player.playlists.NewPlaylistSheet
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.MusicPlaylist
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SongRefPayload
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -36,7 +39,7 @@ import java.io.ByteArrayOutputStream
  * debug only: the playlists hub, a playlist's page, a mix's page and the sonic
  * adventure against canned answers (no server, nothing paired), for screenshots.
  * `adb shell am start -n net.ssync.app.staging/net.ssync.app.player.PlaylistsSandboxActivity
- * --es mode hub|playlist|mix|adventure [--ez tv true]`
+ * --es mode hub|playlist|edit|new|add|mix|adventure [--ez tv true]`
  */
 class PlaylistsSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,7 +47,7 @@ class PlaylistsSandboxActivity : ComponentActivity() {
         val mode = intent.getStringExtra("mode") ?: "hub"
         val tv = intent.getBooleanExtra("tv", false)
         val http = OkHttpClient.Builder().addInterceptor(CannedPlaylists).build()
-        val api = PlayerApiClient("http://sandbox.local", http)
+        val api = PlayerApiClient("http://sandbox.local", http).also { it.playlists.mayCreate.value = true }
         val loader = ImageLoader.Builder(this).okHttpClient(http).build()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -54,6 +57,9 @@ class PlaylistsSandboxActivity : ComponentActivity() {
                         when (mode) {
                             "playlist" -> PlaylistDetailScreen(1, api, coordinator, onDeviceRevoked = {})
                             "mix" -> DiscoverPlaylistDetailScreen("daily_mix_1", "Daily Mix 1", api, coordinator, onDeviceRevoked = {})
+                            "edit" -> EditPlaylistScreen(remember { CannedPlaylists.whole() }, api) {}
+                            "new" -> NewPlaylistSheet(api, onDismiss = {}) { _, _ -> }
+                            "add" -> AddToPlaylistSheet(SongRefPayload("Glass Rivers", "Mara Vale", lib2TrackId = 100), api) {}
                             "adventure" -> SonicAdventureSheet(100, "Glass Rivers", api, coordinator, onDismiss = {})
                             else -> Hub(api, coordinator)
                         }
@@ -91,6 +97,9 @@ private object CannedPlaylists : Interceptor {
         ]""",
     )
 
+    fun whole(): net.ssync.player.PlaylistDetail = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        .decodeFromString(body("/api/player/playlists/1").removePrefix("{\"playlist\":").removeSuffix("}"))
+
     private fun tiles(from: Int) = covers(from).joinToString(",", "[", "]") { "\"$it\"" }
 
     fun mixes(): List<DiscoverPlaylistSummary> = listOf(
@@ -105,14 +114,48 @@ private object CannedPlaylists : Interceptor {
     private fun mix(key: String, title: String, under: String, label: String, section: String, from: Int) =
         DiscoverPlaylistSummary(key, title, under, 50, null, covers(from), label, section)
 
-    private fun song(i: Int) = """{"title":"${names[i % names.size]}","artist":"${artists[i % artists.size]}","album":"Album ${i % 7}",
-        "duration_ms":${180_000 + i * 7_000}""" + if (i % 6 == 4) ""","unplayable":"missing"}""" else ""","track_id":${100 + i},"album_id":${1 + i}}"""
+    private fun song(i: Int, at: Int) = """{"title":"${names[i % names.size]}","artist":"${artists[i % artists.size]}","album":"Album ${i % 7}",
+        "position":$at,"key":"k$i","added_at":"2026-0${1 + i % 9}-11 10:00:00","duration_ms":${180_000 + i * 7_000}""" +
+        if (i % 6 == 4) ""","unplayable":"missing"}""" else ""","track_id":${100 + i},"album_id":${1 + i}}"""
 
-    private val songs = (0..23).joinToString(",", "[", "]") { song(it) }
+    // changed the way the server would, so the page can be tried
+    private var now = (0..23).toList()
+    private var before = now
+    private var name = "Songs for the very long drive up the coast"
+    private val songs: String get() = now.withIndex().joinToString(",", "[", "]") { (at, i) -> song(i, at + 1) }
+
+    private fun fits(page: Int) = (0..5).joinToString(",", """{"success":true,"more":${page == 0},"tracks":[""", "]}") {
+        val i = it + page * 6
+        """{"track_name":"${names[(i * 5 + 3) % names.size]} ${if (page == 0) "" else "II"}","artist_name":"${artists[(i + 2) % artists.size]}","album_name":"Album $i",
+           "image_url":"/api/library/v2/artwork/album/${40 + i}?size=thumb","duration_ms":210000,"in_library":${it % 3 != 2},
+           ${if (it % 3 != 2) "\"lib2_track_id\":${300 + i}," else ""}
+           "reason":"${if (it % 2 == 0) "Sounds like ${names[i % names.size]}" else "Similar to ${artists[i % artists.size]}"}"}"""
+    }
+
+    private fun change(how: String, path: String, sent: String): String? {
+        val numbers = Regex("\\d+")
+        when {
+            how == "PUT" && path.endsWith("/order") -> now = numbers.findAll(sent).map { now[it.value.toInt() - 1] }.toList()
+            path.endsWith("/tracks/batch") -> {
+                before = now
+                val keys = Regex("\"k(\\d+)\"").findAll(sent).map { it.groupValues[1].toInt() }.toSet()
+                now = now - keys
+                return """{"success":true,"undo":"t"}"""
+            }
+            path.endsWith("/undo") -> now = before
+            how == "PATCH" -> name = Regex("\"name\":\"([^\"]*)\"").find(sent)?.groupValues?.get(1) ?: name
+            how == "POST" && path.endsWith("/tracks") -> now = now + (now.max() + 1)
+            how == "POST" && path == "/api/user-playlists" -> return """{"success":true,"id":1}"""
+            how == "GET" -> return null
+        }
+        return """{"success":true}"""
+    }
 
     private fun body(path: String): String = when {
         path.startsWith("/api/player/playlists/") ->
-            """{"playlist":{"id":1,"name":"Songs for the very long drive up the coast","description":"Windows down, no hurry.","songs":$songs}}"""
+            """{"playlist":{"id":1,"name":"$name","description":"Windows down, no hurry.","songs":$songs,"may":{"songs":true,"playlist":true}}}"""
+        path == "/api/player/playlists" -> """{"may_create":true,"yours":[{"id":2,"name":"Sunday Kitchen","track_count":38},{"id":3,"name":"Late nights","track_count":12}]}"""
+        path.endsWith("/flow-order") -> """{"order":${now.indices.map { it + 1 }.sortedBy { (it * 7) % 24 }},"analysed":${now.size - 4},"total":${now.size}}"""
         path.startsWith("/api/player/discover-playlists/") ->
             """{"playlist":{"key":"daily_mix_1","name":"Daily Mix 1","blurb":"Mara Vale, Okada and more","songs":$songs}}"""
         path.startsWith("/api/library/v2/quick-search") -> (0..11).joinToString(",", """{"artists":[],"albums":[],"songs":[""", "]}") {
@@ -138,7 +181,10 @@ private object CannedPlaylists : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url
         val art = url.encodedPath.startsWith("/api/library/v2/artwork/")
-        val bytes = if (art) cover(url.pathSegments.last().toIntOrNull() ?: 0) else body(url.encodedPath).toByteArray()
+        val sent = okio.Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
+        val answer = if (url.encodedPath.endsWith("/suggestions")) fits(url.queryParameter("page")?.toIntOrNull() ?: 0)
+        else change(chain.request().method, url.encodedPath, sent) ?: body(url.encodedPath)
+        val bytes = if (art) cover(url.pathSegments.last().toIntOrNull() ?: 0) else answer.toByteArray()
         return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body(bytes.toResponseBody((if (art) "image/png" else "application/json").toMediaType())).build()
     }

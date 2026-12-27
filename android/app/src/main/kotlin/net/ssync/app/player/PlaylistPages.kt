@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +52,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.ssync.app.player.playlists.Fits
+import net.ssync.app.player.playlists.PlaylistSongsBar
+import net.ssync.app.player.playlists.PlaylistView
+import net.ssync.app.player.playlists.rememberPlaylistChanges
+import net.ssync.app.player.playlists.rememberShownSongs
+import net.ssync.app.player.playlists.songsThatFit
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -60,6 +69,7 @@ import net.ssync.player.PlaylistDetail
 import net.ssync.player.PlaylistTrackItem
 import net.ssync.player.RadioSet
 import net.ssync.player.SongRefPayload
+import net.ssync.player.SongSort
 import net.ssync.player.SourceProblem
 import net.ssync.player.TasteThing
 
@@ -77,6 +87,10 @@ internal class PlaylistPage(
     val kind: String? = null,
     val problem: SourceProblem? = null,
 ) {
+    /** the same page with its songs in another order */
+    fun listing(songs: List<PlaylistTrackItem>) =
+        if (songs === this.songs) this else PlaylistPage(name, about, songs, download, radioFrom, playlistId, mixKey, kind, problem)
+
     /** what its Play plays: each song that plays, and where it sits on the page */
     fun queue(api: PlayerApiClient, missing: Boolean): List<Pair<Int, ActivePlayable>> = songs.mapIndexedNotNull { i, song ->
         val plays = song.playable(api) ?: song.missing?.takeIf { missing }?.let { MissingPlays.playable(it, api.artwork.resolve(song.imageUrl), api) }
@@ -123,8 +137,10 @@ fun PlaylistDetailScreen(
 ) {
     var playlist by rememberKept("playlist") { mutableStateOf<PlaylistDetail?>(null) }
     var isLoading by rememberKept("isLoading") { mutableStateOf(true) }
-    LaunchedEffect(playlistId, api) {
-        isLoading = true
+    // it was changed: read again under the page, which stays as it is meanwhile
+    var turn by remember { mutableIntStateOf(0) }
+    LaunchedEffect(playlistId, api, turn) {
+        if (turn == 0) isLoading = true
         when (val r = api.fetchPlaylistDetail(playlistId)) {
             is MusicApiResult.Success -> playlist = r.data
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
@@ -136,7 +152,9 @@ fun PlaylistDetailScreen(
     if (isLoading) return LoadingBox()
     if (pl == null) return EmptyBox("Playlist not found.")
     val page = remember(pl) { playlistPage(pl) }
-    PlaylistBody(page, "playlist:$playlistId", api, coordinator)
+    // a friend's playlist is theirs, and a guest changes nothing
+    val may = pl.may?.takeUnless { LocalVisiting.current || LocalIsGuest.current }
+    PlaylistBody(page, "playlist:$playlistId", api, coordinator, pl.takeIf { may?.songs == true || may?.playlist == true }) { turn++ }
 }
 
 internal fun mixPage(pl: DiscoverPlaylistDetail, key: String, title: String): PlaylistPage {
@@ -182,9 +200,21 @@ fun DiscoverPlaylistDetailScreen(
 }
 
 @Composable
-private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+private fun PlaylistBody(
+    whole: PlaylistPage,
+    pageKey: String,
+    api: PlayerApiClient,
+    coordinator: PlaybackCoordinator,
+    /** the playlist, when this profile may change it */
+    mine: PlaylistDetail? = null,
+    onChanged: () -> Unit = {},
+) {
     val likedState = rememberLikedTracksState(api)
     val missing = MissingPlays.here()
+    val view = rememberKept("view") { PlaylistView() }
+    val shown = rememberShownSongs(whole.songs, view)
+    val page = remember(whole, shown.all) { if (view.sort == SongSort.ORDER) whole else whole.listing(shown.all.map { it.song }) }
+    val changes = rememberPlaylistChanges(mine, view, api, onChanged)
     val queue = remember(page, api, missing) { page.queue(api, missing) }
     val songs = remember(queue) { queue.map { it.second } }
     // the ones in this library: what can be downloaded, or start a radio
@@ -202,6 +232,9 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
         }
     }
 
+    // a mix has no number the server could suggest songs by
+    val fits = if (mine?.may?.songs == true) rememberKept("fits") { Fits(mine.id, api) } else null
+    Box {
     LazyColumn(
         contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp),
         modifier = Modifier.onPreviewKeyEvent {
@@ -224,12 +257,25 @@ private fun PlaylistBody(page: PlaylistPage, pageKey: String, api: PlayerApiClie
                 )
                 PlaylistQueueRow(songs, coordinator)
                 PlaylistExtras(page, here, api)
+                if (page.songs.size > 1 || changes != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    // a friend's playlist: this server has nothing to say about its sound
+                    PlaylistSongsBar(view, whole.songs, page.playlistId.takeUnless { LocalVisiting.current }, api, changes?.edit, changes?.keep)
+                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
-        itemsIndexed(page.songs) { idx, song ->
-            PlaylistSongRow(song, api, likedState, playing = playingId, last = idx == page.songs.lastIndex, missing = missing, onPlay = { playFrom(idx) })
+        if (shown.found.isEmpty() && whole.songs.isNotEmpty()) item(key = "none") { EmptyBox("No song like that in here.") }
+        itemsIndexed(shown.found, key = { _, s -> "song ${s.place}" }, contentType = { _, _ -> "song" }) { idx, placed ->
+            PlaylistSongRow(
+                placed.song, api, likedState, playing = playingId, last = idx == shown.found.lastIndex, missing = missing,
+                takeOut = changes?.takeOut?.takeIf { placed.song.key != null }?.let { out -> { out(placed) } },
+                onPlay = { playFrom(shown.playsAt(placed)) },
+            )
         }
+        if (fits != null && !view.finding) songsThatFit(fits, api, coordinator, onAdded = onChanged)
+    }
+    changes?.Dialogs(Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -444,6 +490,7 @@ private fun PlaylistSongRow(
     playing: String?,
     last: Boolean,
     missing: Boolean,
+    takeOut: (() -> Unit)?,
     onPlay: () -> Unit,
 ) {
     val playable = song.playable(api)
@@ -464,7 +511,10 @@ private fun PlaylistSongRow(
         isActive = playing != null && playing == (playable?.itemId ?: lookedFor),
         showDivider = !last,
         playable = playable != null || lookedFor != null,
-        contextItem = playable?.toContextItem(ref),
+        contextItem = playable?.toContextItem(ref)?.let { menu ->
+            if (takeOut == null) menu
+            else menu.copy(extraActions = listOf(ContextExtraAction(Icons.Default.RemoveCircleOutline, "Take out of this playlist", onClick = takeOut)))
+        },
         trailingActions = playable?.let { p -> { TrackRowActionIcons(song = ref, playable = p, likedState = likedState) } },
         onClick = onPlay,
     )

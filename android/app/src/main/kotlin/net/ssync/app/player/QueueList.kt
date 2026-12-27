@@ -376,7 +376,7 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
 }
 
 @Composable
-private fun QueuePill(label: String, onClick: () -> Unit) {
+internal fun QueuePill(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = Modifier
@@ -456,7 +456,7 @@ private fun QueueRows(
 
 /** a swipe to the left takes the song out. to the right it's the page's own: back to the cover */
 @Composable
-private fun SwipeAway(enabled: Boolean, onGone: () -> Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun SwipeAway(enabled: Boolean, onGone: () -> Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val shift = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val gone by rememberUpdatedState(onGone)
@@ -511,7 +511,7 @@ private fun Modifier.moveActions(item: ActivePlayable, changes: QueueChanges): M
 }
 
 @Composable
-private fun QueueHandle(onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit) {
+internal fun QueueHandle(onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit) {
     val lift by rememberUpdatedState(onLift)
     val move by rememberUpdatedState(onDrag)
     val drop by rememberUpdatedState(onDrop)

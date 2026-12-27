@@ -1,7 +1,9 @@
 package net.ssync.app.player
 
+import net.ssync.app.player.playlists.NewPlaylistSheet
 import net.ssync.pairing.ui.dpadFocusable
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +48,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import net.ssync.pairing.ui.LocalIsTv
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +70,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicPlaylist
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.Reply
 import net.ssync.player.SongRefPayload
 
 internal class LikedTracksState(
@@ -319,6 +324,9 @@ internal fun AddToPlaylistSheet(
     var playlists by remember { mutableStateOf<List<MusicPlaylist>>(emptyList()) }
     var addedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var loading by remember { mutableStateOf(true) }
+    var naming by remember { mutableStateOf(false) }
+    val mayCreate by api.playlists.mayCreate.collectAsState()
+    val context = LocalContext.current.applicationContext
 
     LaunchedEffect(api) {
         loading = true
@@ -326,6 +334,13 @@ internal fun AddToPlaylistSheet(
             playlists = r.data.filter { it.kind == "yours" }
         }
         loading = false
+    }
+
+    if (naming) {
+        return NewPlaylistSheet(api, listOf(song), onDismiss = { naming = false }) { _, name ->
+            Toast.makeText(context, "${song.title} is in $name", Toast.LENGTH_SHORT).show()
+            onDismiss()
+        }
     }
 
     AdaptiveTvSheet(
@@ -356,6 +371,11 @@ internal fun AddToPlaylistSheet(
                 )
             }
 
+            // naming one is typing, a phone's
+            if (mayCreate && !LocalIsTv.current) {
+                ContextMenuRow(icon = Icons.Default.Add, label = "New playlist", tint = SoulSyncColors.AccentLight) { naming = true }
+            }
+
             if (loading) {
                 Box(modifier = Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
                     Text("Loading playlists…", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
@@ -382,7 +402,10 @@ internal fun AddToPlaylistSheet(
                                     if (pid != null) {
                                         addedIds = addedIds + pid
                                         scope.launch {
-                                            api.addTrackToPlaylist(pid, song)
+                                            if (api.playlists.add(pid, listOf(song)) !is Reply.Ok) {
+                                                addedIds = addedIds - pid
+                                                Toast.makeText(context, "It couldn't be added to ${pl.name}. Try again in a moment.", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     }
                                 },

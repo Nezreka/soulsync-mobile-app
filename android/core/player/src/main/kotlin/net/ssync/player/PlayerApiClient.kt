@@ -52,6 +52,7 @@ class PlayerApiClient(
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
     /** pinned playlists and the person's own order of them */
+    val playlists: PlaylistClient by lazy { PlaylistClient(base, pinnedAuthenticatedClient) }
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
     /** what the recommendations aren't learned from */
@@ -655,6 +656,7 @@ class PlayerApiClient(
     suspend fun fetchPlaylists(): MusicApiResult<List<MusicPlaylist>> =
         getJson("$base/api/player/playlists") { body ->
             val env = json.decodeFromString<PlayerPlaylistsEnvelope>(body)
+            playlists.mayCreate.value = env.mayCreate
             env.yours + env.mirrored
         }
 
@@ -689,16 +691,6 @@ class PlayerApiClient(
             .build()
         execute(req) { }
     }
-
-    suspend fun addTrackToPlaylist(playlistId: Int, song: SongRefPayload): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = PlaylistTracksWriteRequest(listOf(song))
-            val req = Request.Builder()
-                .url("$base/api/user-playlists/$playlistId/tracks")
-                .post(json.encodeToString(PlaylistTracksWriteRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { }
-        }
 
     suspend fun fetchTrackLyrics(trackId: String): MusicApiResult<String?> =
         getJson("$base/api/player/lyrics/track/$trackId") { body ->

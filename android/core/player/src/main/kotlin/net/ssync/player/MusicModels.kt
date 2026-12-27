@@ -111,6 +111,9 @@ internal data class PlayerPlaylistsEnvelope(
     val success: Boolean = true,
     val yours: List<MusicPlaylist> = emptyList(),
     val mirrored: List<MusicPlaylist> = emptyList(),
+    /** a server where an app may make one. an older one doesn't say */
+    @SerialName("may_create")
+    val mayCreate: Boolean = false,
 )
 
 /**
