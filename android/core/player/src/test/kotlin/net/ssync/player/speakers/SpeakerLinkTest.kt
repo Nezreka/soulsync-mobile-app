@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
+import net.ssync.player.speakers.SpeakerLink.Look
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,6 +98,10 @@ internal class PretendSpeaker(private val takes: (Map<String, String>) -> Boolea
 
     /** somebody else plays something on it */
     fun taken() { hangUp(); url = "http://192.168.1.9/other.mp3" }
+    /** its own buttons */
+    fun pauseHere() { state = "PAUSED_PLAYBACK" }
+    fun playHere() { state = "PLAYING" }
+    fun stopHere() { hangUp(); state = "STOPPED" }
     fun hangUp() { runCatching { line?.close() }; line = null }
     fun close() { hangUp(); door.close() }
 }
@@ -131,7 +136,7 @@ class SpeakerLinkTest {
         assertEquals(Opened.Yes(Wire.WAV), l.open(null))
         assertEquals("audio/wav", p.headers["content-type"])
         assertEquals("RIFF", String(p.heard, 0, 4))
-        assertTrue(l.look())
+        assertEquals(Look.HERE, l.look())
         // a sound of the phone's
         val start = System.nanoTime()
         val lane = l.mix.lane(8000, 2) { (System.nanoTime() - start) * 8000 / 1_000_000_000 }
@@ -161,17 +166,39 @@ class SpeakerLinkTest {
     }
 
     @Test
+    fun `a button on the speaker itself is the phone's too, and is never overruled`() {
+        val p = PretendSpeaker(wantsLook = false)
+        val l = link(p)
+        assertTrue(l.open(null) is Opened.Yes)
+        p.pauseHere()
+        assertEquals(Look.RESTS, l.look())
+        val asked = p.told.count { it == "Play" }
+        repeat(4) { assertEquals(Look.HERE, l.look()) }
+        p.playHere()
+        assertEquals(Look.WAKES, l.look())
+        assertTrue(l.again())
+        assertEquals(Look.HERE, l.look())
+        p.stopHere()
+        until { l.look() == Look.RESTS }
+        repeat(4) { assertEquals(Look.HERE, l.look()) }
+        assertEquals("only the phone's own play starts it again", asked + 1, p.told.count { it == "Play" })
+        assertTrue(l.resting)
+        assertTrue(l.again())
+        assertFalse(l.resting)
+    }
+
+    @Test
     fun `it's called back when it lets go by itself, not when somebody else has it`() {
         val p = PretendSpeaker(wantsLook = false)
         val l = link(p)
         assertTrue(l.open(null) is Opened.Yes)
         val first = p.url
         p.hangUp()
-        until { !l.look() || p.url != first }
+        until { l.look() == Look.GONE || p.url != first }
         assertTrue(p.url != first)
-        assertTrue(l.look())
+        assertEquals(Look.HERE, l.look())
         p.taken()
-        until { !l.look() }
+        until { l.look() == Look.GONE }
         assertEquals("http://192.168.1.9/other.mp3", p.url)
         val stops = p.told.count { it == "Stop" }
         l.close(stop = false)

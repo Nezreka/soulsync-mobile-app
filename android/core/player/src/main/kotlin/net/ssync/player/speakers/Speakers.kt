@@ -58,6 +58,8 @@ object Speakers {
         private set
     /** the player's own sound has to start over, it goes somewhere else now. [back]: what wasn't heard yet. [wait]: and it pauses */
     internal var moved: ((back: Long, wait: Boolean) -> Unit)? = null
+    /** the speaker's own play or pause button. [back]: what it hasn't played of what the phone has */
+    internal var pressed: ((play: Boolean, back: Long) -> Unit)? = null
 
     val on: Boolean get() = mix != null
     /** what's heard is this much behind what the player says */
@@ -158,17 +160,22 @@ object Speakers {
     private suspend fun follow(link: SpeakerLink, remote: SpeakerRemote) {
         var round = 0
         while (scope.isActive) {
-            delay(2000)
-            val here = withContext(Dispatchers.IO) { link.look() }
+            delay(ROUND_MS)
+            val seen = withContext(Dispatchers.IO) { link.look() }
+            when (seen) {
+                SpeakerLink.Look.RESTS -> pressed?.invoke(false, lagMs + ROUND_MS / 2)
+                SpeakerLink.Look.WAKES -> pressed?.invoke(true, 0)
+                else -> Unit
+            }
             val forgotten = link.mix.silentMs > REST_MS
-            if (!here || forgotten) {
+            if (seen == SpeakerLink.Look.GONE || forgotten) {
                 // somebody took it over, or it's gone, or nothing has played for long. the phone doesn't start blaring instead
                 scope.launch {
                     one.withLock {
                         if (this@Speakers.link !== link) return@withLock
                         val late = lagMs
                         drop(stop = forgotten)
-                        moved?.invoke(late, true)
+                        moved?.invoke(if (forgotten) 0 else late + ROUND_MS, true)
                         if (!forgotten) lines.tryEmit("${link.speaker.name} stopped listening")
                     }
                 }
@@ -180,6 +187,12 @@ object Speakers {
                 if (!hushed && SystemClock.elapsedRealtime() - touched > 3000) _now.update { it?.copy(volume = volume ?: it.volume, muted = muted) }
             }
         }
+    }
+
+    /** the phone plays (again): a speaker that was paused at itself has to be told */
+    internal fun wake() {
+        val at = link?.takeIf { it.resting && mix != null } ?: return
+        scope.launch(Dispatchers.IO) { at.again() }
     }
 
     // ── its volume ──
@@ -224,8 +237,14 @@ object Speakers {
         hush?.cancel()
         hush = scope.launch {
             val remote = SpeakerRemote(at.speaker)
-            if (!hushed) hushed = withContext(Dispatchers.IO) { remote.mute(true) }
-            if (!hushed) return@launch
+            if (!hushed) {
+                // said before it's done: nobody is to take this for a mute of theirs
+                hushed = true
+                if (!withContext(Dispatchers.IO) { remote.mute(true) }) {
+                    hushed = false
+                    return@launch
+                }
+            }
             delay(at.lagMs)
             withContext(Dispatchers.IO) { remote.mute(_now.value?.muted == true) }
             hushed = false
@@ -258,6 +277,7 @@ object Speakers {
     private const val FILE = "speakers"
     /** paused this long, a speaker is let go */
     private const val REST_MS = 20 * 60_000L
+    private const val ROUND_MS = 2000L
 
     private suspend fun <T> CoroutineScope.launchAndWait(does: suspend () -> T): T {
         // the sheet it was asked from may be closed meanwhile

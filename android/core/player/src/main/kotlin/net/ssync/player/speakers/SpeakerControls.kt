@@ -76,7 +76,12 @@ internal class SpeakerControls(private val player: Player, scope: CoroutineScope
         if (back) super.seekTo(max(0, player.currentPosition - Speakers.lagMs))
     }
 
-    override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady || !Speakers.on) super.setPlayWhenReady(playWhenReady) else pause()
+    override fun play() {
+        Speakers.wake()
+        super.play()
+    }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) = if (!Speakers.on) super.setPlayWhenReady(playWhenReady) else if (playWhenReady) play() else pause()
 
     private fun skip(does: () -> Unit) {
         if (Speakers.on && alone() && player.isPlaying) Speakers.hush()

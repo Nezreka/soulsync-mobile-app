@@ -315,6 +315,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // in a listening party the buttons are the room's (RoomControls), with a speaker on some of them are its own
         val controls = SpeakerControls(RoomControls(player), serviceScope, alone = { !ListeningRooms.on })
         Speakers.moved = { back, wait -> elsewhere(player, back, wait) }
+        Speakers.pressed = { play, back ->
+            if (play) controls.play() else if (player.isPlaying) {
+                player.pause()
+                player.seekTo((player.currentPosition - back).coerceAtLeast(0))
+            }
+        }
         mediaSession = MediaLibrarySession.Builder(this, controls, LockScreenActions())
             .setBitmapLoader(artLoader)
             .apply { if (openApp != null) setSessionActivity(openApp) }
@@ -846,6 +852,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         MusicQueue.close()
         ListeningRooms.close()
         Speakers.moved = null
+        Speakers.pressed = null
         Speakers.leave()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
