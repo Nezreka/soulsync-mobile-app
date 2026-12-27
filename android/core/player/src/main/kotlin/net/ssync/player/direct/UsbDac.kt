@@ -1,5 +1,6 @@
 package net.ssync.player.direct
 
+import android.annotation.TargetApi
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -7,7 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
 import android.os.Build
-import androidx.annotation.RequiresApi
 
 /** the usb dac that's plugged in, on android 14 and later. before that, or without one, it has nothing to offer */
 class UsbDac(context: Context) {
@@ -35,14 +35,14 @@ class UsbDac(context: Context) {
         if (Build.VERSION.SDK_INT >= 34) runCatching { manager?.clearPreferredMixerAttributes(music, dac) }
     }
 
-    @RequiresApi(34)
+    @TargetApi(34)
     private fun ways(): List<Pair<AudioDeviceInfo, AudioMixerAttributes>> = runCatching {
         manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
             .filter { it.type in USB }
             .flatMap { d -> manager!!.getSupportedMixerAttributes(d).filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }.map { d to it } }
     }.getOrDefault(emptyList())
 
-    @RequiresApi(34)
+    @TargetApi(34)
     private fun AudioMixerAttributes.known() = DacFormat(
         format.sampleRate, format.channelCount,
         when (format.encoding) {

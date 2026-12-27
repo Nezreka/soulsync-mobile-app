@@ -1,11 +1,11 @@
 package net.ssync.player.direct
 
+import android.annotation.TargetApi
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import androidx.annotation.OptIn
-import androidx.annotation.RequiresApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.C
@@ -146,7 +146,7 @@ class DirectTracks(private val dac: UsbDac) : DefaultAudioSink.AudioTrackProvide
         return made ?: DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, session)
     }
 
-    @RequiresApi(34)
+    @TargetApi(34)
     private fun straight(config: AudioSink.AudioTrackConfig, attributes: AudioAttributes, session: Int): StraightTrack? {
         val floats = config.encoding == C.ENCODING_PCM_FLOAT
         if (config.tunneling || config.offload || (!floats && config.encoding != C.ENCODING_PCM_16BIT)) return null
