@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,12 +145,18 @@ private fun Bring(on: Skin, own: List<Skin>) {
         }.onFailure { say(context, it.message ?: "That isn't a skin file.") }
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { take(readSkin(context, uri)) }
+        // a winamp skin is a zip, one of ours is text
+        if (uri != null) scope.launch { if (isZip(context, uri)) net.ssync.app.player.classic.take(context, scope, uri) else take(readSkin(context, uri)) }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val classic = PlayerDevicePrefs.state.collectAsState().value.classic
+        Pill("Classic when sideways", classic) {
+            PlayerDevicePrefs.update { it.copy(classic = !classic) }
+            say(context, if (classic) "The classic player is off" else "Turn your phone sideways for the classic player")
+        }
         Pill("Share") { share(context, on) }
         Pill("Paste a skin") { take(clip.getText()?.text) }
-        Pill("Open a file") { file.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+        Pill("Open a file") { file.launch(arrayOf("*/*")) }
         if (own.any { it.id == on.id }) Pill("Delete ${on.name}") {
             keep(SkinStore.remove(own, on.id), SkinShelf.DEFAULT)
             say(context, "${on.name} is deleted")
@@ -162,6 +169,10 @@ private fun say(context: Context, line: String) = Toast.makeText(context.applica
 private fun share(context: Context, skin: Skin) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "${skin.name}, a SoulSync skin").putExtra(Intent.EXTRA_TEXT, Skin.write(skin))
     runCatching { context.startActivity(Intent.createChooser(send, "Share ${skin.name}")) }
+}
+
+private suspend fun isZip(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() == 'P'.code && it.read() == 'K'.code } }.getOrNull() ?: false
 }
 
 /** no more than a skin can be: what's picked may be anything */

@@ -1,7 +1,7 @@
 """draws our own skin for the classic player and packs it as a .wsz, the format winamp 2 read.
 every pixel comes from here, nothing is taken from another skin.
 run: python tools/classic_skin.py [out.wsz] [picture-to-look-at.png]"""
-import io, sys, zipfile
+import io, math, random, sys, zipfile
 from PIL import Image, ImageDraw
 
 INK = (13, 13, 20); BODY = (44, 44, 60); TOP = (58, 58, 78); LOW = (30, 30, 43); LIGHT = (92, 92, 120); DARK = (18, 18, 27)
@@ -97,7 +97,7 @@ def numbers():
 
 # ---- the keys
 def glyph(d, name, x, y, c):
-    if name == 'prev': d.rectangle((x, y, x + 1, y + 7), fill=c); [d.line((x + 9 - i, y + i // 1 if 0 else y + 3 - i // 2, x + 9 - i, y + 4 + i // 2), fill=c) for i in range(0)]; tri(d, x + 3, y, 7, c, left=True)
+    if name == 'prev': d.rectangle((x, y, x + 1, y + 7), fill=c); tri(d, x + 3, y, 7, c, left=True)
     if name == 'play': tri(d, x, y, 8, c)
     if name == 'pause': d.rectangle((x, y, x + 2, y + 7), fill=c); d.rectangle((x + 5, y, x + 7, y + 7), fill=c)
     if name == 'stop': d.rectangle((x, y, x + 7, y + 7), fill=c)
@@ -187,9 +187,7 @@ def little(d, x, y, n, down):
 
 def state():
     im, d = sheet(42, 9, GLASS)
-    for i in range(7):
-        half = 3 - abs(3 - i) if 0 else None
-    for i in range(5): d.line((2 + i, 4 - (4 - i) + (0 if i < 4 else 0), 2 + i, 4 + (4 - i)), fill=VIOLET)
+    for i in range(5): d.line((2 + i, i, 2 + i, 8 - i), fill=VIOLET)
     d.rectangle((9 + 1, 1, 9 + 2, 7), fill=SOFT); d.rectangle((9 + 5, 1, 9 + 6, 7), fill=SOFT)
     d.rectangle((18 + 1, 1, 18 + 7, 7), fill=DIM)
     d.rectangle((39, 1, 40, 7), fill=VIOLET)
@@ -203,9 +201,9 @@ def channels():
     return im
 
 
-def rail(d, x, y, w, h, k, middle=False):
-    """a groove that fills up with colour"""
-    d.rectangle((x, y, x + w - 1, y + h - 1), fill=BODY)
+def rail(im, d, body, at, x, y, w, h, k, middle=False):
+    """a groove that fills up with colour, on the piece of the body it lies on"""
+    im.paste(body.crop((at, 57, at + w, 57 + h)), (x, y))
     top = y + h // 2 - 2
     d.rectangle((x + 1, top, x + w - 2, top + 4), fill=INK, outline=DARK)
     d.line((x + 2, top + 5, x + w - 3, top + 5), fill=mix(BODY, LIGHT, .4))
@@ -214,7 +212,7 @@ def rail(d, x, y, w, h, k, middle=False):
         at = i / (inside - 1)
         lit = abs(at - .5) * 2 <= k + .02 and k > 0 if middle else at <= k and k > 0
         if lit:
-            c = mix(VIOLET, PINK if at > .5 else CYAN, abs(at - .5) * 1.5 if middle else at * .8)
+            c = mix(CYAN, VIOLET, at * 2) if at < .5 else mix(VIOLET, PINK, at * 2 - 1)
             d.line((x + 3 + i, top + 1, x + 3 + i, top + 3), fill=c); d.point((x + 3 + i, top + 1), fill=mix(c, (255, 255, 255), .3))
 
 
@@ -224,16 +222,16 @@ def grip(d, x, y, w, h, down):
     for k in (-2, 0, 2): d.line((mid + k, y + 3, mid + k, y + h - 4), fill=VIOLET if down else DARK)
 
 
-def volume():
+def volume(body):
     im, d = sheet(68, 433)
-    for i in range(28): rail(d, 0, i * 15, 68, 13, i / 27)
+    for i in range(28): rail(im, d, body, 107, 0, i * 15, 68, 13, i / 27)
     grip(d, 0, 422, 14, 11, True); grip(d, 15, 422, 14, 11, False)
     return im
 
 
-def balance():
+def balance(body):
     im, d = sheet(68, 433)
-    for i in range(28): rail(d, 9, i * 15, 38, 13, i / 27, middle=True)
+    for i in range(28): rail(im, d, body, 177, 9, i * 15, 38, 13, i / 27, middle=True)
     grip(d, 0, 422, 14, 11, True); grip(d, 15, 422, 14, 11, False)
     return im
 
@@ -259,13 +257,13 @@ def main():
     letters(d, 130, 43, 'kbps', WORDS); letters(d, 170, 43, 'khz', WORDS)
     well(d, 211, 41, 58, 12)
     d.rectangle((15, 71, 264, 82), fill=DARK)
-    for y in (39 - 6, 39): d.rectangle((73, y - 3 + 0, 74, y - 2), fill=SOFT)
+    for y in (30, 36): d.rectangle((73, y, 74, y + 1), fill=SOFT)
     # where the keys sit, a little lower than the body
     d.rectangle((14, 86, 131, 107), fill=mix(BODY, DARK, .55)); d.line((14, 108, 131, 108), fill=mix(BODY, LIGHT, .3))
     # our mark: three waves
     for i, c in enumerate((CYAN, VIOLET, PINK)):
         for x in range(13):
-            y = 94 + i * 4 + round(1.6 * __import__('math').sin(x / 12 * 6.28 + i * .9))
+            y = 94 + i * 4 + round(1.6 * math.sin(x / 12 * 6.28 + i * .9))
             d.point((253 + x, y), fill=c); d.point((253 + x, y + 1), fill=mix(c, BODY, .45))
     return im
 
@@ -286,7 +284,7 @@ def look(sheets, words="Cinnamon Chasers - Speeder"):
     put('posbar', 0, 0, 248, 10, 16, 72); put('posbar', 248, 0, 29, 10, 90, 72)
     for x, tx, w in ((0, 16, 23), (23, 39, 23), (46, 62, 23), (69, 85, 23), (92, 108, 22)): put('cbuttons', x, 0, w, 18, tx, 88)
     put('cbuttons', 114, 0, 22, 16, 136, 89); put('shufrep', 28, 30, 47, 15, 164, 89); put('shufrep', 0, 0, 28, 15, 210, 89)
-    import random; random.seed(4)
+    random.seed(4)
     for i in range(19):
         h = int(15 * max(.1, (1 - i / 26) * random.uniform(.5, 1)))
         for k in range(h): d.line((24 + i * 4, 58 - k, 26 + i * 4, 58 - k), fill=COLORS[2 + 15 - k])
@@ -299,7 +297,8 @@ COLORS = [GLASS, (22, 20, 33)] + BARS + [SOFT, mix(SOFT, VIOLET, .3), mix(SOFT, 
 
 
 def pack():
-    sheets = dict(main=main(), titlebar=titlebar(), cbuttons=buttons(), nums_ex=numbers(), playpaus=state(), monoster=channels(), posbar=place(), shufrep=switches(), volume=volume(), balance=balance(), text=text())
+    body = main()
+    sheets = dict(main=body, titlebar=titlebar(), cbuttons=buttons(), nums_ex=numbers(), playpaus=state(), monoster=channels(), posbar=place(), shufrep=switches(), volume=volume(body), balance=balance(body), text=text())
     assert len(COLORS) == 24
     out = io.BytesIO()
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:

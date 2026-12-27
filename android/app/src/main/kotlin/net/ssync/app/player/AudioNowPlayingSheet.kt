@@ -302,6 +302,7 @@ fun AudioNowPlayingSheet(
             )
         } else {
             Part {
+                val facts = rememberSoundFacts(item, api)
                 PhoneNowPlaying(
                     coordinator = coordinator,
                     api = api,
@@ -313,7 +314,8 @@ fun AudioNowPlayingSheet(
                         durationMs = dur,
                         liked = liked,
                         onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                        sound = rememberSoundLine(item, api, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
+                        sound = soundLine(facts, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
+                        facts = facts,
                         sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
                         onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
                         speed = speedLabel,

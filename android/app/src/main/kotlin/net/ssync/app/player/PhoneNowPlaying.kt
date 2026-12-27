@@ -65,7 +65,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import net.ssync.app.player.classic.ClassicPlayer
+import net.ssync.app.player.classic.ClassicSong
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -128,6 +132,7 @@ internal class PhonePlayer(
     val onLike: (() -> Unit)?,
     /** "FLAC · 24-bit · 96 kHz", then what mixes the songs */
     val sound: String?,
+    val facts: NowPlayingFacts,
     /** "14m" while a sleep timer runs */
     val sleep: String?,
     val onSleep: () -> Unit,
@@ -162,7 +167,9 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
     var picking by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var big by remember { mutableStateOf(false) }
-    if (p.visual == null) big = false
+    var lent by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    if (p.visual == null && !lent) big = false
 
     val place by rememberUpdatedState(if (p.durationMs > 0L) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f)
     val scene = SkinScene(
@@ -179,18 +186,40 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         onPlay = { want -> if (coordinator.isPlaying != want) coordinator.togglePlayPause() },
         onTap = p.onVisual,
     )
+    val small: () -> Unit = {
+        big = false
+        // the classic player only borrowed them
+        if (lent) p.onVisual()
+        lent = false
+    }
     val open: (Int) -> Unit = { page -> scope.launch { pages.animateScrollToPage(if (pages.currentPage == page) STAGE else page) } }
     BackHandler(picking || big || pages.currentPage != STAGE) {
-        if (picking) picking = false else if (big) big = false else open(STAGE)
+        if (picking) picking = false else if (big) small() else open(STAGE)
     }
 
     BarsOf(dark = !look.light || big)
     BoxWithConstraints(Modifier.fillMaxSize().swipeDown(!picking, p.onDismiss)) {
         SkinBackdrop(look, p.item.artworkUrl, clock)
         val sideways = maxWidth > maxHeight * LYING
+        // lying down it's the classic player, for whoever switched it on
+        val classic = sideways && prefs.classic && !big
+        if (classic) NoBars()
         val screen = PhoneScreen(coordinator, api, p, look, clock, scene, held, pages, open, onSkins = { picking = !picking }, onMore = { more = true }, onBig = { big = true })
         when {
-            big && p.visual != null -> BigVisual(p, coordinator.isPlaying) { big = false }
+            big && p.visual != null -> BigVisual(p, coordinator.isPlaying, small)
+            classic -> ClassicPlayer(
+                coordinator,
+                ClassicSong(
+                    title = p.item.title, artist = scene.artist, positionMs = p.positionMs, durationMs = p.durationMs, kbps = p.facts.kbps, khz = p.facts.khz,
+                    spoken = p.item.itemType in AUDIO_RESUMABLE,
+                    onMore = { more = true },
+                    onEqualizer = { p.more.firstOrNull { it.icon == Icons.Default.Equalizer }?.onClick?.invoke() },
+                    onVisuals = { if (p.visual == null) { lent = true; p.onVisual() }; big = true },
+                    onLeave = { PlayerDevicePrefs.update { it.copy(classic = false) }; say(context, "The classic player is off. Skins has it.") },
+                    onClose = p.onDismiss,
+                ),
+                prefs.classicSkin, still = rememberReducedMotion(),
+            ) { Panel(look) { QueuePage(coordinator, p.item) } }
             sideways -> Sideways(screen, picking, skin, own) { picking = false }
             else -> Upright(screen, picking, skin, own, low = maxHeight < 620.dp) { picking = false }
         }
@@ -243,6 +272,25 @@ private fun behindTheBars(window: Window): () -> Unit {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = guarded
     }
 }
+
+/** the whole screen, no clock over it, while the classic player lies there */
+@Composable
+private fun NoBars() {
+    val view = LocalView.current
+    val window = remember(view) { generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window } ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val was = bars.systemBarsBehavior
+        bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            bars.systemBarsBehavior = was
+        }
+    }
+}
+
+private fun say(context: android.content.Context, line: String) = android.widget.Toast.makeText(context.applicationContext, line, android.widget.Toast.LENGTH_SHORT).show()
 
 /** the pieces every part of the page draws from */
 private class PhoneScreen(
@@ -678,7 +726,7 @@ private fun PhoneMoreSheet(p: PhonePlayer, api: PlayerApiClient, onDismiss: () -
 
 /** what you're hearing: "FLAC · 24-bit · 96 kHz", or the smaller size it's sent in, and what goes between the songs */
 @Composable
-internal fun rememberSoundLine(item: ActivePlayable, api: PlayerApiClient, mix: String?): String? {
+internal fun rememberSoundFacts(item: ActivePlayable, api: PlayerApiClient): NowPlayingFacts {
     var facts by remember(item.itemType, item.itemId) { mutableStateOf(NowPlayingFacts()) }
     LaunchedEffect(item.itemType, item.itemId) {
         if (item.itemType != "track" || !item.inLibrary) return@LaunchedEffect
@@ -686,9 +734,10 @@ internal fun rememberSoundLine(item: ActivePlayable, api: PlayerApiClient, mix: 
         (client.fetch("track", item.itemId) as? net.ssync.player.MusicApiResult.Success)?.let { facts = NowPlayingFacts.from(it.data) }
     }
     val sizes by net.ssync.player.SongSizes.open.collectAsState()
-    val heard = facts.sentIn(sizes[net.ssync.network.VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0).quality
-    return listOfNotNull(heard, mix).joinToString("  ·  ").ifBlank { null }
+    return facts.sentIn(sizes[net.ssync.network.VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
 }
+
+internal fun soundLine(heard: NowPlayingFacts, mix: String?): String? = listOfNotNull(heard.quality, mix).joinToString("  ·  ").ifBlank { null }
 
 /** how loud the song is along its length. one the server hasn't listened to yet is asked for again a little later */
 @Composable
