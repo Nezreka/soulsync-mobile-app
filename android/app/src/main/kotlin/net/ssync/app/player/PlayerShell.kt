@@ -261,7 +261,7 @@ fun PlayerShell(
     // Refresh live LAN + WAN candidate addresses from /api/devices/me (picks up UPnP port changes,
     // tailscale and a proved tunnel address without re-pairing)
     LaunchedEffect(homeApi, currentRecord.lookupId) {
-        reproveSavedPublic(currentRecord)
+        net.ssync.player.provePublic(currentRecord)
         val fresh = refreshCandidates(homeApi, currentRecord)
         if (fresh != null) {
             if (fresh != currentRecord.candidateAddresses) {
@@ -274,7 +274,7 @@ fun PlayerShell(
 
     // Seamless Wi-Fi <-> 5G LAN/WAN failover: race cached candidate addresses on start & network change
     LaunchedEffect(currentRecord.lookupId, pinnedClient, networkEpoch) {
-        reproveSavedPublic(currentRecord)
+        net.ssync.player.provePublic(currentRecord)
         if (currentRecord.candidateAddresses.size > 1) {
             val best = CandidateAddressRacer(pinnedClient).selectBestBaseUrl(currentRecord.candidateAddresses)
             if (best != null && best != activeBaseUrl) {

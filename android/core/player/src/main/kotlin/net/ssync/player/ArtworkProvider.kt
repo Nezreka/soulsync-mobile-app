@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.storage.KeystoreServerVault
+import net.ssync.storage.PairedServerRecord
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -49,15 +50,22 @@ class ArtworkProvider : ContentProvider() {
             save(OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build(), from, file)
             return file
         }
-        val client = CertPinningOkHttp.createPinnedClient(
-            expectedCertFingerprintSha256 = record.certFingerprintSha256,
-            deviceTokenProvider = { record.deviceToken },
-        ).newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
-        (listOf(record.lastWorkingBaseUrl) + record.candidateAddresses.map { it.url })
-            .map { it.trimEnd('/') }.filter { it.isNotBlank() }.distinct()
-            .firstOrNull { base -> save(client, base + from, file) }
+        save(client(record), record.lastWorkingBaseUrl.trimEnd('/') + from, file)
         return file
     }
+
+    /** one for all of them: a page of covers looks for the server once */
+    private fun client(record: PairedServerRecord): OkHttpClient = synchronized(this) {
+        made?.takeIf { it.first == record }?.second ?: run {
+            val pinned = CertPinningOkHttp.createPinnedClient(
+                expectedCertFingerprintSha256 = record.certFingerprintSha256,
+                deviceTokenProvider = { record.deviceToken },
+            )
+            pinned.newBuilder().callTimeout(15, TimeUnit.SECONDS).addInterceptor(ServerReach.of(record, pinned)).build().also { made = record to it }
+        }
+    }
+
+    private var made: Pair<PairedServerRecord, OkHttpClient>? = null
 
     private fun save(client: OkHttpClient, url: String, into: File): Boolean = runCatching {
         client.newCall(Request.Builder().url(url).build()).execute().use { resp ->

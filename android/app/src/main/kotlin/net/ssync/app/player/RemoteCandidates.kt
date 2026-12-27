@@ -19,19 +19,3 @@ internal suspend fun refreshCandidates(api: PlayerApiClient, record: PairedServe
     val proved = reach.publicUrl?.takeIf { PublicUrlVerifier.verify(it, record.serverPubkey) }
     return candidateList(reach.addresses, proved)
 }
-
-/**
- * after a restart nothing is trusted yet, so a saved public address (and a last
- * working one that is it) proves itself again before anything uses it. a host
- * already proved this run is skipped.
- */
-internal suspend fun reproveSavedPublic(record: PairedServerRecord) {
-    val saved = record.candidateAddresses.filter { it.scope == net.ssync.connect.CandidateScope.CUSTOM }.map { it.url } +
-        listOf(record.lastWorkingBaseUrl)
-    for (url in saved.distinct()) {
-        val host = net.ssync.connect.PublicUrlCheck.host(url) ?: continue
-        if (net.ssync.connect.ConnectLabelDns.decode(host) != null) continue // a connect name: the pin covers it
-        if (net.ssync.network.TrustedPublicHosts.contains(host)) continue
-        PublicUrlVerifier.verify(url, record.serverPubkey)
-    }
-}

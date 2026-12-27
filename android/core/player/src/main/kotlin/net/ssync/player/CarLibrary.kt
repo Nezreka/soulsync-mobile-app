@@ -42,11 +42,17 @@ internal class CarLibrary(private val context: Context) {
     private val finding = Mutex()
     private var api: PlayerApiClient? = null
     private var menu: CarMenu? = null
-    private var foundAt = 0L
-    private var missedAt = 0L
+    @Volatile private var foundAt = 0L
+    @Volatile private var missedAt = 0L
     private val granted = HashSet<Uri>()
 
     fun release() = scope.cancel()
+
+    /** another network: look for the server again */
+    fun moved() {
+        foundAt = 0L
+        missedAt = 0L
+    }
 
     /** the address is picked again every couple of minutes: a drive starts on
      * the home wifi and carries on over mobile data. a car opens its tabs all
@@ -63,6 +69,8 @@ internal class CarLibrary(private val context: Context) {
             connectTimeoutSeconds = 5,
             readTimeoutSeconds = 15,
         )
+        // the app isn't open to have done it
+        runCatching { provePublic(record) }
         val bases = (listOf(record.lastWorkingBaseUrl) + record.candidateAddresses.map { it.url })
             .map { it.trimEnd('/') }.filter { it.isNotBlank() }.distinct()
         for (base in bases) {

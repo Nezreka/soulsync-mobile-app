@@ -154,6 +154,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         SongFiles.open(applicationContext)
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networks) }
         // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
 
@@ -883,6 +884,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         Speakers.moved = null
         Speakers.pressed = null
         Speakers.leave()
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(networks) }
         car.release()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
@@ -909,25 +911,42 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
      * out with no token. this re-reads the vault now and then and rebuilds
      * the client when the pairing changed.
      */
-    private fun buildPinnedPlaybackClient(): okhttp3.Call.Factory = VaultCallFactory()
+    private val calls = VaultCallFactory()
+    private fun buildPinnedPlaybackClient(): okhttp3.Call.Factory = calls
+
+    /** the wifi came or went. what was found on the network before says nothing about this one */
+    private val networks = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            calls.moved()
+            car.moved()
+        }
+    }
 
     private inner class VaultCallFactory : okhttp3.Call.Factory {
         @Volatile private var key: String? = null
         @Volatile private var client: OkHttpClient = OkHttpClient()
         @Volatile private var checkedAt = 0L
+        @Volatile private var reach: ServerReach? = null
+
+        fun moved() {
+            reach?.moved()
+            checkedAt = 0L
+        }
 
         private fun current(): OkHttpClient {
             val now = System.currentTimeMillis()
             if (now - checkedAt < 30_000L && key != null) return client
             checkedAt = now
             val record = runCatching { runBlocking { KeystoreServerVault(applicationContext).load() } }.getOrNull()
-            val nextKey = record?.let { "${it.certFingerprintSha256}|${it.deviceToken}" } ?: ""
+            val nextKey = record?.let { "${it.certFingerprintSha256}|${it.deviceToken}|${it.lastWorkingBaseUrl}|${it.candidateAddresses.map { a -> a.url }}" } ?: ""
             if (nextKey != key) {
                 client = if (record != null) {
-                    CertPinningOkHttp.createPinnedClient(
+                    val pinned = CertPinningOkHttp.createPinnedClient(
                         expectedCertFingerprintSha256 = record.certFingerprintSha256,
                         deviceTokenProvider = { record.deviceToken },
                     )
+                    // a queue made at home goes on in the street
+                    pinned.newBuilder().addInterceptor(ServerReach.of(record, pinned).also { reach = it }).build()
                 } else {
                     OkHttpClient()
                 }
