@@ -76,7 +76,7 @@ internal fun GuestLink(room: ListeningRoom, api: PlayerApiClient) {
         val ready = made
         if (ready != null) {
             Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                QrCode(ready.url, "A code to scan, for the same link", Modifier.width(if (tv) 240.dp else 208.dp).align(Alignment.CenterHorizontally))
+                QrCode(ready.url, "A code to scan, for the same link", Modifier.width(if (tv) 196.dp else 208.dp).align(Alignment.CenterHorizontally))
                 LinkReady(ready, once = false)
                 if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PressButton("Send it\u2026", Press.MAIN, Modifier.weight(1f)) { if (!sendLink(context, ready)) error = NOTHING_SENDS }
