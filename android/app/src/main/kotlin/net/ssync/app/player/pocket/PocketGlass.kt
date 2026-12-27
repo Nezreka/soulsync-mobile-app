@@ -306,10 +306,10 @@ private fun Playing(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene
             PocketFace.COVER -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.fillMaxHeight().aspectRatio(1f, true)) }
             PocketFace.WORDS -> Sung(hands, Modifier.weight(1f).fillMaxWidth())
             else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val words = if (look.dots) 52.dp else 96.dp
+                val side = minOf(maxWidth, maxHeight - if (look.dots) 52.dp else 96.dp)
                 // room above and below: the cover on top, as big as it goes
                 if (maxHeight > maxWidth * 0.95f) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                    PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight - words)))
+                    PocketCover(scene, Modifier.size(side))
                     Names(c, p, scene, Modifier.fillMaxWidth().padding(top = if (look.dots) 3.dp else 10.dp), TextAlign.Center)
                 } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (look.dots) 5.dp else 14.dp)) {
                     BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
