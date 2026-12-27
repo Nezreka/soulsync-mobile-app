@@ -42,7 +42,7 @@ import net.ssync.app.player.playable
 import net.ssync.app.player.together.Press
 import net.ssync.app.player.together.PressButton
 import net.ssync.pairing.theme.SoulSyncColors
-import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MissingSong
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlaylistTrackItem
@@ -141,8 +141,8 @@ private fun FitRow(song: SongThatFits, fits: Fits, api: PlayerApiClient, coordin
         Row(
             modifier = Modifier
                 .weight(1f)
+                .tvArtFocus(shape)
                 .clip(shape)
-                .dpadFocusable(shape)
                 .clickable(enabled = plays != null, onClickLabel = "Play") { plays?.let { coordinator.playAudio(it, emptyList()) } }
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
