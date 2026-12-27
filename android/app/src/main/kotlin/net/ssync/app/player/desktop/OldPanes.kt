@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -105,20 +106,24 @@ internal fun PicturePane(url: String?, colours: OldColours, onColours: (OldColou
 
 /** a pane, and a narrow column of switches next to it */
 @Composable
-private fun Beside(pane: @Composable () -> Unit, switches: @Composable () -> Unit) = Row(Modifier.fillMaxSize()) {
+private fun Beside(pane: @Composable () -> Unit, switches: @Composable (high: Dp) -> Unit) = Row(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f).fillMaxHeight()) { pane() }
     Spacer(Modifier.width(7.dp))
-    Column(Modifier.width(98.dp).fillMaxHeight().verticalScroll(rememberScrollState())) { switches() }
+    BoxWithConstraints(Modifier.width(98.dp).fillMaxHeight()) {
+        val high = maxHeight
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { switches(high) }
+    }
 }
 
 /** a little screen that moves to the song, and the lamps that say there is a signal */
 @Composable
 internal fun MonitorPane(look: SkinLook, covers: List<String>, show: OldShow, onShow: (OldShow) -> Unit, playing: Boolean, away: Boolean, clock: SkinClock, onBig: () -> Unit) = Beside(
     pane = { Monitor(look, covers, show, playing, away, Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Fill the window", onClick = onBig)) },
-) {
+) { high ->
     OldGroup("Display") { OldShow.entries.forEach { s -> OldRadio(s.label, s == show) { onShow(s) } } }
     val o = LocalOld.current
-    OldGroup("Signal", Modifier.padding(top = 5.dp)) {
+    // a phone lying down has room for the switches only: half a box looks broken
+    if (high >= 230.dp) OldGroup("Signal", Modifier.padding(top = 5.dp)) {
         Canvas(Modifier.fillMaxWidth().height(15.dp).semantics { contentDescription = "How loud it is, left and right" }) {
             clock.frame   // read here, so only this is drawn again
             val d = 1.dp.toPx()
