@@ -59,6 +59,8 @@ sealed interface PlayerDestination {
     data class MusicLabel(val name: String) : PlayerDestination
     /** one of the player's moods, by its music channel's id */
     data class MusicMood(val id: String, val name: String) : PlayerDestination
+    /** a folder of the library, by the server's name for the place. [songs]: how many are under it */
+    data class MusicFolder(val path: String, val name: String, val songs: Int? = null) : PlayerDestination
     data object YouTube : PlayerDestination
     /** [focusVideoId]: open on that video (recently added): it's focused and marked */
     data class YouTubeChannel(

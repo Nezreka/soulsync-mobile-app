@@ -13,6 +13,7 @@ import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.PlayerDestination
 import net.ssync.app.player.PlaylistBody
 import net.ssync.app.player.PlaylistPage
+import net.ssync.app.player.folders.FolderScreen
 import net.ssync.app.player.rememberKept
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicChannel
@@ -31,6 +32,7 @@ internal fun ShelfRoute(
         is PlayerDestination.MusicGenre -> ShelfScreen(ShelfKind.GENRE, to.name, api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.MusicLabel -> ShelfScreen(ShelfKind.LABEL, to.name, api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.MusicMood -> MoodScreen(to.id, api, coordinator, onDeviceRevoked)
+        is PlayerDestination.MusicFolder -> FolderScreen(to, api, coordinator, onNavigate)
         else -> Unit
     }
 }

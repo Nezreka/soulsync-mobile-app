@@ -53,6 +53,8 @@ class PlayerApiClient(
 
     /** pinned playlists and the person's own order of them */
     val playlists: PlaylistClient by lazy { PlaylistClient(base, pinnedAuthenticatedClient) }
+
+    val folders: FolderClient by lazy { FolderClient(base, pinnedAuthenticatedClient) }
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
     /** what the recommendations aren't learned from */

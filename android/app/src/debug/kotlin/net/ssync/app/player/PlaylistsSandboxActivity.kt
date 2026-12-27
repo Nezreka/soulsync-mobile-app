@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import coil.ImageLoader
 import kotlinx.coroutines.MainScope
+import net.ssync.app.player.folders.FoldersTab
 import net.ssync.app.player.genres.GenresTab
 import net.ssync.app.player.genres.ShelfRoute
 import net.ssync.app.player.playlists.EditPlaylistScreen
@@ -41,7 +42,7 @@ import java.io.ByteArrayOutputStream
  * debug only: the playlists hub, a playlist's page, a mix's page and the sonic
  * adventure against canned answers (no server, nothing paired), for screenshots.
  * `adb shell am start -n net.ssync.app.staging/net.ssync.app.player.PlaylistsSandboxActivity
- * --es mode hub|playlist|edit|new|add|mix|adventure|genre|label|genres|mood [--ez tv true]`
+ * --es mode hub|playlist|edit|new|add|mix|adventure|genre|label|genres|mood|folders [--es folder m/...] [--ez tv true]`
  */
 class PlaylistsSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +72,7 @@ class PlaylistsSandboxActivity : ComponentActivity() {
                                 api, coordinator, onNavigate = {}, onDeviceRevoked = {},
                             )
                             "genres" -> GenresTab(api, onNavigate = {}, onDeviceRevoked = {})
+                            "folders" -> Folders(intent.getStringExtra("folder"), api, coordinator)
                             "adventure" -> SonicAdventureSheet(100, "Glass Rivers", api, coordinator, onDismiss = {})
                             else -> Hub(api, coordinator)
                         }
@@ -85,6 +87,17 @@ class PlaylistsSandboxActivity : ComponentActivity() {
 private fun Hub(api: PlayerApiClient, coordinator: PlaybackCoordinator) {
     // the page's own list scrolls
     PlaylistsHub(CannedPlaylists.yours(), CannedPlaylists.mixes(), api, coordinator, onNavigate = {}, onChanged = {})
+}
+
+/** the tab, and the pages opened from it */
+@androidx.compose.runtime.Composable
+private fun Folders(open: String?, api: PlayerApiClient, coordinator: PlaybackCoordinator) {
+    val way = remember { androidx.compose.runtime.mutableStateListOf<PlayerDestination>().apply { if (open != null) add(PlayerDestination.MusicFolder(open, open.substringAfterLast('/'))) } }
+    androidx.activity.compose.BackHandler(way.isNotEmpty()) { way.removeAt(way.lastIndex) }
+    val here = way.lastOrNull()
+    androidx.compose.runtime.key(here) {
+        if (here == null) FoldersTab(api, coordinator) { way.add(it) } else ShelfRoute(here, api, coordinator, { way.add(it) }, onDeviceRevoked = {})
+    }
 }
 
 private object CannedPlaylists : Interceptor {
@@ -182,6 +195,30 @@ private object CannedPlaylists : Interceptor {
         else -> "{}"
     }
 
+    private val shelves = listOf("Compilations", "Juno & the Harbour Lights", "Low Tide Radio", "Mara Vale", "Okada", "Soundtracks", "The Quiet Engines", "Zadie Fold") +
+        (1..70).map { "Artist ${100 + it}" }
+
+    private fun librarySong(i: Int, album: Int) =
+        """{"id":${500 + album * 20 + i},"title":"${names[(i * 5 + album) % names.size]}","artist_name":"${artists[album % artists.size]}","album_title":"Album $album","album_id":${1 + album},"duration":${180_000 + i * 7_000}}"""
+
+    /** the library by folder: m, then artists, then albums with a disc or two */
+    private fun folder(path: String, find: String): String {
+        val parts = path.ifEmpty { "m" }.split('/')
+        val at = parts.joinToString("/")
+        val inIt = when (parts.size) {
+            1 -> shelves.mapIndexed { i, n -> n to 12 + i * 31 % 400 }
+            2 -> listOf("2019 - Low Water", "2021 - Salt Maps (Deluxe Edition with the whole session tapes)", "2024 - Harbour", "Singles").mapIndexed { i, n -> n to 9 + i * 4 }
+            3 -> if ("Deluxe" in path) listOf("CD1" to 11, "CD2" to 9) else emptyList()
+            else -> emptyList()
+        }.filter { find.isEmpty() || it.first.contains(find, ignoreCase = true) }
+        val songs = when { parts.size == 1 -> 0; parts.size == 2 -> 3; inIt.isNotEmpty() -> 0; else -> 11 }
+            .let { n -> (0 until n).map { librarySong(it, parts.last().length) } }.filter { find.isEmpty() || find.lowercase() in it.lowercase() }
+        val up = (1 until parts.size).joinToString(",") { """{"name":"${if (it == 1) "Music" else parts[it - 1]}","path":"${parts.take(it).joinToString("/")}"}""" }
+        return """{"success":true,"name":"${if (parts.size == 1) "Music" else parts.last()}","path":"$at","up":[$up],
+            "folders":[${inIt.joinToString(",") { (n, c) -> """{"name":"$n","path":"$at/$n","songs":$c}""" }}],"folder_count":${inIt.size},"page":1,"pages":1,
+            "songs":[${songs.joinToString(",")}],"song_count":${songs.size}}"""
+    }
+
     private fun track(i: Int) = """[${400 + i},"${names[i % names.size]}","${artists[i % artists.size]}",${180 + i % 90},${1 + i % 50}]"""
 
     private fun channels(): String {
@@ -213,6 +250,8 @@ private object CannedPlaylists : Interceptor {
         val art = url.encodedPath.startsWith("/api/library/v2/artwork/")
         val sent = okio.Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
         val answer = if (url.encodedPath.endsWith("/suggestions")) fits(url.queryParameter("page")?.toIntOrNull() ?: 0)
+        else if (url.encodedPath.endsWith("/v2/folders")) folder(url.queryParameter("path").orEmpty(), url.queryParameter("search").orEmpty())
+        else if (url.encodedPath.endsWith("/folders/songs")) (0..10).joinToString(",", """{"success":true,"songs":[""", """],"next":null}""") { librarySong(it, 3) }
         else change(chain.request().method, url.encodedPath, sent) ?: body(url.encodedPath)
         val bytes = if (art) cover(url.pathSegments.last().toIntOrNull() ?: 0) else answer.toByteArray()
         return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")

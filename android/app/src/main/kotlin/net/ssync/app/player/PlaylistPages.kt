@@ -595,9 +595,9 @@ private fun PlaylistSongRow(
     )
 }
 
-/** a playlist's second buttons: shuffle, a radio, play next, add to queue */
+/** a playlist's second buttons, and a folder's: shuffle, a radio, play next, add to queue */
 @Composable
-private fun PlaylistButton(
+internal fun PlaylistButton(
     icon: ImageVector,
     label: String,
     modifier: Modifier,

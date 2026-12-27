@@ -91,6 +91,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.tvRowArtFocus
+import net.ssync.app.player.folders.FoldersTab
 import net.ssync.app.player.genres.GenresTab
 import net.ssync.app.player.genres.playable
 import net.ssync.player.DiscoverPlaylistDetail
@@ -119,6 +120,7 @@ private enum class MusicSubTab(val label: String) {
     ALBUMS("Albums"),
     SONGS("Tracks"),
     GENRES("Genres"),
+    FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
 }
 
@@ -455,8 +457,8 @@ fun MusicScreen(
                     is MusicApiResult.Error -> songSort = songsSortedBy
                 }
             }
-            // it reads its own
-            MusicSubTab.GENRES -> Unit
+            // they read their own
+            MusicSubTab.GENRES, MusicSubTab.FOLDERS -> Unit
             MusicSubTab.PLAYLISTS -> {
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 coroutineScope {
@@ -510,8 +512,8 @@ fun MusicScreen(
     ) {
         BrowseHeaderAndTabs(
             title = if (tab == MusicSubTab.PLAYLISTS && startOnPlaylists) "Playlists" else "Music",
-            // a friend's playlists are theirs alone
-            tabs = MusicSubTab.entries.filter { it != MusicSubTab.PLAYLISTS || Visiting.place == null }.map { it to it.label },
+            // a friend's playlists are theirs alone, and so is how their disk is laid out
+            tabs = MusicSubTab.entries.filter { (it != MusicSubTab.PLAYLISTS && it != MusicSubTab.FOLDERS) || Visiting.place == null }.map { it to it.label },
             selected = tab,
             onSelect = { tab = it },
             downTo = if (tracksPlayReachable) tracksPlayFocus else null,
@@ -526,7 +528,7 @@ fun MusicScreen(
 
         // Compact utility bar (count + Grid/List toggle or Play/Shuffle pills)
         val countLabel = when (tab) {
-            MusicSubTab.FOR_YOU, MusicSubTab.GENRES -> null
+            MusicSubTab.FOR_YOU, MusicSubTab.GENRES, MusicSubTab.FOLDERS -> null
             MusicSubTab.ALBUMS -> if (albums.isEmpty()) null else howMany(albums.size, hasMoreAlbums, albumsTotal, "album")
             MusicSubTab.ARTISTS -> if (artists.isEmpty()) null else howMany(artists.size, hasMoreArtists, artistsTotal, "artist")
             MusicSubTab.SONGS -> if (songs.isEmpty()) null else howMany(songs.size, hasMoreSongs, songsTotal, "track")
@@ -670,6 +672,8 @@ fun MusicScreen(
             MusicSubTab.SONGS -> SongsTab(songs, ListEnd(songsPage to songsSortedBy, hasMoreSongs, loadingMore, sorting, loadNext), api, coordinator, activeTrackId, likedState, tracksPlayFocus.takeIf { tracksPlayReachable })
 
             MusicSubTab.GENRES -> GenresTab(api, onNavigate, onDeviceRevoked)
+
+            MusicSubTab.FOLDERS -> FoldersTab(api, coordinator, onNavigate)
 
             MusicSubTab.PLAYLISTS -> {
                 val mayCreate by api.playlists.mayCreate.collectAsState()
@@ -1445,51 +1449,10 @@ private fun SongsTab(
             state = list,
             contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
         ) {
-            itemsIndexed(songs, key = { _, s -> s.id }) { idx, song ->
-                val isPlayingThis = activeTrackId == song.id.toString()
-                val songRef = SongRefPayload(
-                    title = song.title,
-                    artist = song.artistName ?: "Unknown Artist",
-                    album = song.albumTitle,
-                    durationMs = song.duration,
-                    lib2TrackId = song.id,
-                )
-                val playable = ActivePlayable(
-                    itemType = "track",
-                    itemId = song.id.toString(),
-                    title = song.title,
-                    subtitle = song.artistName ?: "Unknown Artist",
-                    artworkUrl = api.artwork.albumArtwork(song.albumId),
-                    streamUrl = api.streamUrl("track", song.id.toString()),
-                    parentId = song.albumId?.toString(),
-                )
+            itemsIndexed(songs, key = { _, s -> s.id }) { idx, _ ->
                 // the row has no modifier: a wrapper's focus properties reach its focus targets
-                Box(
-                    (if (idx == 0 && playPill != null) Modifier.focusProperties { up = playPill } else Modifier)
-                        .keptCard("song-${song.id}"),
-                ) {
-                MusicTrackRow(
-                    title = song.title,
-                    subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
-                    artworkUrl = api.artwork.albumArtwork(song.albumId),
-                    duration = formatTrackDuration(song.duration),
-                    isActive = isPlayingThis,
-                    showDivider = idx < songs.lastIndex,
-                    contextItem = playable.toContextItem(songRef),
-                    trailingActions = {
-                        TrackRowActionIcons(
-                            song = songRef,
-                            playable = playable,
-                            likedState = likedState,
-                        )
-                    },
-                    onClick = {
-                        val playables = songs.drop(idx).toPlayables(api)
-                        if (playables.isNotEmpty()) {
-                            coordinator.playAudio(playables.first(), playables.drop(1))
-                        }
-                    },
-                )
+                Box(if (idx == 0 && playPill != null) Modifier.focusProperties { up = playPill } else Modifier) {
+                    LibSongRow(songs, idx, api, coordinator, activeTrackId, likedState)
                 }
             }
             if (end.more) {
@@ -1500,6 +1463,36 @@ private fun SongsTab(
                 }
             }
         }
+    }
+}
+
+/** a song of a list of them. a tap plays it, and the rest of the list after it */
+@Composable
+internal fun LibSongRow(songs: List<LibSong>, at: Int, api: PlayerApiClient, coordinator: PlaybackCoordinator, activeTrackId: String?, likedState: LikedTracksState) {
+    val song = songs[at]
+    val songRef = SongRefPayload(
+        title = song.title,
+        artist = song.artistName ?: "Unknown Artist",
+        album = song.albumTitle,
+        durationMs = song.duration,
+        lib2TrackId = song.id,
+    )
+    val playable = remember(song, api) { listOf(song).toPlayables(api).first() }
+    Box(Modifier.keptCard("song-${song.id}")) {
+        MusicTrackRow(
+            title = song.title,
+            subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
+            artworkUrl = playable.artworkUrl,
+            duration = formatTrackDuration(song.duration),
+            isActive = activeTrackId == song.id.toString(),
+            showDivider = at < songs.lastIndex,
+            contextItem = playable.toContextItem(songRef),
+            trailingActions = { TrackRowActionIcons(song = songRef, playable = playable, likedState = likedState) },
+            onClick = {
+                val playables = songs.drop(at).toPlayables(api)
+                coordinator.playAudio(playables.first(), playables.drop(1))
+            },
+        )
     }
 }
 
