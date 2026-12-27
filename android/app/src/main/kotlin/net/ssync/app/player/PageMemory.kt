@@ -80,7 +80,7 @@ internal class PageMemory(private val places: SaveableStateHolder?) {
 
     /** another profile, or another server */
     fun forgetAll() {
-        ids.keys.forEach { forget(it) }
+        (ids.keys + pages.keys).forEach { forget(it) }
     }
 
     /** the way back now: everything not on it was closed */
