@@ -75,7 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import net.ssync.app.player.skins.SkinStage
+import net.ssync.app.player.skins.TvPicture
 import net.ssync.app.player.skins.TvStage
 import net.ssync.app.player.together.JukeboxCode
 import net.ssync.network.VisitPaths
@@ -194,7 +194,7 @@ internal fun TvMusicNowPlaying(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else if (stage != null) {
-                        SkinStage(stage.scene, stage.clock, Modifier.fillMaxSize())
+                        TvPicture(stage, Modifier.fillMaxSize())
                     } else {
                         SoulSyncArtwork(
                             url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),

@@ -97,6 +97,13 @@ internal fun Modifier.takesRemote(): Modifier {
     return onFocusChanged { here = it.hasFocus }.focusRequester(me).focusProperties { exit = { if (it == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
 }
 
+/** left and right stay in a line of choices: past its end they'd jump to a button somewhere above it */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.ownLine(): Modifier =
+    if (!LocalIsTv.current) this
+    else focusProperties { exit = { if (it == FocusDirection.Left || it == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
+
 /** a mark round whatever the remote is on, drawn over all of it */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

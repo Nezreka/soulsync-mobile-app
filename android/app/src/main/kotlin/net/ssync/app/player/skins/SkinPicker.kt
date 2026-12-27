@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -233,10 +234,10 @@ internal suspend fun readText(context: Context, uri: Uri, most: Int): String? = 
 
 /** what can be changed on any skin. the first change to one of ours makes a copy that's yours */
 @Composable
-internal fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
+internal fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean, high: Dp = if (low) 210.dp else 390.dp) {
     fun change(by: (Skin) -> Skin) = SkinStore.change(own, on, by).let { (all, mine) -> keep(all, mine) }
     // never so tall that the player it changes is gone
-    Column(Modifier.heightIn(max = if (low) 210.dp else 390.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.heightIn(max = high).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Choice("Behind it", listOf("blur" to "Cover, blurred", "cover" to "Cover", "flat" to "One colour", "fade" to "Fade", "glow" to "Glow"), on.back.kind) { k ->
             change { it.copy(back = backOf(it.back, k)) }
         }
@@ -299,7 +300,7 @@ private fun Swatches(label: String, picked: String, onPick: (String) -> Unit) = 
 @Composable
 private fun Line(label: String, content: @Composable () -> Unit) = Column {
     Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, bottom = 6.dp))
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    Row(Modifier.fillMaxWidth().ownLine().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 @Composable

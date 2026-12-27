@@ -1,6 +1,9 @@
 package net.ssync.app.player.skins
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -116,13 +124,18 @@ internal fun TvSkinned(
         playing = c.isPlaying, progress = { place }, durationMs = durationMs, wave = wave, onSeek = { to -> c.seekTo((to * durationMs).toLong()) },
         onPlay = { want -> if (c.isPlaying != want) c.togglePlayPause() }, touch = whole,
     )
-    Box(Modifier.fillMaxSize()) {
-        val clock = if (plain) null else rememberSkinClock(c.isPlaying, rememberReducedMotion())
-        // the page's words are white: a skin of paper has the cover's own dark behind it
-        if (clock == null || look.light && !whole) TvBlur(item.artworkUrl) else SkinBackdrop(look, item.artworkUrl, clock)
-        if (whole && clock != null) TvWhole(c, player(), scene, clock, play, live = !picking) { onPicking(true) }
-        // one place for all the others, so the page stays while you go along the skins
-        else usual(clock?.let { TvStage(scene, it) })
+    val still = rememberReducedMotion()
+    // the player steps back while you go along the skins: all of it can be seen, and the row lies on nothing
+    val back = animateFloatAsState(if (picking) 1f else 0f, if (still) snap() else tween(280), label = "skins")
+    Box(Modifier.fillMaxSize().drawBehind { if (back.value > 0f) drawRect(NIGHT) }) {
+        Box(Modifier.fillMaxSize().stepsBack(back)) {
+            val clock = if (plain) null else rememberSkinClock(c.isPlaying, still)
+            // the page's words are white: a skin of paper has the cover's own dark behind it
+            if (clock == null || look.light && !whole) TvBlur(item.artworkUrl) else SkinBackdrop(look, item.artworkUrl, clock)
+            if (whole && clock != null) TvWhole(c, player(), scene, clock, play, live = !picking) { onPicking(true) }
+            // one place for all the others, so the page stays while you go along the skins
+            else usual(clock?.let { TvStage(scene, it) })
+        }
         if (picking) {
             LaunchedEffect(gallery) { gallery.load() }
             fun done(keep: Boolean) {
@@ -141,6 +154,32 @@ internal fun TvSkinned(
             runCatching { play.requestFocus() }
         }
         was = picking
+    }
+}
+
+/** half as big, at the top in the middle, with round corners */
+private fun Modifier.stepsBack(by: State<Float>): Modifier = graphicsLayer {
+    val s = 1f - by.value * 0.5f
+    scaleX = s
+    scaleY = s
+    transformOrigin = TransformOrigin(0.5f, 0f)
+    translationY = by.value * 18.dp.toPx()
+    clip = by.value > 0f
+    shape = RoundedCornerShape(28.dp)
+}.drawWithContent {
+    drawContent()
+    if (by.value > 0f) drawRoundRect(Color.White.copy(alpha = 0.22f * by.value), cornerRadius = CornerRadius(28.dp.toPx()), style = Stroke(3.dp.toPx()))
+}
+
+/** a skin's picture where a tv has the cover. a light skin can't go behind the white words, so its paper is the sheet the picture lies on */
+@Composable
+internal fun TvPicture(stage: TvStage, modifier: Modifier) {
+    val look = stage.scene.look
+    if (!look.light) return SkinStage(stage.scene, stage.clock, modifier)
+    val sheet = RoundedCornerShape(20.dp)
+    Box(modifier.shadow(40.dp, sheet, spotColor = Color.Black).clip(sheet)) {
+        SkinBackdrop(look, stage.scene.artworkUrl, stage.clock, underBars = false)
+        SkinStage(stage.scene, stage.clock, Modifier.fillMaxSize().padding(26.dp))
     }
 }
 
@@ -204,14 +243,14 @@ private fun Bigger(by: Float, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(now.density * by, now.fontScale), content = content)
 }
 
-private val FOOT = Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color(0xD908090F), 1f to Color(0xFA08090F))
+private val NIGHT = Color(0xFF08090F)
 
 /** every skin, small, along the bottom. OK keeps the one the remote is on, Back leaves it as it was */
 @Composable
 private fun BoxScope.TvSkinRow(scene: SkinScene, on: Skin, own: List<Skin>, gallery: SkinGallery, onLook: (Skin, SharedSkin?) -> Unit, onKept: () -> Unit, onDone: (Boolean) -> Unit) {
     var changing by remember { mutableStateOf(false) }
     BackHandler { if (changing) changing = false else onDone(false) }
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(FOOT).padding(top = 44.dp, bottom = 22.dp).takesRemote()) {
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 22.dp).takesRemote()) {
         Row(Modifier.fillMaxWidth().marked(RING).padding(horizontal = 56.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (changing) "Change ${on.name}" else "Skins", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(if (changing) "Back when it's right" else "OK keeps it, Back leaves it as it was", Modifier.weight(1f).padding(start = 14.dp), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
@@ -224,7 +263,8 @@ private fun BoxScope.TvSkinRow(scene: SkinScene, on: Skin, own: List<Skin>, gall
                 changing = !changing
             }
         }
-        if (changing) Box(Modifier.marked(RING)) { SkinEditor(on, own, low = true) }
+        // its lines start where the heading does
+        if (changing) Box(Modifier.marked(RING).padding(horizontal = 36.dp)) { SkinEditor(on, own, low = true, high = 184.dp) }
         else TvSkinCards(scene, on, own, gallery, onLook) { onDone(true) }
     }
 }

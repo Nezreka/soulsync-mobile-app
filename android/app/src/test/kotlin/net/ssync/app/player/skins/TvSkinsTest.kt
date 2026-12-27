@@ -52,6 +52,20 @@ class TvSkinsTest {
     }
 
     @Test
+    fun `a skin of paper still has its picture, on a sheet of its own`() {
+        // the page is dark under its white words, so a light skin's background isn't drawn there: magazine had no cover at all
+        assertTrue(src("TvMusicNowPlaying.kt").contains("TvPicture(stage, "))
+        val sheet = src("skins/TvSkins.kt").substringAfter("internal fun TvPicture(").substringBefore("\n}\n")
+        assertTrue(sheet.contains("if (!look.light) return SkinStage("))
+        assertTrue(sheet.contains("SkinBackdrop(look, "))
+    }
+
+    @Test
+    fun `right at the end of a line of choices stays in the line`() {
+        assertTrue(src("skins/SkinPicker.kt").contains("Modifier.fillMaxWidth().ownLine().horizontalScroll("))
+    }
+
+    @Test
     fun `the remote keeps the row of skins while the page behind it changes`() {
         assertTrue(src("TvMusicNowPlaying.kt").contains("if (mine) runCatching { playPauseFocus.requestFocus() }"))
         assertTrue(src("AudioNowPlayingSheet.kt").contains("mine = !skins,"))

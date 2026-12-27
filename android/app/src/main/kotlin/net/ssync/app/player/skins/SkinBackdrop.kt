@@ -36,7 +36,7 @@ internal const val LYING = 1.15f
 
 /** what's behind everything, edge to edge */
 @Composable
-internal fun SkinBackdrop(look: SkinLook, artworkUrl: String?, clock: SkinClock?, modifier: Modifier = Modifier) {
+internal fun SkinBackdrop(look: SkinLook, artworkUrl: String?, clock: SkinClock?, modifier: Modifier = Modifier, underBars: Boolean = true) {
     val back = look.skin.back
     Box(modifier.fillMaxSize().background(look.ground)) {
         when (back.kind) {
@@ -51,7 +51,7 @@ internal fun SkinBackdrop(look: SkinLook, artworkUrl: String?, clock: SkinClock?
             "fade" -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(look.back.ifOne { it to it })))
             "glow" -> Glow(look, clock)
         }
-        if (look.skin.stage == "poster") PosterPicture(look, artworkUrl)
+        if (look.skin.stage == "poster") PosterPicture(look, artworkUrl, underBars)
         if (back.grain) Grain()
     }
 }
@@ -98,7 +98,7 @@ private fun Glow(look: SkinLook, clock: SkinClock?) {
  * and runs out before them
  */
 @Composable
-private fun PosterPicture(look: SkinLook, url: String?) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun PosterPicture(look: SkinLook, url: String?, underBars: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val lying = maxWidth > maxHeight * LYING
     SoulSyncArtwork(
         url = PlayerArtwork.full(url),
@@ -109,7 +109,7 @@ private fun PosterPicture(look: SkinLook, url: String?) = BoxWithConstraints(Mod
             .fadeOut(lying),
     )
     // the clock and the buttons are on it, and the cover can be as bright or as dark as they are
-    Box(
+    if (underBars) Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(0f to look.ground.copy(alpha = 0.86f), 0.09f to look.ground.copy(alpha = 0.66f), 0.20f to look.ground.copy(alpha = 0f)),
         ),
