@@ -34,6 +34,14 @@ internal object RoomText {
         else -> "Add a song to the queue anywhere in the app, and everyone hears it."
     }
 
+    /** on top of the queue page */
+    fun queue(party: ListeningParty): String = when {
+        party.steers -> "Everyone here hears this queue"
+        party.music?.canAdd == "yes" -> "Everyone here hears this queue. Add songs from anywhere"
+        party.music?.canAdd == "suggest" -> "${party.host.name}'s queue. Songs you add are suggested"
+        else -> "${party.host.name}'s queue"
+    }
+
     fun title(song: PartySong?): String = song?.title?.takeIf { song.mayPlay } ?: NOT_YOURS
 
     /** under the song that's on. who added it, when it wasn't the host */

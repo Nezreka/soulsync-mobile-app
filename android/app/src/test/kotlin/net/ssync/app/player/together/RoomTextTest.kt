@@ -43,6 +43,14 @@ class RoomTextTest {
     }
 
     @Test
+    fun theQueueSaysWhoseItIs() {
+        assertEquals("Everyone here hears this queue", RoomText.queue(party.copy(isHost = true)))
+        assertEquals("Ana's queue. Songs you add are suggested", RoomText.queue(party.copy(music = PartyMusic(canAdd = "suggest"))))
+        assertEquals("Everyone here hears this queue. Add songs from anywhere", RoomText.queue(party.copy(music = PartyMusic(canAdd = "yes"))))
+        assertEquals("Ana's queue", RoomText.queue(party.copy(music = PartyMusic(canAdd = "no"))))
+    }
+
+    @Test
     fun anInvitesLinkNamesItsRoom() {
         assertEquals("ab12", RoomText.invited("/player/watching?party=ab12"))
         assertEquals("ab12", RoomText.invited("https://x.example/player/watching?from=mail&party=ab12#top"))

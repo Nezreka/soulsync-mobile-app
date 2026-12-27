@@ -83,7 +83,9 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.app.player.skins.LocalLit
+import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomQueue
+import net.ssync.app.player.together.RoomText
 import net.ssync.player.MissingSongs
 import net.ssync.player.QueueEditor
 import net.ssync.player.together.ListeningRooms
@@ -346,6 +348,18 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
         )
+        return
+    }
+    val room by ListeningRooms.room.collectAsState()
+    room?.let {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(RoomText.queue(it.party), color = SoulSyncColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            QueuePill("The room") { ListenTogether.open = true }
+        }
         return
     }
     if (!coordinator.queueEditable || upcoming.isEmpty()) return
