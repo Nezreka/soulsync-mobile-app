@@ -11,10 +11,10 @@ enum class Effect(val label: String, val says: String) {
     ROOM("Room", "Puts the song in a room around you."),
 }
 
-/** how far each dial is turned, 0 to 100 */
+/** how far each dial is turned, 0 to 100. [balance] goes from -100 (only left) to 100 (only right) */
 @Serializable
-data class Effects(val bass: Int = 0, val punch: Int = 0, val air: Int = 0, val width: Int = 0, val room: Int = 0) {
-    val any: Boolean get() = bass > 0 || punch > 0 || air > 0 || width > 0 || room > 0
+data class Effects(val bass: Int = 0, val punch: Int = 0, val air: Int = 0, val width: Int = 0, val room: Int = 0, val balance: Int = 0) {
+    val any: Boolean get() = bass > 0 || punch > 0 || air > 0 || width > 0 || room > 0 || balance != 0
 
     operator fun get(e: Effect): Int = when (e) {
         Effect.BASS -> bass

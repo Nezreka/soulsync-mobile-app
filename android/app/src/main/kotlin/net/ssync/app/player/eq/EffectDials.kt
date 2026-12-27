@@ -85,6 +85,11 @@ internal fun EffectDials(eq: MusicEqualizer, set: Effects) {
                 )
             }
         }
+        // set on the classic player: here you can see it's on, and put it back
+        if (set.balance != 0) Row(Modifier.padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (set.balance < 0) "Balance ${-set.balance}% to the left" else "Balance ${set.balance}% to the right", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(end = 10.dp))
+            Pill("Back to the middle") { eq.set { it.copy(effects = it.effects.copy(balance = 0)) } }
+        }
         val hint = if (tv) "OK takes hold of a dial, the arrows turn it." else "Pull a dial sideways, or tap it. For songs only."
         Text(
             if (held != null && tv) "Up and down turn it. OK when it's right." else last?.says ?: hint,
