@@ -94,6 +94,9 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year/playlist") -> answer.code(200).body("""{"success":true,"id":9,"name":"Your 2026","track_count":50,"created":true}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year") -> answer.code(200).body((if (chain.request().url.queryParameter("ready") != null) YearSandbox.ready(true) else YearSandbox.answer(intent.getStringExtra("year") ?: "whole")).toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/social/people") -> answer.code(200).body(RoomSandbox.people().toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/parties") -> answer.code(200).body("""{"parties":[${RoomSandbox.party("guest")}]}""".toResponseBody("application/json".toMediaType())).build()
+                "/player/parties/" in path -> answer.code(200).body("""{"party":${RoomSandbox.party(intent.getStringExtra("room") ?: "host")}}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/headphones") -> answer.code(200).body((if (chain.request().url.queryParameter("id") != null) """{"text":"Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70\nFilter 2: ON PK Fc 2400 Hz Gain -3 dB Q 1.8\nFilter 3: ON AP Fc 90 Hz Q 1"}""" else HEADPHONES).toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()
@@ -122,6 +125,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         if (equalizer != null) seed(equalizer)
         val tv = intent.getBooleanExtra("tv", false)
         val year = intent.getStringExtra("year")
+        val room = intent.getStringExtra("room")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
@@ -132,7 +136,8 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                         return@CompositionLocalProvider
                     }
                     Box(Modifier.fillMaxSize()) {
-                        if (!tv) AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (!tv && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (room != null) RoomSandbox.Show(room, this@PhonePlayerSandboxActivity, coordinator, api)
                         if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })
                     }
                 }

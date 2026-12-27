@@ -199,6 +199,7 @@ fun NotificationsScreen(
         if (NotificationRoutes.opensNotificationSettings(n.link)) NotificationsSettingsJump.request()
         ReviewJump.request(ReviewJump.idIn(n.link))
         TitleLinks.note(n.link)
+        scope.launch { net.ssync.app.player.together.ListenTogether.follow(n.link) }
         NotificationRoutes.destinationFor(n.link)?.let(onNavigate)
     }
 

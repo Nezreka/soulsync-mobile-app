@@ -330,6 +330,7 @@ fun PlayerShell(
         coordinator.castMusicOn = castController.connectedDeviceName.takeIf { castController.isCastingMedia && castController.castsAudio }
     }
     QueueNotices(coordinator)
+    net.ssync.app.player.together.ListenTogetherHost(coordinator, homeApi, castController.isConnected)
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {
@@ -516,6 +517,7 @@ fun PlayerShell(
         if (NotificationRoutes.opensNotificationSettings(tap.link)) NotificationsSettingsJump.request()
         ReviewJump.request(ReviewJump.idIn(tap.link))
         TitleLinks.note(tap.link)
+        scope.launch { net.ssync.app.player.together.ListenTogether.follow(tap.link) }
         navigateTo(NotificationRoutes.destinationFor(tap.link) ?: PlayerDestination.Notifications)
         if (tap.ids.isNotEmpty()) {
             NotificationCenter.onRead(context, tap.ids)
@@ -714,6 +716,8 @@ fun PlayerShell(
             val changed = updated.profileId != currentRecord.profileId
             // someone else's visit isn't theirs to walk into
             if (changed) {
+                // it's somebody else's name in the room
+                coordinator.leaveRoom()
                 Visiting.go(null)
                 net.ssync.player.WatchedMarks.moveTo(null)
             }

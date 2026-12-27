@@ -85,6 +85,13 @@ object ListeningRooms {
         }
     }
 
+    /** the room's song now */
+    fun playing(): PartySong? = keeper?.song()
+
+    /** the room behind an invite, null when it's gone or it's a film's */
+    suspend fun peek(id: String): ListeningParty? =
+        (client?.get(id, null) as? RoomReply.Ok)?.data?.takeIf { it.itemType == "track" && it.status != "ended" }
+
     suspend fun list(): RoomReply<List<ListeningParty>> = client?.list() ?: RoomReply.Unreachable
 
     suspend fun join(id: String): Boolean = here { join(id) } ?: false

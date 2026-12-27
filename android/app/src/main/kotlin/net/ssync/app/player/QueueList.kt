@@ -83,8 +83,10 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.app.player.skins.LocalLit
+import net.ssync.app.player.together.RoomQueue
 import net.ssync.player.MissingSongs
 import net.ssync.player.QueueEditor
+import net.ssync.player.together.ListeningRooms
 
 /** a song of the queue, on a phone and on a tv. [end]: what it has on the right */
 @OptIn(ExperimentalFoundationApi::class)
@@ -185,12 +187,14 @@ internal class QueueChanges(
     private val list: LazyListState,
     val bar: SnackbarHostState,
 ) {
-    fun next(item: ActivePlayable) = change(QueueText.playsNext(item.title)) { next(item.row) }
-    fun remove(item: ActivePlayable) = change(QueueText.removed(item.title)) { remove(item.row) }
+    // in a listening party it's everyone's queue: the change is made there, and there's no undo
+    fun next(item: ActivePlayable) = RoomQueue.next(item) || change(QueueText.playsNext(item.title)) { next(item.row) }
+    fun remove(item: ActivePlayable) = RoomQueue.remove(item) || change(QueueText.removed(item.title)) { remove(item.row) }
     fun clear() = change(QueueText.CLEARED) { clear() }
-    fun up(item: ActivePlayable) = change(QueueText.moved(item.title)) { up(item.row) }
-    fun down(item: ActivePlayable) = change(QueueText.moved(item.title)) { down(item.row) }
-    fun drop(item: ActivePlayable, above: String?) = change(QueueText.moved(item.title)) { after(item.row, above) }
+    fun up(item: ActivePlayable) = RoomQueue.by(item, -1) || change(QueueText.moved(item.title)) { up(item.row) }
+    fun down(item: ActivePlayable) = RoomQueue.by(item, 1) || change(QueueText.moved(item.title)) { down(item.row) }
+    fun drop(item: ActivePlayable, above: String?) =
+        RoomQueue.after(item, above) || change(QueueText.moved(item.title)) { after(item.row, above) }
 
     fun orderBySound() = coordinator.orderQueueBySound { went ->
         if (went == QueueText.Ordered.DONE) offerUndo(went.line) else say(went.line)
@@ -392,7 +396,8 @@ private fun QueueRows(
     LaunchedEffect(drag.row) { drag.follow(edge, most = edge / 6f) { playing } }
     val shown = if (drag.row != null) drag.queue else queue
     val playingAt = shown.indexOfFirst { it.row == now }
-    val editable = coordinator.queueEditable
+    val room by ListeningRooms.room.collectAsState()
+    val editable = room?.party?.steers ?: coordinator.queueEditable
     val places = remember(shown) { shown.withIndex().associate { (i, q) -> q.row to i } }
     LazyColumn(
         state = list,

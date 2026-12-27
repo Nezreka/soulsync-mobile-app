@@ -97,6 +97,8 @@ import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtist
 import net.ssync.player.LibArtistDetail
 import net.ssync.app.player.year.rememberYearReady
+import net.ssync.app.player.together.openRooms
+import net.ssync.app.player.together.rememberOpenRooms
 import net.ssync.app.player.year.yearInvite
 import net.ssync.player.LibSong
 import net.ssync.player.LibTrack
@@ -187,6 +189,7 @@ fun MusicScreen(
 
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
     val settledRows = remember(api.baseUrl) { net.ssync.player.SettledRows() }
+    val rooms by rememberOpenRooms(api)
 
     LaunchedEffect(tab, api, albumSort, artistSort, songSort) {
         when (tab) {
@@ -1377,6 +1380,7 @@ fun MusicScreen(
                         false
                     },
                 ) {
+                    openRooms(rooms, api)
                     yearInvite(year, top = true, api, coordinator)
                     // a piece two rows share (heavy rotation and most played tracks) draws once
                     val drawn = mutableSetOf<LazyListScope.() -> Unit>()

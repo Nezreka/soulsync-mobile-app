@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -411,6 +412,9 @@ internal fun tvMusicMoreActions(
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
+    /** who's in the listening party you're in */
+    together: String?,
+    onTogether: (() -> Unit)?,
     /** null on a phone: its equalizer page has the volume */
     onVolume: (() -> Unit)?,
     onEq: () -> Unit,
@@ -427,6 +431,9 @@ internal fun tvMusicMoreActions(
         add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", onClick = onAddToPlaylist))
         onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
+    }
+    onTogether?.let {
+        add(TvPlayerAction(Icons.Default.Groups, if (together == null) "Listen together" else "Listening party", together ?: "Everyone hears the same song at once", onClick = it))
     }
     onVolume?.let { add(TvPlayerAction(Icons.AutoMirrored.Filled.VolumeUp, "Volume", net.ssync.player.VolumeRules.label(volume), onClick = it)) }
     add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", eqNow, onClick = onEq))

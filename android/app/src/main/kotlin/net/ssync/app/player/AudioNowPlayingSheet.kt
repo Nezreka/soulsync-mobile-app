@@ -71,12 +71,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
+import net.ssync.app.player.together.ListenTogether
+import net.ssync.app.player.together.RoomText
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
+import net.ssync.player.together.ListeningRooms
 
 private val SLEEP_PRESETS_MIN = listOf(0, 15, 30, 45, 60)
 
@@ -145,6 +148,7 @@ fun AudioNowPlayingSheet(
         SonicAdventureSheet(adventureFrom, item.title, api, coordinator, onDismiss = { showAdventure = false })
     }
     val repeatMode = coordinator.repeatMode
+    val room by ListeningRooms.room.collectAsState()
     var addPlaylistTarget by remember { mutableStateOf<SongRefPayload?>(null) }
     var showReportIssue by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
@@ -213,6 +217,8 @@ fun AudioNowPlayingSheet(
             onAddToPlaylist = { addPlaylistTarget = songRef },
             onRadio = startRadioHere.takeIf { inLibrary },
             onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
+            together = room?.let { RoomText.who(it.party.here.size) },
+            onTogether = if (room != null) ({ ListenTogether.open = true }) else ListenTogether.ofNow(coordinator)?.let { ask -> { ListenTogether.asking = ask } },
             onVolume = onVolume,
             onEq = { showEq = true },
             onToggleVisualizer = toggleVisualizer,

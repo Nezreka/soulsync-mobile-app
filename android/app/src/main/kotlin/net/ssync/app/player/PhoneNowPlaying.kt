@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
@@ -106,11 +107,15 @@ import net.ssync.app.player.skins.SkinSeek
 import net.ssync.app.player.skins.SkinStage
 import net.ssync.app.player.skins.rememberSkinClock
 import net.ssync.app.player.skins.rememberSkinLook
+import net.ssync.app.player.together.ListenTogether
+import net.ssync.app.player.together.RoomText
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.WaveformBars
 import net.ssync.player.skins.SkinShelf
 import net.ssync.player.skins.SkinStore
+import net.ssync.player.together.ListeningRoom
+import net.ssync.player.together.ListeningRooms
 
 /** what the phone's player shows and does that isn't in the coordinator */
 internal class PhonePlayer(
@@ -342,7 +347,10 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
     val page = s.pages.currentPage
     Row(modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.Default.KeyboardArrowDown, "Close", s.look.ink, 28.dp, onClick = s.p.onDismiss)
-        Text(
+        val room by ListeningRooms.room.collectAsState()
+        room?.takeIf { page != LYRICS && page != QUEUE }?.let {
+            TogetherLine(it, s.look, Modifier.weight(1f))
+        } ?: Text(
             when (page) {
                 LYRICS -> "Lyrics"
                 QUEUE -> QueueText.upNext(QueueText.after(s.coordinator.queue, s.p.item))
@@ -360,6 +368,26 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
             RoundButton(if (s.p.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast", if (s.p.casting) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
         } else {
             Spacer(Modifier.size(46.dp))
+        }
+    }
+}
+
+/** who's listening along, and the way into the room */
+@Composable
+private fun TogetherLine(room: ListeningRoom, look: SkinLook, modifier: Modifier) = Box(modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(look.bright.copy(alpha = 0.18f))
+            .clickable(onClickLabel = "Open the listening party") { ListenTogether.open = true }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Default.Groups, null, tint = look.bright, modifier = Modifier.size(17.dp))
+        Text(RoomText.line(room), color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (room.party.steers && room.suggestions.isNotEmpty()) {
+            Text("${room.suggestions.size} new", color = look.bright, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
