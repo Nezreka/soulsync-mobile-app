@@ -50,6 +50,19 @@ class QueueWiringTest {
     }
 
     @Test
+    fun aCarPlaysDownloadsWithNoAppOpenAndSaysWhatItHeard() {
+        val made = service.substringAfter("override fun onCreate() {").substringBefore("\n    }\n")
+        assertTrue(made.indexOf("SongFiles.open(applicationContext)") in 0 until made.indexOf("ExoPlayer"))
+        val set = service.substringAfter("override fun onSetMediaItems(").substringBefore("\n        }\n")
+        assertTrue(set.contains("car.asked(net.ssync.player.car.CarSearch.heard(query)"))
+        // both files have to mean the same folder
+        val app = File("../../app/src/main/kotlin/net/ssync/app/player/OfflineDownloads.kt").readText()
+        assertTrue(app.contains("File(app.filesDir, \"soulsync_offline\")") && app.contains("File(d, \"downloads.json\")"))
+        assertTrue(src("CarLibrary").contains("const val KEPT_DIR = \"soulsync_offline\""))
+        assertTrue(src("car/KeptSongs").contains("File(dir, \"downloads.json\")"))
+    }
+
+    @Test
     fun songsTheKeeperAddsPlayLastWithoutAShuffleOfItsOwn() {
         assertFalse(src("MusicKeeper").contains("DefaultShuffleOrder"))
         assertTrue(src("MusicQueue").contains("player.setShuffleOrder(QueueOrder(emptyList()))"))

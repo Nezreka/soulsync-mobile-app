@@ -153,6 +153,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        SongFiles.open(applicationContext)
         // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
 
@@ -510,11 +511,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             params: androidx.media3.session.MediaLibraryService.LibraryParams?,
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
             later {
-                val all = car.children(parentId)
-                val from = (page * pageSize).coerceAtMost(all.size)
-                val to = (from + pageSize).coerceAtMost(all.size)
                 androidx.media3.session.LibraryResult.ofItemList(
-                    com.google.common.collect.ImmutableList.copyOf(if (pageSize > 0) all.subList(from, to) else all),
+                    com.google.common.collect.ImmutableList.copyOf(net.ssync.player.car.CarIds.page(car.children(parentId), page, pageSize)),
                     params,
                 )
             }
@@ -545,7 +543,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
             later {
                 val hits = lastSearch?.takeIf { it.first == query }?.second ?: car.search(query)
-                androidx.media3.session.LibraryResult.ofItemList(com.google.common.collect.ImmutableList.copyOf(hits), params)
+                androidx.media3.session.LibraryResult.ofItemList(
+                    com.google.common.collect.ImmutableList.copyOf(net.ssync.player.car.CarIds.page(hits, page, pageSize)), params,
+                )
             }
 
         /** a car (or the assistant) picks an item by id: it becomes its whole
@@ -567,11 +567,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             return later {
                 val byId = picked.mediaId.takeIf { it.isNotBlank() }?.let { car.resolve(it) }
                 val bySearch = if (byId == null && query != null) {
-                    car.search(query).firstOrNull()?.let { car.resolve(it.mediaId) }
+                    car.asked(net.ssync.player.car.CarSearch.heard(query) { picked.requestMetadata.extras?.getString(it) })
                 } else {
                     null
                 }
-                val (items, start) = byId ?: bySearch ?: car.resolve(CarLibrary.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
+                val (items, start) = byId ?: bySearch ?: car.resolve(net.ssync.player.car.CarIds.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
                 MediaSession.MediaItemsWithStartPosition(items.withRows(), start, C.TIME_UNSET)
             }
         }
@@ -883,6 +883,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         Speakers.moved = null
         Speakers.pressed = null
         Speakers.leave()
+        car.release()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         mixer?.forget()

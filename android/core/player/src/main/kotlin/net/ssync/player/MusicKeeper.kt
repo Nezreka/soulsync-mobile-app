@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.ssync.network.VisitPaths
+import net.ssync.player.car.KeptSongs
 import okhttp3.Call
 
 /** the profile's music switches as the playback service reads them: the app
@@ -30,9 +31,15 @@ object MusicPrefs {
 }
 
 /** the songs kept on this device: the app's downloads, for the songs the
- *  service queues itself. nothing here when only the service runs (a car) */
+ *  service queues itself. the app sets [find] once it's open; until then (a
+ *  car starts only the service) the list it saved is read */
 object SongFiles {
-    @Volatile var find: (songId: String) -> String? = { null }
+    @Volatile var find: (songId: String) -> String? = { id -> saved?.file(id)?.let { android.net.Uri.fromFile(it).toString() } }
+    @Volatile private var saved: KeptSongs? = null
+
+    fun open(context: android.content.Context) {
+        if (saved == null) saved = KeptSongs(java.io.File(context.filesDir, CarLibrary.KEPT_DIR))
+    }
 }
 
 /** a library song as the player plays it: the shape the app queues too (PlaybackCoordinator) */
@@ -42,10 +49,12 @@ internal fun songItem(
     title: String?,
     artist: String?,
     albumId: Int?,
+    /** its picture when that's here and not on the server */
+    kept: String? = null,
     marks: Bundle.() -> Unit = {},
 ): MediaItem {
     val url = SongFiles.find("$id").takeIf { VisitPaths.friendId(base) == null } ?: "$base/api/player/stream/track/$id"
-    val cover = albumId?.let { PlayerArtwork(base).albumArtwork(it) }
+    val cover = kept ?: albumId?.let { PlayerArtwork(base).albumArtwork(it) }
     val extras = Bundle().apply {
         putString(QueueMarks.TYPE, "track")
         putString(QueueMarks.STREAM, url)

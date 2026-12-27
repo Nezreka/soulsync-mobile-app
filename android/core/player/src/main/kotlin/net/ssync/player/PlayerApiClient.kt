@@ -423,12 +423,16 @@ class PlayerApiClient(
     suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<List<LibArtist>> =
         fetchArtistsPage(search, limit, page, sort).items()
 
-    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<LibPage<LibArtist>> {
+    /** [letter]: only the names that start with it, "#" for the ones that start with none */
+    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name", letter: String = ""): MusicApiResult<LibPage<LibArtist>> {
         val url = "$base/api/library/v2/artists".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
             .addQueryParameter("sort", sort)
-            .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
+            .apply {
+                if (search.isNotBlank()) addQueryParameter("search", search.trim())
+                if (letter.isNotBlank()) addQueryParameter("letter", letter)
+            }
             .build()
         return getJson(url.toString()) { body ->
             json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit)) }
@@ -477,6 +481,7 @@ class PlayerApiClient(
         genre: String = "",
         sort: String = "added",
         label: String = "",
+        letter: String = "",
     ): MusicApiResult<LibPage<LibAlbum>> {
         val url = "$base/api/library/v2/albums".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
@@ -486,6 +491,7 @@ class PlayerApiClient(
                 if (search.isNotBlank()) addQueryParameter("search", search.trim())
                 if (genre.isNotBlank()) addQueryParameter("genre", genre.trim())
                 if (label.isNotBlank()) addQueryParameter("label", label.trim())
+                if (letter.isNotBlank()) addQueryParameter("letter", letter)
             }
             .build()
         return getJson(url.toString()) { body ->
@@ -811,6 +817,10 @@ class PlayerApiClient(
         getJson("$base/api/player/continue?item_type=audiobook,podcast_episode&limit=$limit") { body ->
             json.decodeFromString<ContinueResponse>(body).items
         }
+
+    /** what this profile played, as albums and artists of its library */
+    suspend fun fetchMusicListening(): MusicApiResult<MusicListening> =
+        getJson("$base/api/player/music/listening") { body -> json.decodeFromString<MusicListening>(body) }
 
     // ── Guide, Watchlist, Presence & Settings ────────────────────────────────
 

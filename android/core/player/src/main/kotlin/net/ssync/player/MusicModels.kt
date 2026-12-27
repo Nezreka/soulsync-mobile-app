@@ -133,6 +133,32 @@ internal data class PlaybackProgressRequest(
     val meta: ProgressMeta? = null,
 )
 
+/** what this profile played, as its library's own albums and artists (`/api/player/music/listening`) */
+@Serializable
+data class MusicListening(
+    val recent: List<Album> = emptyList(),
+    /** the artists it played most this month, and ever */
+    @SerialName("heavy_rotation")
+    val heavyRotation: List<Artist> = emptyList(),
+    @SerialName("all_time_artists")
+    val allTimeArtists: List<Artist> = emptyList(),
+) {
+    @Serializable
+    data class Album(
+        @SerialName("album_id")
+        val albumId: Int,
+        val title: String = "",
+        val artist: String? = null,
+    )
+
+    @Serializable
+    data class Artist(
+        @SerialName("artist_id")
+        val artistId: Int,
+        val name: String = "",
+    )
+}
+
 sealed interface MusicApiResult<out T> {
     data class Success<T>(val data: T) : MusicApiResult<T>
     data object DeviceRevoked : MusicApiResult<Nothing>
