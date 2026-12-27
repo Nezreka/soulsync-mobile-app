@@ -33,6 +33,14 @@ internal fun FullScreenDialog(onDismiss: () -> Unit, keepOn: Boolean = false, co
 
 @Suppress("DEPRECATION")
 private fun Window.wholeScreen() {
+    // a dialog's window keeps clear of the bars by itself, and the page behind
+    // showed in the gap. these are what a normal screen's window has
+    clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    addFlags(
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+    )
+    if (Build.VERSION.SDK_INT >= 30) attributes = attributes.apply { fitInsetsTypes = 0; fitInsetsSides = 0 }
     setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
     statusBarColor = Color.TRANSPARENT
     navigationBarColor = Color.TRANSPARENT

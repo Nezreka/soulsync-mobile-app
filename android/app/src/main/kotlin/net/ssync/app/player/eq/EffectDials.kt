@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,7 +136,7 @@ private fun Dial(e: Effect, at: Int, held: Boolean, modifier: Modifier, onHold: 
             Knob(shown, held)
             Text(if (at == 0) "Off" else "$at", color = Color.White.copy(alpha = if (at == 0) 0.6f else 1f), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Text(e.label, color = Color.White.copy(alpha = if (at > 0 || held) 1f else 0.7f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+        Text(e.label, color = Color.White.copy(alpha = if (at > 0 || held) 1f else 0.7f), fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
