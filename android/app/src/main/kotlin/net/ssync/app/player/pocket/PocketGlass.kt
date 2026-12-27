@@ -298,10 +298,10 @@ private fun Playing(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene
     LaunchedEffect(hands.face, hands.seek) { if (hands.face == PocketFace.SEEK && hands.seek == null) { delay(6_000); hands.face = PocketFace.SONG } }
     Column(Modifier.fillMaxSize().padding(look.pad)) {
         when (hands.face) {
-            PocketFace.COVER -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Cover(scene, Modifier.fillMaxHeight().aspectRatio(1f, true)) }
+            PocketFace.COVER -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.fillMaxHeight().aspectRatio(1f, true)) }
             PocketFace.WORDS -> Sung(hands, Modifier.weight(1f).fillMaxWidth())
             else -> Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (look.dots) 5.dp else 14.dp)) {
-                BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { Cover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
+                BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
                 Column(Modifier.weight(0.56f)) {
                     Line(scene.title, bold = true, runs = !look.dots, lines = if (look.dots) 2 else 1)
                     if (scene.artist.isNotBlank()) Line(scene.artist, Modifier.padding(top = if (look.dots) 0.dp else 3.dp), runs = !look.dots)
@@ -317,7 +317,7 @@ private fun Playing(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene
 }
 
 @Composable
-private fun Cover(scene: SkinScene, modifier: Modifier) {
+private fun PocketCover(scene: SkinScene, modifier: Modifier) {
     val look = LocalPocket.current
     if (!look.dots) { SoulSyncArtwork(scene.artworkUrl, "Cover of ${scene.title}", modifier, maxPx = 720); return }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
