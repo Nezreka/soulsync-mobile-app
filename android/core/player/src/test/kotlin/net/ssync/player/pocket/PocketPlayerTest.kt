@@ -54,6 +54,18 @@ class PocketPlayerTest {
     }
 
     @Test
+    fun `a slow start of a turn isn't a held key`() {
+        val wheel = Wheel()
+        at(-90.0).let { (x, y) -> wheel.down(x, y, size) }
+        at(-83.0).let { (x, y) -> wheel.move(x, y, 300) }
+        assertFalse("a thumb that lies there rolls a little", wheel.rolls)
+        assertEquals(0, at(-79.0).let { (x, y) -> wheel.move(x, y, 450) })
+        assertTrue("it's on its way round", wheel.rolls)
+        at(-90.0).let { (x, y) -> wheel.down(x, y, size) }
+        assertFalse(wheel.rolls)
+    }
+
+    @Test
     fun `fast fingers get through a long list, a short one stays exact`() {
         val slow = Wheel().also { it.turn(0.0, 90.0, ms = 1500) }
         assertEquals(1, slow.gear(2000))

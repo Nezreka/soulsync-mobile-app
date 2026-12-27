@@ -93,7 +93,7 @@ internal fun PocketWheel(look: SkinLook, side: Dp, off: Boolean, hands: WheelHan
                                     if (on) act.heldOn(key)
                                     else {
                                         waits = false
-                                        on = act.held(key)
+                                        on = !wheel.rolls && act.held(key)
                                         if (on) wheel.spent()
                                     }
                                     continue
