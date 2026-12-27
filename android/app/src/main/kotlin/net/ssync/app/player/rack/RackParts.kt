@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -210,8 +211,9 @@ private fun DrawScope.knob(r: RackLook, at: Float, middle: Boolean) {
     val turn = (FROM + SWEEP * at) * PI.toFloat() / 180
     for (i in 0 until 40) { val a = turn + i * PI.toFloat() / 20; val w = Offset(cos(a), sin(a)); drawLine(Color.Black.copy(alpha = 0.25f), center + w * (k * 0.9f), center + w * (k * 0.99f), k * 0.035f) }
     val f = k * 0.82f
-    // turned metal: the light stands still while it goes round
-    drawCircle(Brush.sweepGradient(0f to lerp(r.key, Color.Black, 0.12f), 0.13f to lerp(r.key, Color.White, 0.7f), 0.27f to lerp(r.key, Color.Black, 0.1f), 0.5f to lerp(r.key, Color.Black, 0.2f), 0.63f to lerp(r.key, Color.White, 0.6f), 0.78f to lerp(r.key, Color.Black, 0.1f), 1f to lerp(r.key, Color.Black, 0.12f), center = center), f, center)
+    // turned metal: the light stands still while it goes round. where a sweep
+    // meets itself is a thin bright line, so that's where it's brightest
+    rotate(47f) { drawCircle(Brush.sweepGradient(0f to lerp(r.key, Color.White, 0.7f), 0.14f to lerp(r.key, Color.Black, 0.1f), 0.37f to lerp(r.key, Color.Black, 0.2f), 0.5f to lerp(r.key, Color.White, 0.6f), 0.65f to lerp(r.key, Color.Black, 0.1f), 0.87f to lerp(r.key, Color.Black, 0.12f), 1f to lerp(r.key, Color.White, 0.7f), center = center), f, center) }
     drawCircle(Color.Black.copy(alpha = 0.25f), f, center, style = Stroke(R * 0.015f))
     val way = Offset(cos(turn), sin(turn))
     drawLine(r.needle, center + way * (f * 0.5f), center + way * (f * 0.93f), R * 0.065f)

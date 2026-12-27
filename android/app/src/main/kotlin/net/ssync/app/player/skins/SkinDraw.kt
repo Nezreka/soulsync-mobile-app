@@ -55,8 +55,9 @@ private const val VU_SWEEP = (PI / 2).toFloat()
 internal fun DrawScope.vuMeter(box: Rect, level: Float, face: Color, mark: Color, needle: Color, text: TextMeasurer, style: TextStyle, name: String) {
     val r = CornerRadius(box.height * 0.07f)
     drawRoundRect(Brush.verticalGradient(listOf(face.lighter(0.16f), face, face.darker(0.14f)), box.top, box.bottom), box.topLeft, box.size, r)
-    val hub = Offset(box.center.x, box.bottom + box.height * 0.10f)
-    val reach = box.height * 0.80f
+    // on a narrow face the scale is smaller, its ends stay on it
+    val reach = minOf(box.height * 0.80f, (box.width / 2 - box.height * 0.08f) / (1.16f * cos(PI.toFloat() / 4)))
+    val hub = Offset(box.center.x, box.bottom + box.height * 0.10f - (box.height * 0.80f - reach) * 0.4f)
     fun at(k: Double) = VU_FROM + VU_SWEEP * k.toFloat()
     val arc = Rect(hub, reach)
     val deg = 180f / PI.toFloat()
@@ -73,7 +74,7 @@ internal fun DrawScope.vuMeter(box: Rect, level: Float, face: Color, mark: Color
         drawText(label, topLeft = Offset(p.x - label.size.width / 2f, p.y - label.size.height / 2f))
     }
     val vu = text.measure("VU", style.copy(color = mark, fontSize = (box.height * 0.13f).toSp()))
-    drawText(vu, topLeft = Offset(box.center.x - vu.size.width / 2f, box.top + box.height * 0.52f))
+    drawText(vu, topLeft = Offset(box.center.x - vu.size.width / 2f, maxOf(box.top + box.height * 0.52f, hub.y - reach + box.height * 0.12f)))
     val side = text.measure(name, style.copy(color = mark.copy(alpha = mark.alpha * 0.7f), fontSize = (box.height * 0.075f).toSp()))
     drawText(side, topLeft = Offset(box.left + box.width * 0.05f, box.bottom - side.size.height - box.height * 0.05f))
     drawContextClip(box) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -133,7 +134,7 @@ private fun DiscWindow(scene: SkinScene, clock: SkinClock, modifier: Modifier) =
     Box(Modifier.size(side).graphicsLayer { rotationZ = clock.turned * 80f % 360f }.clip(CircleShape)) { SceneArt(scene, Modifier.fillMaxSize(), maxPx = 480) }
     Canvas(Modifier.size(side)) {
         // light lies on it, and doesn't turn
-        drawCircle(Brush.sweepGradient(0f to Color.Transparent, 0.1f to Color.White.copy(alpha = 0.34f), 0.2f to Color.Transparent, 0.6f to Color.White.copy(alpha = 0.26f), 0.7f to Color.Transparent, 1f to Color.Transparent))
+        rotate(36f) { drawCircle(Brush.sweepGradient(0f to Color.White.copy(alpha = 0.34f), 0.1f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.26f), 0.6f to Color.Transparent, 0.9f to Color.Transparent, 1f to Color.White.copy(alpha = 0.34f))) }
         drawCircle(Color(0xFFB9BEC6), size.width * 0.15f)
         drawCircle(Color(0xFF1A1C20), size.width * 0.125f)
         drawCircle(Color(0xFF6D727A), size.width * 0.05f)
@@ -156,9 +157,11 @@ private fun Display(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
     val font = rememberOldFont()
     val at = held.at ?: scene.progress()
     val ms = held.at?.let { (it * p.durationMs).toLong() } ?: p.positionMs
-    Box(modifier.well()) {
-        // whole dots of the phone, or a line of letters shimmers as it runs
-        OldDots(Modifier.fillMaxSize(), dots = 92) {
+    BoxWithConstraints(modifier.well()) {
+        // whole dots of the phone, or a line of letters shimmers as it runs. on
+        // a low screen fewer of them, single ones are too small to read
+        val low = minOf(constraints.maxWidth, constraints.maxHeight) < 2 * 92
+        OldDots(Modifier.fillMaxSize(), dots = if (low) 72 else 92) {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 val n = AudioQueueEdit.currentIndex(c.queue, p.item)
                 Canvas(Modifier.fillMaxWidth().height(15.dp).semantics { contentDescription = "Track ${n + 1} of ${c.queue.size}, ${OldText.clock(ms)}" }) {
@@ -191,15 +194,16 @@ private fun Display(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
     }
 }
 
-/** small words that light up */
+/** small words that light up. shorter ones where all three don't fit */
 @Composable
-private fun Lamps(c: PlaybackCoordinator, p: PhonePlayer, font: FontFamily) {
+private fun Lamps(c: PlaybackCoordinator, p: PhonePlayer, font: FontFamily) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val r = LocalRack.current
+    val room = maxWidth >= 122.dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        for ((word, on) in listOf("LOSSLESS" to p.facts.lossless, "LIKED" to p.liked, "SLEEP" to (p.sleep != null))) {
+        for ((word, on) in listOf("LOSSLESS" to p.facts.lossless, (if (room) "LIKED" else "LIKE") to p.liked, (if (room) "SLEEP" else "ZZZ") to (p.sleep != null))) {
             BasicText(
                 word, style = TextStyle(color = if (on) r.warn else r.glow.copy(alpha = 0.14f), fontSize = 16.sp, fontFamily = font, platformStyle = PlatformTextStyle(includeFontPadding = false)), maxLines = 1,
-                modifier = if (word == "LIKED" && p.onLike != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (on) "Take the like back" else "Like it", onClick = p.onLike) else Modifier,
+                modifier = if (word.startsWith("LIKE") && p.onLike != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (on) "Take the like back" else "Like it", onClick = p.onLike) else Modifier,
             )
         }
     }
