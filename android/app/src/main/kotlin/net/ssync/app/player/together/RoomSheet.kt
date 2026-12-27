@@ -1,6 +1,7 @@
 package net.ssync.app.player.together
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,12 +29,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,7 +44,10 @@ import androidx.compose.ui.unit.sp
 import net.ssync.app.player.AdaptiveTvSheet
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.pairing.ui.tvArtFocus
+import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SocialPerson
 import net.ssync.player.WatchPartyMessage
 import net.ssync.player.together.ListeningRoom
 import net.ssync.player.together.ListeningRooms
@@ -52,6 +60,12 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
     val list = rememberLazyListState()
     val last = room.party.messages.lastOrNull()?.id
     var seen by remember { mutableStateOf(last) }
+    val everyone by produceState(emptyList<SocialPerson>(), api) {
+        value = (api.fetchSharePeople() as? MusicApiResult.Success)?.data.orEmpty()
+    }
+    var inviting by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf(emptySet<Int>()) }
+    val missing = everyone.filter { p -> room.party.here.none { it.profileId == p.id } }
     // something was said: it comes into view, when you're down there already
     LaunchedEffect(last) {
         if (last != null && last != seen && !list.canScrollForward) list.animateScrollToItem(list.layoutInfo.totalItemsCount)
@@ -61,7 +75,22 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         Column(Modifier.weight(1f, fill = false).imePadding()) {
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().sheetPage()) {
                 item(key = "top") { Top(room, api) }
-                item(key = "people") { People(room.party.here, api) }
+                item(key = "people") { People(room.party.here, api, if (missing.isEmpty()) null else ({ inviting = !inviting })) }
+                if (inviting && missing.isNotEmpty()) item(key = "invite") {
+                    Column {
+                        Heading("Invite")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(missing, key = { it.id }) { p ->
+                                PickPerson(p, p.id in asked, api) {
+                                    if (p.id !in asked) {
+                                        asked = asked + p.id
+                                        ListeningRooms.tell { if (!invite(p.id)) asked = asked - p.id }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 item(key = "rules") { Rules(room) }
                 suggestions(room, api)
                 chat(room.party.messages)
@@ -90,7 +119,7 @@ private fun Top(room: ListeningRoom, api: PlayerApiClient) = Column {
 }
 
 @Composable
-private fun People(here: List<RoomMember>, api: PlayerApiClient) = Column {
+private fun People(here: List<RoomMember>, api: PlayerApiClient, onInvite: (() -> Unit)?) = Column {
     Heading(RoomText.who(here.size))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(here, key = { it.profileId }) { m ->
@@ -106,6 +135,17 @@ private fun People(here: List<RoomMember>, api: PlayerApiClient) = Column {
                     modifier = Modifier.padding(top = 5.dp, start = 4.dp, end = 4.dp),
                 )
                 if (m.isHost) Text("Host", color = SoulSyncColors.AccentLight, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (onInvite != null) item(key = "more") {
+            Column(
+                Modifier.width(72.dp).tvArtFocus(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onInvite),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Text("Invite", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp))
             }
         }
     }

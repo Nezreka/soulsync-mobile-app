@@ -381,10 +381,21 @@ class RoomKeeper(
         return answer is RoomReply.Ok
     }
 
+    suspend fun invite(person: Int): Boolean {
+        val id = room?.party?.id ?: return false
+        val answer = server().invite(id, listOf(person))
+        // a server that knows this says so when the room is gone. one that doesn't has only its 404
+        val no = answer as? RoomReply.No
+        if (no != null) say(if (no.code in 404..405 && "party" !in no.why) OLD_SERVER else no.why.ifBlank { "That didn't send" }, false)
+        else if (answer !is RoomReply.Ok) say("That didn't send", false)
+        return answer is RoomReply.Ok
+    }
+
     /** shuffle, repeat, a faster speed: not for one player to pick */
     fun sameForEveryone() = say(SAME_ORDER, false)
 
     companion object {
+        const val OLD_SERVER = "Your server needs an update for this"
         const val SAME_ORDER = "Everyone hears the same order here"
         const val POLL_MS = 1_800L
         const val FOLLOW_MS = 500L

@@ -1,25 +1,15 @@
 package net.ssync.app.player.together
 
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,24 +18,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import net.ssync.app.player.AdaptiveTvSheet
-import net.ssync.app.player.PersonAvatar
 import net.ssync.pairing.theme.SoulSyncColors
-import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SocialPerson
@@ -112,7 +93,7 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
                 Heading("Who's listening?")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(people, key = { it.id }) { p ->
-                        Person(p, p.id in invite, api) { invite = if (p.id in invite) invite - p.id else invite + p.id }
+                        PickPerson(p, p.id in invite, api) { invite = if (p.id in invite) invite - p.id else invite + p.id }
                     }
                 }
             }
@@ -133,44 +114,5 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
                 onClick = ::start,
             )
         }
-    }
-}
-
-@Composable
-private fun Person(p: SocialPerson, on: Boolean, api: PlayerApiClient, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        Modifier
-            .width(76.dp)
-            .tvArtFocus(shape)
-            .clip(shape)
-            .clickable(role = Role.Checkbox, onClick = onClick)
-            .semantics { selected = on }
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(Modifier.border(2.5.dp, if (on) SoulSyncColors.AccentLight else Color.Transparent, CircleShape).padding(4.dp)) {
-                PersonAvatar(p.name, p.avatarColor, p.avatarUrl, p.id, 48.dp, api)
-            }
-            if (on) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = Color.Black,
-                    modifier = Modifier.size(20.dp).clip(CircleShape).background(SoulSyncColors.AccentLight).padding(3.dp),
-                )
-            }
-        }
-        Text(
-            p.name ?: "Someone",
-            color = if (on) Color.White else SoulSyncColors.TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
-        )
     }
 }

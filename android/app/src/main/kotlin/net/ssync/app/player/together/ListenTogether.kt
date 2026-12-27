@@ -1,18 +1,28 @@
 package net.ssync.app.player.together
 
 import android.widget.Toast
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import net.ssync.app.player.ActivePlayable
+import net.ssync.app.player.ContextMenuRow
+import net.ssync.app.player.LocalVisiting
+import net.ssync.app.player.MediaContextItem
 import net.ssync.app.player.OfflineDownloads
 import net.ssync.app.player.PlaybackCoordinator
+import net.ssync.app.player.RadioMenu
+import net.ssync.app.player.TrackRadioStarter
 import net.ssync.app.player.inLibrary
+import net.ssync.app.player.toPlayable
 import net.ssync.network.VisitPaths
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.together.ListeningRooms
@@ -48,6 +58,34 @@ internal object ListenTogether {
         val id = RoomText.invited(link) ?: return
         if (ListeningRooms.peek(id) != null) join(id)
     }
+}
+
+/** "Listen together" in the long-press menu of a song, an album, an artist or a playlist */
+@Composable
+internal fun ListenTogetherMenuRow(item: MediaContextItem, api: PlayerApiClient, onDone: () -> Unit) {
+    val room by ListeningRooms.room.collectAsState()
+    // in a room already: playing it plays it there
+    if (room != null || !RadioMenu.offered(item.itemType, item.itemId, item.owned, LocalVisiting.current)) return
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    var busy by remember { mutableStateOf(false) }
+    ContextMenuRow(
+        icon = Icons.Default.Groups,
+        label = "Listen together",
+        detail = if (busy) "Getting the songs…" else null,
+        onClick = {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    val set = RadioMenu.SETS[item.itemType]
+                    val songs = if (set != null) TrackRadioStarter.songsOf(api, set, item.itemId.toInt()) else listOfNotNull(item.toPlayable())
+                    if (ListenTogether.songs(songs).isEmpty()) Toast.makeText(context, "Nothing here can play in a room", Toast.LENGTH_SHORT).show()
+                    else ListenTogether.asking = ListenAsk(songs, 0, 0.0, item.title.takeIf { set != null })
+                    onDone()
+                }
+            }
+        },
+    )
 }
 
 /** what the shell keeps for it: the server, the lines it says, and its two sheets */

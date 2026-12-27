@@ -104,7 +104,7 @@ internal object TrackRadioStarter {
         return start(api, coordinator, song.itemId.toInt(), song)
     }
 
-    private suspend fun songsOf(api: PlayerApiClient, set: RadioSet, id: Int): List<ActivePlayable> = when (set) {
+    suspend fun songsOf(api: PlayerApiClient, set: RadioSet, id: Int): List<ActivePlayable> = when (set) {
         RadioSet.ALBUM -> (api.fetchAlbumDetail(id) as? MusicApiResult.Success)?.data?.let { it.playables(api) }.orEmpty()
         RadioSet.ARTIST -> (api.fetchArtistTopTracks(id) as? MusicApiResult.Success)?.data.orEmpty().map { playable(api, it) }
         RadioSet.PLAYLIST -> (api.fetchPlaylistDetail(id) as? MusicApiResult.Success)?.data?.tracks.orEmpty().mapNotNull { it.playable(api) }

@@ -4,7 +4,9 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -59,6 +61,9 @@ interface RoomServer {
     suspend fun add(id: String, tracks: List<Int>, where: RoomWhere): RoomReply<RoomAdded>
     suspend fun change(id: String, song: Int, act: SongAct, before: Int? = null): RoomReply<ListeningParty>
     suspend fun say(id: String, text: String): RoomReply<Unit>
+
+    /** ask more people along. an older server doesn't know this */
+    suspend fun invite(id: String, people: List<Int>): RoomReply<Unit>
 }
 
 /** the party routes, as far as they're about music (api/player.py, api/player_listening.py) */
@@ -120,6 +125,10 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
     override suspend fun say(id: String, text: String) = post("${of(id)}/chat", { }) {
         put("kind", "chat")
         put("body", text)
+    }
+
+    override suspend fun invite(id: String, people: List<Int>) = post("${of(id)}/invite", { }) {
+        put("invite", JsonArray(people.map(::JsonPrimitive)))
     }
 
     private fun of(id: String) = "$url/${URLEncoder.encode(id, "UTF-8")}"

@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,12 +31,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,7 +49,9 @@ import net.ssync.app.player.SettingChoices
 import net.ssync.app.player.SoulSyncArtwork
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SocialPerson
 import net.ssync.player.SocialProfileRef
 
 @Composable
@@ -64,6 +73,46 @@ internal fun <T> Ask(label: String, options: List<Pair<T, String>>, picked: T, o
 @Composable
 internal fun Face(who: SocialProfileRef, seed: Int, size: Dp, api: PlayerApiClient) =
     PersonAvatar(who.name, who.avatarColor, who.avatarUrl, seed, size, api)
+
+/** somebody to ask along: a face, with a tick once picked */
+@Composable
+internal fun PickPerson(p: SocialPerson, on: Boolean, api: PlayerApiClient, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .width(76.dp)
+            .tvArtFocus(shape)
+            .clip(shape)
+            .clickable(role = Role.Checkbox, onClick = onClick)
+            .semantics { selected = on }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            Box(Modifier.border(2.5.dp, if (on) SoulSyncColors.AccentLight else Color.Transparent, CircleShape).padding(4.dp)) {
+                PersonAvatar(p.name, p.avatarColor, p.avatarUrl, p.id, 48.dp, api)
+            }
+            if (on) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.Black,
+                    modifier = Modifier.size(20.dp).clip(CircleShape).background(SoulSyncColors.AccentLight).padding(3.dp),
+                )
+            }
+        }
+        Text(
+            p.name ?: "Someone",
+            color = if (on) Color.White else SoulSyncColors.TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
+        )
+    }
+}
 
 /** who's in it, as faces half over each other */
 @Composable

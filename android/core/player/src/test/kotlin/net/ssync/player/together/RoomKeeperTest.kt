@@ -79,6 +79,7 @@ class RoomKeeperTest {
         }
         override suspend fun change(id: String, song: Int, act: SongAct, before: Int?) = did(listOfNotNull(act.key, song, before).joinToString(" "))
         override suspend fun say(id: String, text: String): RoomReply<Unit> { asked += "say $text"; return RoomReply.Ok(Unit) }
+        override suspend fun invite(id: String, people: List<Int>): RoomReply<Unit> { asked += "invite $people"; return if (gone) RoomReply.No(404, "") else RoomReply.Ok(Unit) }
     }
 
     /** plays the room's queue like the real one: on to the next by itself, nothing instant */
@@ -397,6 +398,16 @@ class RoomKeeperTest {
         assertFalse(keeper.add(listOf(70), RoomWhere.END, "Blue"))
         assertEquals("Only the host adds songs here", said.last())
         assertEquals(listOf("join", "add [70] end"), server.asked)
+    }
+
+    @Test
+    fun anInviteGoesOutOrSaysWhyNot() = runBlocking {
+        join(partySong(1))
+        assertTrue(keeper.invite(3))
+        assertEquals("invite [3]", server.asked.last())
+        server.gone = true
+        assertFalse(keeper.invite(4))
+        assertEquals("a server from before this", RoomKeeper.OLD_SERVER, said.last())
     }
 
     @Test

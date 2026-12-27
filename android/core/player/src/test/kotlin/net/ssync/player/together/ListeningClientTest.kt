@@ -92,6 +92,8 @@ class ListeningClientTest {
         assertEquals("POST /api/player/parties/r/leave {}", asked())
         rooms.say("r", "hi")
         assertEquals("""POST /api/player/parties/r/chat {"kind":"chat","body":"hi"}""", asked())
+        rooms.invite("r", listOf(3))
+        assertEquals("""POST /api/player/parties/r/invite {"invite":[3]}""", asked())
     }
 
     @Test

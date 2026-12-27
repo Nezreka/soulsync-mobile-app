@@ -464,6 +464,7 @@ fun MediaContextMenuSheet(
 
             // 3b. Start radio: the songs that sound like it
             StartRadioMenuRow(item, api, coordinator, onDone = onDismiss)
+            net.ssync.app.player.together.ListenTogetherMenuRow(item, api, onDone = onDismiss)
 
             // 3c. Sonic adventure (a library song): from here to a song you pick
             if (!visiting && !item.actionsOnly && item.owned && item.itemType == "track" && item.itemId.toIntOrNull() != null) {
