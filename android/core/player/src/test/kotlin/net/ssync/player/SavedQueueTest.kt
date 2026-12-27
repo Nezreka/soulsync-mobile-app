@@ -98,6 +98,16 @@ class SavedQueueTest {
     }
 
     @Test
+    fun aPlaceIsFoundAgainWhenTheQueueWasOnlyLookedAt() {
+        // opened, not played, closed: the shelf still has the rows of before
+        val shelf = SavedQueue(listOf(9, 11, 10).map { song(it) })
+        val shown = shelf.renewed()
+        val names = shown.namesIn(shelf)
+        assertEquals(listOf(0, 1, 2), shown.songs.map { shelf.at(names.getValue(it.row)) })
+        assertEquals(listOf(-1, -1, -1), shown.songs.map { shelf.at(it.row) })
+    }
+
+    @Test
     fun onlyYourOwnMusicIsKept() {
         assertTrue(SavedQueue.worth(listOf(song(1), song(2))))
         assertTrue(SavedQueue.worth(listOf(SavedSong("1", "$home/x"))))

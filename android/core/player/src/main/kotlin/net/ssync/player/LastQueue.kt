@@ -49,11 +49,20 @@ internal class LastQueue(
     /** the profile it was started with. null: a new one, and nobody looked yet */
     private var owner: String? = null
     private var rows: Set<String> = emptySet()
+    /** brought back it has new rows, and the shelf has the old ones until it's written again */
+    private var onShelf: Map<String, String> = emptyMap()
     private var writing: Job? = null
     /** the player is about to be given these songs without their order */
     private var shuffle: Pair<List<String>, List<Int>>? = null
 
-    private class Was(val profile: String, val items: List<MediaItem>, val order: List<Int>?, val at: Int, val spot: SavedSpot?)
+    private class Was(
+        val profile: String,
+        val items: List<MediaItem>,
+        val order: List<Int>?,
+        val at: Int,
+        val spot: SavedSpot?,
+        val names: Map<String, String>,
+    )
 
     /** until the scope ends: how far the song is, for a phone that goes off without a word */
     fun follow() = scope.launch {
@@ -119,6 +128,7 @@ internal class LastQueue(
         mine = true
         owner = was.profile
         rows = was.items.mapTo(HashSet(), MusicQueue::rowOf)
+        onShelf = was.names
     }
 
     private fun put(was: Was) {
@@ -142,8 +152,9 @@ internal class LastQueue(
             val queue = SavedQueue.read(text, base) ?: return@runCatching null
             val spot = shelf.spot(record.profileId)?.let(SavedSpot::read)?.takeIf { queue.at(it.row) >= 0 }
             val at = spot?.let { queue.at(it.row) } ?: queue.order?.firstOrNull() ?: 0
-            val items = queue.renewed().songs.mapIndexed { i, song -> song.item(base, spot?.durationMs?.takeIf { i == at && it > 0 }) }
-            Was(record.profileId, items, queue.order, at, spot)
+            val new = queue.renewed()
+            val items = new.songs.mapIndexed { i, song -> song.item(base, spot?.durationMs?.takeIf { i == at && it > 0 }) }
+            Was(record.profileId, items, queue.order, at, spot, new.namesIn(queue))
         }.getOrNull()
     }
 
@@ -227,6 +238,7 @@ internal class LastQueue(
             }
             mine = who != null
             owner = who ?: had
+            if (who != null) onShelf = emptyMap()
             spot()
         }
     }
@@ -239,7 +251,8 @@ internal class LastQueue(
         val done = player.playbackState == Player.STATE_ENDED
         val row = if (done) player.playOrder().firstOrNull()?.let(player::getMediaItemAt) else song
         val length = if (done) 0L else player.duration.takeIf { it > 0 } ?: song.mediaMetadata.durationMs ?: 0L
-        val spot = SavedSpot(MusicQueue.rowOf(row), if (done) 0L else player.currentPosition.coerceAtLeast(0), length, player.repeatMode)
+        val name = MusicQueue.rowOf(row)
+        val spot = SavedSpot(onShelf[name] ?: name, if (done) 0L else player.currentPosition.coerceAtLeast(0), length, player.repeatMode)
         scope.launch(desk) { runCatching { shelf.putSpot(who, spot.write()) } }
     }
 

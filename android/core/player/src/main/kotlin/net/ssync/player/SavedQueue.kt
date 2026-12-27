@@ -54,6 +54,9 @@ data class SavedQueue(val songs: List<SavedSong>, val order: List<Int>? = null) 
         return copy(songs = songs.map { it.copy(marks = it.marks + (QueueMarks.ROW to new.getValue(it.row))) })
     }
 
+    /** what this queue's rows are called now, and what they were called in [was] */
+    fun namesIn(was: SavedQueue): Map<String, String> = songs.zip(was.songs).associate { (now, then) -> now.row to then.row }
+
     /**
      * the home addresses go: the server may have another one the next time, and
      * the song is at that one then
