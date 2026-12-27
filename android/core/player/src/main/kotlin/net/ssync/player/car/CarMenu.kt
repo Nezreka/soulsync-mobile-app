@@ -33,6 +33,7 @@ internal class CarMenu(
     private val api: PlayerApiClient,
     private val scope: CoroutineScope,
     private val random: Random = Random.Default,
+    val books: CarBooks = CarBooks(api, scope),
 ) {
     /** the songs the last search showed: a song on its own comes with its title */
     @Volatile private var found: Map<Int, CarSong> = emptyMap()
@@ -44,6 +45,8 @@ internal class CarMenu(
         CarIds.RECENT -> api.fetchRecentAlbums(limit = 40).need().filter { it.id > 0 }.map { it.row(card = true) }
         CarIds.ARTISTS -> artists("")
         CarIds.ALBUMS -> albums("")
+        CarIds.BOOKS -> books.books()
+        CarIds.PODCASTS -> books.shows()
         else -> CarIds.thing(id)?.let { inside(it) }.orEmpty()
     }.ifEmpty { listOf(note(id, "Nothing here yet")) }
 
@@ -51,6 +54,7 @@ internal class CarMenu(
         "artists" -> artists(what.key)
         "albums" -> albums(what.key)
         "artist" -> what.number?.let { artist(it) }.orEmpty()
+        "podcast" -> what.number?.let { books.episodes(it) }.orEmpty()
         "top" -> songs(what).mapNotNull { it.row(from = "$what") }
         "album", "playlist", "mix" -> {
             val songs = songs(what)
@@ -72,20 +76,22 @@ internal class CarMenu(
         val heard = scope.async { api.fetchMusicListening().data() }
         val mixes = scope.async { api.fetchDiscoverPlaylists().data() }
         val channels = scope.async { api.fetchMusicChannels().data() }
+        val begun = scope.async { books.begun("Go on listening") }
         val until = System.currentTimeMillis() + LONGEST_MS
-        suspend fun <T> kotlinx.coroutines.Deferred<T>.inTime(): T? =
-            withTimeoutOrNull((until - System.currentTimeMillis()).coerceAtLeast(1)) { await() }
+        suspend fun <T> kotlinx.coroutines.Deferred<T>.inTime(): T? = by(until)
 
         val liked = playlists.inTime()
         val listening = heard.inTime()
         val made = mixes.inTime()
         val stations = channels.inTime()
+        val spoken = begun.inTime()
         if (liked == null && listening == null && made == null && stations == null) throw NoAnswer()
         return buildList {
             add(CarRow(CarIds.SHUFFLE, "Shuffle my library", "Songs from all over it", icon = CarIcon.SHUFFLE, plays = true))
             liked.orEmpty().firstOrNull { it.liked && it.trackCount > 0 }?.let {
                 add(CarRow(CarIds.play(How.SHUFFLE, "playlist:${it.idString}"), it.name, count(it.trackCount), icon = CarIcon.HEART, plays = true))
             }
+            addAll(spoken.orEmpty())
             listening?.recent.orEmpty().take(6).forEach {
                 add(CarRow(CarIds.play(How.PLAY, "album:${it.albumId}"), it.title, it.artist, "album/${it.albumId}", plays = true, group = "Jump back in", card = true))
             }
@@ -103,11 +109,22 @@ internal class CarMenu(
         }
     }
 
-    private fun library(): List<CarRow> = listOf(
-        CarRow(CarIds.RECENT, "Recently added", icon = CarIcon.NEW, cards = true),
-        CarRow(CarIds.ARTISTS, "Artists", icon = CarIcon.ARTISTS),
-        CarRow(CarIds.ALBUMS, "Albums", icon = CarIcon.ALBUMS, cards = true),
-    )
+    /** books and podcasts only for who has some, and may have them */
+    private suspend fun library(): List<CarRow> {
+        val anyBooks = scope.async { books.anyBooks() }
+        val anyShows = scope.async { books.anyShows() }
+        val until = System.currentTimeMillis() + LONGEST_MS / 2
+        return listOfNotNull(
+            CarRow(CarIds.RECENT, "Recently added", icon = CarIcon.NEW, cards = true),
+            CarRow(CarIds.ARTISTS, "Artists", icon = CarIcon.ARTISTS),
+            CarRow(CarIds.ALBUMS, "Albums", icon = CarIcon.ALBUMS, cards = true),
+            CarRow(CarIds.BOOKS, "Audiobooks", icon = CarIcon.BOOKS, cards = true).takeIf { anyBooks.by(until) == true },
+            CarRow(CarIds.PODCASTS, "Podcasts", icon = CarIcon.PODCASTS, cards = true).takeIf { anyShows.by(until) == true },
+        )
+    }
+
+    private suspend fun <T> kotlinx.coroutines.Deferred<T>.by(until: Long): T? =
+        withTimeoutOrNull((until - System.currentTimeMillis()).coerceAtLeast(1)) { await() }
 
     private suspend fun playlists(): List<CarRow> =
         PlaylistOrder.shown(api.fetchPlaylists().need()).filter { it.trackCount > 0 }.take(MOST_ROWS).map { p ->
@@ -149,6 +166,7 @@ internal class CarMenu(
         if (id == CarIds.SHUFFLE) return shuffle(emptyMap()) ?: CarQueue(api.fetchLibraryShuffle().need().map { it.song() })
         CarIds.picked(id)?.let { (song, from) -> return picked(song, from) }
         val (how, what) = CarIds.playing(id) ?: return null
+        books.play(what)?.let { return it }
         if (how == How.RADIO) radio(what)?.let { return it }
         // an artist's songs without an end, a playlist or an album is what it is
         if (how != How.PLAY && what.kind == "artist") what.number?.let { shuffle(mapOf("artist" to "$it")) }?.let { return it }
@@ -200,10 +218,12 @@ internal class CarMenu(
     // ── search, typed or said ──
 
     suspend fun search(query: String): List<CarRow> {
+        val spoken = scope.async { runCatching { books.named(query) }.getOrDefault(emptyList()) }
         val hits = look(query)
         return playlistsNamed(query).map { CarRow("playlist:${it.idString}", it.name, count(it.trackCount), it.picture(), group = "Playlists") } +
             hits.artists.take(5).map { CarRow("artist:${it.id}", it.name, art = "artist/${it.id}", group = "Artists") } +
             hits.albums.filter { it.tracksPresent > 0 }.take(8).map { it.row(group = "Albums") } +
+            spoken.await() +
             hits.songs.take(20).map { it.song().row(from = null, group = "Songs") }
     }
 
@@ -220,6 +240,9 @@ internal class CarMenu(
     /** the one thing somebody asked for by voice */
     suspend fun asked(ask: CarAsk): CarQueue? {
         val (what, by) = CarSearch.split(ask)
+        // "the podcast ..." is no song's name
+        val said = if (ask.focus == null || ask.focus == CarAsk.Focus.SONG) runCatching { books.said(ask.query) }.getOrNull() else null
+        if (said?.sure == true) return play(said.id)
         val hits = look(ask.query)
         // "abbey road by the beatles" is in no title: then by the title alone
         val more = if (by != null && what != ask.query) look(what) else MusicQuickSearch()
@@ -228,6 +251,7 @@ internal class CarMenu(
             MusicQuickSearch(hits.artists + more.artists, hits.albums + more.albums, hits.songs + more.songs),
             api.fetchPlaylists().data().orEmpty(),
             api.fetchMusicChannels().data().orEmpty(),
+            spoken = said?.id,
         ) ?: return null
         found = (hits.songs + more.songs).associate { it.id to it.song() }
         return play(pick)
@@ -261,17 +285,23 @@ internal class CarMenu(
 
 /** the same for what's downloaded. no server in it: it works in a tunnel */
 internal class KeptMenu(private val kept: KeptSongs, private val random: Random = Random.Default) {
-    fun any(): Boolean = kept.songs().isNotEmpty()
+    fun any(): Boolean = kept.songs().isNotEmpty() || kept.spoken().isNotEmpty()
 
     /** null: not something that's kept here */
     fun rows(id: String): List<CarRow>? {
         if (id == CarIds.KEPT) {
             val groups = kept.groups()
-            if (groups.isEmpty()) return listOf(CarMenu.note(id, "Nothing downloaded yet", "What you download in the app plays here with no signal"))
+            val spoken = kept.spoken().take(CarMenu.MOST_ROWS).map { t ->
+                CarRow(
+                    "${CarIds.KEPT_SPOKEN}:${t.key}", t.title, t.groupTitle.takeIf { it != t.title }?.ifBlank { null } ?: t.subtitle.ifBlank { null },
+                    t.localArtwork.takeIf { it.isNotBlank() }?.let { "file/$it" }, icon = CarIcon.BOOKS, plays = true, group = "Audiobooks and podcasts", card = true,
+                )
+            }
+            if (groups.isEmpty()) return spoken.ifEmpty { null } ?: listOf(CarMenu.note(id, "Nothing downloaded yet", "What you download in the app plays here with no signal"))
             return listOf(CarRow(CarIds.play(How.SHUFFLE, CarIds.KEPT), "Shuffle downloads", CarMenu.count(kept.songs().size), icon = CarIcon.SHUFFLE, plays = true)) +
                 groups.take(CarMenu.MOST_ROWS).map { g ->
-                    CarRow("kept:${g.key}", g.title, CarMenu.count(g.tasks.size), g.tasks.firstOrNull { it.localArtwork.isNotBlank() }?.let { "file/${it.localArtwork}" }, card = true)
-                }
+                    CarRow("kept:${g.key}", g.title, CarMenu.count(g.tasks.size), g.tasks.firstOrNull { it.localArtwork.isNotBlank() }?.let { "file/${it.localArtwork}" }, group = "Music".takeIf { spoken.isNotEmpty() }, card = true)
+                } + spoken
         }
         val what = CarIds.thing(id)?.takeIf { it.kind == CarIds.KEPT } ?: return null
         val songs = songs(what)
@@ -286,6 +316,7 @@ internal class KeptMenu(private val kept: KeptSongs, private val random: Random 
             return CarQueue(list, list.indexOfFirst { it.id == song }.coerceAtLeast(0))
         }
         val (how, what) = CarIds.playing(id) ?: return null
+        if (what.kind == CarIds.KEPT_SPOKEN) return kept.spoken().firstOrNull { it.key == what.key }?.let { CarQueue(spoken = listOf(it.carSpoken())) }
         if (what.kind != CarIds.KEPT) return null
         val songs = songs(what).ifEmpty { return null }
         return CarQueue(if (how == How.PLAY) songs else songs.shuffled(random))
@@ -293,6 +324,12 @@ internal class KeptMenu(private val kept: KeptSongs, private val random: Random 
 
     /** the server is out of reach: what was picked when that's here too, any of it when not */
     fun instead(id: String?): CarQueue? {
+        id?.let(CarIds::playing)?.second?.let { what ->
+            val spoken = if (what.kind == "episode") CarIds.episode(what).second else what.key.takeIf { what.kind == "book" }
+            kept.spoken().map { it.carSpoken() }.firstOrNull { it.id == spoken }?.let { return CarQueue(spoken = listOf(it)) }
+            // music in place of a book is no help
+            if (spoken != null || what.kind == "podcast") return null
+        }
         val song = id?.let(CarIds::picked)?.first
         val group = kept.groups().firstOrNull { g ->
             if (song != null) g.tasks.any { it.itemId == "$song" } else id != null && CarIds.playing(id)?.second?.toString() == g.key
@@ -303,6 +340,7 @@ internal class KeptMenu(private val kept: KeptSongs, private val random: Random 
     /** the same for something said: an album or a playlist, an artist, a song, or any of it */
     fun asked(ask: CarAsk): CarQueue? {
         val said = setOf(CarSearch.plain(ask.query), CarSearch.plain(CarSearch.split(ask).first)) - ""
+        kept.spoken().firstOrNull { CarSearch.plain(it.title) in said || CarSearch.plain(it.groupTitle) in said }?.let { return CarQueue(spoken = listOf(it.carSpoken())) }
         kept.groups().firstOrNull { CarSearch.plain(it.title) in said }?.let { return play("kept:${it.key}") }
         val theirs = kept.songs().filter { CarSearch.plain(it.carSong().artist) in said }
         if (theirs.isNotEmpty()) return CarQueue(theirs.shuffled(random).map { it.carSong() })

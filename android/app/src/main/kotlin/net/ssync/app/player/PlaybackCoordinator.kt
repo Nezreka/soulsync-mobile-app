@@ -1505,6 +1505,8 @@ class PlaybackCoordinator(
             else -> 0L
         }
         isPlaying = controller.isPlaying
+        // the player saves a book's place itself while nobody looks (PlaceKeeper)
+        if (item.itemType in net.ssync.player.SpokenPlaces.TYPES) net.ssync.player.SpokenPlaces.appLooks()
         // the queue's last song ended and playback stopped there
         if (!isPlaying && !MusicQueue.resting && item.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 1_500L && lastEndedTrack != item.itemId) {
             lastEndedTrack = item.itemId

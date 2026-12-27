@@ -15,16 +15,18 @@ internal data class CarRow(
     val group: String? = null,
     val card: Boolean = false,
     val cards: Boolean = false,
+    /** how much of it was heard, 0 to 1. null: nobody says */
+    val done: Float? = null,
 )
 
-internal enum class CarIcon { LISTEN, LIBRARY, PLAYLISTS, KEPT, SHUFFLE, HEART, RADIO, ARTISTS, ALBUMS, NEW }
+internal enum class CarIcon { LISTEN, LIBRARY, PLAYLISTS, KEPT, SHUFFLE, HEART, RADIO, ARTISTS, ALBUMS, NEW, BOOKS, PODCASTS }
 
 /** a song as the car's menus know it. [cover]: its own picture, for one kept on the phone */
 internal data class CarSong(val id: Int, val title: String?, val artist: String?, val albumId: Int?, val cover: String? = null)
 
 /** what a tap plays. [start]: the song it starts with */
 internal data class CarQueue(
-    val songs: List<CarSong>,
+    val songs: List<CarSong> = emptyList(),
     val start: Int = 0,
     val playlist: Int? = null,
     val mix: String? = null,
@@ -32,6 +34,8 @@ internal data class CarQueue(
     val foundFrom: Int? = null,
     /** where a shuffle over the whole library goes on */
     val spot: net.ssync.player.ShuffleSpot? = null,
+    /** a book or episodes, and then no songs */
+    val spoken: List<CarSpoken> = emptyList(),
 )
 
 /**
@@ -40,6 +44,7 @@ internal data class CarQueue(
  *  - "album:12", "playlist:3", "artist:7", "mix:<key>", "channel:<id>", "kept:<group>"
  *  - "play:", "shuffle:" and "radio:" before one of those
  *  - "track:5", and "track:5@album:12" for one that was picked from a list
+ *  - "book:<asin>", "podcast:3" for a show, "episode:3:<key>" for one of it, "kept-spoken:<download>"
  */
 internal object CarIds {
     const val ROOT = "root"
@@ -50,6 +55,9 @@ internal object CarIds {
     const val RECENT = "recent"
     const val ARTISTS = "artists"
     const val ALBUMS = "albums"
+    const val BOOKS = "books"
+    const val PODCASTS = "podcasts"
+    const val KEPT_SPOKEN = "kept-spoken"
     const val SHUFFLE = "shuffle"
     /** a line that only says something. a tap asks for the list it stands in once more */
     const val AGAIN = "again"
@@ -76,6 +84,10 @@ internal object CarIds {
             ?: return (if (all.kind == "artist" || all.kind == "channel") How.SHUFFLE else How.PLAY) to all
         return (if (all.key == KEPT) Thing(KEPT, "") else thing(all.key))?.let { how to it }
     }
+
+    /** [show]: null when only the episode is known */
+    fun episode(show: Int?, key: String): String = "episode:${show ?: ""}:$key"
+    fun episode(what: Thing): Pair<Int?, String> = what.key.substringBefore(':').toIntOrNull() to what.key.substringAfter(':')
 
     fun song(id: Int, from: String? = null): String = "track:$id" + (from?.let { "@$it" } ?: "")
 

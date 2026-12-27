@@ -89,6 +89,10 @@ data class SavedQueue(val songs: List<SavedSong>, val order: List<Int>? = null) 
                 QueueMarks.ROOM !in it.marks && VisitPaths.friendId(it.uri) == null
         }
 
+        /** a book or episodes of your own shows */
+        fun spoken(songs: List<SavedSong>): Boolean = songs.isNotEmpty() &&
+            songs.all { it.marks[QueueMarks.TYPE] in SpokenPlaces.TYPES && VisitPaths.friendId(it.uri) == null }
+
         private fun away(address: String, bases: List<String>): String =
             bases.firstOrNull { it.isNotEmpty() && address.startsWith("$it/") }?.let { HERE + address.drop(it.length + 1) } ?: address
 
@@ -143,6 +147,12 @@ internal class QueueShelf(private val dir: File) {
     fun spot(profile: String): String? = read("${name(profile)}.at")
     fun putSongs(profile: String, text: String) = write("${name(profile)}.json", text)
     fun putSpot(profile: String, text: String) = write("${name(profile)}.at", text)
+
+    /** the book that was on after the music, or null when music was */
+    fun spoken(profile: String): String? = read("${name(profile)}.spoken")
+    fun putSpoken(profile: String, text: String?) {
+        if (text != null) write("${name(profile)}.spoken", text) else File(dir, "${name(profile)}.spoken").delete()
+    }
 
     fun clear(profile: String) {
         File(dir, "${name(profile)}.json").delete()

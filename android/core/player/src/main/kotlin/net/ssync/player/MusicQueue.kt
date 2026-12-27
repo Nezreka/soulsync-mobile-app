@@ -51,7 +51,11 @@ object MusicQueue {
     fun forget(context: android.content.Context) {
         last?.forget()
         val shelf = QueueShelf(java.io.File(context.filesDir, QueueShelf.DIR))
-        kotlin.concurrent.thread(isDaemon = true) { shelf.clear() }
+        val places = PlaceBooks.of(context.applicationContext)
+        kotlin.concurrent.thread(isDaemon = true) {
+            shelf.clear()
+            places.clear()
+        }
     }
 
     internal fun open(with: QueueEditor<MediaItem>) {

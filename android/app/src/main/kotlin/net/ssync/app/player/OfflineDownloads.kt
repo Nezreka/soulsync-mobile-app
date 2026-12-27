@@ -125,6 +125,10 @@ object OfflineDownloads {
             _rules.value = File(d, "rules.json").takeIf { it.exists() }?.let { OfflineCodec.decodeRules(it.readText()) }.orEmpty()
         }
         pruneExpiredWatchedVideos()
+        // a downloaded book went on in the car, without the app
+        net.ssync.player.SpokenPlaces.listen(context.applicationContext) {
+            OfflineSync.noteLocal(it.itemType, it.itemId, it.positionS, it.durationS, watched = it.kind == "watched")
+        }
     }
 
     /**

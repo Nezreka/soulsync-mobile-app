@@ -63,7 +63,7 @@ import okhttp3.OkHttpClient
 /**
  * what a car gets, without a car: it connects to the player the way android
  * auto does, with no server and nothing of the app set up. extras: "songs"
- * saves some downloads first, "open" is the list to show, "play" an id to
+ * saves some downloads first ("books" a book and an episode too), "open" is the list to show, "play" an id to
  * play, "say" words to say. "keep" leaves the downloads of before, "paired"
  * makes up a server that never answers, "bar" shows the app's own mini player
  */
@@ -83,7 +83,7 @@ class CarSandboxActivity : ComponentActivity() {
         if (!intent.getBooleanExtra("keep", false) && (!saved.exists() || mine.exists())) {
             saved.deleteRecursively()
             if (intent.getBooleanExtra("songs", false)) {
-                save(saved)
+                save(saved, intent.getBooleanExtra("books", false))
                 mine.createNewFile()
             }
         }
@@ -208,7 +208,7 @@ class CarSandboxActivity : ComponentActivity() {
     }
 
     /** three songs of an album and one on its own, as the app saves them. each hums a note of its own */
-    private fun save(dir: File) {
+    private fun save(dir: File, books: Boolean) {
         dir.mkdirs()
         val songs = listOf("Atlas" to "Bicep", "Apricots" to "Bicep", "Saku" to "Bicep", "Kyoto" to "Phoebe Bridgers").mapIndexed { i, (title, artist) ->
             val sound = File(dir, "$i.wav").apply { writeBytes(hum(220.0 + 60 * i)) }
@@ -227,7 +227,18 @@ class CarSandboxActivity : ComponentActivity() {
                 totalBytes = sound.length(), completedAtMs = 1_000L * (10 - i),
             )
         }
-        File(dir, "downloads.json").writeText(OfflineCodec.encodeTasks(songs))
+        val spoken = if (!books) emptyList() else listOf(
+            Triple("audiobook", "B0HAIL", "Project Hail Mary"), Triple("podcast_episode", "3:ep:2", "The one about the moon"),
+        ).mapIndexed { i, (type, id, title) ->
+            val sound = File(dir, "spoken$i.wav").apply { writeBytes(hum(330.0 + 60 * i, seconds = 180)) }
+            DownloadTask(
+                key = "$type:$id", itemType = type, itemId = id, title = title, artist = if (i == 0) "Andy Weir" else "Hard Fork",
+                groupType = if (i == 0) "audiobook" else "podcast", groupId = id, groupTitle = if (i == 0) title else "Hard Fork",
+                state = TaskState.DOWNLOADED, localPath = sound.path, localArtwork = File(dir, "3.jpg").path,
+                totalBytes = sound.length(), completedAtMs = 1_000L * (20 - i), positionS = if (i == 0) 60.0 else 0.0, durationS = 180.0,
+            )
+        }
+        File(dir, "downloads.json").writeText(OfflineCodec.encodeTasks(songs + spoken))
     }
 
     private fun hum(hz: Double, seconds: Int = 30, rate: Int = 8000): ByteArray {

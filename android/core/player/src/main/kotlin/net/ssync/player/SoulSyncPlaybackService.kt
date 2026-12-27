@@ -93,6 +93,8 @@ object SoulSyncAudioCache {
  */
 private const val ACTION_LIKE = "net.ssync.player.LIKE"
 private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
+private const val ACTION_BACK = "net.ssync.player.BACK_15"
+private const val ACTION_AHEAD = "net.ssync.player.AHEAD_30"
 /** a song plays this long before the ones after it are loaded */
 private const val PREFETCH_AFTER_MS = 1_000L
 
@@ -100,7 +102,13 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
     /** android auto and other media browsers: the library as folders (CarLibrary) */
-    private val car by lazy { CarLibrary(applicationContext) }
+    private val car by lazy {
+        CarLibrary(applicationContext) { type, id ->
+            val profile = runCatching { KeystoreServerVault(applicationContext).load()?.profileId }.getOrNull()
+            profile?.let { PlaceBooks.of(applicationContext).of(it).of(type, id) }?.let { net.ssync.player.car.CarPlace((it.positionS * 1000).toLong(), it.kind == "watched") }
+        }
+    }
+    private var places: PlaceKeeper? = null
     @Volatile private var lastSearch: Pair<String, List<MediaItem>>? = null
 
     /** a row of its own for every song that comes in, whoever sends it */
@@ -220,6 +228,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 QueueShelf(java.io.File(filesDir, QueueShelf.DIR)),
                 serviceScope,
                 server = { KeystoreServerVault(applicationContext).load() },
+                place = car::place,
                 woke = {
                     keeper?.woke()
                     ahead.woke()
@@ -288,6 +297,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         })
 
+        places = PlaceKeeper(player, serviceScope, PlaceClient(httpClient), PlaceBooks.of(applicationContext), { KeystoreServerVault(applicationContext).load() }).also {
+            player.addListener(it)
+            it.follow()
+        }
         keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
         player.addListener(ahead)
         mixer = SongMixer(
@@ -389,6 +402,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private val likeCommand = androidx.media3.session.SessionCommand(ACTION_LIKE, android.os.Bundle.EMPTY)
     private val shuffleCommand = androidx.media3.session.SessionCommand(ACTION_SHUFFLE, android.os.Bundle.EMPTY)
+    private val backCommand = androidx.media3.session.SessionCommand(ACTION_BACK, android.os.Bundle.EMPTY)
+    private val aheadCommand = androidx.media3.session.SessionCommand(ACTION_AHEAD, android.os.Bundle.EMPTY)
 
     /** the song a heart would like. a friend's has none: its number is another song's here */
     private fun currentSong(): MediaItem? = mediaSession?.player?.currentMediaItem?.takeIf {
@@ -396,7 +411,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             net.ssync.network.VisitPaths.friendId(it.localConfiguration?.uri?.toString()) == null
     }
 
-    /** a song: like and shuffle. anything else: shuffle only when there's a queue */
+    private fun stepButton(icon: Int, name: String, command: androidx.media3.session.SessionCommand) =
+        androidx.media3.session.CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(command).build()
+
+    /** a song: like and shuffle. a book: a step back and ahead. anything else: shuffle only when there's a queue */
     @OptIn(UnstableApi::class)
     private fun refreshLockScreenButtons() {
         val session = mediaSession ?: return
@@ -413,7 +431,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         .build(),
                 )
             }
-            if (player.mediaItemCount > 1) {
+            if (player.currentMediaItem?.isSpoken() == true) {
+                add(stepButton(androidx.media3.session.CommandButton.ICON_SKIP_BACK_15, "Back 15 seconds", backCommand))
+                add(stepButton(androidx.media3.session.CommandButton.ICON_SKIP_FORWARD_30, "Ahead 30 seconds", aheadCommand))
+            } else if (player.mediaItemCount > 1) {
                 val on = player.shuffleModeEnabled
                 add(
                     androidx.media3.session.CommandButton.Builder()
@@ -477,6 +498,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(likeCommand)
                 .add(shuffleCommand)
+                .add(backCommand)
+                .add(aheadCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -499,6 +522,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             when (customCommand.customAction) {
                 ACTION_LIKE -> toggleLike()
                 ACTION_SHUFFLE -> session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
+                ACTION_BACK -> session.player.run { seekTo((currentPosition - 15_000L).coerceAtLeast(0L)) }
+                // never over the end: the next book isn't what they asked for
+                ACTION_AHEAD -> session.player.run { seekTo((currentPosition + 30_000L).coerceAtMost((duration - 1_000L).takeIf { duration > 0 } ?: Long.MAX_VALUE)) }
             }
             return com.google.common.util.concurrent.Futures.immediateFuture(
                 androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS),
@@ -607,8 +633,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 } else {
                     null
                 }
-                val (items, start) = byId ?: bySearch ?: car.resolve(net.ssync.player.car.CarIds.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
-                MediaSession.MediaItemsWithStartPosition(items.withRows(), start, C.TIME_UNSET)
+                val pick = byId ?: bySearch ?: car.resolve(net.ssync.player.car.CarIds.SHUFFLE)
+                MediaSession.MediaItemsWithStartPosition(pick?.items.orEmpty().withRows(), pick?.start ?: 0, pick?.startMs ?: C.TIME_UNSET)
             }
         }
 
@@ -623,7 +649,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             return later {
                 mediaItems.flatMap { item ->
                     if (item.localConfiguration != null) listOf(item)
-                    else car.resolve(item.mediaId)?.let { (items, start) -> items.drop(start).take(1) }.orEmpty()
+                    else car.resolve(item.mediaId)?.let { it.items.drop(it.start).take(1) }.orEmpty()
                 }.withRows()
             }
         }
@@ -640,9 +666,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val count = prefs.getInt("prefetch_count", 10).coerceIn(0, 10)
         if (count <= 0 || player.mediaItemCount == 0 || MusicQueue.resting) return
         // as they'll play: shuffled, the list's neighbours aren't what comes next.
-        // only remote audio: a download is here already
+        // only remote audio: a download is here already. and no episodes: ten of
+        // them are a gigabyte of somebody's mobile data
         val upcoming = player.placesAhead(count).map(player::getMediaItemAt)
-            .filter { it.localConfiguration?.uri?.scheme in setOf("http", "https") }
+            .filter { it.localConfiguration?.uri?.scheme in setOf("http", "https") && !it.isSpoken() }
         if (upcoming.isEmpty()) return
 
         prefetchJob = serviceScope.launch(Dispatchers.IO) {
@@ -957,6 +984,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         override fun onAvailable(network: android.net.Network) {
             calls.moved()
             car.moved()
+            places?.flush()
         }
     }
 

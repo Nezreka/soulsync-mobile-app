@@ -64,9 +64,10 @@ internal object CarSearch {
 
     /**
      * the id to play. a name said in full wins, in the order a person means it:
-     * an artist, their playlist, an album, a song, a genre. then the server's best song
+     * an artist, their playlist, an album, a song, a genre, the book or the show
+     * of that name ([spoken]). then the server's best song
      */
-    fun pick(ask: CarAsk, hits: MusicQuickSearch, playlists: List<MusicPlaylist>, channels: List<MusicChannel>): String? {
+    fun pick(ask: CarAsk, hits: MusicQuickSearch, playlists: List<MusicPlaylist>, channels: List<MusicChannel>, spoken: String? = null): String? {
         val (what, by) = split(ask)
         val title = plain(what)
         val whole = plain(ask.query)
@@ -102,6 +103,6 @@ internal object CarSearch {
             null -> Unit
         }
         return artistNamed(whole) ?: playlistNamed(whole) ?: albumNamed() ?: songNamed() ?: genreNamed(ask.query)
-            ?: anySong() ?: anyAlbum() ?: anyArtist()
+            ?: spoken ?: anySong() ?: anyAlbum() ?: anyArtist()
     }
 }

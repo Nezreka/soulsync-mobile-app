@@ -3,6 +3,7 @@ package net.ssync.player
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaConstants
@@ -14,13 +15,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.ssync.network.CertPinningOkHttp
+import net.ssync.network.VisitPaths
 import net.ssync.player.car.CarAsk
 import net.ssync.player.car.CarIcon
+import net.ssync.player.car.CarBooks
 import net.ssync.player.car.CarIds
 import net.ssync.player.car.CarMenu
+import net.ssync.player.car.CarPlace
 import net.ssync.player.car.CarQueue
 import net.ssync.player.car.CarRow
+import net.ssync.player.car.CarSpoken
 import net.ssync.player.car.KeptMenu
 import net.ssync.player.car.KeptSongs
 import net.ssync.player.car.NoAnswer
@@ -36,9 +42,17 @@ import net.ssync.storage.KeystoreServerVault
  * signed-in client, at the last address that worked, then the others. what's
  * downloaded needs none of it.
  */
-internal class CarLibrary(private val context: Context) {
+internal class CarLibrary(
+    private val context: Context,
+    /** a place in a book the server doesn't know yet (PlaceBook) */
+    private val unsent: suspend (type: String, id: String) -> CarPlace? = { _, _ -> null },
+) {
+    /** what to play, and where in it */
+    class Pick(val items: List<MediaItem>, val start: Int, val startMs: Long = C.TIME_UNSET)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val kept = KeptMenu(KeptSongs(File(context.filesDir, KEPT_DIR)))
+    private val files = KeptSongs(File(context.filesDir, KEPT_DIR))
+    private val kept = KeptMenu(files)
     private val finding = Mutex()
     private var api: PlayerApiClient? = null
     private var menu: CarMenu? = null
@@ -78,7 +92,7 @@ internal class CarLibrary(private val context: Context) {
             if (candidate.fetchRecentAlbums(limit = 1) is MusicApiResult.Success) {
                 api = candidate
                 foundAt = System.currentTimeMillis()
-                return CarMenu(candidate, scope).also { menu = it }
+                return CarMenu(candidate, scope, books = CarBooks(candidate, scope, unsent)).also { menu = it }
             }
         }
         missedAt = System.currentTimeMillis()
@@ -126,11 +140,11 @@ internal class CarLibrary(private val context: Context) {
         (ask { it.search(query) } ?: withContext(Dispatchers.IO) { kept.search(query) }).map(::item)
 
     /** a picked row as what to play, and where to start */
-    suspend fun resolve(mediaId: String): Pair<List<MediaItem>, Int>? =
+    suspend fun resolve(mediaId: String): Pick? =
         (withContext(Dispatchers.IO) { kept.play(mediaId) } ?: orKept({ kept.instead(mediaId) }) { it.play(mediaId) })?.let { items(it) }
 
     /** what somebody asked for by voice */
-    suspend fun asked(what: CarAsk): Pair<List<MediaItem>, Int>? = orKept({ kept.asked(what) }) { it.asked(what) }?.let { items(it) }
+    suspend fun asked(what: CarAsk): Pick? = orKept({ kept.asked(what) }) { it.asked(what) }?.let { items(it) }
 
     /** no server: the downloads, what was picked first if that's one of them */
     private suspend fun orKept(here: () -> CarQueue?, work: suspend (CarMenu) -> CarQueue?): CarQueue? {
@@ -139,18 +153,50 @@ internal class CarLibrary(private val context: Context) {
         return queue ?: if (answered) null else withContext(Dispatchers.IO) { here() }
     }
 
-    private suspend fun items(queue: CarQueue): Pair<List<MediaItem>, Int> {
+    /** how far somebody got in a book, on any device. null: nobody can say now */
+    suspend fun place(type: String, id: String): CarPlace? =
+        unsent(type, id) ?: withTimeoutOrNull(PLACE_MS) { ask { it.books.place(type, id) } }
+
+    private suspend fun items(queue: CarQueue): Pick {
+        queue.spoken.firstOrNull()?.let { first ->
+            // a downloaded one knows how far this phone got, the server how far everybody did
+            val start = (if (first.url.startsWith("/")) place(first.type, first.id) else null)?.startMs ?: first.startMs
+            return Pick(withContext(Dispatchers.IO) { queue.spoken.map(::spoken) }, 0, start)
+        }
+        return songs(queue)
+    }
+
+    private fun spoken(s: CarSpoken): MediaItem {
+        val here = files.spokenFile(s.type, s.id) ?: s.url.takeIf { it.startsWith("/") }?.let(::File)
+        val url = here?.let { Uri.fromFile(it).toString() } ?: s.url
+        val art = s.art?.let { if (it.startsWith("/")) Uri.fromFile(File(it)).toString() else it }
+        val extras = Bundle().apply {
+            putString(QueueMarks.TYPE, s.type)
+            putString(QueueMarks.STREAM, url)
+            putString(QueueMarks.ROW, QueueRows.next())
+            art?.let { putString(QueueMarks.ART, it) }
+        }
+        val meta = MediaMetadata.Builder().setTitle(s.title).setArtist(s.by).setIsPlayable(true).setIsBrowsable(false)
+            .setMediaType(if (s.type == "audiobook") MediaMetadata.MEDIA_TYPE_AUDIO_BOOK else MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+            .setDurationMs(s.lengthMs).setExtras(extras)
+            .apply { art?.let { setArtworkUri(Uri.parse(it)) } }
+            .build()
+        return MediaItem.Builder().setMediaId(s.id).setUri(url).setCustomCacheKey(VisitPaths.itemKey(s.type, s.id, url)).setMediaMetadata(meta).build()
+    }
+
+    private suspend fun songs(queue: CarQueue): Pick {
         // a download plays from its file; the address is for its cover and its count
         val base = (api?.baseUrl ?: runCatching { KeystoreServerVault(context).load()?.lastWorkingBaseUrl }.getOrNull()).orEmpty().trimEnd('/')
         val spot = queue.spot?.let(QueueMarks::write)
-        return queue.songs.mapIndexed { i, s ->
+        val items = queue.songs.mapIndexed { i, s ->
             songItem(base, s.id, s.title, s.artist, s.albumId, s.cover?.let { Uri.fromFile(File(it)).toString() }) {
                 queue.playlist?.let { putInt(QueueMarks.PLAYLIST, it) }
                 queue.mix?.let { putString(QueueMarks.MIX, it) }
                 spot?.let { putString(QueueMarks.SHUFFLE, it) }
                 if (queue.foundFrom != null && i >= queue.foundFrom) putString(QueueMarks.ADDED, QueueMarks.RADIO)
             }
-        } to queue.start
+        }
+        return Pick(items, queue.start)
     }
 
     // ── a row as media3 has it ──
@@ -159,6 +205,17 @@ internal class CarLibrary(private val context: Context) {
         val opens = !row.plays
         val extras = Bundle().apply {
             row.group?.let { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, it) }
+            row.done?.let { done ->
+                putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, done.toDouble())
+                putInt(
+                    MediaConstants.EXTRAS_KEY_COMPLETION_STATUS,
+                    when {
+                        done >= 0.95f -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED
+                        done > 0f -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED
+                        else -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED
+                    },
+                )
+            }
             putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, look(row.card))
             if (opens) {
                 putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, look(row.cards))
@@ -207,6 +264,8 @@ internal class CarLibrary(private val context: Context) {
             CarIcon.ARTISTS -> R.drawable.ic_car_artists
             CarIcon.ALBUMS -> R.drawable.ic_car_albums
             CarIcon.NEW -> R.drawable.ic_car_new
+            CarIcon.BOOKS -> R.drawable.ic_car_books
+            CarIcon.PODCASTS -> R.drawable.ic_car_podcasts
         }
         return Uri.Builder().scheme("android.resource").authority(context.packageName)
             .appendPath("drawable").appendPath(context.resources.getResourceEntryName(id)).build()
@@ -215,5 +274,7 @@ internal class CarLibrary(private val context: Context) {
     companion object {
         /** where the app keeps its downloads (OfflineDownloads) */
         const val KEPT_DIR = "soulsync_offline"
+        /** how long a tap on a downloaded book waits for the server's word */
+        private const val PLACE_MS = 2_500L
     }
 }

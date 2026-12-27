@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.network.VisitPaths
+import net.ssync.player.car.CarPlace
 import net.ssync.storage.PairedServerRecord
 
 /**
@@ -25,6 +26,10 @@ import net.ssync.storage.PairedServerRecord
  * paused, where it was, shuffled as it was. play on the headphones, in the car
  * or on the widget goes on with it without the app being opened. on phones; a
  * tv turned on for a film doesn't want last week's song on it.
+ *
+ * a book is only gone on with by the play button, from where it is by then. on
+ * screen it would wait with the place of the day it was put down, and play from
+ * there after it went on somewhere else.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -33,6 +38,8 @@ internal class LastQueue(
     private val shelf: QueueShelf,
     private val scope: CoroutineScope,
     private val server: suspend () -> PairedServerRecord?,
+    /** how far somebody is in a book by now, on any device */
+    private val place: suspend (type: String, id: String) -> CarPlace?,
     /** it plays again: what waited for that can go on */
     private val woke: () -> Unit,
 ) : Player.Listener {
@@ -48,6 +55,8 @@ internal class LastQueue(
     private val desk = Dispatchers.IO.limitedParallelism(1)
     /** the profile it was started with. null: a new one, and nobody looked yet */
     private var owner: String? = null
+    /** a book is on, and written down as such */
+    private var spoken = false
     private var rows: Set<String> = emptySet()
     /** brought back it has new rows, and the shelf has the old ones until it's written again */
     private var onShelf: Map<String, String> = emptyMap()
@@ -92,6 +101,7 @@ internal class LastQueue(
     fun setAside() {
         writing?.cancel()
         mine = false
+        spoken = false
     }
 
     /** nothing is paired any more */
@@ -116,11 +126,26 @@ internal class LastQueue(
             if (player.shuffleModeEnabled) shuffle = items.map(MusicQueue::rowOf) to player.playOrder()
             return MediaSession.MediaItemsWithStartPosition(items, player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0))
         }
-        if (was == null) return null
+        if (was == null) return book()
         take(was)
         was.order?.let { shuffle = was.items.map(MusicQueue::rowOf) to it }
         player.repeatMode = was.spot?.repeat ?: Player.REPEAT_MODE_OFF
         return MediaSession.MediaItemsWithStartPosition(was.items, was.at, was.spot?.positionMs ?: 0)
+    }
+
+    private suspend fun book(): MediaSession.MediaItemsWithStartPosition? = withContext(desk) {
+        runCatching {
+            val record = server() ?: return@runCatching null
+            val base = record.lastWorkingBaseUrl.trimEnd('/')
+            var songs = SavedQueue.read(shelf.spoken(record.profileId) ?: return@runCatching null, base)?.renewed()?.songs.orEmpty()
+            // finished somewhere else since: on with the one after it
+            var at = songs.firstOrNull()?.let { place(it.marks[QueueMarks.TYPE] as String, it.id) }
+            while (at?.finished == true) {
+                songs = songs.drop(1)
+                at = songs.firstOrNull()?.let { place(it.marks[QueueMarks.TYPE] as String, it.id) }
+            }
+            if (songs.isEmpty()) null else MediaSession.MediaItemsWithStartPosition(songs.map { it.item(base) }, 0, at?.startMs ?: 0L)
+        }.getOrNull()
     }
 
     private fun take(was: Was) {
@@ -147,6 +172,7 @@ internal class LastQueue(
     private suspend fun load(): Was? = withContext(desk) {
         runCatching {
             val record = server() ?: return@runCatching null
+            if (shelf.spoken(record.profileId) != null) return@runCatching null
             val text = shelf.songs(record.profileId) ?: return@runCatching null
             val base = record.lastWorkingBaseUrl.trimEnd('/')
             val queue = SavedQueue.read(text, base) ?: return@runCatching null
@@ -172,6 +198,7 @@ internal class LastQueue(
             // another queue
             owner = null
             resting = false
+            spoken = false
             mine = SavedQueue.worth(listOfNotNull(player.currentMediaItem?.saved()))
         }
         rows = now.toHashSet()
@@ -189,13 +216,15 @@ internal class LastQueue(
         resting = false
         val who = owner
         if (mine) scope.launch(desk) { runCatching { (who ?: server()?.profileId)?.let(shelf::clear) } }
+        if (spoken && who != null) scope.launch(desk) { shelf.putSpoken(who, null) }
         mine = false
+        spoken = false
         owner = null
     }
 
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = write()
     override fun onRepeatModeChanged(repeatMode: Int) = spot()
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = spot()
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = if (spoken) write() else spot()
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) spot()
@@ -225,18 +254,26 @@ internal class LastQueue(
             val now = MusicQueue.rowOf(player.currentMediaItem)
             val order = if (player.shuffleModeEnabled) player.playOrder() else null
             val had = owner
+            val at = player.currentMediaItemIndex
+            var book = false
             val who = withContext(desk) {
                 runCatching {
                     val songs = items.map { it.saved() }
-                    if (MusicQueue.guest || !SavedQueue.worth(songs)) return@runCatching null
+                    book = SavedQueue.spoken(songs)
+                    if (MusicQueue.guest || !(book || SavedQueue.worth(songs))) return@runCatching null
                     val record = server() ?: return@runCatching null
                     val bases = (listOf(record.lastWorkingBaseUrl) + record.candidateAddresses.map { it.url }).map { it.trimEnd('/') }.distinct()
                     val profile = had ?: record.profileId
-                    shelf.putSongs(profile, SavedQueue(songs, order).cut(now).write(bases))
+                    if (book) shelf.putSpoken(profile, SavedQueue(songs.drop(at).take(SavedQueue.BEFORE)).write(bases))
+                    else {
+                        shelf.putSongs(profile, SavedQueue(songs, order).cut(now).write(bases))
+                        shelf.putSpoken(profile, null)
+                    }
                     profile
                 }.getOrNull()
             }
-            mine = who != null
+            mine = who != null && !book
+            spoken = who != null && book
             owner = who ?: had
             if (who != null) onShelf = emptyMap()
             spot()
@@ -283,6 +320,9 @@ internal fun MediaItem.saved(): SavedSong {
 internal fun SavedSong.item(base: String, durationMs: Long? = null): MediaItem {
     val library = id.toIntOrNull() != null && (marks[QueueMarks.TYPE] ?: "track") == "track" && VisitPaths.friendId(uri) == null
     val url = when {
+        // a downloaded book that isn't here any more
+        marks[QueueMarks.TYPE] == "audiobook" && uri.startsWith("file:") && Uri.parse(uri).path?.let { java.io.File(it).isFile } != true ->
+            "$base/api/player/stream/audiobook/$id"
         !library -> uri
         else -> SongFiles.find(id) ?: uri.takeIf { !it.startsWith("file:") } ?: "$base/api/player/stream/track/$id"
     }
@@ -301,7 +341,13 @@ internal fun SavedSong.item(base: String, durationMs: Long? = null): MediaItem {
         .setArtist(artist)
         .setIsPlayable(true)
         .setIsBrowsable(false)
-        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+        .setMediaType(
+            when (marks[QueueMarks.TYPE]) {
+                "audiobook" -> MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
+                "podcast_episode" -> MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+                else -> MediaMetadata.MEDIA_TYPE_MUSIC
+            },
+        )
         .setDurationMs(durationMs)
         .setExtras(extras)
         .apply { cover?.let { setArtworkUri(Uri.parse(it)) } }

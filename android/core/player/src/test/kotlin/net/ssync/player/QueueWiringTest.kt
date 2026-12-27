@@ -26,7 +26,7 @@ class QueueWiringTest {
     fun everySongThatComesInHasARow() {
         val add = service.substringAfter("override fun onAddMediaItems(").substringBefore("\n        }\n")
         assertEquals(2, add.split(".withRows()").size - 1)
-        assertTrue(service.contains("MediaItemsWithStartPosition(items.withRows(), start, C.TIME_UNSET)"))
+        assertTrue(service.contains("MediaItemsWithStartPosition(pick?.items.orEmpty().withRows(), pick?.start ?: 0, pick?.startMs ?: C.TIME_UNSET)"))
         assertTrue(src("MusicKeeper").contains("putString(QueueMarks.ROW, QueueRows.next())"))
     }
 
@@ -34,6 +34,7 @@ class QueueWiringTest {
     fun whatsLoadedAheadIsWhatPlaysNext() {
         val ahead = service.substringAfter("private fun triggerLookaheadPrefetch(").substringBefore("\n    }\n")
         assertTrue(ahead.contains("player.placesAhead(count).map(player::getMediaItemAt)"))
+        assertTrue(ahead.contains("&& !it.isSpoken()"))
         // the old songs stop loading even when nothing comes next any more
         assertTrue(ahead.indexOf("prefetchJob?.cancel()") in 0 until ahead.indexOf("return"))
     }
