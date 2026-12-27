@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import net.ssync.app.player.AdaptiveTvSheet
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SocialPerson
@@ -88,7 +89,8 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).sheetPage()) {
             Text("Listen together", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             Text(RoomText.HOW, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
-            Field(title, "Give it a name", 120, Modifier.fillMaxWidth()) { title = it }
+            // on a tv the field took the focus and the keyboard covered the rest. it's named after who starts it there
+            if (!LocalIsTv.current) Field(title, "Give it a name", 120, Modifier.fillMaxWidth()) { title = it }
             if (people.isNotEmpty()) {
                 Heading("Who's listening?")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
