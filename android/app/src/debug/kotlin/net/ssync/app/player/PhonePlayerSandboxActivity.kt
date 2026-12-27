@@ -81,6 +81,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 musicVisual = intent.getStringExtra("visual") ?: MusicVisual.COVER,
                 ownSkins = if (intent.getBooleanExtra("forget", false)) "" else it.ownSkins,
                 classic = intent.getBooleanExtra("classic", false),
+                desktop = intent.getStringExtra("desk").orEmpty(),
             )
         }
         val first = intent.getIntExtra("song", 0).coerceIn(songs.indices)

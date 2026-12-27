@@ -47,7 +47,7 @@ internal fun SkinSeek(scene: SkinScene, held: Held, modifier: Modifier = Modifie
     }
 }
 
-private fun Modifier.spoken(scene: SkinScene, at: Float): Modifier = semantics {
+internal fun Modifier.spoken(scene: SkinScene, at: Float): Modifier = semantics {
     contentDescription = "Place in the song"
     progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f)
     stateDescription = "${formatTimeMs((at * scene.durationMs).toLong())} of ${formatTimeMs(scene.durationMs)}"
@@ -58,7 +58,7 @@ private fun Modifier.spoken(scene: SkinScene, at: Float): Modifier = semantics {
 }
 
 @Composable
-private fun Modifier.scrub(scene: SkinScene, held: Held): Modifier {
+internal fun Modifier.scrub(scene: SkinScene, held: Held): Modifier {
     val now by rememberUpdatedState(scene)
     val feel = rememberFeel()
     return if (!scene.live) this else pointerInput(Unit) {

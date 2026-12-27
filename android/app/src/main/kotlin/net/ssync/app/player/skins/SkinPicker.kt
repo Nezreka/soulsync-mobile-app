@@ -240,7 +240,14 @@ private fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
         Choice("Behind it", listOf("blur" to "Cover, blurred", "cover" to "Cover", "flat" to "One colour", "fade" to "Fade", "glow" to "Glow"), on.back.kind) { k ->
             change { it.copy(back = backOf(it.back, k)) }
         }
-        Swatches("Colour", on.accent) { c -> change { it.copy(accent = c) } }
+        if (on.stage == "desktop") {
+            Choice("Window", FACES, on.parts["face"].orEmpty()) { c -> change { it.copy(parts = it.parts + ("face" to c)) } }
+            Swatches("Title bar", on.parts["title"].orEmpty()) { c -> change { it.copy(parts = it.parts + ("title" to c) + ("title2" to c) + ("played" to c)) } }
+        } else {
+            Swatches("Colour", on.accent) { c -> change { it.copy(accent = c) } }
+        }
+        // a skin that's the whole player brings its own bar and its own letters
+        if (on.stage in Skin.WHOLE) return@Column
         Choice("Seek bar", listOf("wave" to "The song", "line" to "Line", "dots" to "Dots", "ticks" to "Ruler"), on.seek) { k -> change { it.copy(seek = k) } }
         Choice("Letters", listOf("sans" to "Plain", "condensed" to "Narrow", "serif" to "Book", "mono" to "Typed", "hand" to "By hand", "script" to "Script"), on.font) { k -> change { it.copy(font = k) } }
         if (on.stage == "cover" || on.stage == "type") {
@@ -258,6 +265,8 @@ private fun backOf(now: SkinBack, kind: String): SkinBack = when (kind) {
 private fun Choice(label: String, options: List<Pair<String, String>>, picked: String, onPick: (String) -> Unit) = Line(label) {
     options.forEach { (key, name) -> Pill(name, key == picked) { onPick(key) } }
 }
+
+private val FACES = listOf("#C4C7CB" to "Grey", "#CFCBC6" to "Sand", "#4B505B" to "Dark", "\$main*0.6" to "Cover", "#EFC7DE" to "Pink", "#BFD3E6" to "Sky", "#BFD8BF" to "Mint")
 
 private val SWATCHES = listOf("\$main+0.25", "\$accent+0.25", "#FFFFFF", "#FF5A5F", "#FF9F43", "#FFD166", "#7CE0A3", "#38E1C6", "#46C7FF", "#8E7CFF", "#FF7AC6")
 

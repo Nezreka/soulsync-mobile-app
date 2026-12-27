@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -100,6 +101,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.desktop.DesktopPlayer
+import net.ssync.app.player.desktop.DesktopWays
 import net.ssync.app.player.skins.DARK_CARD
 import net.ssync.app.player.skins.Held
 import net.ssync.app.player.skins.LYING
@@ -121,6 +124,7 @@ import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.WaveformBars
+import net.ssync.player.skins.Skin
 import net.ssync.player.skins.SkinShelf
 import net.ssync.player.skins.SkinStore
 import net.ssync.player.together.ListeningRoom
@@ -228,6 +232,7 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
                 ),
                 prefs.classicSkin, still = rememberReducedMotion(),
             ) { Panel(look) { QueuePage(coordinator, p.item) } }
+            skin.stage in Skin.WHOLE -> Whole(screen, picking, skin, own, gallery, sideways, { p.onVisual(); lent = true; big = true }) { picking = false }
             sideways -> Sideways(screen, picking, skin, own, gallery) { picking = false }
             else -> Upright(screen, picking, skin, own, gallery, low = maxHeight < 620.dp) { picking = false }
         }
@@ -372,6 +377,41 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
                 }
             }
         }
+    }
+}
+
+/** a skin that is the whole player. while you pick another one it's still all there, only smaller */
+@Composable
+private fun Whole(s: PhoneScreen, picking: Boolean, skin: Skin, own: List<Skin>, gallery: SkinGallery, sideways: Boolean, onVisuals: () -> Unit, onPicked: () -> Unit) {
+    val context = LocalContext.current
+    val ways = DesktopWays(
+        onSkins = s.onSkins,
+        onVisuals = { if (s.p.visual == null) onVisuals() else s.onBig() },
+        onLeave = { PlayerDevicePrefs.update { it.copy(skin = SkinShelf.DEFAULT.id) }; say(context, "Skins has it when you want it back") },
+    )
+    val player: @Composable (Modifier) -> Unit = { m -> DesktopPlayer(s.coordinator, s.p, s.scene, s.held, s.clock, ways, m, live = !picking) { Panel(s.look) { QueuePage(s.coordinator, s.p.item) } } }
+    if (!picking) {
+        player(Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding().navigationBarsPadding())
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        val whole = maxWidth to maxHeight
+        if (sideways) Row(Modifier.fillMaxSize().displayCutoutPadding().navigationBarsPadding()) {
+            Smaller(whole.first, whole.second, Modifier.weight(1f).fillMaxHeight(), player)
+            SkinPicker(s.look, s.scene, skin, own, gallery, Modifier.weight(1f), low = true, onDone = onPicked)
+        } else Column {
+            Smaller(whole.first, whole.second, Modifier.weight(1f).fillMaxWidth(), player)
+            SkinPicker(s.look, s.scene, skin, own, gallery, onDone = onPicked)
+        }
+    }
+}
+
+/** drawn as big as it is, and shown as big as there's room */
+@Composable
+private fun Smaller(width: Dp, height: Dp, modifier: Modifier, content: @Composable (Modifier) -> Unit) = BoxWithConstraints(modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+    val k = minOf(maxWidth / width, maxHeight / height)
+    Box(Modifier.size(width * k, height * k), contentAlignment = Alignment.Center) {
+        content(Modifier.requiredSize(width, height).graphicsLayer { scaleX = k; scaleY = k })
     }
 }
 

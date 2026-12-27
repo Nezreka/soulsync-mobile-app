@@ -101,6 +101,27 @@ object SkinShelf {
         Skin("headline", "Headline", stage = "type", back = SkinBack("flat", listOf("\$main*0.42")), accent = "#FFFFFF", seek = "line", font = "condensed", corner = 6),
         Skin("terminal", "Terminal", stage = "type", back = SkinBack("flat", listOf("#020A05")), ink = "#4BFF8B", accent = "#4BFF8B", seek = "ticks", font = "mono", corner = 0),
 
+        Skin(
+            "desktop-95", "Desktop 95", stage = "desktop", back = SkinBack("flat", listOf("#0E7C7B")),
+            parts = mapOf("face" to "#C4C7CB", "title" to "#101A8A", "title2" to "#3D7BD9", "played" to "#1414C8", "ahead" to "#2CC9D2"),
+        ),
+        Skin(
+            "cover-desktop", "Cover Desktop", stage = "desktop", back = SkinBack("blur", listOf("#0A0B10"), dim = 0.25f),
+            parts = mapOf("face" to "#CFCBC6", "title" to "\$main*0.75", "title2" to "\$accent*0.8", "played" to "\$main*0.8", "ahead" to "\$accent+0.2"),
+        ),
+        Skin(
+            "night-shift", "Night Shift", stage = "desktop", back = SkinBack("flat", listOf("#0B0D12")),
+            parts = mapOf("face" to "#4B505B", "title" to "#0F3D2A", "title2" to "#1E8A54", "paper" to "#0A120D", "ink" to "#8DFFB0", "played" to "#28D86A", "ahead" to "#1D5C38", "lamp" to "#3DFF7C"),
+        ),
+        Skin(
+            "ketchup-mustard", "Ketchup & Mustard", stage = "desktop", back = SkinBack("flat", listOf("#F5D90A")),
+            parts = mapOf("face" to "#E8402A", "title" to "#111111", "paper" to "#FFF6C2", "ink" to "#1A0A06", "played" to "#C4160A", "ahead" to "#F2A71B", "lamp" to "#FFD91A"),
+        ),
+        Skin(
+            "bubblegum-95", "Bubblegum 95", stage = "desktop", back = SkinBack("glow", listOf("#5B2A86", "#FF9BD2", "#8FD8FF")),
+            parts = mapOf("face" to "#EFC7DE", "title" to "#A2327E", "title2" to "#F07AB8", "played" to "#C2338C", "ahead" to "#8FB9F2", "lamp" to "#FF8AD8"),
+        ),
+
         Skin("snow-globe", "Snow Globe", stage = "globe", back = SkinBack("glow", listOf("#0A1526", "#4F7FB8", "#C9DDF2@0.6")), accent = "#CFE6FF", seek = "dots", font = "script", parts = mapOf("base" to "#4A2F1C", "snow" to "#FFFFFF")),
     )
 

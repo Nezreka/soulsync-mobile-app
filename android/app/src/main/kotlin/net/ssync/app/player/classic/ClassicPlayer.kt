@@ -330,10 +330,10 @@ private class Seen {
     }
 }
 
-private fun loud(audio: AudioManager): Float = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+internal fun loud(audio: AudioManager): Float = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
 
 /** a phone that won't have its volume changed (do not disturb) keeps it */
-private fun turn(audio: AudioManager, to: Float) {
+internal fun turn(audio: AudioManager, to: Float) {
     val step = (to * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt()
     if (step != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
 }
