@@ -38,6 +38,9 @@ data class ListeningRoom(
  * what someone does with the player goes to the room first. who doesn't steer
  * pauses for themselves only, and catches up when they play on.
  *
+ * a jukebox that plays on another device leaves the player here alone: this
+ * one only picks songs, and steers when it may.
+ *
  * not thread safe: everything on the thread the player is used on.
  */
 class RoomKeeper(
@@ -101,7 +104,14 @@ class RoomKeeper(
         if (room != null) leave()
         val asked = now()
         return when (val answer = server().start(what)) {
-            is RoomReply.Ok -> { enter(answer.data, asked); null }
+            is RoomReply.Ok -> if (what.jukebox && !answer.data.jukebox) {
+                // an older server plays it for everyone. that's not what was asked for
+                server().end(answer.data.id)
+                OLD_SERVER
+            } else {
+                enter(answer.data, asked)
+                null
+            }
             is RoomReply.No -> answer.why.ifBlank { "Couldn't start it" }
             RoomReply.Unreachable -> "The server didn't answer"
         }
@@ -136,8 +146,13 @@ class RoomKeeper(
     }
 
     private fun out() {
-        if (room == null) return
+        val was = room ?: return
         room = null
+        if (!was.party.elsewhere) handBack()
+    }
+
+    /** the player is its owner's own again */
+    private fun handBack() {
         player.rate(1f)
         player.released()
     }
@@ -147,6 +162,7 @@ class RoomKeeper(
     /** the player to where the room is. the answer: look again in this many milliseconds */
     fun follow(): Long {
         val r = room ?: return FOLLOW_MS
+        if (r.party.elsewhere) return POLL_MS
         val there = RoomClock.place(r.party, r.songs, clock())
         val again = if (there.startsIn > 0) (there.startsIn * 1000).toLong().coerceIn(20, FOLLOW_MS) else FOLLOW_MS
         val at = player.now()
@@ -262,9 +278,36 @@ class RoomKeeper(
             if (!was.party.isHost) say("You're hosting now. The music is yours to control", false)
         }
         val songs = music.songs ?: was.songs
-        room = was.copy(party = party, songs = songs, suggestions = music.suggestions ?: was.suggestions)
-        if (music.songs != null) player.queue(songs, songs.getOrNull(RoomClock.place(party, songs, clock()).index))
+        val turned = party.elsewhere != was.party.elsewhere
+        room = was.copy(
+            party = party,
+            songs = songs,
+            suggestions = music.suggestions ?: was.suggestions,
+            away = was.away && !turned,
+            quiet = was.quiet.takeIf { !turned },
+        )
+        if (party.elsewhere) {
+            // the host made a jukebox of it, or took it to another device
+            if (turned) {
+                player.pause()
+                handBack()
+            }
+            return
+        }
+        if (turned) {
+            played = false
+            tries = 0
+            sent = 0 to 0
+        }
+        if (music.songs != null || turned) queue(songs, songs.getOrNull(RoomClock.place(party, songs, clock()).index))
         follow()
+    }
+
+    private fun queue(songs: List<PartySong>, on: PartySong?) {
+        val ran = player.now().state == RoomState.PLAYING
+        player.queue(songs, on)
+        // it played something else and stopped for the room's songs: that's no pause of anyone's
+        if (ran && player.now().state != RoomState.PLAYING) played = false
     }
 
     // ── what someone does here ────────────────────────────────────────
@@ -298,14 +341,24 @@ class RoomKeeper(
 
     suspend fun pause() {
         val r = room ?: return
+        if (r.party.elsewhere) {
+            if (mine()) stopAt(r, place()?.seconds ?: 0.0)
+            return
+        }
         val seconds = player.now().seconds
         player.pause()
         if (!r.party.steers) {
             room = r.copy(away = true)
             return
         }
+        stopAt(r, seconds)
+    }
+
+    private suspend fun stopAt(r: ListeningRoom, seconds: Double) {
         done++
-        room = r.copy(party = r.party.copy(status = "paused", position = seconds, positionAt = clock()))
+        // the song it's on now may not be the one it had at the last answer
+        val on = song()?.id ?: r.party.music?.songId
+        room = r.copy(party = r.party.copy(status = "paused", position = seconds, positionAt = clock(), music = r.party.music?.copy(songId = on)))
         steer("pause", seconds)
     }
 
@@ -334,8 +387,9 @@ class RoomKeeper(
         val r = room ?: return
         if (!mine()) return
         done++
-        room = r.copy(party = r.party.copy(position = seconds, positionAt = clock()))
-        player.seek(seconds)
+        val on = song()?.id ?: r.party.music?.songId
+        room = r.copy(party = r.party.copy(position = seconds, positionAt = clock(), music = r.party.music?.copy(songId = on)))
+        if (!r.party.elsewhere) player.seek(seconds)
         steer("seek", seconds)
     }
 
@@ -354,8 +408,12 @@ class RoomKeeper(
 
     suspend fun dismiss(song: Int) = ask({ server().change(it, song, SongAct.DISMISS) }) { it } != null
 
-    suspend fun rules(adds: PartyAdds? = null, everyoneSteers: Boolean? = null) =
-        ask({ server().rules(it, adds, everyoneSteers) }) { it } != null
+    /** [jukebox] true: only this device plays from now on */
+    suspend fun rules(adds: PartyAdds? = null, everyoneSteers: Boolean? = null, jukebox: Boolean? = null) =
+        ask({ server().rules(it, adds, everyoneSteers, jukebox) }) { it } != null
+
+    /** the host's jukebox, from another device of theirs to this one */
+    suspend fun playHere() = ask({ server().playHere(it) }) { it } != null
 
     /** [what]: how to call them, "Blue" or "12 songs" */
     suspend fun add(tracks: List<Int>, where: RoomWhere, what: String): Boolean {
@@ -370,7 +428,7 @@ class RoomKeeper(
         }
         val answer = ask({ server().add(it, tracks, where) }) { it.party } ?: return false
         if (answer.suggested) say("Suggested $what to the host", false)
-        else if (where != RoomWhere.NOW) say("Added $what for everyone", false)
+        else if (where != RoomWhere.NOW) say("Added $what ${if (answer.party.jukebox) "to the jukebox" else "for everyone"}", false)
         return true
     }
 

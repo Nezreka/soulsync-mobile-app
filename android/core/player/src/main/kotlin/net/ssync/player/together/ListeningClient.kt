@@ -37,6 +37,8 @@ data class RoomStart(
     val adds: PartyAdds,
     val everyoneSteers: Boolean,
     val invite: List<Int>,
+    /** only this device plays, the others pick */
+    val jukebox: Boolean = false,
 )
 
 /** where songs go in a room's queue. NOW: next, and the first of them comes on */
@@ -57,7 +59,10 @@ interface RoomServer {
     suspend fun leave(id: String): RoomReply<Unit>
     suspend fun end(id: String): RoomReply<Unit>
     suspend fun steer(id: String, action: String, seconds: Double? = null, song: Int? = null): RoomReply<ListeningParty>
-    suspend fun rules(id: String, adds: PartyAdds? = null, everyoneSteers: Boolean? = null): RoomReply<ListeningParty>
+    suspend fun rules(id: String, adds: PartyAdds? = null, everyoneSteers: Boolean? = null, jukebox: Boolean? = null): RoomReply<ListeningParty>
+
+    /** the host's jukebox plays on this device from now on */
+    suspend fun playHere(id: String): RoomReply<ListeningParty>
     suspend fun add(id: String, tracks: List<Int>, where: RoomWhere): RoomReply<RoomAdded>
     suspend fun change(id: String, song: Int, act: SongAct, before: Int? = null): RoomReply<ListeningParty>
     suspend fun say(id: String, text: String): RoomReply<Unit>
@@ -69,8 +74,12 @@ interface RoomServer {
     suspend fun putOut(id: String, guest: Int): RoomReply<ListeningParty>
 }
 
-/** the party routes, as far as they're about music (api/player.py, api/player_listening.py) */
-class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomServer {
+/**
+ * the party routes, as far as they're about music (api/player.py, api/player_listening.py).
+ * [device]: this install's name. one person may be in a room with two devices, and a
+ * jukebox plays on one of them
+ */
+class ListeningClient(baseUrl: String, private val http: Call.Factory, private val device: String) : RoomServer {
     private val url = "${baseUrl.trimEnd('/')}/api/player/parties"
 
     @Serializable
@@ -94,6 +103,8 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
         what.title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
         put("adds", what.adds.key)
         put("control_mode", if (what.everyoneSteers) "everyone" else "host")
+        if (what.jukebox) put("sound", ListeningParty.JUKEBOX)
+        put("player", device)
         if (what.invite.isNotEmpty()) putJsonArray("invite") { what.invite.forEach { add(it) } }
     }
 
@@ -109,10 +120,14 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
         if (song != null) put("song_id", song)
     }
 
-    override suspend fun rules(id: String, adds: PartyAdds?, everyoneSteers: Boolean?) = post("${of(id)}/state", ::party) {
+    override suspend fun rules(id: String, adds: PartyAdds?, everyoneSteers: Boolean?, jukebox: Boolean?) = post("${of(id)}/state", ::party) {
         if (adds != null) put("adds", adds.key)
         if (everyoneSteers != null) put("control_mode", if (everyoneSteers) "everyone" else "host")
+        if (jukebox != null) put("sound", if (jukebox) ListeningParty.JUKEBOX else ListeningParty.EVERYONE)
+        if (jukebox == true) put("player", device)
     }
+
+    override suspend fun playHere(id: String) = post("${of(id)}/state", ::party) { put("player", device) }
 
     override suspend fun add(id: String, tracks: List<Int>, where: RoomWhere) =
         post("${of(id)}/songs", { b -> lenient.decodeFromString<One>(b).let { RoomAdded(it.party, it.added == "suggested") } }) {
@@ -145,7 +160,7 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
 
     private suspend fun <T> send(request: Request.Builder, parse: (String) -> T): RoomReply<T> = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request.build()).execute().use { r ->
+            http.newCall(request.header(DEVICE, device).build()).execute().use { r ->
                 val body = r.body?.string().orEmpty()
                 if (r.isSuccessful) return@use RoomReply.Ok(parse(body))
                 val o = runCatching { lenient.parseToJsonElement(body).jsonObject }.getOrNull()
@@ -155,5 +170,9 @@ class ListeningClient(baseUrl: String, private val http: Call.Factory) : RoomSer
         } catch (_: Exception) {
             RoomReply.Unreachable
         }
+    }
+
+    private companion object {
+        const val DEVICE = "X-Room-Player"
     }
 }

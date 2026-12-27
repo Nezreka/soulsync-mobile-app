@@ -71,7 +71,19 @@ class RoomKeeperTest {
             }
             return did(listOfNotNull(action, seconds?.roundToInt(), song).joinToString(" "))
         }
-        override suspend fun rules(id: String, adds: PartyAdds?, everyoneSteers: Boolean?) = did("rules ${adds?.key} $everyoneSteers")
+        override suspend fun rules(id: String, adds: PartyAdds?, everyoneSteers: Boolean?, jukebox: Boolean?): RoomReply<ListeningParty> {
+            if (jukebox != null) hear(if (jukebox) "host" else "all", true)
+            return did("rules ${adds?.key} $everyoneSteers $jukebox")
+        }
+        override suspend fun playHere(id: String): RoomReply<ListeningParty> {
+            hear("host", true)
+            return did("here")
+        }
+
+        /** a jukebox, playing on this device or on another */
+        fun hear(sound: String?, here: Boolean) {
+            party = party.copy(music = party.music!!.copy(sound = sound, plays = here))
+        }
         override suspend fun add(id: String, tracks: List<Int>, where: RoomWhere): RoomReply<RoomAdded> = when (val a = did("add $tracks ${where.key}")) {
             is RoomReply.Ok -> RoomReply.Ok(RoomAdded(a.data, suggested = party.music!!.canAdd == "suggest"))
             is RoomReply.No -> a
@@ -91,7 +103,10 @@ class RoomKeeperTest {
         var speed = 1f
         var plays = false
         var loads = 0
+        var queues = 0
         var other = false
+        /** it's another song than the room's, so that one has to stop for it */
+        var another = false
         var refusesToPlay = false
         var deadFile: Int? = null
         var out = 0
@@ -106,6 +121,16 @@ class RoomKeeperTest {
         )
 
         override fun queue(songs: List<PartySong>, on: PartySong?) {
+            queues++
+            if (another) {
+                another = false
+                plays = false
+                other = false
+                seconds = 0.0
+                list = songs.filter { it.mayPlay }
+                at = list.indexOfFirst { it.id == on?.id }.coerceAtLeast(0)
+                return
+            }
             val was = song?.id
             val playing = other
             list = songs.filter { it.mayPlay }
@@ -156,8 +181,9 @@ class RoomKeeperTest {
         }
     }
 
-    private fun join(vararg songs: PartySong, host: Boolean = false, position: Double = 0.0) = runBlocking {
+    private fun join(vararg songs: PartySong, host: Boolean = false, position: Double = 0.0, elsewhere: Boolean = false) = runBlocking {
         server = Server(songs.toList(), host, position)
+        if (elsewhere) server.hear("host", false)
         assertTrue(keeper.join("room"))
     }
 
@@ -385,6 +411,112 @@ class RoomKeeperTest {
         pass(6.0)
         assertTrue("Only the host can control the music here" in said)
         near(8.0)
+    }
+
+    /** something of their own plays here */
+    private fun mine() {
+        player.other = true
+        player.another = true
+        player.plays = true
+        player.speed = 1.5f
+    }
+
+    @Test
+    fun joiningWithMusicOnGoesStraightToTheRooms() {
+        mine()
+        join(partySong(1), partySong(2), position = 30.0)
+        pass(1.0)
+        assertFalse(keeper.room!!.away)
+        assertTrue(player.plays)
+        near(31.0)
+    }
+
+    @Test
+    fun aJukeboxOnAnotherDeviceLeavesThePlayerHereAlone() = runBlocking {
+        mine()
+        join(partySong(1, 20), partySong(2), elsewhere = true)
+        pass(25.0)
+        assertTrue(player.plays && player.other)
+        assertEquals(listOf(0, 0), listOf(player.queues, player.loads))
+        assertEquals(1.5f, player.speed, 0f)
+        // the bar for it knows where it is all the same
+        assertEquals(2, keeper.song()?.id)
+        assertEquals(5.0, keeper.place()!!.seconds, 0.2)
+        assertTrue(keeper.add(listOf(70), RoomWhere.END, "Blue"))
+        server.party = server.party.copy(music = server.party.music!!.copy(canAdd = "yes"))
+        keeper.add(listOf(70), RoomWhere.END, "Blue")
+        assertEquals(listOf("Suggested Blue to the host", "Added Blue to the jukebox"), said)
+        keeper.leave()
+        assertEquals(0, player.out)
+        assertTrue(player.plays && player.speed == 1.5f)
+    }
+
+    @Test
+    fun itsButtonsWorkFromHereForWhoMaySteer() = runBlocking {
+        mine()
+        join(partySong(1), partySong(2), elsewhere = true)
+        pass(4.0)
+        keeper.pause()
+        assertEquals("Only the host can control the music here", said.single())
+        server.party = server.party.copy(controlMode = "everyone")
+        pass(2.0)
+        keeper.pause()
+        assertFalse(keeper.place()!!.playing)
+        keeper.resume()
+        pass(3.0)
+        assertTrue(keeper.place()!!.playing)
+        keeper.seek(50.0)
+        keeper.next()
+        assertEquals(listOf("join", "pause 6", "resume", "seek 50", "next 1"), server.asked)
+        assertTrue("theirs goes on", player.plays && player.other)
+    }
+
+    @Test
+    fun aJukeboxMovesHereAndAwayAgain() = runBlocking {
+        mine()
+        join(partySong(1), partySong(2), host = true, elsewhere = true, position = 10.0)
+        pass(5.0)
+        assertTrue(keeper.playHere())
+        pass(1.0)
+        assertTrue(player.plays)
+        assertFalse(player.other)
+        near(16.0)
+        // now it's on another device of theirs: quiet here, and the player is theirs again
+        server.hear("host", false)
+        pass(2.0)
+        assertFalse(player.plays)
+        assertEquals(1, player.out)
+        assertNotNull(keeper.room)
+        pass(5.0)
+        assertFalse(player.plays)
+    }
+
+    @Test
+    fun listenersOfARoomThatBecomesAJukeboxGoQuiet() {
+        join(partySong(1))
+        pass(3.0)
+        assertTrue(player.plays)
+        server.hear("host", false)
+        pass(2.0)
+        assertFalse(player.plays)
+        server.hear("all", true)
+        pass(3.0)
+        assertTrue(player.plays)
+        near(8.0)
+    }
+
+    @Test
+    fun aServerWithoutJukeboxesPlaysNothingForEveryone() = runBlocking {
+        server = Server(listOf(partySong(1)), host = true)
+        val jukebox = RoomStart(listOf(10), 0, 0.0, null, PartyAdds.EVERYONE, false, emptyList(), jukebox = true)
+        assertEquals(RoomKeeper.OLD_SERVER, keeper.start(jukebox))
+        assertEquals("end", server.asked.last())
+        assertNull(keeper.room)
+        assertEquals(0, player.queues)
+        server.hear("host", true)
+        assertNull(keeper.start(jukebox))
+        pass(1.0)
+        assertTrue(player.plays)
     }
 
     @Test

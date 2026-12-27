@@ -32,6 +32,8 @@ data class PartySong(
     @SerialName("added_by") val addedBy: Int = 0,
     val profile: SocialProfileRef = SocialProfileRef(),
     @SerialName("may_play") val mayPlay: Boolean = false,
+    /** a jukebox: 1 when somebody picked it, 0 for the ones it began with */
+    val asked: Int = 0,
 ) {
     val seconds: Double get() = durationMs.coerceAtLeast(0) / 1000.0
 }
@@ -45,6 +47,10 @@ data class PartyMusic(
     @SerialName("can_add") val canAdd: String = "no",
     /** the last song is over and nothing comes after it */
     val finished: Boolean = false,
+    /** who hears it: "all", or "host" for a jukebox. null: an older server, which has none */
+    val sound: String? = null,
+    /** whether this device plays it. in a jukebox only the host's does */
+    val plays: Boolean = true,
     /** changes with the queue: named in the ask, the songs only come when they're new */
     val rev: Int = 0,
     val songs: List<PartySong>? = null,
@@ -87,12 +93,20 @@ data class ListeningParty(
     /** may skip, pause and seek for everyone */
     val steers: Boolean get() = isHost || controlMode == "everyone"
 
+    /** one device plays, and everyone else picks the songs for it */
+    val jukebox: Boolean get() = music?.sound == JUKEBOX
+
+    /** a jukebox on another device than this one: nothing of it is heard here, and the player here stays yours */
+    val elsewhere: Boolean get() = music?.plays == false
+
     val mayLink: Boolean get() = isHost && (guestLink == "on" || guestLink == "off")
 
     /** whose player asked for the room in the last minute */
     val here: List<RoomMember> get() = members.filter { serverNow - it.seenAt < HERE_SEC }
 
-    private companion object {
-        const val HERE_SEC = 60.0
+    internal companion object {
+        private const val HERE_SEC = 60.0
+        const val JUKEBOX = "host"
+        const val EVERYONE = "all"
     }
 }

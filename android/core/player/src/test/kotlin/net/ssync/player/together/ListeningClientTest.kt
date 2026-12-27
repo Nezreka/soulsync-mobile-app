@@ -20,7 +20,7 @@ class ListeningClientTest {
     @Before
     fun setUp() {
         server = MockWebServer().apply { start() }
-        rooms = ListeningClient("http://127.0.0.1:${server.port}/", OkHttpClient())
+        rooms = ListeningClient("http://127.0.0.1:${server.port}/", OkHttpClient(), "android-phone-1a2b")
     }
 
     @After
@@ -91,7 +91,7 @@ class ListeningClientTest {
         rooms.start(RoomStart(listOf(7, 8), 1, 12.5, "Friday", PartyAdds.EVERYONE, true, listOf(2)))
         assertEquals(
             """POST /api/player/parties {"item_type":"track","tracks":[7,8],"index":1,"position":12.5,"title":"Friday",""" +
-                """"adds":"everyone","control_mode":"everyone","invite":[2]}""",
+                """"adds":"everyone","control_mode":"everyone","player":"android-phone-1a2b","invite":[2]}""",
             asked(),
         )
         rooms.join("r")
@@ -112,6 +112,35 @@ class ListeningClientTest {
         assertEquals("""POST /api/player/parties/r/invite {"invite":[3]}""", asked())
         rooms.putOut("r", 12)
         assertEquals("DELETE /api/player/parties/r/guests/12", asked())
+    }
+
+    @Test
+    fun aJukeboxPlaysOnOneDeviceAndEveryRequestSaysWhichThisIs() = runBlocking {
+        val party = """{"party": {"id": "r", "item_type": "track", "is_host": true, "music": {"song_id": 31, "sound": "host", "plays": %s,
+            "songs": [{"id": 31, "track_id": 7, "duration_ms": 1000, "may_play": true}, {"id": 32, "asked": 1, "may_play": true}]}}}"""
+        answer(party.format("true"))
+        answer(party.format("false"))
+        answer(party.format("true"))
+        answer("""{"party": ${room.format("")}}""")
+        val here = (rooms.start(RoomStart(listOf(7), 0, 0.0, "", PartyAdds.EVERYONE, false, emptyList(), jukebox = true)) as RoomReply.Ok).data
+        assertTrue(here.jukebox && !here.elsewhere)
+        assertEquals(listOf(0, 1), here.music!!.songs!!.map { it.asked })
+        val start = server.takeRequest()
+        assertEquals("android-phone-1a2b", start.getHeader("X-Room-Player"))
+        assertEquals(
+            """{"item_type":"track","tracks":[7],"index":0,"position":0.0,"adds":"everyone","control_mode":"host","sound":"host","player":"android-phone-1a2b"}""",
+            start.body.readUtf8(),
+        )
+        val there = (rooms.get("r", 1) as RoomReply.Ok).data
+        assertTrue(there.jukebox && there.elsewhere)
+        assertEquals("android-phone-1a2b", server.takeRequest().getHeader("X-Room-Player"))
+        assertFalse((rooms.playHere("r") as RoomReply.Ok).data.elsewhere)
+        assertEquals("""POST /api/player/parties/r/state {"player":"android-phone-1a2b"}""", asked())
+        // a server from before this plays it for everyone
+        val old = (rooms.rules("r", jukebox = false) as RoomReply.Ok).data
+        assertFalse(old.jukebox || old.elsewhere)
+        assertNull(old.music?.sound)
+        assertEquals("""POST /api/player/parties/r/state {"sound":"all"}""", asked())
     }
 
     @Test

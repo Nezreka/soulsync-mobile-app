@@ -48,6 +48,7 @@ import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effects
 import net.ssync.player.speakers.SpeakerControls
 import net.ssync.player.speakers.Speakers
+import net.ssync.player.together.JukeboxAwake
 import net.ssync.player.together.ListeningRooms
 import net.ssync.player.together.RoomControls
 import net.ssync.player.together.roomSong
@@ -101,6 +102,7 @@ private const val PREFETCH_AFTER_MS = 1_000L
 class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
+    private var jukebox: JukeboxAwake? = null
     /** android auto and other media browsers: the library as folders (CarLibrary) */
     private val car by lazy {
         CarLibrary(applicationContext) { type, id ->
@@ -206,6 +208,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            // with the screen off the phone slept between two songs, or while one was still loading
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
@@ -323,6 +327,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         ListeningRooms.open(player, serviceScope)
+        JukeboxAwake(this, player).let { awake ->
+            jukebox = awake
+            player.addListener(awake)
+            serviceScope.launch { ListeningRooms.room.collect { awake.look() } }
+        }
         // the lock screen and the media notification: the song, its artist and its
         // cover. the cover is fetched over the same signed-in, pinned client the
         // music streams on (the stock loader had no token and got nothing), and a
@@ -935,6 +944,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** a jukebox keeps its place in the shade while nothing is on: without it android freezes the app, and the next pick isn't heard */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) =
+        super.onUpdateNotification(session, startInForegroundRequired || ListeningRooms.jukebox)
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
@@ -946,6 +959,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
         MusicQueue.close()
         ListeningRooms.close()
+        jukebox?.end()
         Speakers.moved = null
         Speakers.pressed = null
         Speakers.leave()

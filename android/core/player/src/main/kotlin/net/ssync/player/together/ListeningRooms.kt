@@ -27,7 +27,12 @@ data class RoomLine(val text: String, val open: Boolean = false)
 object ListeningRooms {
     private val now = MutableStateFlow<ListeningRoom?>(null)
     val room: StateFlow<ListeningRoom?> = now.asStateFlow()
-    val on: Boolean get() = now.value != null
+
+    /** the player here is the room's. it isn't when a jukebox plays on another device */
+    val on: Boolean get() = now.value?.party?.elsewhere == false
+
+    /** the jukebox plays here: everyone's picks wait on this device */
+    val jukebox: Boolean get() = on && now.value?.party?.jukebox == true
 
     private val lines = MutableSharedFlow<RoomLine>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val said: SharedFlow<RoomLine> = lines.asSharedFlow()
@@ -40,10 +45,10 @@ object ListeningRooms {
 
     /**
      * the server the rooms are on: your own, at the address it's reached at
-     * now. [local]: a song's file, when it's downloaded
+     * now. [device]: this install's name there. [local]: a song's file, when it's downloaded
      */
-    fun use(api: PlayerApiClient, local: (Int) -> String?) {
-        client = ListeningClient(api.baseUrl, api.pinnedAuthenticatedClient)
+    fun use(api: PlayerApiClient, device: String, local: (Int) -> String?) {
+        client = ListeningClient(api.baseUrl, api.pinnedAuthenticatedClient, device)
         items = RoomItems(api, local)
     }
 
@@ -87,6 +92,9 @@ object ListeningRooms {
 
     /** the room's song now */
     fun playing(): PartySong? = keeper?.song()
+
+    /** where the room is in it: a jukebox somewhere else has no player here to ask */
+    fun place(): RoomPlace? = keeper?.place()
 
     /** the room behind an invite, null when it's gone or it's a film's */
     suspend fun peek(id: String): ListeningParty? =
