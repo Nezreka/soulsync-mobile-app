@@ -2257,6 +2257,8 @@ data class VideoRequestModes(
     val show: String = "none",
     /** one youtube video, from a channel page */
     val youtube: String = "none",
+    /** the server can leave new episodes out of what's asked for (#3082) */
+    val follow: Boolean = false,
 )
 
 sealed class VideoRequestResult {
@@ -2286,6 +2288,9 @@ internal data class VideoRequestPayload(
     val season: Int? = null,
     val episode: Int? = null,
     val get: Boolean = false,
+    /** a show's [ShowSeasons], the server's default without it */
+    val monitor: String? = null,
+    val follow: Boolean? = null,
 )
 
 @Serializable

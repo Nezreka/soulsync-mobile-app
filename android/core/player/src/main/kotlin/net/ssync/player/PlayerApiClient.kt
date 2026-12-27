@@ -2318,7 +2318,8 @@ class PlayerApiClient(
             val show = (root["mode"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                 ?: (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            VideoRequestModes(movie = movie, show = show, youtube = youtube)
+            val follow = (root["follow"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            VideoRequestModes(movie = movie, show = show, youtube = youtube, follow = follow)
         }
 
     suspend fun requestVideoTitle(
@@ -2330,6 +2331,9 @@ class PlayerApiClient(
         season: Int? = null,
         episode: Int? = null,
         get: Boolean = false,
+        /** a show: which of its episodes, and new ones too or not */
+        seasons: ShowSeasons? = null,
+        follow: Boolean? = null,
     ): MusicApiResult<VideoRequestResult> = withContext(Dispatchers.IO) {
         val payload = VideoRequestPayload(
             kind = kind,
@@ -2340,6 +2344,8 @@ class PlayerApiClient(
             season = season,
             episode = episode,
             get = get,
+            monitor = seasons?.id,
+            follow = follow,
         )
         postVideoRequest(json.encodeToString(VideoRequestPayload.serializer(), payload))
     }

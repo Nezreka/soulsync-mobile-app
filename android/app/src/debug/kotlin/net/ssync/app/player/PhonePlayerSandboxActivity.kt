@@ -129,6 +129,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val year = intent.getStringExtra("year")
         val room = intent.getStringExtra("room")
         val speakers = intent.getStringExtra("speakers")
+        val ask = intent.getStringExtra("ask")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(net.ssync.app.player.speakers.LocalSpeaker provides SpeakerSandbox.on(speakers), LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
@@ -136,6 +137,11 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                     if (year != null) {
                         if (intent.hasExtra("page")) net.ssync.app.player.year.YearStoryScreen(api, coordinator, intent.getIntExtra("page", 0)) { finish() }
                         else Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { net.ssync.app.player.year.YearInvite(net.ssync.player.year.YearReady(true, 2026, year != "late"), api, coordinator) }
+                        return@CompositionLocalProvider
+                    }
+                    // a show you don't have: "get", "ask", or "old" for a server without the switch
+                    if (ask != null) {
+                        AskShowSheet("The Long Way Round", gets = ask == "get", mayFollow = ask != "old", onDismiss = { finish() }) { _, _ -> finish() }
                         return@CompositionLocalProvider
                     }
                     Box(Modifier.fillMaxSize()) {
