@@ -73,6 +73,13 @@ class YearPagesTest {
         assertEquals("nothing played, whatever it says", emptyList<YearPage>(), pages(YearStory(hasData = true)))
     }
 
+    @Test fun `it carries a year's number only while it's that year`() {
+        fun called(year: Int, from: String) = YearPages.of(YearAnswer(year, whole.copy(period = YearStory.Period(from, "2027-06-30")))).let { it.first().title to it.last().title }
+        assertEquals("Your 2026" to "Your 2026", called(2026, "2026-01-01"))
+        assertEquals("in january it's still last year's", "Your 2026" to "Your 2026", called(2026, "2026-02-01"))
+        assertEquals("Your year" to "Your year", called(2027, "2026-07-01"))
+    }
+
     @Test fun `what somebody is called says something about their year`() {
         fun of(change: YearStory.() -> YearStory) = YearSelf.of(whole.change()).name
         assertEquals("The Unstoppable Rhythm", of { copy(streak = YearStory.Streak(21)) })

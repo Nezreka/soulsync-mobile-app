@@ -1,6 +1,7 @@
 package net.ssync.player.eq
 
 import kotlinx.serialization.Serializable
+import net.ssync.player.fx.Effects
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.min
@@ -97,6 +98,8 @@ data class EqSetting(
     val curve: EqCurve? = null,
     /** turned down by as much as the bands turn up, so nothing clips */
     val guard: Boolean = true,
+    /** the dials beside it. they work with the bands off too */
+    val effects: Effects = Effects.NONE,
 ) {
     /** the ten gains the sliders show */
     fun sliders(): List<Float> = if (preset == CUSTOM) gains else (EqSliders.preset(preset) ?: EqSliders.PRESETS.first()).gains

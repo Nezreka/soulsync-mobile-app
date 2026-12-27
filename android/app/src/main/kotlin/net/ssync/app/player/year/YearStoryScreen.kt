@@ -169,7 +169,8 @@ private fun Story(api: PlayerApiClient, coordinator: PlaybackCoordinator, client
     LaunchedEffect(clock, held, front) { if (!held && front) clock.run(pages[at].lasts()) { next() } }
     val muted = yearSound(api, coordinator, answer, pages, at, held || !front)
 
-    val picture = rememberGraphicsLayer()
+    // the page that's open, as a picture. two pages fading into each other each have their own
+    val pictures = remember { HashMap<Int, GraphicsLayer>() }
     val keys = remember { FocusRequester() }
     val button = remember { FocusRequester() }
     LaunchedEffect(at) {
@@ -178,7 +179,7 @@ private fun Story(api: PlayerApiClient, coordinator: PlaybackCoordinator, client
         delay(60L)
         runCatching { (if (pages[at] is YearPage.Guess || pages[at] is YearPage.Card) button else keys).requestFocus() }
     }
-    val share = { scope.launch { sharePage(context, picture.toImageBitmap(), "${pages.first().title} ${pages[at].title}") }; Unit }
+    val share = { scope.launch { pictures[at]?.let { sharePage(context, it.toImageBitmap(), "${pages.first().title} ${pages[at].title}") } }; Unit }
 
     Box(
         Modifier.fillMaxSize()
@@ -189,6 +190,11 @@ private fun Story(api: PlayerApiClient, coordinator: PlaybackCoordinator, client
         AnimatedContent(at, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) }, label = "page") { i ->
             val own = remember { clock }
             val page = pages[i]
+            val picture = rememberGraphicsLayer()
+            DisposableEffect(picture) {
+                pictures[i] = picture
+                onDispose { if (pictures[i] === picture) pictures.remove(i) }
+            }
             val whole = if (page is YearPage.Card) Modifier else Modifier.into(picture)
             Page(page, own, answer, api, whole, Modifier.into(picture), button.takeIf { tv }, goesOn = !still, onNext = ::next) {
                 CardButtons(tv, button, saved, onShare = share, onAgain = { at = 0 }) {

@@ -41,6 +41,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.player.eq.MusicEqualizer
+import net.ssync.player.fx.Effects
 import net.ssync.storage.KeystoreServerVault
 import okhttp3.OkHttpClient
 import java.io.File
@@ -110,6 +111,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         return future
     }
     private var fadeOutPlayer: ExoPlayer? = null
+    /** a book or a podcast is on. the decks read it from their own thread */
+    @Volatile private var spoken = false
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
     /** songs nobody has, passed over back to back (MissingSongs.kt) */
@@ -172,7 +175,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // the equalizer shapes both decks, so a crossfade doesn't jump between
         // an equalized song and a flat one
         val equalizer = MusicEqualizer.of(this)
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound)
+        // the dials are for songs: nobody reads a book aloud in a hall
+        val effects = { if (spoken) Effects.NONE else equalizer.effects }
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
@@ -181,7 +186,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound))
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound, effects = effects))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
@@ -194,6 +199,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                spoken = mediaItem?.mediaMetadata?.extras?.getString("itemType") in listOf("audiobook", "podcast_episode", "podcast")
                 val at = player.currentMediaItemIndex
                 val near = listOf(at, player.previousMediaItemIndex, player.nextMediaItemIndex).filter { it in 0 until player.mediaItemCount }
                 sizes.keep(near.mapNotNull { player.getMediaItemAt(it).localConfiguration }.map { it.customCacheKey ?: "${it.uri}" }.toSet())

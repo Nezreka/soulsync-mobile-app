@@ -1,6 +1,8 @@
 package net.ssync.player.eq
 
 import kotlinx.coroutines.runBlocking
+import net.ssync.player.fx.Effect
+import net.ssync.player.fx.Effects
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -71,6 +73,24 @@ class MusicEqualizerTest {
     }
 
     // ── each output its own ─────────────────────────────────────────────────
+
+    @Test fun `a dial is kept with the output, works with the bands off, and is no new sound for them`() {
+        val eq = equalizer()
+        eq.preset("rock")
+        val bands = eq.sound
+        eq.set { it.copy(effects = it.effects.with(Effect.ROOM, 40)) }
+        assertSame(bands, eq.sound)
+        assertEquals(40, eq.effects.room)
+        eq.set { it.copy(on = false) }
+        assertEquals(null to 40, eq.sound to eq.effects.room)
+        eq.movedTo(pods)
+        eq.ownForThis(true)
+        eq.set { it.copy(effects = Effects.NONE) }
+        assertEquals(0, eq.effects.room)
+        eq.movedTo(AudioOutput.SPEAKER)
+        assertEquals(40, eq.effects.room)
+        assertEquals(40, equalizer().effects.room)
+    }
 
     @Test fun `headphones with a setting of their own get it back when they're back`() {
         val eq = equalizer()

@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import net.ssync.player.Reply
+import net.ssync.player.fx.Effects
 
 /**
  * the music's equalizer on this device: what it's set to, for each thing the
@@ -47,6 +48,8 @@ class MusicEqualizer(private val read: () -> String?, private val write: (String
     /** what's heard now. a new object is a change */
     @Volatile var sound: EqSound? = null
         private set
+    @Volatile var effects: Effects = Effects.NONE
+        private set
     private var heard: EqSetting? = null
 
     init {
@@ -59,8 +62,10 @@ class MusicEqualizer(private val read: () -> String?, private val write: (String
     private fun hear() {
         val next = now
         if (next == heard) return
+        // only a dial was turned: the bands' sound stays the object it was, and no change is heard there
+        if (next.copy(effects = Effects.NONE) != heard?.copy(effects = Effects.NONE)) sound = next.sound()
+        effects = next.effects
         heard = next
-        sound = next.sound()
     }
 
     /** the music comes out of something else now */

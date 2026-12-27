@@ -80,7 +80,8 @@ internal fun equalizerNow(): String {
     val eq = MusicEqualizer.of(LocalContext.current)
     val book by eq.book.collectAsState()
     val output by eq.output.collectAsState()
-    return book.of(output).let { if (it.on) it.name() else "Off" }
+    return book.of(output).let { listOfNotNull(it.name().takeIf { _ -> it.on }, "effects".takeIf { _ -> it.effects.any }) }
+        .joinToString(" + ").ifEmpty { "Off" }.replaceFirstChar(Char::uppercase)
 }
 
 /**
@@ -154,7 +155,7 @@ private fun EqHead(eq: MusicEqualizer, setting: EqSetting, output: AudioOutput, 
             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(28.dp))
         }
         Column(Modifier.weight(1f).padding(start = if (tv) 2.dp else 6.dp, end = 12.dp)) {
-            Text("Equalizer", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("Equalizer & effects", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(picture(output), contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(13.dp))
                 Text(if (casting) "Not heard on what you're casting to" else output.name, color = SoulSyncColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -208,6 +209,7 @@ private fun Readout(setting: EqSetting, hand: EqHand) = Row(Modifier.fillMaxWidt
 private fun ColumnScope.EqRest(eq: MusicEqualizer, book: MusicEqualizer.Book, setting: EqSetting, output: AudioOutput, hand: EqHand, said: String?, onFind: () -> Unit) {
     if (said != null) Text(said, color = Color(0xFFFFC46B), fontSize = 12.5.sp, lineHeight = 17.sp)
     setting.curve?.let { EqCurveEditor(eq, it, hand) }
+    EffectDials(eq, setting.effects)
     OpenLine("Find your headphones", "Thousands of pairs, measured. Pick yours and the music is set right for them.", Icons.Default.Headphones, onFind)
     Curves(eq, book, setting)
     Presets(eq, setting)

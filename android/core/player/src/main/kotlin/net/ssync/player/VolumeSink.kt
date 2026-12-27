@@ -16,6 +16,8 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import net.ssync.player.eq.EqProcessor
 import net.ssync.player.eq.EqSound
+import net.ssync.player.fx.EffectProcessor
+import net.ssync.player.fx.Effects
 import java.nio.ByteBuffer
 
 /**
@@ -85,7 +87,7 @@ class VolumeSink(
 /**
  * the stock renderers, with [volume] on their sound. [taps]: what else listens in, before the volume.
  * [desk]: songs go over into each other by the pieces laid there. [levels]: each plays as loud as it says there.
- * [equalizer]: what its bands are set to at the moment
+ * [equalizer]: what its bands are set to at the moment. [effects]: and the dials
  */
 @OptIn(UnstableApi::class)
 class VolumeRenderers(
@@ -95,6 +97,7 @@ class VolumeRenderers(
     private val desk: MixDesk? = null,
     private val levels: LevelDesk? = null,
     private val equalizer: (() -> EqSound?)? = null,
+    private val effects: (() -> Effects)? = null,
 ) : DefaultRenderersFactory(context) {
     private var levelled: LevelSink? = null
 
@@ -122,7 +125,7 @@ class VolumeRenderers(
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(*taps, *listOfNotNull(equalizer?.let(::EqProcessor)).toTypedArray(), VolumeBoost { volume.percent.value / 100f }))
+            .setAudioProcessors(arrayOf(*taps, *listOfNotNull(equalizer?.let(::EqProcessor), effects?.let(::EffectProcessor)).toTypedArray(), VolumeBoost { volume.percent.value / 100f }))
             .build()
             .let { if (desk == null) it else SpliceSink(it, desk) }
             .let { if (levels == null) it else LevelSink(it, levels) { song -> android.util.Log.i("SoulSyncLevels", song) }.also { made -> levelled = made } },

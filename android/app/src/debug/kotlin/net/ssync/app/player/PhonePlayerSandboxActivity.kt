@@ -146,6 +146,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val eq = net.ssync.player.eq.MusicEqualizer.of(this)
         when (to) {
             "off", "find" -> Unit
+            "effects" -> eq.set { it.copy(effects = net.ssync.player.fx.Effects(bass = 35, punch = 0, air = 60, width = 80, room = 15)) }
             "curve" -> eq.play(net.ssync.player.eq.EqCurve("own1", "HD 650", -6.1, net.ssync.player.eq.EqFile.read(LINES)!!.bands))
             else -> eq.preset(to.takeIf { it != "casting" } ?: "rock")
         }

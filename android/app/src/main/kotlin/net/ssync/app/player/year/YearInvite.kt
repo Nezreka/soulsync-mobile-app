@@ -43,15 +43,15 @@ import net.ssync.player.year.YearClient
 import net.ssync.player.year.YearReady
 
 /** what the last visit was told, so the card is there at once on the next */
-private var known: Pair<String, YearReady?>? = null
+private var known: Pair<PlayerApiClient, YearReady?>? = null
 
 /** is there a year to show. the card comes in at the top of [list]: somebody who is there sees it */
 @Composable
 internal fun rememberYearReady(api: PlayerApiClient, list: LazyListState): State<YearReady?> {
-    val ready = remember(api) { mutableStateOf(known?.takeIf { it.first == api.baseUrl }?.second) }
+    val ready = remember(api) { mutableStateOf(known?.takeIf { it.first === api }?.second) }
     LaunchedEffect(api) {
         val now = YearClient(api.baseUrl, api.pinnedAuthenticatedClient).ready()?.takeIf { it.ready }
-        known = api.baseUrl to now
+        known = api to now
         if (now != null && ready.value == null && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
         ready.value = now
     }

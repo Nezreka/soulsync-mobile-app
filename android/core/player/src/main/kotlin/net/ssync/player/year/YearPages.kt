@@ -36,8 +36,9 @@ object YearPages {
         val s = answer.story
         if (!s.hasData || s.totals.plays <= 0) return emptyList()
         val self = YearSelf.of(s)
+        val name = name(answer)
         return buildList {
-            add(YearPage.Opening("Your ${answer.year}", first(s.first), (s.albums + s.tracks + s.artists).mapNotNull { it.image }.distinct().take(12)))
+            add(YearPage.Opening(name, first(s.first), (s.albums + s.tracks + s.artists).mapNotNull { it.image }.distinct().take(12)))
             add(YearPage.Minutes("You listened for", s.totals.minutes.roundToInt(), YearWords.long(s.totals.minutes), s.totals.tracks, s.totals.artists, s.totals.days))
             val best = s.months.indices.maxByOrNull { s.months[it].plays } ?: -1
             if (s.months.count { it.plays > 0 } >= 3) add(YearPage.Months("${YearWords.month(s.months[best].month)} was your month", s.months, best))
@@ -54,9 +55,13 @@ object YearPages {
             calendar(s)?.let(::add)
             clock(s)?.let(::add)
             add(YearPage.You("This year you were", self))
-            add(YearPage.Card("Your ${answer.year}", answer.year, s, self))
+            add(YearPage.Card(name, answer.year, s, self))
         }
     }
+
+    /** "Your 2026" while it's that year's twelve months, a month short at most. in june it's half of one and half of the next */
+    private fun name(answer: YearAnswer): String =
+        YearWords.date(answer.story.period.start).let { if (it == null || (it.year == answer.year && it.monthValue <= 2)) "Your ${answer.year}" else "Your year" }
 
     private fun percent(part: Int, whole: Int) = if (whole <= 0) 0 else (part * 100.0 / whole).roundToInt()
 
