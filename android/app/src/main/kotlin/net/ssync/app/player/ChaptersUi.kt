@@ -150,6 +150,7 @@ internal fun ChaptersSheet(chapters: List<VideoChapter>, positionMs: Long, onSee
         containerColor = SoulSyncColors.PanelSolid,
         contentColor = SoulSyncColors.TextPrimary,
     ) {
+        LightBars()
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 "Chapters",

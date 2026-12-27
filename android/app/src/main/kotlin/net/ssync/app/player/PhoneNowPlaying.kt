@@ -76,6 +76,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -526,11 +527,13 @@ private fun Transport(s: PhoneScreen, play: Dp) {
     val c = s.coordinator
     // a book or a podcast isn't shuffled: it's started over, and played faster
     val spoken = s.p.item.itemType in AUDIO_RESUMABLE
+    // the room has one order for everyone. a tap says so
+    val order = Modifier.alpha(if (ListeningRooms.room.collectAsState().value == null) 1f else 0.35f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         if (spoken) {
             RoundButton(Icons.Default.Replay, "Start over", s.look.soft, 24.dp) { c.startOverAudio() }
         } else {
-            Switch(Icons.Default.Shuffle, "Shuffle", c.shuffleEnabled, s.look) { c.toggleShuffle() }
+            Switch(Icons.Default.Shuffle, "Shuffle", c.shuffleEnabled, s.look, order) { c.toggleShuffle() }
         }
         RoundButton(Icons.Default.SkipPrevious, "Previous", s.look.ink, 38.dp, box = 58.dp) { c.skipPrevious() }
         PlayButton(c.isPlaying, s.look, play) { c.togglePlayPause() }
@@ -543,7 +546,7 @@ private fun Transport(s: PhoneScreen, play: Dp) {
             val mode = c.repeatMode
             Switch(
                 if (mode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                "Repeat", mode != androidx.media3.common.Player.REPEAT_MODE_OFF, s.look,
+                "Repeat", mode != androidx.media3.common.Player.REPEAT_MODE_OFF, s.look, order,
             ) { c.cycleRepeatMode() }
         }
     }
@@ -570,7 +573,7 @@ internal fun RoundButton(icon: ImageVector, label: String, tint: Color, size: Dp
 
 /** on is the accent and a dot under it: colour alone doesn't tell everyone */
 @Composable
-private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onClick: () -> Unit) = Box(contentAlignment = Alignment.Center) {
+private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook, modifier: Modifier, onClick: () -> Unit) = Box(modifier, contentAlignment = Alignment.Center) {
     RoundButton(icon, label, if (on) look.bright else look.soft, 23.dp, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" }, onClick = onClick)
     if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.bright))
 }

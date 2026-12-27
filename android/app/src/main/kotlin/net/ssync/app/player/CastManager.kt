@@ -855,6 +855,7 @@ fun CastDeviceSheet(
         containerColor = SoulSyncColors.Surface,
         contentColor = SoulSyncColors.TextPrimary,
     ) {
+        LightBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

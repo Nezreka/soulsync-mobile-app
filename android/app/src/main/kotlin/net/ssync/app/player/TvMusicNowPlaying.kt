@@ -421,7 +421,8 @@ internal fun tvMusicMoreActions(
     onToggleVisualizer: () -> Unit,
     onCycleTheme: () -> Unit,
     onSleep: () -> Unit,
-    onSpeed: () -> Unit,
+    /** null in a listening party: it has one speed for everyone */
+    onSpeed: (() -> Unit)?,
     onStartOver: () -> Unit,
     onInfo: (() -> Unit)?,
     onReport: (() -> Unit)?,
@@ -447,7 +448,7 @@ internal fun tvMusicMoreActions(
     )
     if (showVisualizer) add(TvPlayerAction(Icons.Default.GraphicEq, "Visual style", visualizerThemeLabel, keepOpen = true, onClick = onCycleTheme))
     add(TvPlayerAction(Icons.Default.Bedtime, "Sleep timer", sleepLabel, keepOpen = true, onClick = onSleep))
-    add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = onSpeed))
+    onSpeed?.let { add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = it)) }
     add(TvPlayerAction(Icons.Default.Replay, "Play from the start", onClick = onStartOver))
     onInfo?.let { add(TvPlayerAction(Icons.Default.Info, "Song info", "File, quality and tags", onClick = it)) }
     onReport?.let { add(TvPlayerAction(Icons.Default.Flag, "Report a problem", onClick = it)) }

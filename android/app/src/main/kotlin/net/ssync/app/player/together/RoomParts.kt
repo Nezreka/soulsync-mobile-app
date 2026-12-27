@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,7 +128,7 @@ internal fun Faces(people: List<SocialProfileRef>, size: Dp, api: PlayerApiClien
 @Composable
 internal fun SongLine(title: String, line: String, art: String?, cover: Dp, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}) =
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SoulSyncArtwork(art, null, Modifier.size(cover).clip(RoundedCornerShape(8.dp)))
+        SoulSyncArtwork(art, null, Modifier.size(cover).clip(RoundedCornerShape(8.dp)), fallbackIcon = Icons.Default.MusicNote)
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = if (cover > 50.dp) 17.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (line.isNotBlank()) Text(line, color = SoulSyncColors.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

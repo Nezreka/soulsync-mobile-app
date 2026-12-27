@@ -32,7 +32,7 @@ internal object RoomSandbox {
     private fun who(i: Int) = """{"name":"${people[i].first}","avatar_color":"${people[i].second}"}"""
 
     private fun song(id: Int, title: String, artist: String, by: Int, play: Boolean = true) =
-        """{"id":$id,"track_id":$id,${if (play) """"title":"$title","artist":"$artist","artwork":"/art/${id % 5}.png",""" else ""}"duration_ms":252000,"added_by":${by + 1},"profile":${who(by)},"may_play":$play}"""
+        """{"id":$id,"track_id":$id,${if (play) """"title":"$title","artist":"$artist","artwork":"/api/art/${id % 5}.png",""" else ""}"duration_ms":252000,"added_by":${by + 1},"profile":${who(by)},"may_play":$play}"""
 
     /** [kind] host: yours, with suggestions waiting. guest: Ana's. quiet: her song isn't for you */
     fun party(kind: String): String {

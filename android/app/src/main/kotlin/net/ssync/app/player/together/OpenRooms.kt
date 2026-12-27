@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,7 +97,7 @@ internal fun OpenRoom(p: ListeningParty, api: PlayerApiClient, modifier: Modifie
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SoulSyncArtwork(api.artwork.resolve(p.music?.song?.artwork), null, Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)))
+        SoulSyncArtwork(api.artwork.resolve(p.music?.song?.artwork), null, Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)), fallbackIcon = Icons.Default.MusicNote)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (p.status == "playing") LiveDot()

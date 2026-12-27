@@ -31,6 +31,21 @@ internal fun FullScreenDialog(onDismiss: () -> Unit, keepOn: Boolean = false, co
         content()
     }
 
+/** a sheet's window goes by the phone's own light or dark mode. our pages are dark, so are our sheets: light letters on the bars */
+@Composable
+internal fun LightBars() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        (view.parent as? DialogWindowProvider)?.window?.lightBars()
+        onDispose { }
+    }
+}
+
+private fun Window.lightBars() = WindowCompat.getInsetsController(this, decorView).run {
+    isAppearanceLightStatusBars = false
+    isAppearanceLightNavigationBars = false
+}
+
 @Suppress("DEPRECATION")
 private fun Window.wholeScreen() {
     // a dialog's window keeps clear of the bars by itself, and the page behind
@@ -52,9 +67,5 @@ private fun Window.wholeScreen() {
                 else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
     }
-    // our pages are dark: light letters on the bars
-    WindowCompat.getInsetsController(this, decorView).run {
-        isAppearanceLightStatusBars = false
-        isAppearanceLightNavigationBars = false
-    }
+    lightBars()
 }

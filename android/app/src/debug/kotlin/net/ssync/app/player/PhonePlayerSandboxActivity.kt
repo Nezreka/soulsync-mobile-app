@@ -89,7 +89,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
             val path = chain.request().url.encodedPath
             val answer = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
             when {
-                path.startsWith("/art/") -> answer.code(200).body(cover(path.substringAfterLast('/').substringBefore('.').toInt()).toResponseBody("image/png".toMediaType())).build()
+                "/art/" in path -> answer.code(200).body(cover(path.substringAfterLast('/').substringBefore('.').toInt()).toResponseBody("image/png".toMediaType())).build()
                 "/analysis/track/" in path -> answer.code(200).body("""{"success":true,"analysis":{"waveform":${levels()}}}""".toResponseBody("application/json".toMediaType())).build()
                 "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year/playlist") -> answer.code(200).body("""{"success":true,"id":9,"name":"Your 2026","track_count":50,"created":true}""".toResponseBody("application/json".toMediaType())).build()

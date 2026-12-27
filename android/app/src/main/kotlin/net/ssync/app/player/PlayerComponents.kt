@@ -1065,7 +1065,10 @@ fun AdaptiveTvSheet(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = containerColor,
             contentColor = contentColor,
-            content = content,
+            content = {
+                LightBars()
+                content()
+            },
         )
     }
 }
