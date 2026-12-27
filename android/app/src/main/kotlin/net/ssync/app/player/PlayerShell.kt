@@ -395,6 +395,7 @@ fun PlayerShell(
         val fallback = api.artwork.profileAvatar(currentRecord.profileId)
         val activeProf = (api.fetchActiveDeviceProfile() as? MusicApiResult.Success)?.data
         isGuest = activeProf?.guest == true
+        if (activeProf != null) net.ssync.player.MusicQueue.guest = activeProf.guest
         val fetched = activeProf?.avatarUrl
             ?: (api.fetchDeviceProfiles() as? MusicApiResult.Success)?.data
                 ?.firstOrNull { it.id.toString() == currentRecord.profileId }
@@ -413,7 +414,10 @@ fun PlayerShell(
     // place being left, so it stops, and nothing kept for it stays on screen
     fun visit(to: net.ssync.player.FriendPlace?, open: PlayerDestination? = null) {
         if (to?.id != Visiting.place?.id) {
+            // your own queue waits at home
+            net.ssync.player.MusicQueue.setAside()
             coordinator.stopPlayback()
+            if (to == null) net.ssync.player.MusicQueue.moved()
             remoteTarget = null
             contextMenuItem = null
             HomeWarmCache.forgetProfile()
@@ -729,6 +733,8 @@ fun PlayerShell(
             KeystoreServerVault(context.applicationContext).save(updated)
             showProfileSheet = false
             if (changed) {
+                coordinator.leaveResting()
+                net.ssync.player.MusicQueue.moved()
                 // the last profile's home and guide stayed on screen
                 // (its continue watching, its watchlist) until a restart
                 HomeWarmCache.forgetProfile()
@@ -3295,7 +3301,7 @@ private fun TvMiniButton(
 }
 
 @Composable
-private fun MiniTransportBarHost(
+internal fun MiniTransportBarHost(
     coordinator: PlaybackCoordinator,
     item: ActivePlayable,
 ) {

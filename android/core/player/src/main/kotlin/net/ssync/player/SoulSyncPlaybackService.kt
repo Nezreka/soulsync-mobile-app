@@ -212,6 +212,21 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         // first of the listeners: it puts new songs in their place before the others look
         val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
+        // the second: the others ask it whether anybody is listening
+        val ahead = MissingSongAhead(player, finder, serviceScope)
+        if (resources.getBoolean(R.bool.ss_keeps_last_queue)) {
+            MusicQueue.last = LastQueue(
+                player,
+                QueueShelf(java.io.File(filesDir, QueueShelf.DIR)),
+                serviceScope,
+                server = { KeystoreServerVault(applicationContext).load() },
+                woke = {
+                    keeper?.woke()
+                    ahead.woke()
+                    triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
+                },
+            ).also { player.addListener(it) }
+        }
         MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
 
         player.addListener(object : Player.Listener {
@@ -274,7 +289,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         })
 
         keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
-        player.addListener(MissingSongAhead(player, finder, serviceScope))
+        player.addListener(ahead)
         mixer = SongMixer(
             mixes,
             serviceScope,
@@ -341,6 +356,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         })
         refreshLockScreenButtons()
         pushWidget(withArt = true)
+        MusicQueue.last?.run {
+            follow()
+            back()
+        }
     }
 
     /** the Now Playing widget follows the player: the item, playing or not,
@@ -486,6 +505,22 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             )
         }
 
+        /** play on the headphones, in the car or on the widget, and the app was closed */
+        @OptIn(UnstableApi::class)
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> = later {
+            MusicQueue.last?.again() ?: run {
+                // nothing to go on with: the notification a start has to show goes again
+                if (mediaSession.player.mediaItemCount == 0) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                throw UnsupportedOperationException("no queue from the last time")
+            }
+        }
+
         // ── the library a car browses (CarLibrary) ──
 
         override fun onGetLibraryRoot(
@@ -603,7 +638,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // what it was loading may not be next any more
         prefetchJob?.cancel()
         val count = prefs.getInt("prefetch_count", 10).coerceIn(0, 10)
-        if (count <= 0 || player.mediaItemCount == 0) return
+        if (count <= 0 || player.mediaItemCount == 0 || MusicQueue.resting) return
         // as they'll play: shuffled, the list's neighbours aren't what comes next.
         // only remote audio: a download is here already
         val upcoming = player.placesAhead(count).map(player::getMediaItemAt)
@@ -877,8 +912,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         mediaSession
 
     override fun onDestroy() {
-        // the queue goes with the service: the widget offers a shuffle instead
-        runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
+        // the widget shows what its play button goes on with. without a queue it offers a shuffle
+        runCatching {
+            val song = mediaSession?.player?.currentMediaItem.takeIf { MusicQueue.last?.mine == true }
+            NowPlayingWidget.push(applicationContext, song?.mediaId, song?.mediaMetadata?.title?.toString(), song?.mediaMetadata?.artist?.toString(), false, null)
+        }
         MusicQueue.close()
         ListeningRooms.close()
         Speakers.moved = null

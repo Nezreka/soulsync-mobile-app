@@ -311,6 +311,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         onDeviceRevoked = {
                             scope.launch {
                                 vault.clear()
+                                net.ssync.player.MusicQueue.forget(context)
                                 revokedNotice = "This device was revoked in SoulSync. Pair again to continue listening."
                                 pairedRecord = null
                             }
@@ -318,6 +319,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         onUnpair = {
                             scope.launch {
                                 vault.clear()
+                                net.ssync.player.MusicQueue.forget(context)
                                 revokedNotice = null
                                 pairedRecord = null
                             }

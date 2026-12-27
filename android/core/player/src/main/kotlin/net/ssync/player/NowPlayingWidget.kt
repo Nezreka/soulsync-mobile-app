@@ -42,21 +42,32 @@ class NowPlayingWidget : AppWidgetProvider() {
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
             val controller = runCatching { future.get() }.getOrNull()
+            var starting = false
             try {
                 if (controller != null) {
                     when (action) {
+                        // with nothing in the player it goes on with the last queue
                         ACTION_TOGGLE -> if (controller.isPlaying) controller.pause() else {
-                            if (controller.mediaItemCount > 0) controller.play()
+                            controller.play()
+                            starting = true
                         }
                         ACTION_NEXT -> if (controller.hasNextMediaItem()) controller.seekToNextMediaItem()
                         ACTION_PREV -> controller.seekToPrevious()
                     }
                 }
             } finally {
-                MediaController.releaseFuture(future)
-                pending.finish()
+                // let go of before it plays, the player would end with this
+                letGo(controller.takeIf { starting }, tries = 16) {
+                    MediaController.releaseFuture(future)
+                    pending.finish()
+                }
             }
         }, java.util.concurrent.Executor { android.os.Handler(android.os.Looper.getMainLooper()).post(it) })
+    }
+
+    private fun letGo(waitFor: MediaController?, tries: Int, done: () -> Unit) {
+        if (waitFor == null || tries == 0 || waitFor.isPlaying) return done()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ letGo(waitFor, tries - 1, done) }, 250)
     }
 
     companion object {

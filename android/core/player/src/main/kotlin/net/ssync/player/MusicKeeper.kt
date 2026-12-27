@@ -142,8 +142,11 @@ internal class MusicKeeper(
         look()
     }
 
+    /** the queue from the last time plays again */
+    fun woke() = look()
+
     private fun look() {
-        if (wait || asked == run || player.mediaItemCount == 0) return
+        if (wait || asked == run || player.mediaItemCount == 0 || MusicQueue.resting) return
         val ahead = player.placesAhead(KeepGoing.AHEAD + 1)
         if (ahead.size > KeepGoing.AHEAD) return
         val at = player.currentMediaItemIndex

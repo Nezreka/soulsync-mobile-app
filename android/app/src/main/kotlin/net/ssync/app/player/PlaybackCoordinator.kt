@@ -1306,6 +1306,17 @@ class PlaybackCoordinator(
         controllerProvider()?.seekToPreviousMediaItem()
     }
 
+    /** the queue on screen was the last profile's, and nobody played it */
+    fun leaveResting() {
+        if (!MusicQueue.resting) return
+        showAudioSheet = false
+        activeItem = null
+        queue = emptyList()
+        positionMs = 0L
+        durationMs = 0L
+        lyricsText = null
+    }
+
     fun stopPlayback() {
         controllerProvider()?.run {
             stop()
@@ -1384,6 +1395,7 @@ class PlaybackCoordinator(
             streamUrl = stream,
             isVideo = false,
             parentId = parentId,
+            durationMs = meta.durationMs ?: 0L,
             playlistId = extras?.getInt(QueueMarks.PLAYLIST, 0)?.takeIf { it > 0 },
             mixKey = extras?.getString(QueueMarks.MIX),
             added = extras?.getString(QueueMarks.ADDED),
@@ -1408,7 +1420,8 @@ class PlaybackCoordinator(
             controller.playbackState == androidx.media3.common.Player.STATE_READY ||
             controller.playbackState == androidx.media3.common.Player.STATE_BUFFERING
 
-        if (cur == null && !playingOrReady) return
+        // from the last time (LastQueue): it's there to go on with, though nothing is loaded for it
+        if (cur == null && !playingOrReady && !MusicQueue.resting) return
 
         followQueue(controller)
 
@@ -1493,7 +1506,7 @@ class PlaybackCoordinator(
         }
         isPlaying = controller.isPlaying
         // the queue's last song ended and playback stopped there
-        if (!isPlaying && item.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 1_500L && lastEndedTrack != item.itemId) {
+        if (!isPlaying && !MusicQueue.resting && item.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 1_500L && lastEndedTrack != item.itemId) {
             lastEndedTrack = item.itemId
             if (!isFriends(item)) RatePrompts.trackEnded(homeApi, item, queue)
         } else if (isPlaying && positionMs < durationMs - 1_500L && lastEndedTrack == item.itemId) {
@@ -1503,7 +1516,8 @@ class PlaybackCoordinator(
         repeatMode = controller.repeatMode
 
         val now = System.currentTimeMillis()
-        if (now - lastAudioPresenceBeatMs >= 10_000L) {
+        // nobody listens to a queue that was only brought back
+        if (now - lastAudioPresenceBeatMs >= 10_000L && !MusicQueue.resting) {
             lastAudioPresenceBeatMs = now
             reportPresence(item, paused = !isPlaying, overridePositionMs = positionMs, overrideDurationMs = durationMs)
         }

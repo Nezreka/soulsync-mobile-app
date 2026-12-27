@@ -124,6 +124,17 @@
             </intent-filter>
         </service>
 
+        <!-- play on headphones or in the car after the app was closed: the last
+             queue goes on (core/player LastQueue). phones only -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:enabled="@bool/ss_keeps_last_queue"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- the 15 minute check for new player notifications (phones only) -->
         <service
             android:name=".player.NotificationCheckJob"

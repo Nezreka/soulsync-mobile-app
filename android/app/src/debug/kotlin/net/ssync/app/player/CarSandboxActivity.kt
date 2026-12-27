@@ -25,9 +25,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,23 +39,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.session.SessionToken
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import net.ssync.player.DownloadTask
 import net.ssync.player.OfflineCodec
+import net.ssync.player.PlayerApiClient
 import net.ssync.player.SoulSyncPlaybackService
 import net.ssync.player.TaskState
+import net.ssync.storage.KeystoreServerVault
+import net.ssync.storage.PairedServerRecord
+import okhttp3.OkHttpClient
 
 /**
  * what a car gets, without a car: it connects to the player the way android
  * auto does, with no server and nothing of the app set up. extras: "songs"
  * saves some downloads first, "open" is the list to show, "play" an id to
- * play, "say" words to say
+ * play, "say" words to say. "keep" leaves the downloads of before, "paired"
+ * makes up a server that never answers, "bar" shows the app's own mini player
  */
 class CarSandboxActivity : ComponentActivity() {
     private var tabs by mutableStateOf<List<MediaBrowser.MediaItem>>(emptyList())
@@ -67,7 +78,8 @@ class CarSandboxActivity : ComponentActivity() {
         val saved = File(filesDir, "soulsync_offline")
         // only ever a folder it made itself: somebody's downloads stay as they are
         val mine = File(saved, "made-by-the-car-sandbox")
-        if (!saved.exists() || mine.exists()) {
+        if (intent.getBooleanExtra("paired", false)) runBlocking { pretendPaired() }
+        if (!intent.getBooleanExtra("keep", false) && (!saved.exists() || mine.exists())) {
             saved.deleteRecursively()
             if (intent.getBooleanExtra("songs", false)) {
                 save(saved)
@@ -97,6 +109,36 @@ class CarSandboxActivity : ComponentActivity() {
         }, null)
         browser.connect()
         setContent { Screen() }
+    }
+
+    /** a phone that has a server already keeps it */
+    private suspend fun pretendPaired() {
+        val vault = KeystoreServerVault(applicationContext)
+        if (vault.load() != null) return
+        vault.save(
+            PairedServerRecord(
+                lookupId = "sandbox", serverPubkey = "sandbox", certFingerprintSha256 = "00".repeat(32), candidateAddresses = emptyList(),
+                lastWorkingBaseUrl = "https://127.0.0.1:9", deviceToken = "sandbox", profileId = "1", profileName = "Sandbox",
+            ),
+        )
+    }
+
+    /** the app's mini player on the same player, the way PlayerShell follows it */
+    @Composable
+    private fun Bar() {
+        var player by remember { mutableStateOf<androidx.media3.session.MediaController?>(null) }
+        val coordinator = remember { PlaybackCoordinator(PlayerApiClient("http://sandbox.invalid", OkHttpClient()), lifecycleScope, { player }) }
+        LaunchedEffect(Unit) {
+            val token = SessionToken(this@CarSandboxActivity, ComponentName(this@CarSandboxActivity, SoulSyncPlaybackService::class.java))
+            val asked = androidx.media3.session.MediaController.Builder(this@CarSandboxActivity, token).buildAsync()
+            asked.addListener({ player = asked.get() }, mainExecutor)
+            while (true) {
+                coordinator.rehydrateFromController()
+                coordinator.syncAudioProgress()
+                delay(500)
+            }
+        }
+        coordinator.activeItem?.let { MiniTransportBarHost(coordinator, it) }
     }
 
     override fun onDestroy() {
@@ -134,6 +176,7 @@ class CarSandboxActivity : ComponentActivity() {
                 }
             }
         }
+        if (intent.getBooleanExtra("bar", false)) Bar()
         Text(now, color = Color(0xFF1ED760), fontSize = 13.sp)
     }
 

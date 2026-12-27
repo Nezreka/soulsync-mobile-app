@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="ss_keeps_last_queue">false</bool>
+</resources>
