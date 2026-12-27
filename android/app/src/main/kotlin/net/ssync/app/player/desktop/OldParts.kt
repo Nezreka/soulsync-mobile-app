@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import net.ssync.app.player.skins.SkinLook
+import net.ssync.pairing.ui.LocalIsTv
 
 /** the colours of a desktop: what the skin says, and the light and the dark edges that follow from them */
 @Immutable
@@ -335,7 +337,9 @@ internal fun OldMenu(choices: List<OldChoice>, modifier: Modifier, onDone: () ->
         for (c in choices) {
             if (c.line) Groove(Modifier.padding(vertical = 3.dp))
             val touch = remember(c.label) { MutableInteractionSource() }
-            val held by touch.collectIsPressedAsState()
+            val pressed by touch.collectIsPressedAsState()
+            val stood by touch.collectIsFocusedAsState()
+            val held = pressed || stood && LocalIsTv.current
             Row(
                 Modifier.fillMaxWidth().height(27.dp).background(if (held) o.title else Color.Transparent)
                     .clickable(touch, null, role = Role.Button) { if (!c.keepOpen) onDone(); c.onClick() }.padding(end = 8.dp),

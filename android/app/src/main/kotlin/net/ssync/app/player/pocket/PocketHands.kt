@@ -1,7 +1,6 @@
 package net.ssync.app.player.pocket
 
 import android.content.Context
-import android.media.AudioManager
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
@@ -26,9 +25,8 @@ import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.PlayerDevicePrefs
 import net.ssync.app.player.QueueText
-import net.ssync.app.player.classic.loud
-import net.ssync.app.player.classic.turn
 import net.ssync.app.player.desktop.DesktopWays
+import net.ssync.app.player.skins.Loud
 import net.ssync.player.together.ListeningRooms
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.QueueMarks
@@ -37,6 +35,7 @@ import net.ssync.player.pocket.Bricks
 import net.ssync.player.pocket.PocketMenu
 import net.ssync.player.pocket.PocketPage
 import net.ssync.player.pocket.PocketPick
+import net.ssync.player.pocket.PocketRemote
 import net.ssync.player.pocket.PocketRow
 import net.ssync.player.pocket.PocketWay
 import net.ssync.player.pocket.Wheel
@@ -46,16 +45,15 @@ internal enum class PocketFace { SONG, SEEK, COVER, WORDS }
 
 /** what the wheel and the keys do on every page of the pocket player */
 @Stable
-internal class PocketHands(private val context: Context, private val scope: CoroutineScope, private val api: PlayerApiClient, private val c: PlaybackCoordinator) : WheelHands {
+internal class PocketHands(private val context: Context, private val scope: CoroutineScope, private val api: PlayerApiClient, private val c: PlaybackCoordinator, private val audio: Loud) : WheelHands {
     private val menu = PocketMenu(api, scope, File(context.filesDir, "soulsync_offline"))
-    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     /** the song page is open: that's what you came for */
     var way by mutableStateOf(PocketWay(listOf(PocketPage(ROOT, "SoulSync"), PocketPage(PLAYING, "Now Playing"))))
         private set
     var fits by mutableIntStateOf(6)
     var face by mutableStateOf(PocketFace.SONG)
-    var volume by mutableFloatStateOf(loud(audio))
+    var volume by mutableFloatStateOf(audio.now())
     var volumeAt by mutableLongStateOf(0L)
     /** where the wheel has the song, until it goes there */
     var seek by mutableStateOf<Float?>(null)
@@ -108,6 +106,18 @@ internal class PocketHands(private val context: Context, private val scope: Coro
         for (page in way.pages) own(page.id)?.let { rows -> if (rows != page.rows) way = way.change(page.id) { it.filled(rows, fits) } }
     }
 
+    // ── a tv's remote ──
+
+    /** what its arrows are on this page */
+    val place: PocketRemote.Place get() = way.here.id.let { id ->
+        when {
+            id == BRICKS -> PocketRemote.Place.GAME
+            id == PLAYING -> if (face == PocketFace.SEEK) PocketRemote.Place.SEEK else PocketRemote.Place.SONG
+            id.startsWith(SHOW) -> PocketRemote.Place.SONG
+            else -> PocketRemote.Place.LIST
+        }
+    }
+
     // ── the wheel ──
 
     override fun turned(steps: Int, gear: (Int) -> Int) {
@@ -123,7 +133,7 @@ internal class PocketHands(private val context: Context, private val scope: Coro
             here.id == PLAYING || here.id.startsWith(SHOW) -> {
                 volume = (volume + steps * 0.034f).coerceIn(0f, 1f)
                 volumeAt = System.currentTimeMillis()
-                turn(audio, volume)
+                audio.turn(volume)
             }
             else -> {
                 val g = gear(here.rows.orEmpty().size)

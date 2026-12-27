@@ -1,7 +1,5 @@
 package net.ssync.app.player.rack
 
-import android.content.Context
-import android.media.AudioManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -76,8 +74,6 @@ import net.ssync.app.player.AUDIO_RESUMABLE
 import net.ssync.app.player.AudioQueueEdit
 import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
-import net.ssync.app.player.classic.loud
-import net.ssync.app.player.classic.turn
 import net.ssync.app.player.desktop.OldDots
 import net.ssync.app.player.desktop.rememberOldFont
 import net.ssync.app.player.desktop.sevenBars
@@ -86,10 +82,14 @@ import net.ssync.app.player.skins.MeterPair
 import net.ssync.app.player.skins.SceneArt
 import net.ssync.app.player.skins.SkinClock
 import net.ssync.app.player.skins.SkinScene
+import net.ssync.app.player.skins.playKey
 import net.ssync.app.player.skins.rememberFeel
+import net.ssync.app.player.skins.rememberLoud
+import net.ssync.app.player.skins.remote
 import net.ssync.app.player.skins.scrub
 import net.ssync.app.player.skins.spoken
 import net.ssync.app.player.together.roomHere
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.AudioSpectrumBus
 import net.ssync.player.desktop.OldText
 import net.ssync.player.eq.EqSetting
@@ -113,7 +113,7 @@ internal fun Deck(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, held
         Row(Modifier.fillMaxWidth().height(38.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             RackKey("Queue", Icons.Default.Eject, Modifier.weight(1f).fillMaxHeight(), onClick = onQueue)
             RackKey("Previous", Icons.Default.SkipPrevious, Modifier.weight(1.2f).fillMaxHeight()) { c.skipPrevious() }
-            RackKey(if (c.isPlaying) "Pause" else "Play", if (c.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, Modifier.weight(1.7f).fillMaxHeight(), on = c.isPlaying) { c.togglePlayPause() }
+            RackKey(if (c.isPlaying) "Pause" else "Play", if (c.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, Modifier.weight(1.7f).fillMaxHeight().playKey(), on = c.isPlaying) { c.togglePlayPause() }
             RackKey("Next", Icons.Default.SkipNext, Modifier.weight(1.2f).fillMaxHeight()) { c.skipNext() }
             if (spoken) {
                 RackKey("Start over", Icons.Default.Replay, Modifier.weight(1f).fillMaxHeight()) { c.startOverAudio() }
@@ -312,6 +312,14 @@ private fun Sliders(eq: MusicEqualizer, setting: EqSetting, playing: Boolean, mo
             val wide = size.width / 10
             for (i in 0 until 10) lamps(r, i * wide + wide * 0.74f, wide * 0.17f, levels[i])
         }
+        // a remote has them one by one
+        if (LocalIsTv.current) Row(Modifier.fillMaxSize()) {
+            EqSliders.LABELS.forEachIndexed { i, name ->
+                Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = name }.remote(grabs = true, onHeld = { if (!it) eq.keep() }) { by ->
+                    eq.slide(i, EqSliders.half((now.sliders()[i] + by).coerceIn(-EqSliders.MOST_DB.toFloat(), EqSliders.MOST_DB.toFloat())), kept = false)
+                })
+            }
+        }
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
             EqSliders.LABELS.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Print(it.uppercase(), size = 7.5f) } }
         }
@@ -352,16 +360,15 @@ private fun DrawScope.lamps(r: RackLook, x: Float, wide: Float, level: Float) {
 @Composable
 internal fun Amplifier(p: PhonePlayer, scene: SkinScene, clock: SkinClock, modifier: Modifier, onSkins: () -> Unit, onMore: () -> Unit) = Plate(modifier) {
     val r = LocalRack.current
-    val context = LocalContext.current
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val eq = MusicEqualizer.of(context)
+    val audio = rememberLoud()
+    val eq = MusicEqualizer.of(LocalContext.current)
     val book by eq.book.collectAsState()
     val output by eq.output.collectAsState()
     val fx = book.of(output).effects
-    var loud by remember { mutableFloatStateOf(loud(audio)) }
+    var loud by remember { mutableFloatStateOf(audio.now()) }
     var held by remember { mutableStateOf(false) }
     // the keys on the phone's side turn it too
-    LaunchedEffect(Unit) { while (true) { if (!held) loud = loud(audio); delay(400) } }
+    LaunchedEffect(Unit) { while (true) { if (!held) loud = audio.now(); delay(400) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val big = minOf(maxHeight * 0.52f, maxWidth * 0.36f, 132.dp)
         val small = minOf((maxWidth - big - 10.dp) / 3 * 0.66f, (big - 34.dp) / 2, 46.dp)
@@ -379,7 +386,7 @@ internal fun Amplifier(p: PhonePlayer, scene: SkinScene, clock: SkinClock, modif
                         }
                     }
                 }
-                RackKnob("Volume", loud, big, onDone = { held = false }) { v -> held = true; loud = v; turn(audio, v) }
+                RackKnob("Volume", loud, big, onDone = { held = false }) { v -> held = true; loud = v; audio.turn(v) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp).height(28.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RackKey("Put the player away", null, Modifier.weight(1f).fillMaxHeight(), on = true, print = "POWER", onClick = p.onDismiss)

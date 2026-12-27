@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.formatTimeMs
 import net.ssync.app.player.skins.rememberFeel
+import net.ssync.app.player.skins.rememberLoud
 import net.ssync.player.AudioSpectrumBus
 import net.ssync.player.classic.ClassicBars
 import net.ssync.player.classic.ClassicMap
@@ -120,7 +121,7 @@ private fun Deck(look: ClassicLook, c: PlaybackCoordinator, song: ClassicSong, s
     val context = LocalContext.current
     val feel = rememberFeel()
     val eq = remember { MusicEqualizer.of(context) }
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val audio = rememberLoud()
     var held by remember { mutableStateOf<Any?>(null) }
     var at by remember { mutableFloatStateOf(0f) }
     var stopped by remember { mutableStateOf(false) }
@@ -130,8 +131,8 @@ private fun Deck(look: ClassicLook, c: PlaybackCoordinator, song: ClassicSong, s
     if (c.isPlaying) stopped = false
 
     // the phone's own volume keys turn the slider too
-    var volume by remember { mutableFloatStateOf(loud(audio)) }
-    LaunchedEffect(Unit) { while (true) { if (held != Slider.VOLUME) volume = loud(audio); delay(400) } }
+    var volume by remember { mutableFloatStateOf(audio.now()) }
+    LaunchedEffect(Unit) { while (true) { if (held != Slider.VOLUME) volume = audio.now(); delay(400) } }
     LaunchedEffect(says, held) { if (says != null && held == null) { delay(1_400); says = null } }
 
     val seen = remember { Seen() }
@@ -208,7 +209,7 @@ private fun Deck(look: ClassicLook, c: PlaybackCoordinator, song: ClassicSong, s
             }
             Slider.VOLUME -> {
                 volume = at
-                turn(audio, at)
+                audio.turn(at)
                 says = "Volume: ${(at * 100).roundToInt()}%"
             }
             Slider.BALANCE -> {
@@ -328,12 +329,4 @@ private class Seen {
         }
         bars.step(bands, dt.coerceIn(0.001f, 0.1f))
     }
-}
-
-internal fun loud(audio: AudioManager): Float = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-
-/** a phone that won't have its volume changed (do not disturb) keeps it */
-internal fun turn(audio: AudioManager, to: Float) {
-    val step = (to * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt()
-    if (step != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
 }

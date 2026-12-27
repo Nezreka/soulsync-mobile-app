@@ -1,7 +1,5 @@
 package net.ssync.app.player.desktop
 
-import android.content.Context
-import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,14 +31,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -62,11 +73,18 @@ import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.PlayerDevicePrefs
 import net.ssync.app.player.QueueText
 import net.ssync.app.player.skins.Held
+import net.ssync.app.player.skins.PlayKeyAgain
 import net.ssync.app.player.skins.SkinClock
 import net.ssync.app.player.skins.SkinScene
+import net.ssync.app.player.skins.marked
+import net.ssync.app.player.skins.playKey
 import net.ssync.app.player.skins.rememberFeel
+import net.ssync.app.player.skins.rememberLoud
+import net.ssync.app.player.skins.takesRemote
+import net.ssync.app.player.skins.tapOnly
 import net.ssync.app.player.together.RoomText
 import net.ssync.app.player.together.roomHere
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.desktop.OldColours
 import net.ssync.player.desktop.OldShow
 import net.ssync.player.desktop.OldText
@@ -91,6 +109,9 @@ private class Desk {
     var queue by mutableStateOf(false)
     var asks by mutableStateOf(false)
 
+    /** the menu a remote came from: it goes back there */
+    var from: Int? = null
+
     init {
         val kept = PlayerDevicePrefs.state.value.desktop.split(',')
         tab = kept.getOrNull(0)?.toIntOrNull()?.coerceIn(PICTURE, ABOUT) ?: PICTURE
@@ -105,7 +126,9 @@ private class Desk {
         PlayerDevicePrefs.update { it.copy(desktop = "$tab,${show.key},${colours.key}") }
     }
 
-    val anything get() = menu != null || list || big || queue || asks
+    /** something lies on the window */
+    val lies get() = menu != null || list || queue || asks
+    val anything get() = big || lies
 
     fun back() {
         if (asks) asks = false else if (menu != null) menu = null else if (list) list = false else if (queue) queue = false else big = false
@@ -124,11 +147,13 @@ internal fun DesktopPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSc
         val old = remember(scene.look, font) { OldLook(scene.look, font) }
         val desk = remember { Desk() }
         BackHandler(live && desk.anything) { desk.back() }
+        val names = remember { List(3) { FocusRequester() } }
+        PlayKeyAgain(desk.lies, live, desk.big) { desk.from?.let(names::get).also { desk.from = null } }
         CompositionLocalProvider(LocalOld provides old) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
                 val upright = maxHeight >= maxWidth
-                Box(Modifier.widthIn(max = if (upright) 460.dp else 860.dp).fillMaxSize().raised().padding(4.dp)) {
-                    Program(c, p, scene, held, clock, ways, desk, upright, real, queue)
+                Box(Modifier.widthIn(max = if (upright) 460.dp else 860.dp).fillMaxSize().raised().marked { corner(it, old) }.padding(4.dp)) {
+                    Program(c, p, scene, held, clock, ways, desk, names, upright, real, queue)
                 }
             }
         }
@@ -136,7 +161,7 @@ internal fun DesktopPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSc
 }
 
 @Composable
-private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, held: Held, clock: SkinClock, ways: DesktopWays, desk: Desk, upright: Boolean, real: Density, queue: @Composable () -> Unit) {
+private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, held: Held, clock: SkinClock, ways: DesktopWays, desk: Desk, names: List<FocusRequester>, upright: Boolean, real: Density, queue: @Composable () -> Unit) {
     var window by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var field by remember { mutableStateOf(Offset.Zero) }
     val starts = remember { mutableStateMapOf<Int, Float>() }
@@ -155,8 +180,8 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
                 menus.forEachIndexed { i, (name, _) ->
                     val on = desk.menu == i
                     Box(
-                        Modifier.fillMaxHeight().onGloballyPositioned { starts[i] = it.positionInParent().x }.background(if (on) LocalOld.current.title else Color.Transparent)
-                            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { desk.menu = if (on) null else i }.padding(horizontal = 9.dp),
+                        Modifier.fillMaxHeight().focusRequester(names[i]).onGloballyPositioned { starts[i] = it.positionInParent().x }.background(if (on) LocalOld.current.title else Color.Transparent)
+                            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { desk.menu = if (on) null else i; desk.from = i }.padding(horizontal = 9.dp),
                         contentAlignment = Alignment.Center,
                     ) { Words(name, color = if (on) LocalOld.current.titleWords else LocalOld.current.ink) }
                 }
@@ -168,7 +193,7 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
                 Fields(p, scene, low, { desk.list = !desk.list }) { at -> window?.takeIf { it.isAttached && at.isAttached }?.let { field = it.localPositionOf(at, Offset.Zero) } }
             }
             if (desk.big) {
-                Monitor(scene.look, covers, desk.show, c.isPlaying, p.casting, Modifier.weight(1f).fillMaxWidth().padding(top = 3.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Back to the window") { desk.big = false })
+                Monitor(scene.look, covers, desk.show, c.isPlaying, p.casting, Modifier.weight(1f).fillMaxWidth().padding(top = 3.dp).playKey().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Back to the window") { desk.big = false })
             } else if (upright) {
                 Tools(p, desk, ways, low)
                 Groove(Modifier.padding(bottom = 6.dp))
@@ -178,7 +203,7 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
                     Clocks(p, clock, held)
                     BlockWave(scene, held, clock, Modifier.fillMaxWidth().height(48.dp))
                     Keys(c, p, spoken, 46)
-                    Volume()
+                    VolumeRail(rememberLoud())
                 }
             } else {
                 Row(Modifier.weight(1f).padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,25 +213,42 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
                         Clocks(p, clock, held)
                         BlockWave(scene, held, clock, Modifier.fillMaxWidth().weight(1f))
                         Keys(c, p, spoken, 40)
-                        Volume()
+                        VolumeRail(rememberLoud())
                     }
                 }
             }
             Status(c, p, Modifier.padding(top = 5.dp))
         }
 
-        if (desk.menu != null || desk.list || desk.queue || desk.asks) {
+        if (desk.lies) {
             // a tap beside it closes it
             // from one menu to the next is one tap
-            Box(Modifier.fillMaxSize().padding(top = if (desk.menu != null) 51.dp else 0.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { if (!desk.asks) desk.back() })
+            Box(Modifier.fillMaxSize().padding(top = if (desk.menu != null) 51.dp else 0.dp).tapOnly("Close") { if (!desk.asks) desk.back() })
         }
         desk.menu?.let { i ->
-            OldMenu(menus[i].second, Modifier.offset { IntOffset(starts[i]?.toInt() ?: 0, 50.dp.roundToPx()) }.widthIn(min = 190.dp, max = 300.dp)) { desk.menu = null }
+            // left and right go to the menu beside it, like they always did
+            fun beside(by: Int) { desk.menu = (i + by + menus.size) % menus.size; desk.from = desk.menu }
+            key(i) {
+                OldMenu(
+                    menus[i].second,
+                    Modifier.offset { IntOffset(starts[i]?.toInt() ?: 0, 50.dp.roundToPx()) }.widthIn(min = 190.dp, max = 300.dp).onKeyEvent {
+                        if (it.type != KeyEventType.KeyDown) false else when (it.key) { Key.DirectionLeft -> { beside(-1); true }; Key.DirectionRight -> { beside(1); true }; else -> false }
+                    }.takesRemote(),
+                ) { desk.menu = null }
+            }
         }
         if (desk.list) Upcoming(c, p, field) { desk.list = false }
         if (desk.queue) QueueWindow(real, { desk.queue = false }, queue)
         if (desk.asks) LeaveBox({ desk.asks = false }) { desk.asks = false; ways.onLeave() }
     }
+}
+
+/** what the remote is on: a frame in the colour of the title bar, dotted inside like it was then */
+private fun DrawScope.corner(at: Rect, o: OldLook) {
+    val d = 1.dp.toPx()
+    drawRect(o.title, Offset(at.left - d, at.top - d), Size(at.width + 2 * d, at.height + 2 * d), style = Stroke(2 * d))
+    val dots = PathEffect.dashPathEffect(floatArrayOf(d, d))
+    drawRect(o.ink, Offset(at.left + 3.5f * d, at.top + 3.5f * d), Size(at.width - 7 * d, at.height - 7 * d), style = Stroke(d, pathEffect = dots))
 }
 
 /** the covers of what's next, the one playing first. each once */
@@ -298,7 +340,7 @@ private fun Field(label: String, icon: OldIcon, text: String, bold: Boolean = fa
     Words(label, Modifier.width(47.dp))
     Row(
         Modifier.weight(1f).fillMaxHeight().sunken()
-            .then(if (onArrow == null) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "What's next", onClick = onArrow)).padding(2.dp),
+            .then(if (onArrow == null) Modifier else Modifier.tapOnly("What's next", onArrow)).padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OldImage(icon, Modifier.padding(horizontal = 4.dp))
@@ -318,7 +360,7 @@ private fun Upcoming(c: PlaybackCoordinator, p: PhonePlayer, field: Offset, onDo
         if (up) Modifier.fillMaxWidth().height(top).padding(start = 47.dp) else Modifier.fillMaxWidth().padding(start = 47.dp + with(LocalDensity.current) { field.x.toDp() }, top = top + 26.dp),
         contentAlignment = if (up) Alignment.BottomStart else Alignment.TopStart,
     ) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 250.dp).background(o.paperInk).padding(1.dp).background(o.paper)) {
+        LazyColumn(Modifier.takesRemote().fillMaxWidth().heightIn(max = 250.dp).background(o.paperInk).padding(1.dp).background(o.paper)) {
             if (songs.isEmpty()) item { Words("Nothing comes after this one", Modifier.padding(8.dp), color = o.paperInk) }
             items(songs) { song ->
                 Row(
@@ -337,8 +379,8 @@ private fun Upcoming(c: PlaybackCoordinator, p: PhonePlayer, field: Offset, onDo
 /** the queue is the app's own, with everything it can do, in a window of this one's kind */
 @Composable
 private fun QueueWindow(real: Density, onClose: () -> Unit, queue: @Composable () -> Unit) = Box(Modifier.fillMaxSize().padding(top = 26.dp, start = 6.dp, end = 6.dp, bottom = 6.dp)) {
-    Column(Modifier.fillMaxSize().raised().clickable(remember { MutableInteractionSource() }, null) { }.padding(4.dp)) {
-        OldTitle("Queue", OldIcons.song) { OldTitleKey('x', "Close the queue", onClose) }
+    Column(Modifier.fillMaxSize().raised().tapOnly().takesRemote().padding(4.dp)) {
+        OldTitle("Queue", OldIcons.song) { if (!LocalIsTv.current) OldTitleKey('x', "Close the queue", onClose) }
         Box(Modifier.padding(top = 4.dp).weight(1f).fillMaxWidth().sunken(Color(0xFF0B0C12)).padding(2.dp)) {
             CompositionLocalProvider(LocalDensity provides real) { queue() }
         }
@@ -347,7 +389,7 @@ private fun QueueWindow(real: Density, onClose: () -> Unit, queue: @Composable (
 
 @Composable
 private fun LeaveBox(onNo: () -> Unit, onYes: () -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    Column(Modifier.width(280.dp).raised().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(280.dp).raised().takesRemote().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         OldTitle("SoulSync", null) { OldTitleKey('x', "Stay", onNo) }
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             OldImage(OldIcons.monitor)
@@ -369,20 +411,13 @@ private fun Keys(c: PlaybackCoordinator, p: PhonePlayer, spoken: Boolean, high: 
         // a room has one order for everyone. a tap says so
         else OldKey("Shuffle", Modifier.weight(0.75f).fillMaxHeight(), on = c.shuffleEnabled, faint = room, onClick = { feel.tick(); c.toggleShuffle() }) { OldImage(OldIcons.mix) }
         OldKey("Previous", Modifier.weight(1f).fillMaxHeight(), onClick = { feel.tick(); c.skipPrevious() }) { OldImage(OldIcons.previous) }
-        OldKey(if (c.isPlaying) "Pause" else "Play", Modifier.weight(1.5f).fillMaxHeight(), onClick = { feel.tick(); c.togglePlayPause() }) { OldImage(if (c.isPlaying) OldIcons.pause else OldIcons.play) }
+        OldKey(if (c.isPlaying) "Pause" else "Play", Modifier.weight(1.5f).fillMaxHeight().playKey(), onClick = { feel.tick(); c.togglePlayPause() }) { OldImage(if (c.isPlaying) OldIcons.pause else OldIcons.play) }
         OldKey("Next", Modifier.weight(1f).fillMaxHeight(), onClick = { feel.tick(); c.skipNext() }) { OldImage(OldIcons.next) }
         if (spoken) OldKey("Speed", Modifier.weight(0.75f).fillMaxHeight(), onClick = { feel.tick(); c.cycleSpeed() }) { Words(p.speed, bold = true) }
         else OldKey("Repeat", Modifier.weight(0.75f).fillMaxHeight(), on = c.repeatMode != Player.REPEAT_MODE_OFF, faint = room, onClick = { feel.tick(); c.cycleRepeatMode() }) {
             OldImage(if (c.repeatMode == Player.REPEAT_MODE_ONE) OldIcons.again1 else OldIcons.again)
         }
     }
-}
-
-@Composable
-private fun Volume() {
-    val context = LocalContext.current
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    VolumeRail(audio)
 }
 
 @Composable

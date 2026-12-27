@@ -73,14 +73,14 @@ internal fun CoverStage(scene: SkinScene, modifier: Modifier) {
                 .shadow(if (lifted) 26.dp else 0.dp, shape, ambientColor = Color.Black, spotColor = scene.look.accent)
                 .clip(shape)
                 .border(1.dp, scene.look.hair, shape)
-                .tap(scene.live, "Visuals", scene.onTap),
+                .tap(scene.touch, "Visuals", scene.onTap),
         )
     }
 }
 
 /** the picture is the background's, so this is only where a finger goes */
 @Composable
-internal fun PosterStage(scene: SkinScene, modifier: Modifier) = Box(modifier.fillMaxSize().tap(scene.live, "Visuals", scene.onTap))
+internal fun PosterStage(scene: SkinScene, modifier: Modifier) = Box(modifier.fillMaxSize().tap(scene.touch, "Visuals", scene.onTap))
 
 /** an instant photo that develops when the song starts */
 @Composable
@@ -102,7 +102,7 @@ internal fun PolaroidStage(scene: SkinScene, modifier: Modifier) {
                 .shadow(22.dp, RoundedCornerShape(4.dp))
                 .clip(RoundedCornerShape(4.dp))
                 .background(Brush.verticalGradient(listOf(paper.lighter(0.12f), paper.darker(0.05f))))
-                .tap(scene.live, "Visuals", scene.onTap)
+                .tap(scene.touch, "Visuals", scene.onTap)
                 .padding(start = tall * 0.052f, end = tall * 0.052f, top = tall * 0.06f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

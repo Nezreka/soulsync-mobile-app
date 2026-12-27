@@ -131,6 +131,8 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val equalizer = intent.getStringExtra("eq")
         if (equalizer != null) seed(equalizer)
         val tv = intent.getBooleanExtra("tv", false)
+        // a tv shows only what was asked for, unless it's the player itself
+        val nowPlaying = intent.getBooleanExtra("nowplaying", !tv)
         val year = intent.getStringExtra("year")
         val room = intent.getStringExtra("room")
         val speakers = intent.getStringExtra("speakers")
@@ -150,7 +152,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                         return@CompositionLocalProvider
                     }
                     Box(Modifier.fillMaxSize()) {
-                        if (!tv && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (nowPlaying && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
                         if (speakers != null) SpeakerSandbox.Show(speakers, api, coordinator)
                         if (room != null) RoomSandbox.Show(room, this@PhonePlayerSandboxActivity, coordinator, api)
                         if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })

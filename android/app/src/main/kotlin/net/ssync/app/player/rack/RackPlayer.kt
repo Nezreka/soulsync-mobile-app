@@ -3,8 +3,6 @@ package net.ssync.app.player.rack
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,20 +30,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.desktop.DesktopWays
 import net.ssync.app.player.skins.Held
+import net.ssync.app.player.skins.PlayKeyAgain
 import net.ssync.app.player.skins.SceneArt
 import net.ssync.app.player.skins.SkinClock
 import net.ssync.app.player.skins.SkinScene
+import net.ssync.app.player.skins.marked
+import net.ssync.app.player.skins.takesRemote
+import net.ssync.app.player.skins.tapOnly
+import net.ssync.pairing.ui.LocalIsTv
 
 /**
  * the player as a stack of hi-fi: a disc deck, an equalizer and an amplifier.
@@ -57,9 +63,10 @@ internal fun RackPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene
     val look = remember(scene.look) { RackLook(scene.look) }
     var open by remember { mutableStateOf(false) }
     BackHandler(live && open) { open = false }
+    PlayKeyAgain(open, live)
     val equalizer = { p.more.firstOrNull { it.icon == Icons.Default.Equalizer }?.onClick?.invoke(); Unit }
     CompositionLocalProvider(LocalRack provides look) {
-        BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier.fillMaxSize().marked { lamp(it, look.glow) }, contentAlignment = Alignment.Center) {
             if (maxHeight >= maxWidth) {
                 val high = minOf(maxHeight, maxWidth * 2.2f)
                 Row(Modifier.width(minOf(maxWidth, 520.dp)).height(high)) {
@@ -84,12 +91,12 @@ internal fun RackPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene
                 }
             }
             // the tray comes out: what's next lies in it
-            if (open) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { open = false }, contentAlignment = Alignment.BottomCenter) {
-                Plate(Modifier.fillMaxWidth().fillMaxHeight(0.92f).clickable(remember { MutableInteractionSource() }, null) { }) {
+            if (open) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tapOnly("Close") { open = false }, contentAlignment = Alignment.BottomCenter) {
+                Plate(Modifier.fillMaxWidth().fillMaxHeight(0.92f).tapOnly().takesRemote()) {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Print("QUEUE", size = 12f)
-                            RackKey("Close the queue", null, Modifier.width(74.dp).fillMaxHeight(), print = "CLOSE") { open = false }
+                            if (!LocalIsTv.current) RackKey("Close the queue", null, Modifier.width(74.dp).fillMaxHeight(), print = "CLOSE") { open = false }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0B0C12))) { queue() }
                     }
@@ -97,6 +104,12 @@ internal fun RackPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene
             }
         }
     }
+}
+
+/** what the remote is on: a line of light round it, as if a lamp behind it was on */
+private fun DrawScope.lamp(at: Rect, light: Color) {
+    val d = 1.dp.toPx()
+    for (i in 3 downTo 0) drawRoundRect(light.copy(alpha = if (i == 0) 1f else 0.22f), Offset(at.left - 3 * d, at.top - 3 * d), Size(at.width + 6 * d, at.height + 6 * d), CornerRadius(6 * d, 6 * d), Stroke((2 + i * 2.5f) * d))
 }
 
 /** the sides of the shelf */

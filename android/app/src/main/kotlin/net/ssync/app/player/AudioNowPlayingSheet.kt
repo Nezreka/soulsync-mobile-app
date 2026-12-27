@@ -71,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
+import net.ssync.app.player.skins.TvSkinned
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
 import net.ssync.app.player.together.roomHere
@@ -211,7 +212,7 @@ fun AudioNowPlayingSheet(
 
     // the rare things: a tv has them in its panel, a phone in a sheet
     val volumeNow = net.ssync.player.PlayerVolumes.music(LocalContext.current).percent.collectAsState().value
-    val moreActions: ((() -> Unit)?) -> List<TvPlayerAction> = { onVolume ->
+    val moreActions: ((() -> Unit)?, (() -> Unit)?) -> List<TvPlayerAction> = { onVolume, onSkins ->
         tvMusicMoreActions(
             isTrack = isTrack,
             showVisualizer = showVisualizer,
@@ -238,6 +239,32 @@ fun AudioNowPlayingSheet(
                 coordinator.stopPlayback()
                 onDismiss()
             },
+            onSkins = onSkins,
+        )
+    }
+
+    // for the players that show all of it themselves
+    val whole: @Composable (List<TvPlayerAction>) -> PhonePlayer = { more ->
+        val facts = rememberSoundFacts(item, api)
+        PhonePlayer(
+            item = item,
+            lyrics = parsedLyrics,
+            positionMs = pos,
+            durationMs = dur,
+            liked = liked,
+            onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
+            sound = soundLine(facts, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
+            facts = facts,
+            sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
+            onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
+            speed = speedLabel,
+            visual = visualizerTheme.takeIf { showVisualizer },
+            onVisual = toggleVisualizer,
+            onNextVisual = cycleTheme,
+            casting = castConnected,
+            onCast = onOpenCast.takeUnless { isTv },
+            more = more,
+            onDismiss = onDismiss,
         )
     }
 
@@ -264,72 +291,33 @@ fun AudioNowPlayingSheet(
             },
     ) {
         if (isTv) {
-            // the cover, far out of focus (180 px is plenty for a blur)
-            SoulSyncArtwork(
-                url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
-                contentDescription = null,
-                maxPx = 180,
-                modifier = Modifier
-                    .fillMaxSize()
-                    // zoomed past the edges, so a cover's own frame never shows as bands
-                    .graphicsLayer {
-                        scaleX = 1.5f
-                        scaleY = 1.5f
-                    }
-                    .blur(64.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(0.0f to Color(0xA80A0C16), 0.45f to Color(0xCC090B14), 1.0f to Color(0xFA07080E))),
-            )
-            // the tv player: cover, the song in full, lyrics or what's next, one row of controls, More
-            TvMusicNowPlaying(
-                coordinator = coordinator,
-                api = api,
-                item = item,
-                lyrics = parsedLyrics,
-                positionMs = pos,
-                durationMs = dur,
-                liked = liked,
-                onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                mixLabel = straight ?: mixLabel(prefs).takeIf { room == null },
-                sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
-                sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
-                showVisualizer = showVisualizer,
-                visualizerTheme = visualizerTheme,
-                onCycleTheme = cycleTheme,
-                playPauseFocus = playPauseFocus,
-                moreActions = moreActions({ showVolume = true }),
-            )
-        } else {
-            Part {
-                val facts = rememberSoundFacts(item, api)
-                PhoneNowPlaying(
+            var skins by remember { mutableStateOf(false) }
+            TvSkinned(coordinator, api, prefs, item, pos, dur, playPauseFocus, skins, { skins = it }, { whole(moreActions({ showVolume = true }, null)) }) { stage ->
+                // the tv player: cover, the song in full, lyrics or what's next, one row of controls, More
+                TvMusicNowPlaying(
                     coordinator = coordinator,
                     api = api,
-                    prefs = prefs,
-                    p = PhonePlayer(
-                        item = item,
-                        lyrics = parsedLyrics,
-                        positionMs = pos,
-                        durationMs = dur,
-                        liked = liked,
-                        onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                        sound = soundLine(facts, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
-                        facts = facts,
-                        sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
-                        onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
-                        speed = speedLabel,
-                        visual = visualizerTheme.takeIf { showVisualizer },
-                        onVisual = toggleVisualizer,
-                        onNextVisual = cycleTheme,
-                        casting = castConnected,
-                        onCast = onOpenCast,
-                        more = moreActions(null),
-                        onDismiss = onDismiss,
-                    ),
+                    item = item,
+                    lyrics = parsedLyrics,
+                    positionMs = pos,
+                    durationMs = dur,
+                    liked = liked,
+                    onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
+                    mixLabel = straight ?: mixLabel(prefs).takeIf { room == null },
+                    sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
+                    sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
+                    showVisualizer = showVisualizer,
+                    visualizerTheme = visualizerTheme,
+                    onCycleTheme = cycleTheme,
+                    playPauseFocus = playPauseFocus,
+                    moreActions = moreActions({ showVolume = true }, { skins = true }),
+                    stage = stage,
+                    mine = !skins,
                 )
+            }
+        } else {
+            Part {
+                PhoneNowPlaying(coordinator, api, prefs, whole(moreActions(null, null)))
             }
         }
     }

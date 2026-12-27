@@ -725,7 +725,7 @@ private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: Skin
 
 /** the visual on the whole screen, with the song in a corner. a tap goes back */
 @Composable
-private fun BigVisual(p: PhonePlayer, playing: Boolean, onBack: () -> Unit) {
+internal fun BigVisual(p: PhonePlayer, playing: Boolean, onBack: () -> Unit) {
     val theme = p.visual ?: return
     var words by remember(p.item.itemId) { mutableStateOf(true) }
     LaunchedEffect(p.item.itemId) {

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,10 +68,14 @@ import kotlinx.coroutines.delay
 import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.desktop.DesktopWays
+import net.ssync.app.player.skins.PlayKeyAgain
 import net.ssync.app.player.skins.SceneArt
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.app.player.skins.SkinScene
+import net.ssync.app.player.skins.playKey
 import net.ssync.app.player.skins.rememberFeel
+import net.ssync.app.player.skins.rememberLoud
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.AudioSpectrumBus
 import net.ssync.player.desktop.OldColours
 import net.ssync.player.desktop.OldSound
@@ -87,14 +94,20 @@ internal fun PocketPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSce
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val feel = rememberFeel()
-    val hands = remember(c.homeApi) { PocketHands(context.applicationContext, scope, c.homeApi, c) }
+    val loud = rememberLoud()
+    val hands = remember(c.homeApi) { PocketHands(context.applicationContext, scope, c.homeApi, c, loud) }
+    val tv = LocalIsTv.current
+    val remote = remember(hands) { if (tv) WheelRemote(hands) else null }
+    PlayKeyAgain(false, live)
     hands.p = p
     hands.ways = ways
     hands.tick = feel::tick
     var hold by remember { mutableStateOf(false) }
     LaunchedEffect(hands) { hands.look() }
     BackHandler(live && hands.deep) { hands.back() }
-    BoxWithConstraints(modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+    // on a tv the whole thing is one place for the remote
+    val held = if (remote == null) Modifier else Modifier.playKey().onFocusChanged { if (!it.isFocused) remote.left() }.onKeyEvent(remote::on).focusable()
+    BoxWithConstraints(modifier.then(held).fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
         if (maxHeight >= maxWidth) {
             val wide = minOf(maxWidth, 430.dp, maxHeight * 0.62f)
             val high = minOf(maxHeight, wide * 2.12f)
@@ -104,7 +117,7 @@ internal fun PocketPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSce
                     Edge(scene.look, p, hold) { hold = !hold; feel.grab() }
                     Window(scene.look, Modifier.weight(1f).fillMaxWidth()) { PocketGlass(hands, c, scene, scene.look.dots, hold, still, it) }
                     Spacer(Modifier.height((high - wheel) * 0.045f))
-                    Wheels(scene.look, wheel, hold, hands, c.isPlaying)
+                    Wheels(scene.look, wheel, hold, hands, c.isPlaying, remote)
                     Spacer(Modifier.height((high - wheel) * 0.05f))
                 }
             }
@@ -118,7 +131,7 @@ internal fun PocketPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSce
                         Edge(scene.look, p, hold) { hold = !hold; feel.grab() }
                         Window(scene.look, Modifier.weight(1f).fillMaxWidth()) { PocketGlass(hands, c, scene, scene.look.dots, hold, still, it) }
                     }
-                    Wheels(scene.look, wheel, hold, hands, c.isPlaying)
+                    Wheels(scene.look, wheel, hold, hands, c.isPlaying, remote)
                 }
             }
         }
@@ -126,8 +139,8 @@ internal fun PocketPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinSce
 }
 
 @Composable
-private fun Wheels(look: SkinLook, side: Dp, hold: Boolean, hands: PocketHands, playing: Boolean) = Box {
-    PocketWheel(look, side, hold, hands, playing)
+private fun Wheels(look: SkinLook, side: Dp, hold: Boolean, hands: PocketHands, playing: Boolean, remote: WheelRemote?) = Box {
+    PocketWheel(look, side, hold, hands, playing, remote)
     // it's off in a pocket. a finger on it hears why nothing happens
     if (hold) {
         val context = LocalContext.current

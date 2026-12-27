@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
@@ -74,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.ssync.app.player.skins.SkinStage
+import net.ssync.app.player.skins.TvStage
 import net.ssync.app.player.together.JukeboxCode
 import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
@@ -117,6 +120,10 @@ internal fun TvMusicNowPlaying(
     onCycleTheme: () -> Unit,
     playPauseFocus: FocusRequester,
     moreActions: List<TvPlayerAction>,
+    /** the skin's own picture, where the cover is. null: the cover */
+    stage: TvStage? = null,
+    /** false: the remote is in the row of skins */
+    mine: Boolean = true,
 ) {
     val isTrack = item.itemType == "track"
     val hasDuration = durationMs > 0L
@@ -153,7 +160,7 @@ internal fun TvMusicNowPlaying(
     val moreButtonFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80L)
-        runCatching { playPauseFocus.requestFocus() }
+        if (mine) runCatching { playPauseFocus.requestFocus() }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -167,9 +174,11 @@ internal fun TvMusicNowPlaying(
                 modifier = Modifier
                     .fillMaxHeight(0.74f)
                     .aspectRatio(1f)
-                    .shadow(40.dp, RoundedCornerShape(20.dp), spotColor = Color.Black)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f)),
+                    .then(
+                        // a turntable or a cassette has a shape of its own
+                        if (stage != null && !showVisualizer) Modifier
+                        else Modifier.shadow(40.dp, RoundedCornerShape(20.dp), spotColor = Color.Black).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f)),
+                    ),
             ) {
                 AnimatedContent(
                     targetState = showVisualizer,
@@ -184,6 +193,8 @@ internal fun TvMusicNowPlaying(
                             onCycleTheme = onCycleTheme,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    } else if (stage != null) {
+                        SkinStage(stage.scene, stage.clock, Modifier.fillMaxSize())
                     } else {
                         SoulSyncArtwork(
                             url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
@@ -433,6 +444,8 @@ internal fun tvMusicMoreActions(
     onInfo: (() -> Unit)?,
     onReport: (() -> Unit)?,
     onStop: () -> Unit,
+    /** a tv's row of skins. a phone has its own way there */
+    onSkins: (() -> Unit)? = null,
 ): List<TvPlayerAction> = buildList {
     if (isTrack) {
         add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", onClick = onAddToPlaylist))
@@ -453,6 +466,7 @@ internal fun tvMusicMoreActions(
         ),
     )
     if (showVisualizer) add(TvPlayerAction(Icons.Default.GraphicEq, "Visual style", visualizerThemeLabel, keepOpen = true, onClick = onCycleTheme))
+    onSkins?.let { add(TvPlayerAction(Icons.Default.Palette, "Skins", "How the player looks", onClick = it)) }
     add(TvPlayerAction(Icons.Default.Bedtime, "Sleep timer", sleepLabel, keepOpen = true, onClick = onSleep))
     onSpeed?.let { add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = it)) }
     add(TvPlayerAction(Icons.Default.Replay, "Play from the start", onClick = onStartOver))

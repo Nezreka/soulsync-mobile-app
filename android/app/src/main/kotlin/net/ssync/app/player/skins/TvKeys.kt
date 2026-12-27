@@ -1,0 +1,152 @@
+package net.ssync.app.player.skins
+
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.onFocusedBoundsChanged
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.roundToInt
+import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.player.PlayerVolume
+import net.ssync.player.PlayerVolumes
+
+// what makes a skin that is the whole player work with a remote. on a phone none of it does anything
+
+/** where the remote starts: the play key */
+internal val LocalPlayKey = staticCompositionLocalOf<FocusRequester?> { null }
+
+@Composable
+internal fun Modifier.playKey(): Modifier = LocalPlayKey.current?.let { focusRequester(it) } ?: this
+
+internal val OK = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+
+/**
+ * a knob or a slider for a remote. [grabs]: OK takes hold of it, then the arrows
+ * turn it, and OK or Back lets go. so the arrows still get past it. without
+ * that left and right move it.
+ */
+@Composable
+internal fun Modifier.remote(grabs: Boolean, onHeld: (Boolean) -> Unit = {}, onStep: (Int) -> Unit): Modifier {
+    if (!LocalIsTv.current) return this
+    val step by rememberUpdatedState(onStep)
+    val hold by rememberUpdatedState(onHeld)
+    var held by remember { mutableStateOf(false) }
+    fun hold(on: Boolean) { if (held != on) { held = on; hold.invoke(on) } }
+    return onFocusChanged { if (!it.isFocused) hold(false) }
+        .onKeyEvent { ev ->
+            val down = ev.type == KeyEventType.KeyDown
+            val times = ev.nativeKeyEvent.repeatCount
+            val by = if (times > 12) 3 else 1
+            when {
+                grabs && ev.key in OK -> { if (down && times == 0) hold(!held); true }
+                grabs && held && ev.key == Key.Back -> { if (!down) hold(false); true }
+                grabs && !held -> false
+                ev.key == Key.DirectionRight || grabs && ev.key == Key.DirectionUp -> { if (down) step(by); true }
+                ev.key == Key.DirectionLeft || grabs && ev.key == Key.DirectionDown -> { if (down) step(-by); true }
+                else -> false
+            }
+        }
+        .focusable()
+}
+
+/** a menu or a window that opens takes the remote, and keeps it until it closes */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.takesRemote(): Modifier {
+    if (!LocalIsTv.current) return this
+    val me = remember { FocusRequester() }
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(me) {
+        repeat(10) {
+            withFrameNanos { }
+            if (!here) runCatching { me.requestFocus() }
+        }
+    }
+    // Enter: somebody asked for the focus by name, that goes through
+    return onFocusChanged { here = it.hasFocus }.focusRequester(me).focusProperties { exit = { if (it == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
+}
+
+/** a mark round whatever the remote is on, drawn over all of it */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.marked(mark: DrawScope.(Rect) -> Unit): Modifier {
+    if (!LocalIsTv.current) return this
+    var whole by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+    var at by remember { mutableStateOf<Rect?>(null) }
+    return onGloballyPositioned { whole = it }
+        .onFocusedBoundsChanged { on -> at = whole?.takeIf { it.isAttached && on != null && on.isAttached }?.localBoundingBoxOf(on!!) }
+        .drawWithContent { drawContent(); at?.takeIf { it.width > 0f && it.height > 0f }?.let { mark(it) } }
+}
+
+/**
+ * the volume a knob turns: the phone's own. a tv's remote has that one already,
+ * and often nobody else can change it, so there it's the player's
+ */
+internal class Loud(context: Context, tv: Boolean) {
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val own: PlayerVolume? = if (tv || audio.isVolumeFixed) PlayerVolumes.music(context) else null
+
+    fun now(): Float = own?.let { (it.percent.value / 100f).coerceIn(0f, 1f) }
+        ?: (audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1))
+
+    /** a phone that won't have its volume changed (do not disturb) keeps it */
+    fun turn(to: Float) {
+        if (own != null) { own.set((to * 100).roundToInt()); return }
+        val step = (to * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt()
+        if (step != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
+    }
+}
+
+@Composable
+internal fun rememberLoud(): Loud {
+    val context = LocalContext.current.applicationContext
+    val tv = LocalIsTv.current
+    return remember(context, tv) { Loud(context, tv) }
+}
+
+/** back on the play key, or on [to], when nothing lies on top of the player any more. [again]: also when this changed */
+@Composable
+internal fun PlayKeyAgain(open: Boolean, live: Boolean, again: Any? = null, to: () -> FocusRequester? = { null }) {
+    val play = LocalPlayKey.current ?: return
+    LaunchedEffect(open, live, again) {
+        if (!live || open) return@LaunchedEffect
+        repeat(3) { withFrameNanos { } }
+        runCatching { (to() ?: play).requestFocus() }
+    }
+}
+
+/** a tap here closes what's open, or goes no further. a remote has Back for that, and never stands on it */
+@Composable
+internal fun Modifier.tapOnly(label: String? = null, onClick: () -> Unit = {}): Modifier =
+    if (LocalIsTv.current) this else clickable(remember { MutableInteractionSource() }, null, onClickLabel = label, onClick = onClick)

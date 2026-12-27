@@ -14,7 +14,7 @@ class RackWiringTest {
 
     @Test
     fun `every key and knob is a real one`() {
-        for (action in listOf("c.toggleShuffle()", "c.skipPrevious()", "c.togglePlayPause()", "c.skipNext()", "c.cycleRepeatMode()", "c.startOverAudio()", "c.cycleSpeed()", "p.onDismiss", "p.onLike", "p.onCast", "eq.slide(", "eq.preset(", "turn(audio, v)"))
+        for (action in listOf("c.toggleShuffle()", "c.skipPrevious()", "c.togglePlayPause()", "c.skipNext()", "c.cycleRepeatMode()", "c.startOverAudio()", "c.cycleSpeed()", "p.onDismiss", "p.onLike", "p.onCast", "eq.slide(", "eq.preset(", "audio.turn(v)"))
             assertTrue(action, units.contains(action))
         for (e in Effect.entries) assertTrue(e.name, units.contains("Effect.${e.name}"))
         assertTrue(units.contains("balance = "))
@@ -25,7 +25,7 @@ class RackWiringTest {
     fun `a slider or a knob is kept once, when it's let go`() {
         // each step is heard at once, the file is written at the end
         assertTrue(units.contains("eq.slide(i, v, kept = false)"))
-        assertEquals("the sliders, five effects by one, and the balance", 3, Regex("eq\\.keep\\(\\)").findAll(units).count())
+        assertEquals("the sliders by finger and by remote, five effects by one, and the balance", 4, Regex("eq\\.keep\\(\\)").findAll(units).count())
         assertTrue(Regex("eq\\.set\\(false\\)").findAll(units).count() == 2)
     }
 

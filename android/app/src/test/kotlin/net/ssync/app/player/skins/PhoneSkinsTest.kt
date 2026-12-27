@@ -41,8 +41,8 @@ class PhoneSkinsTest {
     @Test
     fun `the phone keeps every rare thing the tv has, in its More sheet`() {
         val sheet = src("AudioNowPlayingSheet.kt")
-        assertTrue(sheet.contains("more = moreActions(null),"))
-        assertTrue(sheet.contains("moreActions = moreActions({ showVolume = true }),"))
+        assertTrue(sheet.contains("PhoneNowPlaying(coordinator, api, prefs, whole(moreActions(null, null)))"))
+        assertTrue(sheet.contains("moreActions = moreActions({ showVolume = true }, { skins = true }),"))
         val phone = src("PhoneNowPlaying.kt")
         // the player's own five, and the way out of a sheet that a remote or Back would take
         for (action in listOf("c.toggleShuffle()", "c.skipPrevious()", "c.togglePlayPause()", "c.skipNext()", "c.cycleRepeatMode()", "BackHandler("))

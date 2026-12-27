@@ -15,7 +15,10 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -28,6 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -39,7 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import net.ssync.app.player.skins.OK
 import net.ssync.app.player.skins.SkinLook
+import net.ssync.player.pocket.PocketRemote
 import net.ssync.player.pocket.Wheel
 
 private const val INNER = 0.38f
@@ -57,15 +68,61 @@ internal interface WheelHands {
     fun heldOn(key: Wheel.Key)
 }
 
+/** a tv's remote on the wheel: its arrows are the four keys, or they turn it. the wheel shows which */
+@Stable
+internal class WheelRemote(private val hands: PocketHands) {
+    var key by mutableStateOf<Wheel.Key?>(null); private set
+    /** how far it was turned, in steps, and when */
+    var turned by mutableIntStateOf(0); private set
+    var spin by mutableStateOf(false)
+    private var spent = false
+
+    /** true: it was one of ours */
+    fun on(ev: KeyEvent): Boolean {
+        val arrow = when (ev.key) {
+            Key.DirectionUp -> PocketRemote.Arrow.UP
+            Key.DirectionDown -> PocketRemote.Arrow.DOWN
+            Key.DirectionLeft -> PocketRemote.Arrow.LEFT
+            Key.DirectionRight -> PocketRemote.Arrow.RIGHT
+            in OK -> PocketRemote.Arrow.OK
+            else -> return false
+        }
+        val down = ev.type == KeyEventType.KeyDown
+        val times = ev.nativeKeyEvent.repeatCount
+        // a key that went down on one page doesn't do the next one's thing
+        val does = PocketRemote.does(arrow, hands.place)
+        if (does.steps != 0 && key == null) {
+            if (down) {
+                turned += does.steps
+                spin = true
+                hands.turned(does.steps) { rows -> PocketRemote.gear(times, rows) }
+            }
+            return true
+        }
+        if (down && times == 0) { key = does.key; spent = false }
+        val now = key ?: return true
+        when {
+            // ten times a second or more. half a second is a long one, like with a finger
+            down && times > 0 && !spent -> if (ev.nativeKeyEvent.eventTime - ev.nativeKeyEvent.downTime >= 500L) spent = hands.held(now)
+            down && spent && times % 5 == 0 -> hands.heldOn(now)
+            !down -> { key = null; if (!spent) hands.pressed(now) }
+        }
+        return true
+    }
+
+    fun left() { key = null; spin = false }
+}
+
 /** the wheel: round for up and down, four keys on the ring and one in the middle */
 @Composable
-internal fun PocketWheel(look: SkinLook, side: Dp, off: Boolean, hands: WheelHands, playing: Boolean) {
+internal fun PocketWheel(look: SkinLook, side: Dp, off: Boolean, hands: WheelHands, playing: Boolean, remote: WheelRemote? = null) {
     val act by rememberUpdatedState(hands)
     var under by remember { mutableStateOf<Wheel.Key?>(null) }
     var thumb by remember { mutableStateOf<Offset?>(null) }
     val ring = look.part("wheel", "#E9EAEC")
     val middle = look.part("key", "#D5D7DB")
     val words = look.on(ring, look.part("signs", "#7C8088"))
+    if (remote != null) LaunchedEffect(remote.turned) { delay(500); remote.spin = false }
     Box(Modifier.size(side), contentAlignment = Alignment.Center) {
         Canvas(
             Modifier.fillMaxSize().then(
@@ -116,7 +173,14 @@ internal fun PocketWheel(look: SkinLook, side: Dp, off: Boolean, hands: WheelHan
                 },
             ),
         ) {
-            wheel(ring, middle, look.part("body", "#F4F5F7"), under)
+            wheel(ring, middle, look.part("body", "#F4F5F7"), under ?: remote?.key)
+            // where a thumb would be
+            if (remote?.spin == true) {
+                val a = (remote.turned * 0.42f) - 1.57f
+                val r = size.minDimension / 2 * (1 + INNER) / 2
+                val at = center + Offset(kotlin.math.cos(a) * r, kotlin.math.sin(a) * r)
+                drawCircle(Brush.radialGradient(listOf(words.copy(alpha = 0.55f), Color.Transparent), at, side.toPx() * 0.13f), side.toPx() * 0.13f, at)
+            }
             thumb?.takeIf { under != Wheel.Key.PICK }?.let { drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.13f), Color.Transparent), it, side.toPx() * 0.11f), side.toPx() * 0.11f, it) }
         }
         val at = side * ((1 + INNER) / 4)

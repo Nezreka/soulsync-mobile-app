@@ -58,6 +58,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.app.player.skins.rememberFeel
+import net.ssync.app.player.skins.remote
 import net.ssync.app.player.skins.screw
 import net.ssync.app.player.skins.shade
 
@@ -155,6 +156,7 @@ internal fun RackKnob(label: String, at: Float, side: Dp, modifier: Modifier = M
         Box(
             Modifier.size(side)
                 .semantics { contentDescription = label; stateDescription = says(now); progressBarRangeInfo = ProgressBarRangeInfo(now, 0f..1f); setProgress { turn(it.coerceIn(0f, 1f)); done(); true } }
+                .remote(grabs = true, onHeld = { held = it; if (!it) done() }) { by -> feel.tick(); turn((now + by / 40f).coerceIn(0f, 1f)) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()

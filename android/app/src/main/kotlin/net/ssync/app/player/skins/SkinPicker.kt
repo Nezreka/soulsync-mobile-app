@@ -88,7 +88,7 @@ internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Sk
 
 private val SHEET = Color(0xF214161D)
 
-private fun put(skin: Skin) = PlayerDevicePrefs.update { it.copy(skin = skin.id) }
+internal fun put(skin: Skin) = PlayerDevicePrefs.update { it.copy(skin = skin.id) }
 
 private fun keep(own: List<Skin>, on: Skin) = PlayerDevicePrefs.update { it.copy(ownSkins = SkinStore.write(own), skin = on.id) }
 
@@ -233,7 +233,7 @@ internal suspend fun readText(context: Context, uri: Uri, most: Int): String? = 
 
 /** what can be changed on any skin. the first change to one of ours makes a copy that's yours */
 @Composable
-private fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
+internal fun SkinEditor(on: Skin, own: List<Skin>, low: Boolean) {
     fun change(by: (Skin) -> Skin) = SkinStore.change(own, on, by).let { (all, mine) -> keep(all, mine) }
     // never so tall that the player it changes is gone
     Column(Modifier.heightIn(max = if (low) 210.dp else 390.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

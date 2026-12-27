@@ -35,6 +35,8 @@ internal class SkinScene(
     val onPlay: (Boolean) -> Unit = {},
     /** a tap on a stage that has nothing of its own to touch */
     val onTap: () -> Unit = {},
+    /** false on a tv's page: it plays along, but the remote has its own keys and never stands on it */
+    val touch: Boolean = live,
 )
 
 /**

@@ -9,8 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import net.ssync.app.player.formatTimeMs
 
 /**
@@ -61,7 +66,20 @@ internal fun Modifier.spoken(scene: SkinScene, at: Float): Modifier = semantics 
 internal fun Modifier.scrub(scene: SkinScene, held: Held): Modifier {
     val now by rememberUpdatedState(scene)
     val feel = rememberFeel()
-    return if (!scene.live) this else pointerInput(Unit) {
+    // a remote goes ten seconds at a time. the song follows when it rests
+    var steps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(steps) {
+        if (steps == 0) return@LaunchedEffect
+        delay(350)
+        held.at?.let { now.onSeek(it) }
+        held.at = null
+    }
+    return if (!scene.live) this else remote(grabs = false) { by ->
+        if (now.durationMs > 0L) {
+            held.at = ((held.at ?: now.progress()) + by * 10_000f / now.durationMs).coerceIn(0f, 1f)
+            steps++
+        }
+    }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (now.durationMs <= 0L) return@awaitEachGesture

@@ -1,6 +1,5 @@
 package net.ssync.app.player.desktop
 
-import android.media.AudioManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,11 +43,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import net.ssync.app.player.PhonePlayer
-import net.ssync.app.player.classic.loud
-import net.ssync.app.player.classic.turn
 import net.ssync.app.player.skins.Held
+import net.ssync.app.player.skins.Loud
 import net.ssync.app.player.skins.SkinClock
 import net.ssync.app.player.skins.SkinScene
+import net.ssync.app.player.skins.remote
 import net.ssync.app.player.skins.scrub
 import net.ssync.app.player.skins.spoken
 import net.ssync.player.desktop.OldDigits
@@ -213,20 +212,21 @@ private fun DrawScope.meter(o: OldLook, at: Float, loud: Float) {
 
 /** the phone's own volume, on a rail with marks. its keys on the side move it too */
 @Composable
-internal fun VolumeRail(audio: AudioManager) {
+internal fun VolumeRail(audio: Loud) {
     val o = LocalOld.current
-    var at by remember { mutableFloatStateOf(loud(audio)) }
+    var at by remember { mutableFloatStateOf(audio.now()) }
     var held by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { if (!held) at = loud(audio); delay(400) } }
+    LaunchedEffect(Unit) { while (true) { if (!held) at = audio.now(); delay(400) } }
     fun to(v: Float) {
         at = v.coerceIn(0f, 1f)
-        turn(audio, at)
+        audio.turn(at)
     }
     Row(Modifier.fillMaxWidth().height(27.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         OldImage(OldIcons.speaker, Modifier.padding(start = 4.dp))
         Canvas(
             Modifier.weight(1f).fillMaxHeight()
                 .semantics { contentDescription = "Volume"; progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f); setProgress { to(it); true } }
+                .remote(grabs = false) { by -> to(at + by * 0.05f) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
