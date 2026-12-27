@@ -91,6 +91,22 @@ class ClassicSkinTest {
     }
 
     @Test
+    fun oldSkinsAreReadTheWayWinampReadThem() {
+        // one picture for both sliders
+        val s = ClassicSkin.read(zip("main.bmp" to dot, "volume.bmp" to blue)).getOrThrow()
+        assertEquals(b, s.sheets.getValue(Sheet.BALANCE).at(0, 0))
+        val own = ClassicSkin.read(zip("main.bmp" to dot, "volume.bmp" to blue, "balance.bmp" to dot)).getOrThrow()
+        assertTrue(own.sheets.getValue(Sheet.BALANCE).at(0, 0) != b)
+        // twice in the file: the later one, but not a spare in a folder
+        assertEquals(b, ClassicSkin.read(zip("Main.bmp" to dot, "main.BMP" to blue)).getOrThrow().sheets.getValue(Sheet.MAIN).at(0, 0))
+        assertTrue(ClassicSkin.read(zip("main.bmp" to dot, "old/main.bmp" to blue)).getOrThrow().sheets.getValue(Sheet.MAIN).at(0, 0) != b)
+        // a colour short: the peaks are the wave's last one
+        val short = ClassicSkin.colors(lines(23))
+        assertEquals(24, short.size)
+        assertEquals(short[22], short[23])
+    }
+
+    @Test
     fun whatASkinLeavesOutComesFromOurs() {
         val ours = ClassicSkin(mapOf(Sheet.MAIN to Picture(1, 1, intArrayOf(g)), Sheet.PLACE to Picture(1, 1, intArrayOf(g))), List(24) { g })
         val s = ClassicSkin.read(zip("main.bmp" to dot, "posbar.bmp" to "no picture".toByteArray())).getOrThrow().over(ours)

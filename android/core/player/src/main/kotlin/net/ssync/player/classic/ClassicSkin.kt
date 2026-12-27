@@ -36,6 +36,7 @@ class ClassicSkin(val sheets: Map<Sheet, Picture>, val colors: List<Int>) {
         /** a skin, or in words why it isn't one. a zip that unpacks without an end is put down */
         fun read(from: InputStream): Result<ClassicSkin> = runCatching {
             val found = mutableMapOf<String, ByteArray>()
+            val deep = mutableMapOf<String, Int>()
             var all = 0L
             var n = 0
             ZipInputStream(from).use { zip ->
@@ -44,17 +45,25 @@ class ClassicSkin(val sheets: Map<Sheet, Picture>, val colors: List<Int>) {
                     if (++n > MOST_FILES) error("That skin has too many files.")
                     if (e.isDirectory) continue
                     // made on windows: any case, sometimes a folder around it all, sometimes backslashes
-                    val name = e.name.replace('\\', '/').substringAfterLast('/').lowercase()
+                    val path = e.name.replace('\\', '/')
+                    val name = path.substringAfterLast('/').lowercase()
                     val wanted = name == "viscolor.txt" || name.endsWith(".bmp") && Sheet.entries.any { name.removeSuffix(".bmp") in it.files }
                     val bytes = take(zip, if (wanted) MOST_BYTES else 0)
                     all += bytes.second
                     if (all > MOST_IN_ALL) error("That skin is too big.")
-                    if (wanted && name !in found) found[name] = bytes.first
+                    // twice the same name: unpacked on windows the later one stayed. one in a folder further down is a spare
+                    val depth = path.count { it == '/' }
+                    if (wanted && depth <= (deep[name] ?: depth)) {
+                        found[name] = bytes.first
+                        deep[name] = depth
+                    }
                 }
             }
             val sheets = Sheet.entries.mapNotNull { s ->
                 s.files.firstNotNullOfOrNull { f -> found["$f.bmp"]?.let(Bmp::read) }?.let { s to it }
-            }.toMap()
+            }.toMap().toMutableMap()
+            // old skins have one picture for both
+            sheets[Sheet.VOLUME]?.let { sheets.putIfAbsent(Sheet.BALANCE, it) }
             if (Sheet.MAIN !in sheets) error(if (n == 0) "That isn't a skin file." else "There is no classic Winamp skin in that file.")
             ClassicSkin(sheets, found["viscolor.txt"]?.let { colors(String(it, Charsets.ISO_8859_1)) }.orEmpty())
         }
@@ -74,13 +83,15 @@ class ClassicSkin(val sheets: Map<Sheet, Picture>, val colors: List<Int>) {
             return out.toByteArray() to size
         }
 
-        /** "24,33,41, // color 1 = dots" twenty-four times. a list that's too short counts as none */
+        /** "24,33,41, // color 1 = dots" twenty-four times. a few lines short: the last one again. without its bars it counts as none */
         fun colors(text: String): List<Int> = text.lineSequence()
             .map { line -> NUMBER.findAll(line.substringBefore("//")).map { it.value.toInt().coerceIn(0, 255) }.take(3).toList() }
             .filter { it.size == 3 }
             .map { (r, g, b) -> (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
-            .take(24).toList().takeIf { it.size == 24 }.orEmpty()
+            .take(24).toList().takeIf { it.size >= BARS }?.let { l -> l + List(24 - l.size) { l.last() } }.orEmpty()
 
+        /** the back, the dots and sixteen steps of a bar */
+        private const val BARS = 18
         private val NUMBER = Regex("""\d{1,3}""")
     }
 }

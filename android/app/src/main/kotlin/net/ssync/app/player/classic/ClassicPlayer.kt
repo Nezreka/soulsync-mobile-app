@@ -139,7 +139,9 @@ private fun Deck(look: ClassicLook, c: PlaybackCoordinator, song: ClassicSong, s
     LaunchedEffect(c.isPlaying, screen) {
         var last = 0L
         while (screen != ClassicScreen.NOTHING) {
+            // thirty a second is plenty for bars of fifteen steps, a phone may offer 120
             withFrameNanos { now ->
+                if (now - last < 30_000_000L) return@withFrameNanos
                 seen.step(c.isPlaying, now, if (last == 0L) 0.016f else (now - last) / 1e9f)
                 last = now
                 frame++
