@@ -692,9 +692,11 @@ fun CinemaArtistDetailScreen(
                                     }
                                 }
                             }
-                            Row(
+                            // the last one is long: it goes under the others, a row cut it to "Don't"
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 CinemaMusicActionPill(
                                     label = "Play",
