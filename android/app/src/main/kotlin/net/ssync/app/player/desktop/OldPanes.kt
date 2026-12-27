@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,7 +92,7 @@ internal fun PicturePane(url: String?, colours: OldColours, onColours: (OldColou
         BoxWithConstraints(Modifier.fillMaxSize().sunken(LocalOld.current.shade).padding(2.dp), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight).value.toInt()
             val cover by rememberOldCover(url, side, colours)
-            Canvas(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).semantics { contentDescription = "Cover" }) {
+            Canvas(Modifier.size(minOf(maxWidth, maxHeight)).semantics { contentDescription = "Cover" }) {
                 cover?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.None) }
                     ?: old(OldIcons.album, Offset(size.width / 2 - 24.dp.toPx(), size.height / 2 - 24.dp.toPx()), 3.dp.toPx())
             }

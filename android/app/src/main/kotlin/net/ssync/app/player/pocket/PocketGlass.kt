@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import net.ssync.app.player.AudioQueueEdit
+import net.ssync.app.player.PhonePlayer
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.SoulSyncArtwork
 import net.ssync.app.player.desktop.OldDots
@@ -89,7 +91,7 @@ internal class PocketLook(look: SkinLook, val dots: Boolean, val font: FontFamil
     val paper = look.part("paper", "#FFFFFF")
     val ink = look.on(paper, look.part("ink", "#111317"))
     val bar = if (dots) ink else look.part("bar", "#2F7FE0")
-    val barInk = if (dots) paper else look.on(bar, Color.White)
+    val barInk = if (dots) paper else if (bar.luminance() < 0.36f) Color.White else look.on(bar, Color.White)
     val soft = lerp(ink, paper, if (dots) 0f else 0.42f)
     val ends = ink.toArgb() to paper.toArgb()
     val text: TextUnit = if (dots) 16.sp else 15.sp
@@ -161,11 +163,14 @@ private fun Page(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene, p
             val show = OldShow.of(page.id.removePrefix(PocketHands.SHOW))
             val covers = remember(c.queue, scene.artworkUrl) { (listOf(scene.artworkUrl) + c.queue.map { it.artworkUrl }).filterNotNull().distinct().take(8) }
             OldGlass(scene.look, covers, show, c.isPlaying, LocalPocket.current.let { l -> l.ends.takeIf { l.dots } })
-            Volume(hands, Modifier.align(Alignment.BottomCenter).padding(LocalPocket.current.pad))
+            Volume(hands, Modifier.align(Alignment.BottomCenter).padding(LocalPocket.current.pad).background(LocalPocket.current.paper))
         }
         else -> Rows(hands, scene, page, row, fits)
     }
 }
+
+/** a letter, or the phone paints its red one */
+private const val HEART = "♥\uFE0E"
 
 /** the line at the top: playing or not, what page it is, and the phone's battery */
 @Composable
@@ -183,7 +188,7 @@ private fun Head(hands: PocketHands, playing: Boolean, locked: Boolean, modifier
         }
         val here = hands.way.here
         val title = when {
-            here.id == PocketHands.BRICKS -> hands.game?.let { "${it.score}   ${"♥".repeat(it.lives)}" } ?: here.title
+            here.id == PocketHands.BRICKS -> hands.game?.let { "${it.score}   ${HEART.repeat(it.lives)}" } ?: here.title
             here.id == PocketHands.ROOT && !look.dots -> "SoulSync"
             else -> here.title
         }
@@ -300,19 +305,35 @@ private fun Playing(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene
         when (hands.face) {
             PocketFace.COVER -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.fillMaxHeight().aspectRatio(1f, true)) }
             PocketFace.WORDS -> Sung(hands, Modifier.weight(1f).fillMaxWidth())
-            else -> Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (look.dots) 5.dp else 14.dp)) {
-                BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
-                Column(Modifier.weight(0.56f)) {
-                    Line(scene.title, bold = true, runs = !look.dots, lines = if (look.dots) 2 else 1)
-                    if (scene.artist.isNotBlank()) Line(scene.artist, Modifier.padding(top = if (look.dots) 0.dp else 3.dp), runs = !look.dots)
-                    p.facts.album?.let { Line(it, Modifier.padding(top = if (look.dots) 0.dp else 3.dp), color = look.soft, runs = !look.dots) }
-                    val at = AudioQueueEdit.currentIndex(c.queue, p.item)
-                    val small = listOfNotNull(if (at >= 0 && c.queue.size > 1) "${at + 1} of ${c.queue.size}" else null, "♥".takeIf { p.liked }, p.sleep).joinToString("  ")
-                    if (small.isNotEmpty()) Line(small, Modifier.padding(top = if (look.dots) 0.dp else 8.dp), color = look.soft, small = true)
+            else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val words = if (look.dots) 52.dp else 96.dp
+                // room above and below: the cover on top, as big as it goes
+                if (maxHeight > maxWidth * 0.95f) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                    PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight - words)))
+                    Names(c, p, scene, Modifier.fillMaxWidth().padding(top = if (look.dots) 3.dp else 10.dp), TextAlign.Center)
+                } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (look.dots) 5.dp else 14.dp)) {
+                    BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
+                    Names(c, p, scene, Modifier.weight(0.56f), TextAlign.Start)
                 }
             }
         }
         if (!Volume(hands, Modifier.padding(top = if (look.dots) 2.dp else 8.dp))) Progress(hands, p.positionMs, p.durationMs, Modifier.padding(top = if (look.dots) 2.dp else 8.dp))
+    }
+}
+
+/** what it's called and who made it, and which of how many it is */
+@Composable
+private fun Names(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, modifier: Modifier, align: TextAlign) {
+    val look = LocalPocket.current
+    val gap = if (look.dots) 0.dp else 3.dp
+    Column(modifier) {
+        val wide = Modifier.fillMaxWidth()
+        Line(scene.title, wide, bold = true, align = align, runs = true)
+        if (scene.artist.isNotBlank()) Line(scene.artist, wide.padding(top = gap), align = align, runs = true)
+        p.facts.album?.let { Line(it, wide.padding(top = gap), color = look.soft, align = align, runs = true) }
+        val at = AudioQueueEdit.currentIndex(c.queue, p.item)
+        val small = listOfNotNull(if (at >= 0 && c.queue.size > 1) "${at + 1} of ${c.queue.size}" else null, HEART.takeIf { p.liked }, p.sleep).joinToString("  ")
+        if (small.isNotEmpty()) Line(small, wide.padding(top = gap * 2), color = look.soft, align = align, small = true)
     }
 }
 
@@ -326,16 +347,20 @@ private fun PocketCover(scene: SkinScene, modifier: Modifier) {
     }
 }
 
-/** the words, the sung line in the middle */
+/** the words, as many as there's room for, with the sung line a little above the middle */
 @Composable
-private fun Sung(hands: PocketHands, modifier: Modifier) = Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
+private fun Sung(hands: PocketHands, modifier: Modifier) = BoxWithConstraints(modifier.clipToBounds()) {
     val p = hands.p
     val look = LocalPocket.current
+    // some lines are two
+    val n = (maxHeight / if (look.dots) 20.dp else 38.dp).toInt().coerceIn(3, 9)
     val now = p.lyrics.indexOfLast { it.timeMs != null && it.timeMs <= p.positionMs + 250L }
     val timed = p.lyrics.any { it.timeMs != null }
-    val from = if (timed) (now - 1).coerceAtLeast(0) else 0
-    for (i in from until (from + if (look.dots) 3 else 4).coerceAtMost(p.lyrics.size)) {
-        Line(p.lyrics[i].text, Modifier.padding(vertical = if (look.dots) 0.dp else 3.dp), bold = i == now, color = if (i == now || !timed) look.ink else look.soft, align = TextAlign.Center, lines = 2)
+    val from = if (timed) (now - n / 3).coerceIn(0, (p.lyrics.size - n).coerceAtLeast(0)) else 0
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        for (i in from until (from + n).coerceAtMost(p.lyrics.size)) {
+            Line(p.lyrics[i].text, Modifier.padding(vertical = if (look.dots) 0.dp else 5.dp), bold = i == now, color = if (i == now || !timed) look.ink else look.soft, align = TextAlign.Center, lines = 2)
+        }
     }
 }
 
@@ -362,7 +387,7 @@ private fun Volume(hands: PocketHands, modifier: Modifier): Boolean {
     LaunchedEffect(hands.volumeAt) { on = System.currentTimeMillis() - hands.volumeAt < 1_600; delay(1_600); on = false }
     if (!on) return false
     val look = LocalPocket.current
-    Column(modifier.fillMaxWidth().background(look.paper)) {
+    Column(modifier.fillMaxWidth()) {
         Bar(hands.volume, false)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Line("Volume", small = true)

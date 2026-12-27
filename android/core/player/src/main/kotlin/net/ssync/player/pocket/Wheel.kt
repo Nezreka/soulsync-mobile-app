@@ -24,6 +24,9 @@ class Wheel(private val inner: Float = 0.38f, steps: Int = 24) {
     /** it has turned since it was put down: no key any more */
     var turning = false; private set
 
+    /** it's on its way round, even if it's no step yet: that thumb isn't holding a key */
+    val rolls: Boolean get() = abs(way) > step * 0.65
+
     /** [size]: how far the edge is from the middle. false: beside the wheel */
     fun down(x: Float, y: Float, size: Float): Boolean {
         val far = hypot(x, y) / size

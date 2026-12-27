@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import net.ssync.app.player.skins.SkinLook
 
@@ -93,12 +96,17 @@ internal fun rememberOldFont(): FontFamily {
 
 /**
  * a dot of the old screen is a whole number of the phone's, so every edge is
- * sharp: inside, a dp is one such dot, and the short side is about 360 of them
+ * sharp: inside, a dp is one such dot, and the short side is about [dots] of
+ * them. [lying]: of a phone on its side
  */
 @Composable
-internal fun OldDots(modifier: Modifier = Modifier, dots: Int = 336, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(modifier) {
-    val one = (minOf(constraints.maxWidth, constraints.maxHeight) / dots).coerceAtLeast(1)
-    CompositionLocalProvider(LocalDensity provides Density(one.toFloat(), 1f)) { Box(Modifier, content = content) }
+internal fun OldDots(modifier: Modifier = Modifier, dots: Int = 336, lying: Int = dots, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(modifier) {
+    val one = (minOf(constraints.maxWidth, constraints.maxHeight) / if (constraints.maxWidth > constraints.maxHeight) lying else dots).coerceAtLeast(1)
+    val real = LocalViewConfiguration.current
+    // a finger is as wide as ever. in big dots its 48 would cover every row beside it
+    val finger = 48.dp * (LocalDensity.current.density / one)
+    val touch = remember(real, finger) { object : ViewConfiguration by real { override val minimumTouchTargetSize = DpSize(finger, finger) } }
+    CompositionLocalProvider(LocalDensity provides Density(one.toFloat(), 1f), LocalViewConfiguration provides touch) { Box(Modifier, content = content) }
 }
 
 internal class OldIcon(private vararg val rows: String) {

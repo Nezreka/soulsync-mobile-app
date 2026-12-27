@@ -55,7 +55,7 @@ class PocketMenu(private val api: PlayerApiClient, scope: CoroutineScope, kept: 
             throw e
         } catch (e: Exception) {
             if (e !is NoAnswer) android.util.Log.w("PocketMenu", "the list $id didn't come", e)
-            listOf(PocketRow("${CarIds.AGAIN}:$id", "No answer from your server", "Press to try again", note = true)) +
+            listOf(PocketRow("${CarIds.AGAIN}:$id", "No answer. Try again?", "Your server is out of reach", note = true)) +
                 (if (here.any()) listOf(PocketRow(DOWNLOADS, "Downloads")) else emptyList())
         }
     }
