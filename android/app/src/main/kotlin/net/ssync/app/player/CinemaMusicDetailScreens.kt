@@ -609,7 +609,7 @@ fun CinemaArtistDetailScreen(
                                         a.genres.take(4).forEach { g ->
                                             CinemaMusicTagChip(
                                                 label = g,
-                                                onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
+                                                onClick = { onNavigate(PlayerDestination.MusicGenre(g)) },
                                             )
                                         }
                                         a.style?.takeIf { it.isNotBlank() }?.let {
@@ -687,7 +687,7 @@ fun CinemaArtistDetailScreen(
                                     a.genres.take(4).forEach { g ->
                                         CinemaMusicTagChip(
                                             label = g,
-                                            onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
+                                            onClick = { onNavigate(PlayerDestination.MusicGenre(g)) },
                                         )
                                     }
                                 }
@@ -1193,7 +1193,7 @@ private fun CinemaDiscographyRail(
                     title = album.title,
                     subtitle = listOfNotNull(
                         album.year?.toString(),
-                        if (!album.isHere) MissingPlays.NOT_HERE else if (album.trackCount > 0) "${album.trackCount} tracks" else null,
+                        if (!album.isHere) MissingPlays.NOT_HERE else if (album.trackCount > 0) tracks(album.trackCount) else null,
                     ).joinToString(" · "),
                     artworkUrl = alArt,
                     tracksPresent = album.tracksPresent,
@@ -1459,9 +1459,9 @@ fun CinemaAlbumDetailScreen(
                         al.albumType?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }?.let { add(it) }
                         al.year?.let { add(it.toString()) }
                         if (ownedCount == al.tracks.size) {
-                            add("${al.tracks.size} tracks")
+                            add(tracks(al.tracks.size))
                         } else {
-                            add("$ownedCount/${al.tracks.size} tracks")
+                            add("$ownedCount/${tracks(al.tracks.size)}")
                         }
                         totalDuration?.let { add(it) }
                         fmtMusicBytes(al.totalSizeBytes)?.let { add(it) }
@@ -1544,9 +1544,9 @@ fun CinemaAlbumDetailScreen(
                                     audioBadge?.let { (text, isLossless) ->
                                         CinemaMusicTagChip(label = if (isLossless) "LOSSLESS · $text" else text, accent = isLossless)
                                     }
-                                    al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it) }
+                                    al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it, onClick = { onNavigate(PlayerDestination.MusicLabel(it)) }) }
                                     al.genres.take(3).forEach { g ->
-                                        CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.SearchQuery(g)) })
+                                        CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.MusicGenre(g)) })
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -1663,8 +1663,9 @@ fun CinemaAlbumDetailScreen(
                                 audioBadge?.let { (text, isLossless) ->
                                     CinemaMusicTagChip(label = if (isLossless) "LOSSLESS · $text" else text, accent = isLossless)
                                 }
+                                al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it, onClick = { onNavigate(PlayerDestination.MusicLabel(it)) }) }
                                 al.genres.take(3).forEach { g ->
-                                    CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.SearchQuery(g)) })
+                                    CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.MusicGenre(g)) })
                                 }
                             }
                             // five buttons don't fit a narrow phone: they wrap
@@ -2076,7 +2077,7 @@ private fun AlbumSeedSkeleton(seed: AlbumSeed, isTv: Boolean) {
                     val line = listOfNotNull(
                         seed.artist?.takeIf { it.isNotBlank() },
                         seed.year?.toString(),
-                        seed.trackCount.takeIf { it > 0 }?.let { "$it tracks" },
+                        seed.trackCount.takeIf { it > 0 }?.let { tracks(it) },
                     ).joinToString(" · ")
                     if (line.isNotBlank()) {
                         Text(text = line, color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1)

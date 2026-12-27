@@ -2809,10 +2809,13 @@ internal data class ArtistsEnvelope(
 
 /** the server pages first and hides rows after (hidden, explicit), so a short page can still have a next one */
 @Serializable
-internal data class LibPagination(@SerialName("has_next") val hasNext: Boolean? = null)
+internal data class LibPagination(
+    @SerialName("has_next") val hasNext: Boolean? = null,
+    @SerialName("total_count") val total: Int? = null,
+)
 
 /** one page of a library list, and whether the server has another */
-data class LibPage<T>(val items: List<T>, val hasNext: Boolean)
+data class LibPage<T>(val items: List<T>, val hasNext: Boolean, val total: Int? = null)
 
 @Serializable
 internal data class ArtistDetailEnvelope(val artist: LibArtistDetail? = null)

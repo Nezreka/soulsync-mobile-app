@@ -104,6 +104,7 @@ internal object VisitNav {
         is PlayerDestination.Library, is PlayerDestination.MovieDetail, is PlayerDestination.ShowDetail,
         is PlayerDestination.EpisodeDetail, is PlayerDestination.CollectionDetail,
         is PlayerDestination.ArtistDetail, is PlayerDestination.AlbumDetail, is PlayerDestination.SearchQuery,
+        is PlayerDestination.MusicGenre, is PlayerDestination.MusicLabel,
         // yours, reached from anywhere
         PlayerDestination.Settings, PlayerDestination.Notifications,
         -> true

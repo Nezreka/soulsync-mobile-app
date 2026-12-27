@@ -54,6 +54,11 @@ sealed interface PlayerDestination {
     data class PlaylistDetail(val playlistId: Int) : PlayerDestination
     /** one of soulsync's own playlists (daily mixes, moods, flow): its key and name */
     data class DiscoverPlaylistDetail(val key: String, val title: String = "") : PlayerDestination
+    /** everything the library has of a genre */
+    data class MusicGenre(val name: String) : PlayerDestination
+    data class MusicLabel(val name: String) : PlayerDestination
+    /** one of the player's moods, by its music channel's id */
+    data class MusicMood(val id: String, val name: String) : PlayerDestination
     data object YouTube : PlayerDestination
     /** [focusVideoId]: open on that video (recently added): it's focused and marked */
     data class YouTubeChannel(

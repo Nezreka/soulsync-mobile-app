@@ -1458,7 +1458,7 @@ fun HomeScreen(
                                 val tiles = dp.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                 AlbumGridTile(
                                     title = dp.title,
-                                    subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
+                                    subtitle = dp.subtitle ?: tracks(dp.trackCount),
                                     artworkUrl = api.artwork.resolve(dp.coverUrl),
                                     mosaicUrls = tiles,
                                     tracksPresent = 0,

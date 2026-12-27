@@ -82,7 +82,8 @@ internal class PlaylistPage(
     val name: String,
     val about: String?,
     val songs: List<PlaylistTrackItem>,
-    val download: DownloadTarget,
+    /** null: it can't be kept on the device */
+    val download: DownloadTarget?,
     /** the playlist a radio can start from; a mix has none */
     val radioFrom: Int? = null,
     val playlistId: Int? = null,
@@ -211,7 +212,7 @@ fun DiscoverPlaylistDetailScreen(
 }
 
 @Composable
-private fun PlaylistBody(
+internal fun PlaylistBody(
     whole: PlaylistPage,
     pageKey: String,
     api: PlayerApiClient,
@@ -536,12 +537,13 @@ private fun PlaylistExtras(page: PlaylistPage, plays: Int, api: PlayerApiClient)
 
 @Composable
 private fun PlaylistDownload(page: PlaylistPage, plays: Int, api: PlayerApiClient, modifier: Modifier) {
+    val target = page.download ?: return
     if (page.songs.isEmpty()) return
     if (plays == 0) {
         NothingToDownload("None of these songs are in your library yet, so there is nothing to download.")
     } else {
         // the playlist on the phone, kept in step if wanted (send to a phone on a tv)
-        GroupDownloadButton(api = api, target = page.download.copy(subtitle = "$plays songs"), modifier = modifier)
+        GroupDownloadButton(api = api, target = target.copy(subtitle = "$plays songs"), modifier = modifier)
     }
 }
 

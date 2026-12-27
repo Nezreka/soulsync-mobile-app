@@ -91,6 +91,8 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.tvRowArtFocus
+import net.ssync.app.player.genres.GenresTab
+import net.ssync.app.player.genres.playable
 import net.ssync.player.DiscoverPlaylistDetail
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.LibAlbum
@@ -116,6 +118,7 @@ private enum class MusicSubTab(val label: String) {
     ARTISTS("Artists"),
     ALBUMS("Albums"),
     SONGS("Tracks"),
+    GENRES("Genres"),
     PLAYLISTS("Playlists"),
 }
 
@@ -442,6 +445,8 @@ fun MusicScreen(
                     is MusicApiResult.Error -> songSort = songsSortedBy
                 }
             }
+            // it reads its own
+            MusicSubTab.GENRES -> Unit
             MusicSubTab.PLAYLISTS -> {
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 coroutineScope {
@@ -511,7 +516,7 @@ fun MusicScreen(
 
         // Compact utility bar (count + Grid/List toggle or Play/Shuffle pills)
         val countLabel = when (tab) {
-            MusicSubTab.FOR_YOU -> null
+            MusicSubTab.FOR_YOU, MusicSubTab.GENRES -> null
             MusicSubTab.ALBUMS -> if (albums.isEmpty()) null else "${albums.size}${if (hasMoreAlbums) "+" else ""} albums"
             MusicSubTab.ARTISTS -> if (artists.isEmpty()) null else "${artists.size}${if (hasMoreArtists) "+" else ""} artists"
             MusicSubTab.SONGS -> if (songs.isEmpty()) null else "${songs.size}${if (hasMoreSongs) "+" else ""} tracks"
@@ -854,6 +859,8 @@ fun MusicScreen(
                 }
             }
 
+            MusicSubTab.GENRES -> GenresTab(api, onNavigate, onDeviceRevoked)
+
             MusicSubTab.PLAYLISTS -> {
                 val mayCreate by api.playlists.mayCreate.collectAsState()
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty() && (!mayCreate || LocalIsTv.current)) {
@@ -1162,7 +1169,12 @@ fun MusicScreen(
                     // 7. More in [Genres You've Been Listening To]
                     genreRails.forEach { (genreName, gAlbums) ->
                         item(key = "music-genre-$genreName") {
-                            MediaRail(title = "More in $genreName", state = keptList("genre-$genreName")) {
+                            MediaRail(
+                                title = "More in $genreName",
+                                actionLabel = "See all",
+                                onAction = { onNavigate(PlayerDestination.MusicGenre(genreName)) },
+                                state = keptList("genre-$genreName"),
+                            ) {
                                 items(gAlbums, key = { "mg-$genreName-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1242,7 +1254,7 @@ fun MusicScreen(
                         // 16dp sat a step left of the rows under it on the tv (Dec 6)
                         val railEdge = if (LocalIsTv.current) 24.dp else 18.dp
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SectionHeader(title = "Stations & Artist Mixes")
+                            SectionHeader(title = "Stations & Artist Mixes", actionLabel = "All genres", onAction = { tab = MusicSubTab.GENRES })
                             LazyRow(
                                 state = keptList("stations"),
                                 contentPadding = PaddingValues(horizontal = railEdge),
@@ -1286,17 +1298,7 @@ fun MusicScreen(
                                         accentTint = false,
                                         vibeTint = isVibe,
                                         onClick = {
-                                            val queue = st.trackItems.shuffled().take(100).map { t ->
-                                                ActivePlayable(
-                                                    itemType = "track",
-                                                    itemId = t.id.toString(),
-                                                    title = t.title,
-                                                    subtitle = t.artist,
-                                                    artworkUrl = api.artwork.albumArtwork(t.albumId),
-                                                    streamUrl = api.streamUrl("track", t.id.toString()),
-                                                    parentId = t.albumId?.toString(),
-                                                )
-                                            }
+                                            val queue = st.trackItems.shuffled().take(100).map { it.playable(api) }
                                             if (queue.isNotEmpty()) coordinator.playAudio(queue.first(), queue.drop(1))
                                         },
                                     )
@@ -1319,7 +1321,7 @@ fun MusicScreen(
                                     val tiles = dp.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                     AlbumGridTile(
                                         title = dp.title,
-                                        subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
+                                        subtitle = dp.subtitle ?: tracks(dp.trackCount),
                                         artworkUrl = api.artwork.resolve(dp.coverUrl),
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
@@ -1342,7 +1344,7 @@ fun MusicScreen(
                                     val tiles = pl.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                     AlbumGridTile(
                                         title = pl.name,
-                                        subtitle = "${pl.trackCount} tracks",
+                                        subtitle = tracks(pl.trackCount),
                                         artworkUrl = api.artwork.resolve(pl.imageUrl),
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
@@ -1404,9 +1406,9 @@ fun MusicScreen(
 }
 
 private fun formatArtistMeta(albumCount: Int, trackCount: Int): String = when {
-    albumCount > 0 && trackCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"} · $trackCount tracks"
+    albumCount > 0 && trackCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"} · ${tracks(trackCount)}"
     albumCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"}"
-    trackCount > 0 -> "$trackCount tracks"
+    trackCount > 0 -> tracks(trackCount)
     else -> "Artist"
 }
 
@@ -1853,7 +1855,7 @@ private fun AlbumListRow(
                 )
             } else if (album.trackCount > 0) {
                 Text(
-                    text = "${album.trackCount} tracks",
+                    text = tracks(album.trackCount),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(end = 6.dp),
@@ -2212,7 +2214,7 @@ private fun PlaylistListRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${playlist.trackCount} tracks",
+                    text = tracks(playlist.trackCount),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = 12.5.sp,
                 )
@@ -2459,7 +2461,7 @@ private fun DiscographyRailSection(
                     title = album.title,
                     subtitle = listOfNotNull(
                         album.year?.toString(),
-                        if (album.trackCount > 0) "${album.trackCount} tracks" else null,
+                        if (album.trackCount > 0) tracks(album.trackCount) else null,
                     ).joinToString(" · "),
                     artworkUrl = alArt,
                     tracksPresent = album.tracksPresent,
@@ -2699,9 +2701,9 @@ fun AlbumDetailScreen(
                     val metaParts = buildList {
                         al.year?.let { add(it.toString()) }
                         if (playableTracks.size == al.tracks.size) {
-                            add("${al.tracks.size} tracks")
+                            add(tracks(al.tracks.size))
                         } else {
-                            add("${playableTracks.size} of ${al.tracks.size} tracks")
+                            add("${playableTracks.size} of ${tracks(al.tracks.size)}")
                         }
                         totalDuration?.let { add(it) }
                     }

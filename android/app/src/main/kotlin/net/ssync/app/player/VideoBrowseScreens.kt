@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -747,9 +748,18 @@ internal fun <T> BrowseHeaderAndTabs(
             // coming up from the page lands on the tab you're on, not the nearest one
             val selectedTab = remember { FocusRequester() }
             var selectedTabShown by remember { mutableStateOf(false) }
+            var onTabs by remember { mutableStateOf(false) }
+            var last by remember { mutableStateOf(selected) }
+            LaunchedEffect(selected) {
+                if (last == selected) return@LaunchedEffect
+                last = selected
+                // a rail's "All" opened this tab and went away with its page: the remote is on the new tab
+                if (!onTabs) runCatching { selectedTab.requestFocus() }
+            }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
+                    .onFocusChanged { onTabs = it.hasFocus }
                     .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
                     .focusGroup()
                     .onPreviewKeyEvent { e ->

@@ -474,6 +474,7 @@ class PlayerApiClient(
         page: Int = 1,
         genre: String = "",
         sort: String = "added",
+        label: String = "",
     ): MusicApiResult<LibPage<LibAlbum>> {
         val url = "$base/api/library/v2/albums".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
@@ -482,13 +483,14 @@ class PlayerApiClient(
             .apply {
                 if (search.isNotBlank()) addQueryParameter("search", search.trim())
                 if (genre.isNotBlank()) addQueryParameter("genre", genre.trim())
+                if (label.isNotBlank()) addQueryParameter("label", label.trim())
             }
             .build()
         return getJson(url.toString()) { body ->
             json.decodeFromString<AlbumsEnvelope>(body).let { env ->
                 // a release the library has no title for still needs words on its tile
                 val albums = env.albums.map { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
-                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit))
+                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit), env.pagination?.total)
             }
         }
     }

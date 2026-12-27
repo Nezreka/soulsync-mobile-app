@@ -41,6 +41,8 @@ internal fun LibArtist.menu(artworkUrl: String?) = MediaContextItem(
     artworkUrl = artworkUrl,
 )
 
+internal fun tracks(n: Int): String = if (n == 1) "1 track" else "$n tracks"
+
 internal fun LibAlbum.menu(artworkUrl: String?) = MediaContextItem(
     itemType = "album",
     itemId = id.toString(),

@@ -2458,7 +2458,8 @@ private fun PlayerSidebar(
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType != "movie")
     val isYouTubeSel = current is PlayerDestination.YouTube || current is PlayerDestination.YouTubeChannel
     val isVideoPlaylistsSel = current is PlayerDestination.VideoPlaylists
-    val isMusicSel = current is PlayerDestination.Music || current is PlayerDestination.AlbumDetail || current is PlayerDestination.ArtistDetail
+    val isMusicSel = current is PlayerDestination.Music || current is PlayerDestination.AlbumDetail || current is PlayerDestination.ArtistDetail ||
+        current is PlayerDestination.MusicGenre || current is PlayerDestination.MusicLabel || current is PlayerDestination.MusicMood
     val isPlaylistsSel = current is PlayerDestination.Playlists || current is PlayerDestination.PlaylistDetail ||
         current is PlayerDestination.DiscoverPlaylistDetail
     val isPodcastsSel = current is PlayerDestination.Podcasts || current is PlayerDestination.PodcastDetail
@@ -3060,6 +3061,8 @@ private fun PlayerContent(
         is PlayerDestination.PlaylistDetail -> PlaylistDetailScreen(current.playlistId, api, coordinator, onDeviceRevoked)
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
+        is PlayerDestination.MusicGenre, is PlayerDestination.MusicLabel, is PlayerDestination.MusicMood ->
+            net.ssync.app.player.genres.ShelfRoute(current, api, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(
             api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked,
             onVideoClick = { id, title, video -> onNavigate(PlayerDestination.YouTubeChannel(id, title, video)) },

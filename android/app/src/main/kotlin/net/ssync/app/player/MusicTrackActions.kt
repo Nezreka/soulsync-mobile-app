@@ -432,7 +432,7 @@ internal fun AddToPlaylistSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${pl.trackCount} tracks",
+                                        text = tracks(pl.trackCount),
                                         color = SoulSyncColors.TextSecondary,
                                         fontSize = 12.sp,
                                     )

@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import coil.ImageLoader
 import kotlinx.coroutines.MainScope
+import net.ssync.app.player.genres.GenresTab
+import net.ssync.app.player.genres.ShelfRoute
 import net.ssync.app.player.playlists.EditPlaylistScreen
 import net.ssync.app.player.playlists.NewPlaylistSheet
 import net.ssync.pairing.ui.LocalIsTv
@@ -39,7 +41,7 @@ import java.io.ByteArrayOutputStream
  * debug only: the playlists hub, a playlist's page, a mix's page and the sonic
  * adventure against canned answers (no server, nothing paired), for screenshots.
  * `adb shell am start -n net.ssync.app.staging/net.ssync.app.player.PlaylistsSandboxActivity
- * --es mode hub|playlist|edit|new|add|mix|adventure [--ez tv true]`
+ * --es mode hub|playlist|edit|new|add|mix|adventure|genre|label|genres|mood [--ez tv true]`
  */
 class PlaylistsSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +62,15 @@ class PlaylistsSandboxActivity : ComponentActivity() {
                             "edit" -> EditPlaylistScreen(remember { CannedPlaylists.whole() }, api) {}
                             "new" -> NewPlaylistSheet(api, onDismiss = {}) { _, _ -> }
                             "add" -> AddToPlaylistSheet(SongRefPayload("Glass Rivers", "Mara Vale", lib2TrackId = 100), api) {}
+                            "genre", "label", "mood" -> ShelfRoute(
+                                when (mode) {
+                                    "genre" -> PlayerDestination.MusicGenre("Rap/Hip Hop")
+                                    "label" -> PlayerDestination.MusicLabel("Harbour Light Recordings")
+                                    else -> PlayerDestination.MusicMood("vibe:late-night", "Late Night")
+                                },
+                                api, coordinator, onNavigate = {}, onDeviceRevoked = {},
+                            )
+                            "genres" -> GenresTab(api, onNavigate = {}, onDeviceRevoked = {})
                             "adventure" -> SonicAdventureSheet(100, "Glass Rivers", api, coordinator, onDismiss = {})
                             else -> Hub(api, coordinator)
                         }
@@ -158,6 +169,10 @@ private object CannedPlaylists : Interceptor {
         path.endsWith("/flow-order") -> """{"order":${now.indices.map { it + 1 }.sortedBy { (it * 7) % 24 }},"analysed":${now.size - 4},"total":${now.size}}"""
         path.startsWith("/api/player/discover-playlists/") ->
             """{"playlist":{"key":"daily_mix_1","name":"Daily Mix 1","blurb":"Mara Vale, Okada and more","songs":$songs}}"""
+        path == "/api/library/v2/albums" -> (0..27).joinToString(",", """{"success":true,"albums":[""", """],"pagination":{"has_next":false,"total_count":28}}""") {
+            """{"id":${60 + it},"title":"${names[(it * 5) % names.size]}","year":${2026 - it},"artist_id":${1 + (it * it) % 5},"artist_name":"${artists[(it * it) % 5]}","track_count":12,"tracks_present":${if (it % 7 == 3) 5 else 12}}"""
+        }
+        path == "/api/player/music-channels" -> channels()
         path.startsWith("/api/library/v2/quick-search") -> (0..11).joinToString(",", """{"artists":[],"albums":[],"songs":[""", "]}") {
             """{"id":${200 + it},"title":"${names[it]}","artist_name":"${artists[it % artists.size]}","album_title":"Album $it","album_id":${1 + it},"duration":200000}"""
         }
@@ -165,6 +180,21 @@ private object CannedPlaylists : Interceptor {
             """{"track_id":${100 + it},"title":"${names[it]}","artist":"${artists[it % artists.size]}","album":"Album $it","album_id":${1 + it},"duration_ms":200000}"""
         }
         else -> "{}"
+    }
+
+    private fun track(i: Int) = """[${400 + i},"${names[i % names.size]}","${artists[i % artists.size]}",${180 + i % 90},${1 + i % 50}]"""
+
+    private fun channels(): String {
+        val genres = listOf(
+            "Rap/Hip Hop", "Electronic", "Indie Rock", "Christmas music", "Jazz", "Singer-Songwriter & Folk", "Pop",
+            "Metal", "R&B", "Soundtracks and Scores", "Reggae", "Classical",
+        )
+        val moods = listOf("Late Night" to "Slow songs for after midnight", "Workout" to "Fast and loud", "Chill" to "", "Focus" to "")
+        fun one(id: String, name: String, kind: String, about: String, n: Int) =
+            """{"id":"$id","name":"$name","kind":"$kind","count":${n * 137 % 4000 + 20},"description":"$about","tracks":[${(0..23).joinToString(",") { track(n * 9 + it) }}]}"""
+        val all = moods.mapIndexed { i, (name, about) -> one("vibe:" + name.lowercase().replace(' ', '-'), name, "vibe", about, i + 1) } +
+            genres.mapIndexed { i, name -> one("genre:$i", name, "genre", "", i + 6) }
+        return """{"channels":${all.joinToString(",", "[", "]")}}"""
     }
 
     /** a cover drawn from its number, so every album has its own colours */

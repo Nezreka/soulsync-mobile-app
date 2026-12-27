@@ -125,7 +125,7 @@ internal class PlaylistShelves(playlists: List<MusicPlaylist>, discover: List<Di
 
 /** a playlist card's words */
 internal object PlaylistCardText {
-    fun songs(n: Int): String = if (n == 1) "1 track" else "$n tracks"
+    fun songs(n: Int): String = tracks(n)
 
     /** "Smart · 24 tracks"; one its service took away says that instead */
     fun under(p: MusicPlaylist): String {
