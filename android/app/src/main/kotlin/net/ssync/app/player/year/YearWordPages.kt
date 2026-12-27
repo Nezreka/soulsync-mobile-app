@@ -102,8 +102,9 @@ internal fun YearStage.OpeningPage(p: YearPage.Opening) = Box(Modifier.fillMaxSi
     }
     Column(edged(Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomStart).fillMaxWidth(if (wide) 0.56f else 1f))) {
         val (word, number) = p.title.split(' ', limit = 2).let { it.first() to it.getOrElse(1) { "" } }
-        Big(word, 46, 1, Modifier.rise(this@OpeningPage, 300))
-        Big(number, if (wide) 116 else 132, 1, Modifier.fillMaxWidth().rise(this@OpeningPage, 420, from = 60), color = look.mark)
+        // sideways a phone is low: a bigger year ran up against the line on top
+        Big(word, if (wide) 40 else 46, 1, Modifier.rise(this@OpeningPage, 300))
+        Big(number, if (wide) 100 else 132, 1, Modifier.fillMaxWidth().rise(this@OpeningPage, 420, from = 60), color = look.mark)
         Words("in listening", 22, Modifier.rise(this@OpeningPage, 620), FontWeight.Bold)
         if (p.first != null) Words(p.first!!, 16, Modifier.padding(top = dp(14)).rise(this@OpeningPage, 1_100), color = SOFT, lines = 3)
     }

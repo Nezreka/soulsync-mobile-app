@@ -121,8 +121,8 @@ fun PlaylistDetailScreen(
     coordinator: PlaybackCoordinator,
     onDeviceRevoked: () -> Unit,
 ) {
-    var playlist by remember { mutableStateOf<PlaylistDetail?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var playlist by rememberKept("playlist") { mutableStateOf<PlaylistDetail?>(null) }
+    var isLoading by rememberKept("isLoading") { mutableStateOf(true) }
     LaunchedEffect(playlistId, api) {
         isLoading = true
         when (val r = api.fetchPlaylistDetail(playlistId)) {
@@ -163,8 +163,8 @@ fun DiscoverPlaylistDetailScreen(
     coordinator: PlaybackCoordinator,
     onDeviceRevoked: () -> Unit,
 ) {
-    var playlist by remember { mutableStateOf<DiscoverPlaylistDetail?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var playlist by rememberKept("playlist") { mutableStateOf<DiscoverPlaylistDetail?>(null) }
+    var isLoading by rememberKept("isLoading") { mutableStateOf(true) }
     LaunchedEffect(key, api) {
         isLoading = true
         when (val r = api.fetchDiscoverPlaylistDetail(key)) {

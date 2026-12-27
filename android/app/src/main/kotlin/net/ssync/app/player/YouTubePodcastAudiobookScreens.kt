@@ -98,7 +98,7 @@ fun YouTubeScreen(
     var downloads by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.ytDownloads else emptyList()) }
     var latest by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.ytLatest else emptyList()) }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
-    var tab by remember { mutableStateOf(YtTab.FOR_YOU) }
+    var tab by rememberKept("tab") { mutableStateOf(YtTab.FOR_YOU) }
     val pageRows = rememberPageRows(api, "youtube")
 
     LaunchedEffect(api) {

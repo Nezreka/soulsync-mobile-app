@@ -703,7 +703,7 @@ fun HomeScreen(
     // the sidebar's Home: back to the top (the tv's page has its own)
     val topAsks by HomeTop.asks
     LaunchedEffect(topAsks) {
-        if (topAsks == 0) return@LaunchedEffect
+        if (!HomeTop.take(topAsks)) return@LaunchedEffect
         listState.scrollToItem(0)
     }
     val scrolled by remember {
@@ -2163,4 +2163,9 @@ internal object HomeTop {
         TvHomeKept.rows.clear()
         asks.intValue++
     }
+
+    private var answered = 0
+
+    /** true once an ask. Home is built anew at every visit, and the last ask took it to the top each time */
+    fun take(ask: Int): Boolean = (ask > answered).also { if (it) answered = ask }
 }

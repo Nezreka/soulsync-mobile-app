@@ -57,10 +57,10 @@ internal fun PhoneYoutubeChannel(
     onDeviceRevoked: () -> Unit,
     focusVideoId: String? = null,
 ) {
-    var videos by remember(channelId) { mutableStateOf<List<YtVideo>>(emptyList()) }
-    var channel by remember(channelId) { mutableStateOf<YtChannel?>(null) }
-    var loading by remember(channelId) { mutableStateOf(true) }
-    var watchedIds by remember(channelId) { mutableStateOf<Set<String>>(emptySet()) }
+    var videos by rememberKept("videos", channelId) { mutableStateOf<List<YtVideo>>(emptyList()) }
+    var channel by rememberKept("channel", channelId) { mutableStateOf<YtChannel?>(null) }
+    var loading by rememberKept("loading", channelId) { mutableStateOf(true) }
+    var watchedIds by rememberKept("watchedIds", channelId) { mutableStateOf<Set<String>>(emptySet()) }
     var requestMode by remember(channelId) { mutableStateOf("ask") }
 
     LaunchedEffect(channelId, api) {

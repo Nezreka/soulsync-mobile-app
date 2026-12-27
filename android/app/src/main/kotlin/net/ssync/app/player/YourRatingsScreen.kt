@@ -73,11 +73,11 @@ internal fun kindLabel(kind: String): String = KINDS.firstOrNull { it.first == k
 @Composable
 fun YourRatingsScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) -> Unit, onDeviceRevoked: () -> Unit) {
     val isTv = LocalIsTv.current
-    var kind by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("recent") }
-    var page by remember { mutableStateOf<MyRatingsPage?>(null) }
+    var kind by rememberKept("kind") { mutableStateOf("") }
+    var sort by rememberKept("sort") { mutableStateOf("recent") }
+    var page by rememberKept("page") { mutableStateOf<MyRatingsPage?>(null) }
     // the kind pills count from the whole list, so they don't vanish when one is picked
-    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var counts by rememberKept("counts") { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var failed by remember { mutableStateOf(false) }
     val version = RatingsHub.version
     LaunchedEffect(kind, sort, version) {

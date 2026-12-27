@@ -346,6 +346,10 @@ fun PlayerShell(
 
     val isTv = LocalIsTv.current
     var backStack by remember { mutableStateOf<List<PlayerDestination>>(listOf(PlayerDestination.Home)) }
+    // Back finds a page as it was left (PageMemory)
+    val pagePlaces = if (isTv) null else androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val pageMemory = remember { PageMemory(pagePlaces) }
+    LaunchedEffect(backStack) { pageMemory.keepOnly(backStack) }
     val current = backStack.last()
     var showProfileSheet by remember { mutableStateOf(false) }
     var openHomeEditor by remember { mutableStateOf(false) }
@@ -414,6 +418,7 @@ fun PlayerShell(
             HomeWarmCache.ownPageLibraries.value = emptyList()
             net.ssync.player.WatchedMarks.moveTo(to?.id)
             Visiting.go(to)
+            pageMemory.forgetAll()
             profileEpoch += 1
         }
         showProfileSheet = false
@@ -434,6 +439,8 @@ fun PlayerShell(
             visit(null, dest)
             return
         }
+        // opened anew it starts at its top, also when it's further down the way back
+        if (dest != backStack.last()) pageMemory.forget(dest)
         backStack = if (clearToRoot) listOf(dest) else backStack + dest
         // Home from the sidebar is always the top of Home, even from Home
         // scrolled down: it doesn't change the page, so Home is told
@@ -466,7 +473,10 @@ fun PlayerShell(
                 item.itemType, item.itemId, item.parentId, item.isLiveGuide,
                 ctx?.showId, ctx?.seasonNumber, ctx?.episodeNumber,
             )?.destination(item.subtitle)
-            if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)
+            if (dest != null && (serverOnline || isTv)) {
+                if (dest != backStack.last()) pageMemory.forget(dest)
+                backStack = endReturnStack(backStack, dest)
+            }
             coordinator.closeVideo(item, 0L, 0L, save = false)
         }
     }
@@ -726,6 +736,7 @@ fun PlayerShell(
                 TasteHub.forget()
                 net.ssync.app.games.GameHost.forget()
                 net.ssync.player.HomeDiskSnapshot.clear(context.applicationContext.cacheDir)
+                pageMemory.forgetAll()
                 profileEpoch += 1
                 navigateTo(PlayerDestination.Home, clearToRoot = true)
             }
@@ -863,6 +874,7 @@ fun PlayerShell(
                                     .onFocusChanged { contentFocusNow[0] = it.hasFocus }
                                     .focusRequester(contentFocusRequester)
                                     .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown) CardReturn.keys++
                                         if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
                                             // a held left stops at the row's start; a fresh one may open the sidebar
                                             TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount)
@@ -933,6 +945,7 @@ fun PlayerShell(
                                             },
                                             label = "playerPageTransition",
                                         ) { targetDest ->
+                                            pageMemory.Page(targetDest) {
                                             // no connection: only what's on the phone (settings stays reachable)
                                             if (!serverOnline && !isTv && targetDest != PlayerDestination.Settings) {
                                                 DownloadsScreen(homeApi, coordinator, offlineMode = true)
@@ -978,6 +991,7 @@ fun PlayerShell(
                                                     PlayerNavPrefs.order.value = it.sidebarOrder.ifEmpty { PlayerNavPrefs.order.value }
                                                 },
                                             )
+                                            }
                                         }
                                     }
                                     // the full-screen tv pages have no shell header. home, calendar, the

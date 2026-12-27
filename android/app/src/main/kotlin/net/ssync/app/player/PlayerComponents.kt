@@ -625,6 +625,7 @@ fun SquareMediaCard(
     artworkUrl: String?,
     fallbackIcon: ImageVector = Icons.Default.MusicNote,
     width: Dp = 132.dp,
+    modifier: Modifier = Modifier,
     contextItem: MediaContextItem? = null,
     /** a count on the corner (a channel's unwatched videos) */
     badge: String? = null,
@@ -637,7 +638,7 @@ fun SquareMediaCard(
     var cardFocused by remember { mutableStateOf(false) }
     val tvRim = LocalIsTv.current && cardFocused
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width)
             // the rim goes round the picture (below), not the title: drawn round
             // the whole card it ran over the first letter of the text

@@ -174,7 +174,7 @@ fun NotificationsScreen(
     val client = remember(api) { notificationsClient(api) }
     val isTv = LocalIsTv.current
     val changed by NotificationCenter.changed.collectAsState()
-    var items by remember { mutableStateOf<List<PlayerNotification>?>(null) }
+    var items by rememberKept("items") { mutableStateOf<List<PlayerNotification>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
 
