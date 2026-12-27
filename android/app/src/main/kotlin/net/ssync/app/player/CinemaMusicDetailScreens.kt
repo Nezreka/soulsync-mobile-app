@@ -333,9 +333,9 @@ fun CinemaArtistDetailScreen(
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl && HomeWarmCache.artistDetails.containsKey(artistId)
     var artist by remember(artistId, api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.artistDetails[artistId] else null) }
     var isLoading by remember(artistId, api.baseUrl) { mutableStateOf(!warmHit) }
-    var topTracks by remember(artistId) { mutableStateOf<List<ArtistTopTrack>>(emptyList()) }
-    var yourPlays by remember(artistId) { mutableStateOf<ArtistListeningStats?>(null) }
-    var similarAlbums by remember(artistId) { mutableStateOf<List<LibAlbum>>(emptyList()) }
+    var topTracks by rememberKept("topTracks", artistId) { mutableStateOf<List<ArtistTopTrack>>(emptyList()) }
+    var yourPlays by rememberKept("yourPlays", artistId) { mutableStateOf<ArtistListeningStats?>(null) }
+    var similarAlbums by rememberKept("similarAlbums", artistId) { mutableStateOf<List<LibAlbum>>(emptyList()) }
     var bioExpanded by remember(artistId) { mutableStateOf(false) }
 
     LaunchedEffect(artistId, api) {
@@ -692,9 +692,11 @@ fun CinemaArtistDetailScreen(
                                     }
                                 }
                             }
-                            Row(
+                            // the last one is long: it goes under the others, a row cut it to "Don't"
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 CinemaMusicActionPill(
                                     label = "Play",
@@ -1235,9 +1237,9 @@ fun CinemaAlbumDetailScreen(
     var isLoading by remember(albumId, api.baseUrl) { mutableStateOf(!warmHit) }
     var loadError by remember(albumId) { mutableStateOf<String?>(null) }
     var reloadNonce by remember { mutableStateOf(0) }
-    var moreByArtist by remember(albumId) { mutableStateOf<List<LibAlbum>>(emptyList()) }
+    var moreByArtist by rememberKept("moreByArtist", albumId) { mutableStateOf<List<LibAlbum>>(emptyList()) }
     // playlists with its songs, and albums that sound like it (AlbumMoreRows)
-    var albumMore by remember(albumId, api.baseUrl) { mutableStateOf<net.ssync.player.AlbumMore?>(null) }
+    var albumMore by rememberKept("albumMore", albumId, api.baseUrl) { mutableStateOf<net.ssync.player.AlbumMore?>(null) }
     LaunchedEffect(albumId, api.baseUrl) {
         albumMore = (api.fetchAlbumMore(albumId) as? MusicApiResult.Success)?.data
     }

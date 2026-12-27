@@ -449,10 +449,10 @@ fun AudiobooksScreen(
     var books by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.books else emptyList()) }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var failed by remember(api.baseUrl) { mutableStateOf(false) }
-    var progress by remember(api.baseUrl) { mutableStateOf<List<ProgressRow>>(emptyList()) }
-    var finished by remember(api.baseUrl) { mutableStateOf<Set<String>>(emptySet()) }
+    var progress by rememberKept("progress", api.baseUrl) { mutableStateOf<List<ProgressRow>>(emptyList()) }
+    var finished by rememberKept("finished", api.baseUrl) { mutableStateOf<Set<String>>(emptySet()) }
     var attempt by remember { mutableStateOf(0) }
-    var sort by remember { mutableStateOf("added") }
+    var sort by rememberKept("sort") { mutableStateOf("added") }
     val tick = ProgressTicks.tick
 
     LaunchedEffect(api, attempt) {
@@ -862,9 +862,9 @@ fun PodcastsScreen(
     var subs by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.podcasts else emptyList()) }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var failed by remember(api.baseUrl) { mutableStateOf(false) }
-    var shows by remember(api.baseUrl) { mutableStateOf<List<Pair<PodcastSub, PodcastShow>>>(emptyList()) }
-    var progress by remember(api.baseUrl) { mutableStateOf<List<ProgressRow>>(emptyList()) }
-    var played by remember(api.baseUrl) { mutableStateOf<Set<String>>(emptySet()) }
+    var shows by rememberKept("shows", api.baseUrl) { mutableStateOf<List<Pair<PodcastSub, PodcastShow>>>(emptyList()) }
+    var progress by rememberKept("progress", api.baseUrl) { mutableStateOf<List<ProgressRow>>(emptyList()) }
+    var played by rememberKept("played", api.baseUrl) { mutableStateOf<Set<String>>(emptySet()) }
     var attempt by remember { mutableStateOf(0) }
     val tick = ProgressTicks.tick
 
@@ -1030,9 +1030,9 @@ fun PodcastDetailScreen(
     var isLoading by remember(sub.feedUrl) { mutableStateOf(show == null) }
     var failed by remember(sub.feedUrl) { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
-    var played by remember(sub.id) { mutableStateOf<Set<String>>(emptySet()) }
-    var progress by remember(sub.id) { mutableStateOf<Map<String, ProgressRow>>(emptyMap()) }
-    var filter by remember(sub.id) { mutableStateOf("all") }
+    var played by rememberKept("played", sub.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var progress by rememberKept("progress", sub.id) { mutableStateOf<Map<String, ProgressRow>>(emptyMap()) }
+    var filter by rememberKept("filter", sub.id) { mutableStateOf("all") }
     val tick = ProgressTicks.tick
 
     LaunchedEffect(sub.feedUrl, api, attempt) {

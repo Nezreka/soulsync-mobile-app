@@ -1156,8 +1156,8 @@ internal fun TvSpotlightHome(
     val topStart = remember { tvRowStart(TvHomeKept.rows[shelves.firstOrNull()?.id], targetCardIdx.takeIf { targetShelfIdx == 0 }) }
     val topRowState = rememberLazyListState(topStart.first, topStart.second)
     val topAsks by HomeTop.asks
-    LaunchedEffect(topAsks) {
-        if (topAsks == 0 || shelves.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(topAsks, shelves.isNotEmpty()) {
+        if (shelves.isEmpty() || !HomeTop.take(topAsks)) return@LaunchedEffect
         // after the shell hands the focus to the page (90 and 290ms)
         delay(340L)
         runCatching { shelfListState.scrollToItem(0) }

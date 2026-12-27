@@ -82,6 +82,7 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
+import net.ssync.app.player.skins.LocalLit
 import net.ssync.player.MissingSongs
 import net.ssync.player.QueueEditor
 
@@ -101,13 +102,14 @@ internal fun QueueRow(
 ) {
     val shape = RoundedCornerShape(12.dp)
     val tv = LocalIsTv.current
+    val lit = LocalLit.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .tvArtFocus(shape)
             .clip(shape)
-            .background(if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
-            .border(1.dp, if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.55f) else Color.Transparent, shape)
+            .background(if (isCurrent) (lit ?: SoulSyncColors.Accent).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
+            .border(1.dp, if (isCurrent) (lit ?: SoulSyncColors.Accent).copy(alpha = 0.55f) else Color.Transparent, shape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = if (tv) null else LocalIndication.current,
@@ -124,7 +126,7 @@ internal fun QueueRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.title,
-                color = if (isCurrent) SoulSyncColors.AccentLight else Color.White,
+                color = if (isCurrent) lit ?: SoulSyncColors.AccentLight else Color.White,
                 fontSize = if (compact) 13.sp else 14.sp,
                 lineHeight = if (compact) 16.sp else TextUnit.Unspecified,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
@@ -143,7 +145,7 @@ internal fun QueueRow(
             }
         }
         if (isCurrent) {
-            Text(text = "PLAYING", color = SoulSyncColors.AccentLight, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+            Text(text = "PLAYING", color = lit ?: SoulSyncColors.AccentLight, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
         }
         end()
     }
@@ -310,7 +312,7 @@ internal fun QueuePage(coordinator: PlaybackCoordinator, current: ActivePlayable
                 shape = RoundedCornerShape(12.dp),
                 containerColor = SoulSyncColors.CardRaised,
                 contentColor = Color.White,
-                actionColor = SoulSyncColors.AccentLight,
+                actionColor = LocalLit.current ?: SoulSyncColors.AccentLight,
             )
         }
     }

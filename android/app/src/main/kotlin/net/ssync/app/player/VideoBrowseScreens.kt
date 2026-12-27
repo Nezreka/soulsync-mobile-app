@@ -100,14 +100,14 @@ fun MoviesScreen(
         )
     }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
-    var tab by remember { mutableStateOf(VideoBrowseTab.FOR_YOU) }
+    var tab by rememberKept("tab") { mutableStateOf(VideoBrowseTab.FOR_YOU) }
     val filterPage = library?.let { "movies:lib:${it.id}" } ?: "movies"
     val smartFilters = rememberSmartFilterState(filterPage)
-    var selectedGenre by remember { mutableStateOf<String?>(null) }
-    var selectedDecade by remember { mutableStateOf<String?>(null) }
-    var selectedCollection by remember { mutableStateOf<String?>(null) }
-    var selectedStudioIds by remember { mutableStateOf<Set<Int>?>(null) }
-    var gridView by remember { mutableStateOf(true) }
+    var selectedGenre by rememberKept("selectedGenre") { mutableStateOf<String?>(null) }
+    var selectedDecade by rememberKept("selectedDecade") { mutableStateOf<String?>(null) }
+    var selectedCollection by rememberKept("selectedCollection") { mutableStateOf<String?>(null) }
+    var selectedStudioIds by rememberKept("selectedStudioIds") { mutableStateOf<Set<Int>?>(null) }
+    var gridView by rememberKept("gridView") { mutableStateOf(true) }
     var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
 
     LaunchedEffect(api) {
@@ -448,13 +448,13 @@ fun TvScreen(
         )
     }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
-    var tab by remember { mutableStateOf(VideoBrowseTab.FOR_YOU) }
+    var tab by rememberKept("tab") { mutableStateOf(VideoBrowseTab.FOR_YOU) }
     val filterPage = library?.let { "shows:lib:${it.id}" } ?: "shows"
     val smartFilters = rememberSmartFilterState(filterPage)
-    var selectedGenre by remember { mutableStateOf<String?>(null) }
-    var selectedDecade by remember { mutableStateOf<String?>(null) }
-    var selectedNetwork by remember { mutableStateOf<String?>(null) }
-    var gridView by remember { mutableStateOf(true) }
+    var selectedGenre by rememberKept("selectedGenre") { mutableStateOf<String?>(null) }
+    var selectedDecade by rememberKept("selectedDecade") { mutableStateOf<String?>(null) }
+    var selectedNetwork by rememberKept("selectedNetwork") { mutableStateOf<String?>(null) }
+    var gridView by rememberKept("gridView") { mutableStateOf(true) }
     var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
 
     LaunchedEffect(api) {

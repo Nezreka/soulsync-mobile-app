@@ -305,7 +305,7 @@ internal fun TvStartOverButton(visible: Boolean, onClick: () -> Unit) {
 
 // ── the now playing sheet: audiobooks and podcast episodes ──────────────────
 
-private val AUDIO_RESUMABLE = setOf("audiobook", "podcast_episode")
+internal val AUDIO_RESUMABLE = setOf("audiobook", "podcast_episode")
 
 /**
  * "Resumed at 42:10 · Start over" over the scrubber, for the first 8 s of

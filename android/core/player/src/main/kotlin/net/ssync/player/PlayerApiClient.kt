@@ -60,6 +60,9 @@ class PlayerApiClient(
     /** radios, sonic adventures and the shuffle that never repeats */
     val next: MusicNextClient by lazy { MusicNextClient(base, pinnedAuthenticatedClient) }
 
+    /** the equalizer's curves, and headphones to find one for */
+    val equalizer: net.ssync.player.eq.EqClient by lazy { net.ssync.player.eq.EqClient(base, pinnedAuthenticatedClient) }
+
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     /** the last catalog answer's fingerprint: the same answer hands back the same object */
     @Volatile private var cachedVideoCatalogPrint: Long = 0L

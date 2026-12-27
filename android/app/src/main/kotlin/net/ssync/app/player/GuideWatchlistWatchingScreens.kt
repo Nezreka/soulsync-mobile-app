@@ -103,9 +103,9 @@ fun WatchlistScreen(
     var items by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.watchlist else emptyList()) }
     var catalog by remember(api.baseUrl) { mutableStateOf(if (HomeWarmCache.baseUrl == api.baseUrl) HomeWarmCache.catalog else net.ssync.player.VideoCatalog()) }
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
-    var kindFilter by remember { mutableStateOf("all") }
-    var sortByTitle by remember { mutableStateOf(false) }
-    var gridView by remember { mutableStateOf(true) }
+    var kindFilter by rememberKept("kindFilter") { mutableStateOf("all") }
+    var sortByTitle by rememberKept("sortByTitle") { mutableStateOf(false) }
+    var gridView by rememberKept("gridView") { mutableStateOf(true) }
 
     LaunchedEffect(api) {
         if (!warmHit) isLoading = true

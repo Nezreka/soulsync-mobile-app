@@ -1,6 +1,5 @@
 package net.ssync.app.player
 
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
@@ -97,6 +96,8 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtist
 import net.ssync.player.LibArtistDetail
+import net.ssync.app.player.year.rememberYearReady
+import net.ssync.app.player.year.yearInvite
 import net.ssync.player.LibSong
 import net.ssync.player.LibTrack
 import net.ssync.player.MusicApiResult
@@ -144,31 +145,32 @@ fun MusicScreen(
 ) {
     val scope = rememberCoroutineScope()
     val pageRows = rememberPageRows(api, "music")
-    var tab by remember(startOnPlaylists) {
+    var tab by rememberKept("tab", startOnPlaylists) {
         mutableStateOf(if (startOnPlaylists) MusicSubTab.PLAYLISTS else MusicSubTab.FOR_YOU)
     }
     val warmHit = HomeWarmCache.baseUrl == api.baseUrl &&
         (HomeWarmCache.albums.isNotEmpty() || HomeWarmCache.musicArtists.isNotEmpty() || HomeWarmCache.discoverPlaylists.isNotEmpty())
+    // coming back, nothing is asked for that's already here (albums past the first page, another order)
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var loadingMore by remember { mutableStateOf(false) }
-    var albumsPage by remember { mutableStateOf(1) }
-    var artistsPage by remember { mutableStateOf(1) }
-    var songsPage by remember { mutableStateOf(1) }
-    var hasMoreAlbums by remember { mutableStateOf(true) }
-    var hasMoreArtists by remember { mutableStateOf(true) }
-    var hasMoreSongs by remember { mutableStateOf(true) }
-    var gridView by remember { mutableStateOf(true) }
+    var albumsPage by rememberKept("albumsPage", api.baseUrl) { mutableStateOf(1) }
+    var artistsPage by rememberKept("artistsPage", api.baseUrl) { mutableStateOf(1) }
+    var songsPage by rememberKept("songsPage", api.baseUrl) { mutableStateOf(1) }
+    var hasMoreAlbums by rememberKept("hasMoreAlbums", api.baseUrl) { mutableStateOf(true) }
+    var hasMoreArtists by rememberKept("hasMoreArtists", api.baseUrl) { mutableStateOf(true) }
+    var hasMoreSongs by rememberKept("hasMoreSongs", api.baseUrl) { mutableStateOf(true) }
+    var gridView by rememberKept("gridView") { mutableStateOf(true) }
     // the order each tab asks for, and the order its list was last loaded in
     // (for you loads the defaults, so coming back re-sorts)
-    var albumSort by rememberSaveable { mutableStateOf(MusicSorts.ALBUMS.first().key) }
-    var artistSort by rememberSaveable { mutableStateOf(MusicSorts.ARTISTS.first().key) }
-    var songSort by rememberSaveable { mutableStateOf(MusicSorts.SONGS.first().key) }
-    var albumsSortedBy by remember { mutableStateOf(MusicSorts.ALBUMS.first().key) }
-    var artistsSortedBy by remember { mutableStateOf(MusicSorts.ARTISTS.first().key) }
-    var songsSortedBy by remember { mutableStateOf(MusicSorts.SONGS.first().key) }
-    var albums by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.albums else emptyList()) }
-    var artists by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicArtists else emptyList()) }
-    var songs by remember(api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicSongs else emptyList()) }
+    var albumSort by rememberKept("albumSort") { mutableStateOf(MusicSorts.ALBUMS.first().key) }
+    var artistSort by rememberKept("artistSort") { mutableStateOf(MusicSorts.ARTISTS.first().key) }
+    var songSort by rememberKept("songSort") { mutableStateOf(MusicSorts.SONGS.first().key) }
+    var albumsSortedBy by rememberKept("albumsSortedBy", api.baseUrl) { mutableStateOf(MusicSorts.ALBUMS.first().key) }
+    var artistsSortedBy by rememberKept("artistsSortedBy", api.baseUrl) { mutableStateOf(MusicSorts.ARTISTS.first().key) }
+    var songsSortedBy by rememberKept("songsSortedBy", api.baseUrl) { mutableStateOf(MusicSorts.SONGS.first().key) }
+    var albums by rememberKept("albums", api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.albums else emptyList()) }
+    var artists by rememberKept("artists", api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicArtists else emptyList()) }
+    var songs by rememberKept("songs", api.baseUrl) { mutableStateOf(if (warmHit) HomeWarmCache.musicSongs else emptyList()) }
     var recentMusic by remember(api.baseUrl) {
         mutableStateOf(if (warmHit) HomeWarmCache.continueItems.filter { it.itemType == "track" } else emptyList())
     }
@@ -606,6 +608,7 @@ fun MusicScreen(
                     EmptyBox("No albums found.")
                 } else if (gridView) {
                     LazyVerticalGrid(
+                        state = keptGrid("albums"),
                         columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 176.dp else 152.dp),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -619,6 +622,7 @@ fun MusicScreen(
                                     ?: api.artwork.albumArtwork(album.id),
                                 tracksPresent = album.tracksPresent,
                                 trackCount = album.trackCount,
+                                modifier = Modifier.keptCard("album-${album.id}"),
                                 contextItem = album.menu(api.artwork.resolve(album.imageUrl) ?: api.artwork.albumArtwork(album.id)),
                                 onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                             )
@@ -646,6 +650,7 @@ fun MusicScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = keptList("album-rows"),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     ) {
                         itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
@@ -654,6 +659,7 @@ fun MusicScreen(
                                 artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                     ?: api.artwork.albumArtwork(album.id),
                                 showDivider = idx < albums.lastIndex,
+                                modifier = Modifier.keptCard("album-${album.id}"),
                                 onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                             )
                         }
@@ -688,6 +694,7 @@ fun MusicScreen(
                     EmptyBox("No artists found.")
                 } else if (gridView) {
                     LazyVerticalGrid(
+                        state = keptGrid("artists"),
                         columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 144.dp else 108.dp),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -697,6 +704,7 @@ fun MusicScreen(
                             ArtistCircleTile(
                                 artist = artist,
                                 artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
+                                modifier = Modifier.keptCard("artist-${artist.id}"),
                                 onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
                             )
                         }
@@ -723,6 +731,7 @@ fun MusicScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = keptList("artist-rows"),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                     ) {
                         itemsIndexed(artists, key = { _, a -> a.id }) { idx, artist ->
@@ -730,6 +739,7 @@ fun MusicScreen(
                                 artist = artist,
                                 artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
                                 showDivider = idx < artists.lastIndex,
+                                modifier = Modifier.keptCard("artist-${artist.id}"),
                                 onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
                             )
                         }
@@ -764,6 +774,7 @@ fun MusicScreen(
                     EmptyBox("No tracks found.")
                 } else {
                     LazyColumn(
+                        state = keptList("songs"),
                         contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
                     ) {
                         itemsIndexed(songs, key = { _, s -> s.id }) { idx, song ->
@@ -786,7 +797,8 @@ fun MusicScreen(
                             )
                             // the row has no modifier: a wrapper's focus properties reach its focus targets
                             Box(
-                                if (idx == 0 && tracksPlayReachable) Modifier.focusProperties { up = tracksPlayFocus } else Modifier,
+                                (if (idx == 0 && tracksPlayReachable) Modifier.focusProperties { up = tracksPlayFocus } else Modifier)
+                                    .keptCard("song-${song.id}"),
                             ) {
                             MusicTrackRow(
                                 title = song.title,
@@ -895,9 +907,9 @@ fun MusicScreen(
                     // 1. Recently Played (REAL listening history from /api/stats/recent + in-app resume!)
                     if (settledRows.shows("recent", hasRecent)) {
                         item(key = "music-recently-played") {
-                            MediaRail(title = "Recently Played") {
+                            MediaRail(title = "Recently Played", state = keptList("recent")) {
                                 if (dedupedRecent.isNotEmpty()) {
-                                    itemsIndexed(dedupedRecent, key = { idx, t -> "srp-$idx-${t.title}-${t.artist}" }) { _, t ->
+                                    itemsIndexed(dedupedRecent, key = { idx, t -> "srp-$idx-${t.title}-${t.artist}" }) { at, t ->
                                         val art = api.artwork.resolve(t.imageUrl)
                                         SquareMediaCard(
                                             title = t.title,
@@ -905,6 +917,7 @@ fun MusicScreen(
                                             artworkUrl = art,
                                             fallbackIcon = Icons.Default.MusicNote,
                                             width = 148.dp,
+                                            modifier = Modifier.keptCard("recent-$at-${t.title}"),
                                             onClick = {
                                                 scope.launch {
                                                     val resolved = (api.resolveStatsTrack(t.title, t.artist) as? MusicApiResult.Success)?.data
@@ -936,6 +949,7 @@ fun MusicScreen(
                                             artworkUrl = art,
                                             fallbackIcon = Icons.Default.MusicNote,
                                             width = 148.dp,
+                                            modifier = Modifier.keptCard("resume-${row.itemId}"),
                                             onClick = {
                                                 coordinator.playAudio(
                                                     ActivePlayable(
@@ -959,8 +973,8 @@ fun MusicScreen(
                     // 2. Most Played Last Month · Albums (REAL 30-day listening stats!)
                     if (settledRows.shows("top-albums", topAlbumsMonth.isNotEmpty())) {
                         item(key = "music-top-albums-month") {
-                            MediaRail(title = "Most Played Last Month") {
-                                itemsIndexed(topAlbumsMonth, key = { idx, al -> "tam-$idx-${al.id ?: al.name}" }) { _, al ->
+                            MediaRail(title = "Most Played Last Month", state = keptList("top-albums")) {
+                                itemsIndexed(topAlbumsMonth, key = { idx, al -> "tam-$idx-${al.id ?: al.name}" }) { at, al ->
                                     val art = api.artwork.resolve(al.imageUrl) ?: al.id?.let { api.artwork.albumArtwork(it) }
                                     val sub = buildString {
                                         if (al.artist.isNotBlank()) append(al.artist)
@@ -975,7 +989,7 @@ fun MusicScreen(
                                         artworkUrl = art,
                                         tracksPresent = 0,
                                         trackCount = 0,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("tam-$at-${al.id ?: al.name}"),
                                         onClick = {
                                             when {
                                                 al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!, seed = AlbumSeed(al.name, al.artist.ifBlank { null }, art)))
@@ -992,7 +1006,7 @@ fun MusicScreen(
                     // 3. Heavy Rotation · Most Played Tracks (REAL 30-day top tracks with play counts!)
                     if (settledRows.shows("top-tracks", topTracksMonth.isNotEmpty())) {
                         item(key = "music-heavy-rotation-tracks") {
-                            MediaRail(title = "Heavy Rotation · Last 30 Days") {
+                            MediaRail(title = "Heavy Rotation · Last 30 Days", state = keptList("top-tracks")) {
                                 itemsIndexed(topTracksMonth, key = { idx, tr -> "hrt-$idx-${tr.id ?: tr.name}" }) { idx, tr ->
                                     val art = api.artwork.resolve(tr.imageUrl)
                                     val sub = buildString {
@@ -1008,6 +1022,7 @@ fun MusicScreen(
                                         artworkUrl = art,
                                         fallbackIcon = Icons.Default.MusicNote,
                                         width = 148.dp,
+                                        modifier = Modifier.keptCard("hrt-$idx-${tr.id ?: tr.name}"),
                                         onClick = {
                                             scope.launch {
                                                 val directId = tr.id
@@ -1064,6 +1079,7 @@ fun MusicScreen(
                         item(key = "music-recently-added") {
                             MediaRail(
                                 title = "Recently Added Albums",
+                                state = keptList("added"),
                                 actionLabel = "All albums",
                                 onAction = { tab = MusicSubTab.ALBUMS },
                             ) {
@@ -1076,7 +1092,7 @@ fun MusicScreen(
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("added-${album.id}"),
                                         contextItem = MediaContextItem(
                                             itemType = "album",
                                             itemId = album.id.toString(),
@@ -1097,7 +1113,7 @@ fun MusicScreen(
                     // 5. More by [Top Listened Artists] (owned albums from artists you actually play!)
                     moreByArtistRails.forEach { (artistName, artistAlbums) ->
                         item(key = "music-more-by-$artistName") {
-                            MediaRail(title = "More by $artistName") {
+                            MediaRail(title = "More by $artistName", state = keptList("by-$artistName")) {
                                 items(artistAlbums, key = { "mba-$artistName-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1107,7 +1123,7 @@ fun MusicScreen(
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("by-$artistName-${album.id}"),
                                         onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
@@ -1119,7 +1135,7 @@ fun MusicScreen(
                     // 6. Albums Like [Top Artist] (from similar artists owned in your library!)
                     similarAlbumsRail?.let { (seedArtist, simAlbums) ->
                         item(key = "music-albums-like-$seedArtist") {
-                            MediaRail(title = "Albums Like $seedArtist") {
+                            MediaRail(title = "Albums Like $seedArtist", state = keptList("like")) {
                                 items(simAlbums, key = { "sim-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1129,7 +1145,7 @@ fun MusicScreen(
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("like-${album.id}"),
                                         onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
@@ -1141,7 +1157,7 @@ fun MusicScreen(
                     // 7. More in [Genres You've Been Listening To]
                     genreRails.forEach { (genreName, gAlbums) ->
                         item(key = "music-genre-$genreName") {
-                            MediaRail(title = "More in $genreName") {
+                            MediaRail(title = "More in $genreName", state = keptList("genre-$genreName")) {
                                 items(gAlbums, key = { "mg-$genreName-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1151,7 +1167,7 @@ fun MusicScreen(
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("genre-$genreName-${album.id}"),
                                         onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
@@ -1163,7 +1179,7 @@ fun MusicScreen(
                     // 8. Top Albums of the [Decade]s
                     eraRail?.let { (eraTitle, eraAlbums) ->
                         item(key = "music-era-$eraTitle") {
-                            MediaRail(title = eraTitle) {
+                            MediaRail(title = eraTitle, state = keptList("era")) {
                                 items(eraAlbums, key = { "era-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1173,7 +1189,7 @@ fun MusicScreen(
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("era-${album.id}"),
                                         onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
                                     )
                                 }
@@ -1185,8 +1201,8 @@ fun MusicScreen(
                     // 9. Most Played Albums · All Time
                     if (settledRows.shows("all-time", topAlbumsAllTime.isNotEmpty())) {
                         item(key = "music-most-played-alltime") {
-                            MediaRail(title = "Most Played · All Time") {
-                                itemsIndexed(topAlbumsAllTime, key = { idx, al -> "taa-$idx-${al.id ?: al.name}" }) { _, al ->
+                            MediaRail(title = "Most Played · All Time", state = keptList("all-time")) {
+                                itemsIndexed(topAlbumsAllTime, key = { idx, al -> "taa-$idx-${al.id ?: al.name}" }) { at, al ->
                                     val art = api.artwork.resolve(al.imageUrl) ?: al.id?.let { api.artwork.albumArtwork(it) }
                                     val sub = buildString {
                                         if (al.artist.isNotBlank()) append(al.artist)
@@ -1201,7 +1217,7 @@ fun MusicScreen(
                                         artworkUrl = art,
                                         tracksPresent = 0,
                                         trackCount = 0,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("taa-$at-${al.id ?: al.name}"),
                                         onClick = {
                                             when {
                                                 al.id != null -> onNavigate(PlayerDestination.AlbumDetail(al.id!!, seed = AlbumSeed(al.name, al.artist.ifBlank { null }, art)))
@@ -1223,6 +1239,7 @@ fun MusicScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SectionHeader(title = "Stations & Artist Mixes")
                             LazyRow(
+                                state = keptList("stations"),
                                 contentPadding = PaddingValues(horizontal = railEdge),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -1289,6 +1306,7 @@ fun MusicScreen(
                         item(key = "music-discover-playlists") {
                             MediaRail(
                                 title = "Made for You · SoulSync Discovery",
+                                state = keptList("mixes"),
                                 actionLabel = "All ${discoverPlaylists.size}",
                                 onAction = { tab = MusicSubTab.PLAYLISTS },
                             ) {
@@ -1301,7 +1319,7 @@ fun MusicScreen(
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
                                         trackCount = 0,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("mix-${dp.key}"),
                                         // its own page: play, shuffle or download it
                                         onClick = { onNavigate(PlayerDestination.DiscoverPlaylistDetail(dp.key, dp.title)) },
                                     )
@@ -1314,7 +1332,7 @@ fun MusicScreen(
                     // 12. Your playlists
                     if (playlists.isNotEmpty()) {
                         item(key = "music-your-playlists") {
-                            MediaRail(title = "Your Playlists") {
+                            MediaRail(title = "Your Playlists", state = keptList("playlists")) {
                                 items(playlists.take(14), key = { "fy-pl-${it.idString}" }) { pl ->
                                     val tiles = pl.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                     AlbumGridTile(
@@ -1324,7 +1342,7 @@ fun MusicScreen(
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
                                         trackCount = 0,
-                                        modifier = Modifier.width(148.dp),
+                                        modifier = Modifier.width(148.dp).keptCard("pl-${pl.idString}"),
                                         onClick = {
                                             pl.idString.toIntOrNull()?.let { pid ->
                                                 onNavigate(PlayerDestination.PlaylistDetail(pid))
@@ -1348,7 +1366,10 @@ fun MusicScreen(
                     "top-tracks" to listOf(topTracksRows),
                     "all-time-artists" to listOf(allTimeRows),
                 )
+                val list = keptList("for-you")
+                val year by rememberYearReady(api, list)
                 LazyColumn(
+                    state = list,
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                     modifier = Modifier.onPreviewKeyEvent {
@@ -1356,6 +1377,7 @@ fun MusicScreen(
                         false
                     },
                 ) {
+                    yearInvite(year, top = true, api, coordinator)
                     // a piece two rows share (heavy rotation and most played tracks) draws once
                     val drawn = mutableSetOf<LazyListScope.() -> Unit>()
                     pageRows.rows.forEach { row ->
@@ -1364,6 +1386,7 @@ fun MusicScreen(
                     // from your library, after the rows you arranged
                     genresRows()
                     eraRows()
+                    yearInvite(year, top = false, api, coordinator)
                     item(key = "customize") { CustomizePageButton { pageRows.editing = true } }
                 }
                 PageRowsEditor(pageRows, "Music")
@@ -1763,11 +1786,12 @@ private fun AlbumListRow(
     album: LibAlbum,
     artworkUrl: String?,
     showDivider: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val isIncomplete = album.trackCount > 0 && album.tracksPresent in 1 until album.trackCount
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pressOrMenu(album.menu(artworkUrl), onClick),
     ) {
@@ -1850,10 +1874,11 @@ private fun AlbumListRow(
 private fun ArtistCircleTile(
     artist: LibArtist,
     artworkUrl: String?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .tvArtFocus(RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .pressOrMenu(artist.menu(artworkUrl), onClick)
@@ -1902,10 +1927,11 @@ private fun ArtistListRow(
     artist: LibArtist,
     artworkUrl: String?,
     showDivider: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvArtFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).pressOrMenu(artist.menu(artworkUrl), onClick),
     ) {

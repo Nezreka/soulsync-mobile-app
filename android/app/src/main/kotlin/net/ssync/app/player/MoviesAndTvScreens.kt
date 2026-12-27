@@ -1043,8 +1043,8 @@ fun ShowDetailScreen(
         mutableStateOf(HomeWarmCache.watchlist.any { it.itemType == "show" && it.itemId == showId.toString() })
     }
     var isLoading by remember(showId) { mutableStateOf(cachedShow == null) }
-    var selectedSeasonIndex by remember { mutableIntStateOf(0) }
-    var ownedOnly by remember { mutableStateOf(false) }
+    var selectedSeasonIndex by rememberKept("selectedSeasonIndex") { mutableIntStateOf(0) }
+    var ownedOnly by rememberKept("ownedOnly") { mutableStateOf(false) }
     var overviewExpanded by remember { mutableStateOf(false) }
     var pendingRequest by remember { mutableStateOf<UnownedTitleTarget?>(null) }
     var showTmdbId by remember(showId) {
@@ -1117,7 +1117,7 @@ fun ShowDetailScreen(
     val seasons = remember(show) {
         show.seasons.sortedBy { if (it.seasonNumber == 0) 999 else it.seasonNumber }
     }
-    var didApplyInitialSeason by remember(showId, initialSeason) { mutableStateOf(false) }
+    var didApplyInitialSeason by rememberKept("didApplyInitialSeason", showId, initialSeason) { mutableStateOf(false) }
     LaunchedEffect(seasons, initialSeason) {
         if (!didApplyInitialSeason && initialSeason != null && seasons.isNotEmpty()) {
             val idx = seasons.indexOfFirst { it.seasonNumber == initialSeason }
@@ -2545,14 +2545,14 @@ fun EpisodeDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val visitCopy = LocalCopyHome.current
-    var detail by remember { mutableStateOf<ShowDetail?>(null) }
+    var detail by rememberKept("detail") { mutableStateOf<ShowDetail?>(null) }
     var notes by remember { mutableStateOf<List<PlayerNote>>(emptyList()) }
     var noteDraft by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by rememberKept("isLoading") { mutableStateOf(true) }
 
     // the episode on screen. picking another one (its card, prev, next) changes this,
     // not the page: the show is already loaded, so nothing reloads and the row keeps its place
-    var currentEpisodeId by remember(showId, episodeId) { mutableIntStateOf(episodeId) }
+    var currentEpisodeId by rememberKept("currentEpisodeId", showId, episodeId) { mutableIntStateOf(episodeId) }
 
     var attempt by remember(showId, episodeId) { mutableIntStateOf(0) }
     LaunchedEffect(showId, episodeId, api, attempt) {

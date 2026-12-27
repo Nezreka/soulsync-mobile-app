@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import net.ssync.player.LyricTranslationLine
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.app.player.skins.LocalLit
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 
@@ -399,11 +400,12 @@ internal fun LyricsToolsRow(
 /** one pill with words: the tv's one stop, the phone's tap */
 @Composable
 internal fun LyricsPill(label: String, on: Boolean, onClick: () -> Unit) {
-    val rest = if (on) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f)
+    val lit = LocalLit.current ?: SoulSyncColors.Accent
+    val rest = if (on) lit.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f)
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, if (on) SoulSyncColors.Accent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f)),
+        border = BorderStroke(1.dp, if (on) lit.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f)),
         modifier = Modifier
             .dpadFocusable(CircleShape)
             .tvFocusFill(CircleShape, rest, rest)

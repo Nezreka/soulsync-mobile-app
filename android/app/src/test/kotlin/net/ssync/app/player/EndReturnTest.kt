@@ -79,7 +79,8 @@ class EndReturnTest {
         assertTrue(shell.contains("onEndWait = { at -> coordinator.noteEndWait(videoItem, at) },"))
         assertTrue(shell.contains("delay(net.ssync.player.VideoEndReturn.AFTER_MS)"))
         assertTrue(shell.contains("if (coordinator.endWaitKey(item) != wait.itemKey) return@LaunchedEffect"))
-        assertTrue(shell.contains("if (dest != null && (serverOnline || isTv)) backStack = endReturnStack(backStack, dest)"))
+        val back = shell.substringAfter("if (dest != null && (serverOnline || isTv)) {").substringBefore("\n            }")
+        assertTrue(back.contains("backStack = endReturnStack(backStack, dest)"))
         // the countdown over the player, only while a wait is on
         assertTrue(shell.contains("EndReturnCountdown(coordinator, isTv)"))
         val coord = src("PlaybackCoordinator.kt")

@@ -248,15 +248,15 @@ fun CalendarScreen(
     val scope = rememberCoroutineScope()
     val todayDefault = remember { todayIsoString() }
     // Player 7-day window: 5 days look-behind + Today + 1 day look-ahead (Tomorrow)
-    var weekStart by remember { mutableStateOf(addCalendarDays(todayDefault, -5)) }
-    var selectedDay by remember { mutableStateOf<String?>(todayDefault) } // null = whole 7-day window
-    var viewMode by remember { mutableStateOf(CalViewMode.SCHEDULE) }
-    var filter by remember { mutableStateOf(CalendarFilter.ALL) }
-    var scopeMode by remember { mutableStateOf("watchlist") }
-    var loading by remember { mutableStateOf(true) }
+    var weekStart by rememberKept("weekStart") { mutableStateOf(addCalendarDays(todayDefault, -5)) }
+    var selectedDay by rememberKept("selectedDay") { mutableStateOf<String?>(todayDefault) } // null = whole 7-day window
+    var viewMode by rememberKept("viewMode") { mutableStateOf(CalViewMode.SCHEDULE) }
+    var filter by rememberKept("filter") { mutableStateOf(CalendarFilter.ALL) }
+    var scopeMode by rememberKept("scopeMode") { mutableStateOf("watchlist") }
+    var loading by rememberKept("loading") { mutableStateOf(true) }
     var todayIso by remember { mutableStateOf(todayDefault) }
-    var episodes by remember { mutableStateOf<List<CalendarEpisode>>(emptyList()) }
-    var movies by remember { mutableStateOf<List<CalendarMovie>>(emptyList()) }
+    var episodes by rememberKept("episodes") { mutableStateOf<List<CalendarEpisode>>(emptyList()) }
+    var movies by rememberKept("movies") { mutableStateOf<List<CalendarMovie>>(emptyList()) }
     var requestMode by remember { mutableStateOf("none") }
     val requestedKeys = remember { mutableStateMapOf<String, String>() }
     var modalEpisode by remember { mutableStateOf<CalendarEpisode?>(null) }

@@ -103,10 +103,10 @@ fun PersonDetailScreen(
     onNavigate: (PlayerDestination) -> Unit,
     onDeviceRevoked: () -> Unit,
 ) {
-    var person by remember { mutableStateOf<PersonDetail?>(null) }
-    var library by remember { mutableStateOf<PersonLibrary?>(null) }
-    var tmdbDone by remember { mutableStateOf(false) }
-    var libraryDone by remember { mutableStateOf(false) }
+    var person by rememberKept("person") { mutableStateOf<PersonDetail?>(null) }
+    var library by rememberKept("library") { mutableStateOf<PersonLibrary?>(null) }
+    var tmdbDone by rememberKept("tmdbDone") { mutableStateOf(false) }
+    var libraryDone by rememberKept("libraryDone") { mutableStateOf(false) }
 
     LaunchedEffect(tmdbId, api) {
         when (val r = api.fetchPersonLibrary(tmdbId)) {
