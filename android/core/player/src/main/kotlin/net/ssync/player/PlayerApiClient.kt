@@ -66,6 +66,9 @@ class PlayerApiClient(
     /** the equalizer's curves, and headphones to find one for */
     val equalizer: net.ssync.player.eq.EqClient by lazy { net.ssync.player.eq.EqClient(base, pinnedAuthenticatedClient) }
 
+    /** looks for Now Playing that people here share */
+    val skins: net.ssync.player.skins.SkinClient by lazy { net.ssync.player.skins.SkinClient(base, pinnedAuthenticatedClient) }
+
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     /** the last catalog answer's fingerprint: the same answer hands back the same object */
     @Volatile private var cachedVideoCatalogPrint: Long = 0L

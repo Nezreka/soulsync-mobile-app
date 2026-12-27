@@ -99,6 +99,7 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 "/share-links" in path -> answer.code(200).body(RoomSandbox.LINK.toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/parties") -> answer.code(200).body("""{"parties":[${RoomSandbox.party("guest")}]}""".toResponseBody("application/json".toMediaType())).build()
                 "/player/parties/" in path -> answer.code(200).body("""{"party":${RoomSandbox.party(intent.getStringExtra("room") ?: "host")}}""".toResponseBody("application/json".toMediaType())).build()
+                "/player/skins" in path -> SkinSandbox.answer(chain.request()).let { (code, body) -> answer.code(code).body(body.toResponseBody("application/json".toMediaType())).build() }
                 path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/headphones") -> answer.code(200).body((if (chain.request().url.queryParameter("id") != null) """{"text":"Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70\nFilter 2: ON PK Fc 2400 Hz Gain -3 dB Q 1.8\nFilter 3: ON AP Fc 90 Hz Q 1"}""" else HEADPHONES).toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()

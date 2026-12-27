@@ -106,6 +106,7 @@ import net.ssync.app.player.skins.LYING
 import net.ssync.app.player.skins.LocalLit
 import net.ssync.app.player.skins.SkinBackdrop
 import net.ssync.app.player.skins.SkinClock
+import net.ssync.app.player.skins.SkinGallery
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.app.player.skins.SkinPicker
 import net.ssync.app.player.skins.SkinScene
@@ -159,7 +160,8 @@ private const val QUEUE = 2
 @Composable
 internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiClient, prefs: DeviceDisplayPrefs, p: PhonePlayer) {
     val own = remember(prefs.ownSkins) { SkinStore.read(prefs.ownSkins) }
-    val skin = SkinShelf.find(prefs.skin, own)
+    val gallery = remember(coordinator.homeApi) { SkinGallery(coordinator.homeApi.skins) }
+    val skin = gallery.trying?.skin ?: SkinShelf.find(prefs.skin, own)
     val look = rememberSkinLook(skin, p.item.artworkUrl)
     val clock = rememberSkinClock(coordinator.isPlaying, rememberReducedMotion())
     val wave = rememberSongWave(p.item, api)
@@ -167,6 +169,10 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
     val scope = rememberCoroutineScope()
     val pages = rememberPagerState(initialPage = STAGE, pageCount = { 3 })
     var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        LaunchedEffect(gallery) { gallery.load() }
+        DisposableEffect(gallery) { onDispose { gallery.keep() } }
+    }
     var more by remember { mutableStateOf(false) }
     var big by remember { mutableStateOf(false) }
     var lent by remember { mutableStateOf(false) }
@@ -222,8 +228,8 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
                 ),
                 prefs.classicSkin, still = rememberReducedMotion(),
             ) { Panel(look) { QueuePage(coordinator, p.item) } }
-            sideways -> Sideways(screen, picking, skin, own) { picking = false }
-            else -> Upright(screen, picking, skin, own, low = maxHeight < 620.dp) { picking = false }
+            sideways -> Sideways(screen, picking, skin, own, gallery) { picking = false }
+            else -> Upright(screen, picking, skin, own, gallery, low = maxHeight < 620.dp) { picking = false }
         }
     }
     if (more) PhoneMoreSheet(p, api) { more = false }
@@ -332,7 +338,7 @@ private fun Modifier.swipeDown(on: Boolean, close: () -> Unit): Modifier {
 }
 
 @Composable
-private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, low: Boolean, onPicked: () -> Unit) {
+private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, gallery: SkinGallery, low: Boolean, onPicked: () -> Unit) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -349,7 +355,7 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
             if (skins) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Part { Sample(s, Modifier.widthIn(max = 620.dp).padding(horizontal = 24.dp)) }
-                    SkinPicker(s.look, s.scene, skin, own, low = low, onDone = onPicked)
+                    SkinPicker(s.look, s.scene, skin, own, gallery, low = low, onDone = onPicked)
                 }
             } else {
                 Column(Modifier.navigationBarsPadding().widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -371,7 +377,7 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
 
 /** the picture on one side, the controls on the other */
 @Composable
-private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, onPicked: () -> Unit) {
+private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, gallery: SkinGallery, onPicked: () -> Unit) {
     Row(
         Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -381,7 +387,7 @@ private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.sk
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             if (picking) {
                 Part { Sample(s, Modifier.padding(horizontal = 8.dp)) }
-                SkinPicker(s.look, s.scene, skin, own, Modifier.weight(1f, fill = false), low = true, onDone = onPicked)
+                SkinPicker(s.look, s.scene, skin, own, gallery, Modifier.weight(1f, fill = false), low = true, onDone = onPicked)
             } else {
                 Part { TopRow(s, Modifier) }
                 Part { TitleRow(s) }

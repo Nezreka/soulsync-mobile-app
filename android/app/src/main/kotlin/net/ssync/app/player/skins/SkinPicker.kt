@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.app.player.PlayerDevicePrefs
+import net.ssync.app.player.eq.AskFor
 import net.ssync.player.skins.Skin
 import net.ssync.player.skins.SkinBack
 import net.ssync.player.skins.SkinShelf
@@ -66,7 +68,7 @@ import net.ssync.player.skins.SkinStore
  * player above shows it with the song you're hearing. nothing to confirm.
  */
 @Composable
-internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, modifier: Modifier = Modifier, low: Boolean = false, onDone: () -> Unit) {
+internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, gallery: SkinGallery, modifier: Modifier = Modifier, low: Boolean = false, onDone: () -> Unit) {
     var changing by remember { mutableStateOf(false) }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(SHEET)
@@ -74,10 +76,13 @@ internal fun SkinPicker(look: SkinLook, scene: SkinScene, on: Skin, own: List<Sk
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (changing) "Change ${on.name}" else "Skins", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Word(if (changing) "All skins" else "Change this one") { changing = !changing }
+            Word(if (changing) "All skins" else "Change this one") {
+                gallery.keep()
+                changing = !changing
+            }
             Word("Done", strong = true, onClick = onDone)
         }
-        if (changing) SkinEditor(on, own, low) else SkinRow(look, scene, on, own, low)
+        if (changing) SkinEditor(on, own, low) else SkinRow(look, scene, on, own, gallery, low)
     }
 }
 
@@ -88,24 +93,33 @@ private fun put(skin: Skin) = PlayerDevicePrefs.update { it.copy(skin = skin.id)
 private fun keep(own: List<Skin>, on: Skin) = PlayerDevicePrefs.update { it.copy(ownSkins = SkinStore.write(own), skin = on.id) }
 
 @Composable
-private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, low: Boolean) {
-    val all = own + SkinShelf.ALL
+private fun SkinRow(look: SkinLook, scene: SkinScene, on: Skin, own: List<Skin>, gallery: SkinGallery, low: Boolean) {
+    val others = gallery.offered(own)
+    val all = own + others.map { it.skin } + SkinShelf.ALL
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (all.indexOfFirst { it.id == on.id } - 1).coerceAtLeast(0))
     val feel = rememberFeel()
+    val scope = rememberCoroutineScope()
+    // they come a moment later, left of the one that's on: without this nobody sees them
+    LaunchedEffect(others.isNotEmpty()) {
+        if (others.isNotEmpty() && !list.isScrollInProgress) list.scrollToItem((all.indexOfFirst { it.id == on.id } - 1).coerceAtLeast(0))
+    }
     LazyRow(state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (low) 6.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(all, key = { it.id }) { skin ->
-            SkinCard(skin, scene, skin.id == on.id, look, low) {
+            val from = others.firstOrNull { it.skin.id == skin.id }
+            val line = if (others.isEmpty()) null else if (from == null || from.yours) "" else "from ${skin.by}"
+            SkinCard(skin, line, scene, skin.id == on.id, look, low) {
                 feel.tick()
-                put(skin)
+                gallery.trying = from
+                if (from == null) put(skin)
             }
         }
     }
-    Bring(on, own)
+    Bring(on, own, gallery, others.count { !it.yours }) { scope.launch { list.animateScrollToItem(own.size + others.indexOfFirst { !it.yours }) } }
 }
 
 /** a small still picture of the player in that skin, with the song's own cover */
 @Composable
-private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, low: Boolean, onClick: () -> Unit) {
+private fun SkinCard(skin: Skin, line: String?, scene: SkinScene, on: Boolean, now: SkinLook, low: Boolean, onClick: () -> Unit) {
     val mini = remember(skin, now) { now.of(skin) }
     val still = remember { SkinClock() }
     val small = SkinScene(
@@ -127,19 +141,22 @@ private fun SkinCard(skin: Skin, scene: SkinScene, on: Boolean, now: SkinLook, l
                 Box(Modifier.height(if (low) 14.dp else 22.dp)) { SkinSeek(small, remember { Held() }) }
             }
         }
-        Text(skin.name, color = if (on) Color.White else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 6.dp))
+        Text(skin.name, color = if (on) Color.White else Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, bottom = if (line == null) 6.dp else 0.dp))
+        // every card has the line as soon as one does, or the row jumps while it's scrolled
+        if (line != null) Text(line, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
     }
 }
 
 /** hand one on, or take one in */
 @Composable
-private fun Bring(on: Skin, own: List<Skin>) {
+private fun Bring(on: Skin, own: List<Skin>, gallery: SkinGallery, others: Int, onOthers: () -> Unit) {
     val context = LocalContext.current
     val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val take: (String?) -> Unit = { text ->
         Skin.read(text.orEmpty()).onSuccess {
             val (all, mine) = SkinStore.add(own, it)
+            gallery.trying = null
             keep(all, mine)
             say(context, "${mine.name} is added")
         }.onFailure { say(context, it.message ?: "That isn't a skin file.") }
@@ -148,18 +165,38 @@ private fun Bring(on: Skin, own: List<Skin>) {
         // a winamp skin is a zip, one of ours is text
         if (uri != null) scope.launch { if (isZip(context, uri)) net.ssync.app.player.classic.take(context, scope, uri) else take(readSkin(context, uri)) }
     }
+    val yours = gallery.yours(on)
+    val mine = own.any { it.id == on.id }
+    var naming by remember(on.id) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val ask: (suspend () -> String) -> Unit = { what ->
+        if (!busy) scope.launch {
+            busy = true
+            say(context, try { what() } finally { busy = false })
+        }
+    }
+    if (naming) AskFor("What's it called?", on.name, done = "Share", onDismiss = { naming = false }) { name ->
+        naming = false
+        ask { gallery.share(own, on, name) }
+    }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (others > 0) Pill("$others from people here", onClick = onOthers)
+        if (gallery.open && mine && yours == null) Pill("Share with everyone here") { naming = true }
+        if (yours != null) {
+            if (mine && !SkinStore.same(yours.skin, on)) Pill("Share the change") { ask { gallery.share(own, on, on.name) } }
+            Pill("Stop sharing") { ask { gallery.unshare(yours) } }
+        }
         val classic = PlayerDevicePrefs.state.collectAsState().value.classic
         Pill("Classic when sideways", classic) {
             PlayerDevicePrefs.update { it.copy(classic = !classic) }
             say(context, if (classic) "The classic player is off" else "Turn your phone sideways for the classic player")
         }
-        Pill("Share") { share(context, on) }
+        Pill("Send a copy") { share(context, on) }
         Pill("Paste a skin") { take(clip.getText()?.text) }
         Pill("Open a file") { file.launch(arrayOf("*/*")) }
-        if (own.any { it.id == on.id }) Pill("Delete ${on.name}") {
+        if (mine) Pill("Delete ${on.name}") {
             keep(SkinStore.remove(own, on.id), SkinShelf.DEFAULT)
-            say(context, "${on.name} is deleted")
+            if (yours != null) ask { gallery.unshare(yours) } else say(context, "${on.name} is deleted")
         }
     }
 }
