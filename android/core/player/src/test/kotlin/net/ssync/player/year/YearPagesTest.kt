@@ -66,6 +66,11 @@ class YearPagesTest {
         assertTrue(pages(whole.copy(tracks = listOf(e("x", 5), e("y", 5), e("z", 1)))).none { it is YearPage.Guess })
     }
 
+    @Test fun `two months are no race`() {
+        val short = whole.copy(race = (1..12).map { m -> YearStory.RaceMonth("M$m", if (m < 11) emptyList() else listOf(YearStory.Runner("A", m), YearStory.Runner("B", 3))) })
+        assertTrue(pages(short).none { it is YearPage.Race })
+    }
+
     @Test fun `a small year has only the pages it can fill`() {
         val few = YearStory(hasData = true, totals = YearStory.Totals(plays = 3, minutes = 9.0, artists = 1, tracks = 1, days = 1), artists = listOf(e("A", 3)), tracks = listOf(e("One", 3)))
         assertEquals(listOf("Opening", "Minutes", "TopArtist", "TopSong", "You", "Card"), pages(few).map { it::class.java.simpleName })

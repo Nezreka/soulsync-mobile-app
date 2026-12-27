@@ -71,7 +71,7 @@ class EffectsTest {
         for (hz in listOf(50.0, 220.0, 3_000.0)) {
             val held = run(Effects(punch = 100), 1.4, song = tone(hz, 0.3)).l
             near(0.0, db(held.at(hz) / 0.3), 0.7, "$hz Hz held")
-            assertTrue("clean at $hz: ${db(held.at(hz * 3) / held.at(hz))}", db(held.at(hz * 3) / held.at(hz)) < -34)
+            assertTrue("clean at $hz: ${db(held.at(hz * 3) / held.at(hz))}", db(held.at(hz * 3) / held.at(hz)) < -55)
         }
         // a hit four times a second
         val hits = { t: Double -> (0.35 * sin(2 * PI * 180 * t) * kotlin.math.exp(-(t % 0.25) * 22)).let { it to it } }
@@ -165,6 +165,11 @@ class EffectsTest {
         deck.set = Effects()
         repeat(20) { deck.play(song(it * 4_800, 4_800)) }
         assertArrayEquals(song(0, 4_800), deck.play(song(0, 4_800)))
+        // on again: the room is empty, not still ringing from before
+        val again = Deck(Effects())
+        deck.set = Effects(room = 100)
+        again.set = deck.set
+        assertArrayEquals(again.play(song(0, 9_600)), deck.play(song(0, 9_600)))
     }
 
     @Test fun `turning a dial is heard without a click`() {

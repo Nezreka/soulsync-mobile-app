@@ -51,7 +51,7 @@ import net.ssync.app.player.skins.Feel
 import net.ssync.app.player.skins.rememberFeel
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.AudioSpectrumBus
 import net.ssync.player.eq.EqBand
 import net.ssync.player.eq.EqMath
@@ -299,7 +299,8 @@ private fun Modifier.bandKeys(eq: MusicEqualizer, setting: EqSetting, hand: EqHa
     val now = rememberUpdatedState(setting)
     return onFocusChanged { if (!it.isFocused) hand.moving = false }
         .onPreviewKeyEvent { ev -> hand.moving && turned(eq, now.value, hand, ev.nativeKeyEvent.keyCode, ev.type == KeyEventType.KeyDown) }
-        .dpadFocusable(RoundedCornerShape(20.dp))
+        // a ring: the fill of a button made the whole graph white
+        .tvArtFocus(RoundedCornerShape(20.dp))
         .clickable {
             hand.moving = !hand.moving
             if (hand.moving && hand.picked !in now.value.bands().indices) hand.picked = 0

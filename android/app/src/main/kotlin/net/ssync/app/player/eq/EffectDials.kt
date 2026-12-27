@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import net.ssync.app.player.skins.rememberFeel
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effect
 import net.ssync.player.fx.Effects
@@ -101,7 +101,7 @@ private fun Dial(e: Effect, at: Int, held: Boolean, modifier: Modifier, onHold: 
     val worked = if (tv) {
         Modifier.onFocusChanged { if (!it.hasFocus) onHold(false) }
             .onPreviewKeyEvent { ev -> held && turned(ev.key, ev.type == KeyEventType.KeyDown, onHold) { by -> onTurn(now + by, true) } }
-            .dpadFocusable(shape).clickable { onHold(true) }
+            .tvArtFocus(shape).clickable { onHold(true) }
     } else {
         Modifier.pointerInput(e) {
             var from = 0f

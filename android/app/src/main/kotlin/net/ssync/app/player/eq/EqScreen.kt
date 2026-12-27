@@ -56,9 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import net.ssync.app.player.FullScreenDialog
 import net.ssync.app.player.VolumeControl
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
@@ -100,7 +99,7 @@ internal fun EqualizerSheet(api: PlayerApiClient, casting: Boolean = false, find
         eq.follow(api.equalizer) { trouble = it }
     }
     DisposableEffect(eq, api) { onDispose { eq.leave(api.equalizer) } }
-    Dialog(onDismissRequest = { if (find) find = false else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog({ if (find) find = false else onDismiss() }) {
         val edge = if (LocalIsTv.current) Modifier.padding(horizontal = 48.dp, vertical = 27.dp) else Modifier.safeDrawingPadding()
         Box(Modifier.fillMaxSize().background(INK).then(edge)) {
             if (find) {

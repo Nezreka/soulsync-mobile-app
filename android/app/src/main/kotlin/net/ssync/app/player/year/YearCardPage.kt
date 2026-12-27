@@ -74,13 +74,13 @@ private const val RAYS = 96
 internal fun YearStage.CardPage(p: YearPage.Card, shot: Modifier, buttons: @Composable () -> Unit) {
     if (wide) {
         Row(Modifier.fillMaxSize().padding(horizontal = dp(26), vertical = dp(8)), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(0.7f).rise(this@CardPage, 100, from = 40).then(shot).background(look.ground).padding(dp(8))) { Card(p) }
+            Box(Modifier.weight(0.7f).rise(this@CardPage, 100, from = 40).then(shot).padding(dp(8))) { Card(p) }
             Column(Modifier.weight(0.3f).padding(start = dp(20)), verticalArrangement = Arrangement.spacedBy(dp(10))) { buttons() }
         }
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = dp(10)), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(Modifier.rise(this@CardPage, 100, from = 40).then(shot).background(look.ground).padding(dp(10))) { Card(p) }
+                Box(Modifier.rise(this@CardPage, 100, from = 40).then(shot).padding(dp(10))) { Card(p) }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = dp(14), vertical = dp(12)), verticalArrangement = Arrangement.spacedBy(dp(8))) { buttons() }
         }

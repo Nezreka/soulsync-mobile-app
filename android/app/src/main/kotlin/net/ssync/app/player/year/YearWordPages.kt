@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -35,10 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import kotlinx.coroutines.delay
 import net.ssync.app.player.SoulSyncArtwork
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.year.YearPage
 import net.ssync.player.year.YearStory
@@ -89,19 +94,16 @@ internal fun YearStage.Cover(url: String?, modifier: Modifier, person: Boolean =
 @Composable
 internal fun YearStage.OpeningPage(p: YearPage.Opening) = Box(Modifier.fillMaxSize()) {
     if (p.covers.isNotEmpty()) {
-        CoverWall(p.covers, if (wide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.62f) else Modifier.fillMaxSize())
-        val g = look.ground
-        Box(
-            Modifier.fillMaxSize().background(
-                if (wide) Brush.horizontalGradient(0.30f to g, 0.62f to g.copy(alpha = 0.55f), 1f to g.copy(alpha = 0.1f))
-                else Brush.verticalGradient(0f to g.copy(alpha = 0.35f), 0.40f to g.copy(alpha = 0.25f), 0.70f to g.copy(alpha = 0.94f), 1f to g),
-            ),
+        CoverWall(
+            p.covers,
+            if (wide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.62f).fades(Brush.horizontalGradient(0f to there(0f), 0.4f to there(0.42f), 1f to there(0.9f)))
+            else Modifier.fillMaxSize().fades(Brush.verticalGradient(0f to there(0.62f), 0.40f to there(0.75f), 0.70f to there(0.07f), 1f to there(0f))),
         )
     }
-    Column(Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomStart).padding(horizontal = dp(24), vertical = dp(34)).fillMaxWidth(if (wide) 0.5f else 1f)) {
+    Column(edged(Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomStart).fillMaxWidth(if (wide) 0.56f else 1f))) {
         val (word, number) = p.title.split(' ', limit = 2).let { it.first() to it.getOrElse(1) { "" } }
         Big(word, 46, 1, Modifier.rise(this@OpeningPage, 300))
-        Big(number, 132, 1, Modifier.fillMaxWidth().rise(this@OpeningPage, 420, from = 60), color = look.mark)
+        Big(number, if (wide) 116 else 132, 1, Modifier.fillMaxWidth().rise(this@OpeningPage, 420, from = 60), color = look.mark)
         Words("in listening", 22, Modifier.rise(this@OpeningPage, 620), FontWeight.Bold)
         if (p.first != null) Words(p.first!!, 16, Modifier.padding(top = dp(14)).rise(this@OpeningPage, 1_100), color = SOFT, lines = 3)
     }
@@ -158,11 +160,26 @@ private fun YearStage.Figure(n: Int, of: String) = Column(Modifier.width(dp(98))
     Words(if (n == 1) of else "${of}s", 14, color = SOFT)
 }
 
+private fun there(alpha: Float) = Color.White.copy(alpha = alpha)
+
+/** see-through where [there] says so. fading to a color showed where the picture ends: the page behind it moves */
+private fun Modifier.fades(brush: Brush) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(brush, blendMode = BlendMode.DstIn)
+}
+
+/** words on a picture that fills the screen: as far in as on every other page */
+@Composable
+private fun YearStage.edged(m: Modifier): Modifier =
+    if (LocalIsTv.current) m.padding(horizontal = 48.dp + dp(26), vertical = 27.dp) else m.safeDrawingPadding().padding(horizontal = dp(24), vertical = dp(if (wide) 8 else 22))
+
 /** a picture from edge to edge with words on it: the artist, the song */
 @Composable
 private fun YearStage.Portrait(url: String?, person: Boolean, words: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize()) {
     val g = look.ground
-    Box((if (wide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.62f) else Modifier.fillMaxWidth().fillMaxHeight(0.74f)).graphicsLayer { clip = true }) {
+    val fade = if (wide) Brush.horizontalGradient(0f to there(0f), 0.3f to there(0.28f), 0.62f to there(0.85f), 1f to there(1f))
+        else Brush.verticalGradient(0f to there(1f), 0.45f to there(1f), 0.74f to there(0.45f), 1f to there(0f))
+    Box((if (wide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.62f) else Modifier.fillMaxWidth().fillMaxHeight(0.74f)).fades(fade).graphicsLayer { clip = true }) {
         Cover(url, Modifier.fillMaxSize().graphicsLayer {
             // it settles slowly
             val k = 1.12f - 0.12f * grown(0, 4_000)
@@ -170,17 +187,12 @@ private fun YearStage.Portrait(url: String?, person: Boolean, words: @Composable
             scaleY = k
             alpha = grown(0, 700)
         }, person, px = 1080)
-        Box(
-            Modifier.fillMaxSize().background(
-                if (wide) Brush.horizontalGradient(0f to g, 0.5f to g.copy(alpha = 0.25f), 1f to g.copy(alpha = 0f))
-                else Brush.verticalGradient(0f to g.copy(alpha = 0.62f), 0.16f to g.copy(alpha = 0f), 0.52f to g.copy(alpha = 0.1f), 1f to g),
-            ),
-        )
+        // the buttons over it
+        Box(Modifier.fillMaxWidth().height(dp(130)).background(Brush.verticalGradient(listOf(g.copy(alpha = 0.7f), g.copy(alpha = 0f)))))
     }
-    Column(
-        Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomStart).fillMaxWidth(if (wide) 0.54f else 1f).padding(horizontal = dp(24), vertical = dp(34)),
-        content = words,
-    )
+    // a white cover and a long name: the words keep something dark behind them
+    val behind = if (wide) Modifier else Modifier.background(Brush.verticalGradient(0f to g.copy(alpha = 0f), 0.22f to g.copy(alpha = 0.6f), 1f to g.copy(alpha = 0.3f)))
+    Column(edged(Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomStart).fillMaxWidth(if (wide) 0.56f else 1f).then(behind)), content = words)
 }
 
 @Composable
@@ -218,7 +230,14 @@ private fun YearStage.RankRow(i: Int, e: YearStory.Entry, people: Boolean) = Row
     Cover(e.image, Modifier.size(dp(side)).clip(if (people) CircleShape else RoundedCornerShape(dp(8))), people, px = 320)
     Column(Modifier.weight(1f).padding(start = dp(14))) {
         Words(e.name, if (i == 0) 24 else 17, weight = FontWeight.Bold, lines = 2)
-        Words(listOfNotNull(e.artist?.takeIf { !people }, plays(e.plays)).joinToString(" \u00B7 "), 14, color = SOFT)
+        // a long name gives way, the count doesn't
+        Row {
+            e.artist?.takeIf { !people }?.let {
+                Words(it, 14, Modifier.weight(1f, fill = false), color = SOFT)
+                Words(" \u00B7 ", 14, color = SOFT)
+            }
+            Words(plays(e.plays), 14, color = SOFT)
+        }
     }
 }
 

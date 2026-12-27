@@ -78,13 +78,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.FullScreenDialog
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.rememberReducedMotion
 import net.ssync.pairing.ui.LocalIsTv
@@ -113,7 +112,8 @@ internal fun YearStoryScreen(api: PlayerApiClient, coordinator: PlaybackCoordina
         got = null
         got = client.year()
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // nobody touches it for two minutes: the screen stays on
+    FullScreenDialog(onDismiss, keepOn = true) {
         Box(Modifier.fillMaxSize().background(NIGHT)) {
             val answer = (got as? Reply.Ok)?.data
             val pages = remember(answer) { answer?.let(YearPages::of).orEmpty() }
@@ -145,9 +145,9 @@ private fun Notice(text: String, label: String? = null, onClick: () -> Unit = {}
 @Composable
 internal fun StoryButton(label: String, main: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
     modifier.widthIn(min = 120.dp).heightIn(min = 46.dp).clip(CircleShape).background(if (main) Color.White else Color.White.copy(alpha = 0.14f))
-        .dpadFocusable(CircleShape, onLightSurface = main).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp),
+        .dpadFocusable(CircleShape, onLightSurface = main).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 6.dp),
     contentAlignment = Alignment.Center,
-) { Text(label, color = if (main) Color(0xFF101014) else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+) { Text(label, color = if (main) Color(0xFF101014) else Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2) }
 
 @Composable
 private fun Story(api: PlayerApiClient, coordinator: PlaybackCoordinator, client: YearClient, answer: YearAnswer, pages: List<YearPage>, startAt: Int, onDismiss: () -> Unit) {
@@ -196,7 +196,7 @@ private fun Story(api: PlayerApiClient, coordinator: PlaybackCoordinator, client
                 onDispose { if (pictures[i] === picture) pictures.remove(i) }
             }
             val whole = if (page is YearPage.Card) Modifier else Modifier.into(picture)
-            Page(page, own, answer, api, whole, Modifier.into(picture), button.takeIf { tv }, goesOn = !still, onNext = ::next) {
+            Page(page, own, answer, api, whole, Modifier.into(picture, on = lookOf(page).ground), button.takeIf { tv }, goesOn = !still, onNext = ::next) {
                 CardButtons(tv, button, saved, onShare = share, onAgain = { at = 0 }) {
                     scope.launch { saved = client.save() }
                 }
@@ -233,9 +233,13 @@ private fun yearSound(api: PlayerApiClient, coordinator: PlaybackCoordinator, an
     return muted
 }
 
-private fun Modifier.into(picture: GraphicsLayer) = drawWithContent {
-    picture.record { this@drawWithContent.drawContent() }
-    drawLayer(picture)
+/** [on]: what the picture lies on once it's sent. on the page itself the page is behind it */
+private fun Modifier.into(picture: GraphicsLayer, on: Color? = null) = drawWithContent {
+    picture.record {
+        if (on != null) drawRect(on)
+        this@drawWithContent.drawContent()
+    }
+    if (on == null) drawLayer(picture) else drawContent()
 }
 
 @Composable
@@ -288,7 +292,7 @@ private fun CardButtons(tv: Boolean, first: FocusRequester, saved: Reply<SavedYe
     val label = when {
         done != null -> "Saved as \u201C${done.name}\u201D"
         saved != null -> "Couldn't save it. Try again"
-        else -> "Save the songs as a playlist"
+        else -> "Save as a playlist"
     }
     StoryButton(label, tv, (if (tv) Modifier.focusRequester(first) else Modifier).fillMaxWidth()) { if (done == null) onSave() }
     StoryButton("Watch again", false, Modifier.fillMaxWidth(), onAgain)
