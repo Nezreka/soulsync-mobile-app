@@ -1,13 +1,9 @@
 package net.ssync.app.player
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,9 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -78,11 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ItemInfoApiClient
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SongSizes
 
 /** one row of the player's More panel; [keepOpen] rows change a setting in place */
 internal data class TvPlayerAction(
@@ -110,7 +107,7 @@ internal fun TvMusicNowPlaying(
     durationMs: Long,
     liked: Boolean,
     onToggleLike: (() -> Unit)?,
-    crossfadeSeconds: Int,
+    mixLabel: String?,
     sleepLabel: String,
     sleepActive: Boolean,
     showVisualizer: Boolean,
@@ -131,24 +128,27 @@ internal fun TvMusicNowPlaying(
         (client.fetch("track", item.itemId) as? MusicApiResult.Success)?.let { facts = NowPlayingFacts.from(it.data) }
     }
 
+    val sizes by SongSizes.open.collectAsState()
+
     // what fills the middle: lyrics if any, else what's next, else the song's facts
     val upcoming = QueueText.after(coordinator.queue, item)
-    var showQueue by remember(item.itemId) { mutableStateOf(false) }
+    val queueState = remember { TvQueueState(LazyListState()) }
+    val toPlayer: () -> Unit = { runCatching { playPauseFocus.requestFocus() } }
+    var showQueue by remember { mutableStateOf(false) }
+    // each song starts on its lyrics, unless the remote is in the queue: that stays
+    LaunchedEffect(item.itemId) { if (!queueState.held) showQueue = false }
+    LaunchedEffect(queueState.held) { if (queueState.held) showQueue = true }
     val middle = when {
-        lyrics.isNotEmpty() && !showQueue -> Middle.LYRICS
+        lyrics.isNotEmpty() && !showQueue && !queueState.held -> Middle.LYRICS
         upcoming.isNotEmpty() -> Middle.QUEUE
         else -> Middle.ABOUT
     }
 
+    // the last song of the queue started under the remote
+    LaunchedEffect(middle) { if (middle != Middle.QUEUE && queueState.focused != null) toPlayer() }
+
     var moreOpen by remember { mutableStateOf(false) }
-    val moreFocus = remember { FocusRequester() }
     val moreButtonFocus = remember { FocusRequester() }
-    LaunchedEffect(moreOpen) {
-        if (moreOpen) {
-            delay(60L)
-            runCatching { moreFocus.requestFocus() }
-        }
-    }
     LaunchedEffect(Unit) {
         delay(80L)
         runCatching { playPauseFocus.requestFocus() }
@@ -197,8 +197,9 @@ internal fun TvMusicNowPlaying(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 // quality and playback chips
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    facts.quality?.let { Chip(if (facts.lossless) "LOSSLESS · $it" else it, accent = facts.lossless) }
-                    if (crossfadeSeconds > 0 && isTrack) Chip("Crossfade ${crossfadeSeconds}s")
+                    val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
+                    heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
+                    if (mixLabel != null && isTrack) Chip(mixLabel)
                     if (item.streamUrl.startsWith("file://")) Chip("Offline")
                     if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
                 }
@@ -233,20 +234,17 @@ internal fun TvMusicNowPlaying(
 
                 // the middle: lyrics, what's next, or the song's facts
                 Column(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (lyrics.isNotEmpty()) {
-                            Segment("Lyrics", Icons.Default.Lyrics, selected = middle == Middle.LYRICS) { showQueue = false }
-                        }
-                        if (upcoming.isNotEmpty()) {
-                            Segment(QueueText.upNext(upcoming), Icons.AutoMirrored.Filled.QueueMusic, selected = middle == Middle.QUEUE) { showQueue = true }
-                        }
-                        if (middle == Middle.ABOUT) {
-                            Text("About this song", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (lyrics.isEmpty() && isTrack) {
-                            Text("No lyrics for this song", color = Color.White.copy(alpha = 0.38f), fontSize = 12.sp)
-                        }
-                    }
+                    MiddleHeader(
+                        middle = middle,
+                        hasLyrics = lyrics.isNotEmpty(),
+                        isTrack = isTrack,
+                        upcoming = upcoming,
+                        hint = when {
+                            coordinator.queueOnCast -> QueueText.onCast(coordinator.castMusicOn)
+                            coordinator.queueEditable -> "Hold OK on a song for its options"
+                            else -> null
+                        },
+                    ) { showQueue = it }
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
@@ -264,11 +262,12 @@ internal fun TvMusicNowPlaying(
                                     api = api,
                                     playing = coordinator.isPlaying,
                                 )
-                                Middle.QUEUE -> UpNextQueueList(
-                                    queue = upcoming,
-                                    currentItem = item,
-                                    compact = true,
-                                    onSelect = { idx, q -> coordinator.playAudio(q, upcoming.drop(idx + 1)) },
+                                Middle.QUEUE -> TvQueueList(
+                                    state = queueState,
+                                    upcoming = upcoming,
+                                    editable = coordinator.queueEditable,
+                                    onPlay = { coordinator.playFromQueue(it.row) },
+                                    toPlayer = toPlayer,
                                 )
                                 Middle.ABOUT -> AboutSong(facts.aboutBeyond(artist))
                             }
@@ -351,47 +350,49 @@ internal fun TvMusicNowPlaying(
         }
 
         // More: a panel from the right, every option in words, over a dimmed page
-        AnimatedVisibility(visible = moreOpen, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        val closeMore = {
+            moreOpen = false
+            runCatching { moreButtonFocus.requestFocus() }
         }
-        AnimatedVisibility(
+        TvSidePanel(
             visible = moreOpen,
-            enter = fadeIn(tween(160)) + slideInHorizontally(tween(220)) { it / 3 },
-            exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 3 },
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            BackHandler(enabled = moreOpen) {
-                moreOpen = false
-                runCatching { moreButtonFocus.requestFocus() }
-            }
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .widthIn(min = 300.dp, max = 340.dp)
-                    .background(SoulSyncColors.Ink)
-                    .border(1.dp, Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 18.dp, vertical = 28.dp),
-            ) {
-                Text("More", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                Text(item.title, color = Color.White.copy(alpha = 0.55f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(14.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    items(moreActions, key = { it.label }) { a ->
-                        val first = a === moreActions.first()
-                        MoreRow(
-                            a,
-                            modifier = if (first) Modifier.focusRequester(moreFocus) else Modifier,
-                        ) {
-                            if (!a.keepOpen) {
-                                moreOpen = false
-                                runCatching { moreButtonFocus.requestFocus() }
-                            }
-                            a.onClick()
-                        }
-                    }
-                }
-            }
+            title = "More",
+            subtitle = item.title,
+            actions = moreActions,
+            onBack = { closeMore() },
+            onPick = { a ->
+                if (!a.keepOpen) closeMore()
+                a.onClick()
+            },
+        )
+        TvQueuePanel(queueState, coordinator, upcoming, toPlayer)
+    }
+}
+
+/** what the middle shows, and the way to the other. a stop goes only once the remote has left it */
+@Composable
+private fun MiddleHeader(
+    middle: Middle,
+    hasLyrics: Boolean,
+    isTrack: Boolean,
+    upcoming: List<ActivePlayable>,
+    hint: String?,
+    onQueue: (Boolean) -> Unit,
+) {
+    var onLyrics by remember { mutableStateOf(false) }
+    var onNext by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hasLyrics || onLyrics) {
+            Segment("Lyrics", Icons.Default.Lyrics, selected = middle == Middle.LYRICS, Modifier.onFocusChanged { onLyrics = it.isFocused }) { onQueue(false) }
         }
+        if (upcoming.isNotEmpty() || onNext) {
+            Segment(QueueText.upNext(upcoming), Icons.AutoMirrored.Filled.QueueMusic, selected = middle == Middle.QUEUE, Modifier.onFocusChanged { onNext = it.isFocused }) { onQueue(true) }
+        }
+        if (middle == Middle.ABOUT) {
+            Text("About this song", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        val note = if (middle == Middle.QUEUE && hint != null) hint else "No lyrics for this song".takeIf { !hasLyrics && isTrack }
+        if (note != null) Text(note, color = Color.White.copy(alpha = 0.38f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -462,9 +463,9 @@ private fun Chip(text: String, accent: Boolean = false, icon: ImageVector? = nul
 }
 
 @Composable
-private fun Segment(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun Segment(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier
+        modifier
             .clip(CircleShape)
             .dpadFocusable(CircleShape)
             .tvFocusFill(CircleShape, restFill = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
@@ -527,7 +528,7 @@ private fun LabelButton(
 }
 
 @Composable
-private fun MoreRow(a: TvPlayerAction, modifier: Modifier, onClick: () -> Unit) {
+internal fun MoreRow(a: TvPlayerAction, modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier
             .fillMaxWidth()

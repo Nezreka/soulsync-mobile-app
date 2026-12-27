@@ -6,12 +6,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** an answer that keeps the server's no apart from no answer: a 404 is how an
  *  older server says it doesn't know a route, a 403 that this device or
@@ -107,6 +111,43 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         if (exclude.isNotEmpty()) append("&exclude=").append(exclude.takeLast(MOST_EXCLUDED).joinToString(","))
     }
 
+    /**
+     * [songs] in an order that flows, starting from [seed] (api/media_analysis.py).
+     * the ones the analysis hasn't reached may be missing
+     */
+    suspend fun flow(songs: List<Int>, seed: Int?): Reply<List<Int>> = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("track_ids", JsonArray(songs.map(::JsonPrimitive)))
+            if (seed != null) put("seed_track_id", JsonPrimitive(seed))
+        }.toString().toRequestBody("application/json".toMediaType())
+        http.reply(Request.Builder().url("$base/api/analysis/automix/flow").post(body).build(), ::parseFlow)
+    }
+
+    /**
+     * the sound that goes between two songs (api/media_analysis.py). [longest]:
+     * the most seconds they overlap. [fromDb], [toDb]: how far each is turned up
+     * or down, the piece is too. [Reply.Refused] 404: an older server
+     */
+    suspend fun mix(from: Int, to: Int, mode: AutoMix, longest: Int, fromDb: Float = 0f, toDb: Float = 0f): Reply<MixAnswer> =
+        get(
+            "/api/player/music/blend/$from/$to?mode=${mode.key}&longest=$longest" +
+                if (fromDb == 0f && toDb == 0f) "" else "&from_db=$fromDb&to_db=$toDb",
+            ::parseMix,
+        )
+
+    /** how loud each of [songs] is, null where nobody measured it yet. [Reply.Refused] 404: an older server */
+    suspend fun loudness(songs: List<Int>): Reply<Map<Int, SongLoudness?>> =
+        get("/api/player/loudness?ids=" + songs.joinToString(","), SongLevelBook::parse)
+
+    /** the sound itself, a flac */
+    suspend fun mixSound(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(base + url).get().build()).execute().use { r ->
+                r.body?.takeIf { r.isSuccessful }?.bytes()
+            }
+        }.getOrNull()
+    }
+
     private suspend fun <T> get(path: String, parse: (String) -> T): Reply<T> =
         withContext(Dispatchers.IO) { http.reply(Request.Builder().url(base + path).get().build(), parse) }
 
@@ -125,6 +166,31 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
                 seed = topTrackFrom(root["seed"] as? JsonObject),
                 tracks = songRows(root),
             )
+        }
+
+        internal fun parseFlow(body: String): List<Int> =
+            (lenient.parseToJsonElement(body).jsonObject["track_ids"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+
+        internal fun parseMix(body: String): MixAnswer {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            fun text(key: String) = (root[key] as? JsonPrimitive)?.contentOrNull
+            fun number(key: String) = text(key)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+            if (text("ready") != "true") return MixAnswer.Making
+            val url = text("url")
+            val kind = text("kind")
+            if (url == null || (kind != "beat" && kind != "fade")) return MixAnswer.Nothing(text("why").orEmpty())
+            val times = MixTimes(
+                outS = number("out_s") ?: return MixAnswer.Nothing(""),
+                leadS = number("lead_s") ?: return MixAnswer.Nothing(""),
+                overS = number("over_s") ?: return MixAnswer.Nothing(""),
+                ownS = number("own_s") ?: return MixAnswer.Nothing(""),
+                inS = number("in_s") ?: return MixAnswer.Nothing(""),
+                seconds = number("seconds") ?: return MixAnswer.Nothing(""),
+                onBeat = kind == "beat",
+                beats = number("beats")?.toInt() ?: 0,
+            )
+            return MixAnswer.Ready(times, url)
         }
 
         internal fun parseAdventure(body: String): SonicAdventure {

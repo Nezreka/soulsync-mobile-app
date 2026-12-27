@@ -2490,6 +2490,7 @@ fun GuideScreen(
                     subtitle = "${t.subtitle} · CH ${ch.number} ${ch.name}",
                     artworkUrl = t.posterUrl,
                     streamUrl = api.streamUrl("track", t.itemId),
+                    parentId = t.detailId?.toString(),
                     isLiveGuide = true,
                     channelId = ch.id,
                     channelName = ch.name,

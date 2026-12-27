@@ -204,7 +204,7 @@ internal fun UnownedTitleScreen(
     val requester = remember(dest) { TitleRequester(api, scope, onDeviceRevoked) }
     LaunchedEffect(dest) {
         launch {
-            when (val r = api.fetchVideoRequestOptions()) {
+            when (val r = api.fetchVideoRequestOptions(dest.tmdbId.takeIf { dest.kind == "show" })) {
                 is MusicApiResult.Success -> requester.modes = r.data
                 MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                 is MusicApiResult.Error -> requester.modes = VideoRequestModes(movie = "ask", show = "ask")

@@ -302,9 +302,9 @@ fun PlayerShell(
             scope = scope,
             controllerProvider = { latestMediaController },
             castHandler = { item, upcoming ->
-                // a cast device can't reach a friend's place, or look for a song that isn't in the library: it plays here
-                if (castController.isConnected && item.inLibrary && net.ssync.network.VisitPaths.friendId(item.streamUrl) == null) {
-                    val ok = castController.castItem(latestApi, latestBaseUrl, item, item.resumePositionMs, upcoming.filter { it.inLibrary })
+                // what a cast device can't reach plays here
+                if (castController.isConnected && MusicCast.reaches(item)) {
+                    val ok = castController.castItem(latestApi, latestBaseUrl, item, item.resumePositionMs, upcoming.filter(MusicCast::reaches))
                     if (ok && !castController.isCastingMedia) showCastSheet = true
                     ok
                 } else {
@@ -326,12 +326,16 @@ fun PlayerShell(
         coordinator.api = api
         coordinator.homeApi = homeApi
         MissingPlays.casting = castController.isConnected
+        coordinator.castConnected = castController.isConnected
+        coordinator.castMusicOn = castController.connectedDeviceName.takeIf { castController.isCastingMedia && castController.castsAudio }
     }
+    QueueNotices(coordinator)
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {
         castController.onMediaFinished = { coordinator.playNextVideo() }
         castController.onQueueItemChanged = { title, key -> coordinator.syncCastAdvancedTo(title, key) }
+        castController.onMusicLeft = { at -> coordinator.musicBackFromCast(at) }
     }
     LaunchedEffect(castController.isConnected) {
         while (castController.isConnected) {
@@ -1283,8 +1287,10 @@ fun PlayerShell(
                     baseUrl = activeBaseUrl,
                     activeItem = coordinator.activeItem,
                     currentPositionMs = coordinator.positionMs,
-                    upcoming = coordinator.videoQueue.drop(1),
-                    onPlayNext = { coordinator.playNextVideo(autoplay = false) },
+                    upcoming = coordinator.castUpcoming(),
+                    nextUp = coordinator.castNext(castController.castingKey),
+                    // a song is skipped on the device, not from here
+                    onPlayNext = if (coordinator.activeItem?.isVideo == false) null else ({ coordinator.playNextVideo(autoplay = false) }),
                     onCastStarted = {
                         if (coordinator.showVideoOverlay || coordinator.isVideoMinimized) {
                             coordinator.hideLocalVideoForCast()

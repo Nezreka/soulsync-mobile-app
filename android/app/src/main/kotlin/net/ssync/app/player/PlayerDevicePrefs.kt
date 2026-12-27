@@ -20,8 +20,15 @@ data class DeviceDisplayPrefs(
     val homePreviews: String = net.ssync.player.HeroPreviewRules.SETTING_UNMETERED,
     val subtitleSize: String = "medium",
     val subtitleBox: Boolean = true,
-    val musicVisual: String = "aurora",
+    // what Now Playing shows: the cover or a visualizer, and the visualizer used last (MusicVisual)
+    val musicVisual: String = MusicVisual.COVER,
+    val lastVisual: String = DesktopVisualizerTheme.BARSCOPE.id,
     val crossfadeSeconds: Int = 4,
+    // how one song goes into the next (the playback service reads the key: core/player SongMix.kt)
+    val autoMix: net.ssync.player.AutoMix = net.ssync.player.AutoMix.OFF,
+    // the size songs are streamed in, 0 is the song as it is (the playback service reads the keys: core/player SongSizes.kt)
+    val songKbpsWifi: Int = 0,
+    val songKbpsMobile: Int = 0,
     val smartAlbumGapless: Boolean = true,
     val prefetchCount: Int = 10,
     // lyrics: hide the translation or romanisation under each line
@@ -51,8 +58,14 @@ object PlayerDevicePrefs {
     private const val KEY_HOME_PREVIEWS = "home_previews"
     private const val KEY_SUB_SIZE = "subtitle_size"
     private const val KEY_SUB_BOX = "subtitle_box"
-    private const val KEY_VISUAL = "music_visual"
+    // the old key was written for everybody, picked or not, and nothing read it
+    private const val KEY_OLD_VISUAL = "music_visual"
+    private const val KEY_VISUAL = "now_playing_visual"
+    private const val KEY_LAST_VISUAL = "now_playing_visual_last"
     private const val KEY_CROSSFADE = "crossfade_seconds"
+    private const val KEY_AUTOMIX = net.ssync.player.AutoMix.PREF
+    private const val KEY_KBPS_WIFI = net.ssync.player.SongSize.PREF_FREE
+    private const val KEY_KBPS_MOBILE = net.ssync.player.SongSize.PREF_METERED
     private const val KEY_SMART_GAPLESS = "smart_album_gapless"
     private const val KEY_PREFETCH = "prefetch_count"
     private const val KEY_HIDE_LYRIC_SUB = "hide_lyric_translation"
@@ -89,15 +102,6 @@ object PlayerDevicePrefs {
         "small" to "Small",
         "medium" to "Medium",
         "large" to "Large",
-    )
-
-    val MUSIC_VISUALS: List<Pair<String, String>> = listOf(
-        "aurora" to "Aurora",
-        "bars" to "Spectrum",
-        "wave" to "Waveform",
-        "pulse" to "Pulse",
-        "ambient" to "Ambient Glow",
-        "off" to "Off",
     )
 
     private fun signInPrefs(context: Context) =
@@ -182,8 +186,12 @@ object PlayerDevicePrefs {
             homePreviews = net.ssync.player.HeroPreviewRules.cleanSetting(sp.getString(KEY_HOME_PREVIEWS, null)),
             subtitleSize = sp.getString(KEY_SUB_SIZE, "medium") ?: "medium",
             subtitleBox = sp.getBoolean(KEY_SUB_BOX, true),
-            musicVisual = sp.getString(KEY_VISUAL, "aurora") ?: "aurora",
+            musicVisual = MusicVisual.read(sp.getString(KEY_VISUAL, null), sp.getString(KEY_OLD_VISUAL, null)),
+            lastVisual = sp.getString(KEY_LAST_VISUAL, null) ?: DesktopVisualizerTheme.BARSCOPE.id,
             crossfadeSeconds = sp.getInt(KEY_CROSSFADE, 4).coerceIn(0, 12),
+            autoMix = net.ssync.player.AutoMix.read(sp.getString(KEY_AUTOMIX, null)),
+            songKbpsWifi = sp.getInt(KEY_KBPS_WIFI, 0),
+            songKbpsMobile = sp.getInt(KEY_KBPS_MOBILE, 0),
             smartAlbumGapless = sp.getBoolean(KEY_SMART_GAPLESS, true),
             prefetchCount = sp.getInt(KEY_PREFETCH, 10).coerceIn(0, 10),
             hideLyricTranslation = sp.getBoolean(KEY_HIDE_LYRIC_SUB, false),
@@ -222,7 +230,11 @@ object PlayerDevicePrefs {
             putString(KEY_SUB_SIZE, next.subtitleSize)
             putBoolean(KEY_SUB_BOX, next.subtitleBox)
             putString(KEY_VISUAL, next.musicVisual)
+            putString(KEY_LAST_VISUAL, next.lastVisual)
             putInt(KEY_CROSSFADE, next.crossfadeSeconds)
+            putString(KEY_AUTOMIX, next.autoMix.key)
+            putInt(KEY_KBPS_WIFI, next.songKbpsWifi)
+            putInt(KEY_KBPS_MOBILE, next.songKbpsMobile)
             putBoolean(KEY_SMART_GAPLESS, next.smartAlbumGapless)
             putInt(KEY_PREFETCH, next.prefetchCount)
             putBoolean(KEY_HIDE_LYRIC_SUB, next.hideLyricTranslation)

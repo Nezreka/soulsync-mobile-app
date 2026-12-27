@@ -97,13 +97,18 @@ object RatePrompts {
         ask(api, item.itemType, item.itemId, RateLinks.meta(item.itemType, item.itemId, item.title, item.subtitle, null, item.parentId))
     }
 
+    /** its album, unless it plays as part of a playlist, a mix, a radio or a shuffle */
+    internal fun playedAlbum(item: ActivePlayable): String? = item.parentId?.takeIf {
+        item.playlistId == null && item.mixKey == null && item.added == null && item.shuffle == null
+    }
+
     /** a song played to its end: its album may just have been listened through */
     fun trackEnded(api: PlayerApiClient, item: ActivePlayable, queue: List<ActivePlayable>) {
         if (item.itemType != "track") return
         heardTracks.add(item.itemId)
         while (heardTracks.size > 400) heardTracks.remove(heardTracks.first())
-        val songs = queue.filter { it.itemType == "track" }.map { AlbumListen.Song(it.itemId, it.parentId) }
-        val album = AlbumListen.finished(heardTracks, AlbumListen.Song(item.itemId, item.parentId), songs) ?: return
+        val songs = queue.filter { it.itemType == "track" }.map { AlbumListen.Song(it.itemId, playedAlbum(it)) }
+        val album = AlbumListen.finished(heardTracks, AlbumListen.Song(item.itemId, playedAlbum(item)), songs) ?: return
         ask(api, "album", album, RateMeta(href = "/player/music/album/$album"))
     }
 

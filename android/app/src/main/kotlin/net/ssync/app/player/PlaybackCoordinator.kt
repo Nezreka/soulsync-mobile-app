@@ -13,8 +13,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.ssync.player.GuideOnAir
 import net.ssync.player.MusicApiResult
+import net.ssync.player.MusicNextClient
+import net.ssync.player.MusicQueue
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.QueueEditor
 import net.ssync.player.QueueMarks
+import net.ssync.player.QueueRows
+import net.ssync.player.Reply
 import net.ssync.player.ResumeRules
 import net.ssync.player.ShuffleSpot
 import net.ssync.player.SongPlaysClient
@@ -23,6 +28,7 @@ import net.ssync.player.StartOverHolds
 import net.ssync.player.VideoPlaylistEntry
 import net.ssync.player.VideoPrevious
 import net.ssync.player.VideoUpNext
+import net.ssync.player.playOrder
 import net.ssync.network.VisitPaths
 
 data class ActivePlayable(
@@ -56,6 +62,8 @@ data class ActivePlayable(
     val added: String? = null,
     /** a shuffle over more songs than the queue holds, and where it goes on */
     val shuffle: ShuffleSpot? = null,
+    /** its row in the music queue (QueueRows): the same song queued twice has two */
+    val row: String = "",
 )
 
 /** a start waiting on the Resume / Start over sheet (Settings > ask to resume) */
@@ -111,6 +119,7 @@ class PlaybackCoordinator(
 
     var activeItem by mutableStateOf<ActivePlayable?>(null)
         private set
+    /** the music queue in the order it plays */
     var queue by mutableStateOf<List<ActivePlayable>>(emptyList())
         private set
     var videoQueue by mutableStateOf<List<ActivePlayable>>(emptyList())
@@ -338,14 +347,16 @@ class PlaybackCoordinator(
     }
 
     private fun startAudioNow(item: ActivePlayable, upcoming: List<ActivePlayable>) {
-        val resolvedItem = resolveOffline(item)
-        val resolvedUpcoming = upcoming.map { resolveOffline(it) }
+        val resolvedItem = asRow(item)
+        val resolvedUpcoming = upcoming.map { asRow(it) }
         showVideoOverlay = false
         isVideoMinimized = false
         activeItem = resolvedItem
         positionMs = resolvedItem.resumePositionMs.coerceAtLeast(0L)
         durationMs = resolvedItem.durationMs.coerceAtLeast(0L)
         queue = listOf(resolvedItem) + resolvedUpcoming
+        // until the player has it (on a cast device it never does)
+        queueLive = false
         notePlayStart(resolvedItem)
         // an earlier video session's queue mustn't start on the tv when this ends
         videoQueue = emptyList()
@@ -385,62 +396,177 @@ class PlaybackCoordinator(
             playAudio(item)
             return
         }
-        queue = queue + item
-        controllerProvider()?.addMediaItem(toMediaItem(item))
+        if (queueIsAway()) return
+        val song = asRow(item)
+        queue = queue + song
+        controllerProvider()?.addMediaItem(toMediaItem(song))
     }
 
+    /** a song as it goes into the queue: from its download if there is one, on a row of its own */
+    private fun asRow(item: ActivePlayable): ActivePlayable = resolveOffline(item).copy(row = QueueRows.next())
+
     /** songs right after the one playing, in their order (a playlist's play next); nothing playing: they play */
-    fun playAudioNext(items: List<ActivePlayable>) {
-        if (items.isEmpty()) return
+    fun playAudioNext(items: List<ActivePlayable>): Boolean {
+        if (items.isEmpty()) return false
         val cur = activeItem
         if (cur == null || cur.isVideo) {
             playAudio(items.first(), items.drop(1))
-            return
+            return true
         }
-        val resolved = items.map { resolveOffline(it) }
-        val controller = controllerProvider()
-        val at = AudioQueueEdit.currentIndex(queue, cur.itemType, cur.itemId, controller?.currentMediaItemIndex)
+        if (queueIsAway()) return false
+        val resolved = items.map { asRow(it) }
+        val at = AudioQueueEdit.currentIndex(queue, cur)
         queue = AudioQueueEdit.insertAfter(queue, at, resolved)
-        controller?.let { c ->
-            val slot = if (at < 0) c.mediaItemCount else (at + 1).coerceAtMost(c.mediaItemCount)
-            c.addMediaItems(slot, resolved.map { toMediaItem(it) })
+        controllerProvider()?.let { c ->
+            val slot = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)
+            // marked: shuffled, or with the next song just starting, that place alone doesn't make it next
+            c.addMediaItems(slot, resolved.map { toMediaItem(it, next = true) })
         }
+        return true
     }
 
     /**
      * everything after the song playing becomes [items] (a radio started from
      * it): the song keeps playing, what was queued after it goes. nothing
-     * playing, or a video: they play
+     * playing, or a video: they play. false: a cast device has the queue
      */
-    fun replaceUpNext(items: List<ActivePlayable>) {
-        if (items.isEmpty()) return
+    fun replaceUpNext(items: List<ActivePlayable>): Boolean {
+        if (items.isEmpty()) return false
         val cur = activeItem
         if (cur == null || cur.isVideo) {
             playAudio(items.first(), items.drop(1))
-            return
+            return true
         }
-        val resolved = items.map { resolveOffline(it) }
+        if (queueOnCast) return false
+        val resolved = items.map { asRow(it) }
         val controller = controllerProvider()
-        val at = AudioQueueEdit.currentIndex(queue, cur.itemType, cur.itemId, controller?.currentMediaItemIndex)
-        queue = AudioQueueEdit.replaceAfter(queue, at, resolved)
+        // it comes in an order of its own: the shuffle of what was there ends
+        val shuffled = controller?.shuffleModeEnabled == true
+        val at = AudioQueueEdit.currentIndex(queue, cur)
+        queue = if (shuffled) listOf(cur) + resolved else AudioQueueEdit.replaceAfter(queue, at, resolved)
         controller?.let { c ->
+            if (shuffled) c.shuffleModeEnabled = false
             val playing = c.currentMediaItemIndex
             if (playing >= 0 && playing + 1 < c.mediaItemCount) c.removeMediaItems(playing + 1, c.mediaItemCount)
+            // shuffled, the songs before it in the list may never have played
+            if (shuffled && playing > 0) c.removeMediaItems(0, playing)
             c.addMediaItems(resolved.map { toMediaItem(it) })
         }
+        return true
     }
 
     /** songs at the end of the queue, in their order (a playlist's add to queue); nothing playing: they play */
-    fun enqueueAudio(items: List<ActivePlayable>) {
-        if (items.isEmpty()) return
+    fun enqueueAudio(items: List<ActivePlayable>): Boolean {
+        if (items.isEmpty()) return false
         val cur = activeItem
         if (cur == null || cur.isVideo) {
             playAudio(items.first(), items.drop(1))
-            return
+            return true
         }
-        val resolved = items.map { resolveOffline(it) }
+        if (queueIsAway()) return false
+        val resolved = items.map { asRow(it) }
         queue = queue + resolved
         controllerProvider()?.addMediaItems(resolved.map { toMediaItem(it) })
+        return true
+    }
+
+    // ── the queue on Now Playing: every change is made on the player itself ──
+
+    /** the cast device's name while it plays the music. the shell keeps these current */
+    var castMusicOn by mutableStateOf<String?>(null)
+    var castConnected = false
+
+    /** the music plays on a cast device: its queue went along and can't be changed from here */
+    val queueOnCast: Boolean get() = castMusicOn != null && (audioOnCast || !isPlaying)
+
+    /** the list on screen is the player's own, so it can be changed */
+    private var queueLive by mutableStateOf(false)
+    val queueEditable: Boolean get() = queueLive && !queueOnCast
+
+    /** a line to show once: a change that couldn't be made */
+    var queueNotice by mutableStateOf<String?>(null)
+
+    private fun queueIsAway(): Boolean {
+        val away = queueOnCast
+        if (away) queueNotice = QueueText.onCast(castMusicOn)
+        return away
+    }
+
+    /** false: there was nothing to change */
+    fun editQueue(change: QueueEditor<MediaItem>.() -> Boolean): Boolean {
+        if (!queueEditable || MusicQueue.editor?.change() != true) return false
+        MusicQueue.shot.value?.let { followShot(it) }
+        return true
+    }
+
+    /** plays a song of the queue; the others keep their places */
+    fun playFromQueue(row: String) {
+        val at = queue.indexOfFirst { it.row == row }
+        val item = queue.getOrNull(at) ?: return
+        val controller = controllerProvider()
+        val place = controller?.let { c -> (0 until c.mediaItemCount).firstOrNull { MusicQueue.rowOf(c.getMediaItemAt(it)) == row } }
+        // a book or a podcast resumes where it was left, and a cast device gets the queue from there
+        if (controller == null || place == null || !queueEditable || castConnected || item.itemType != "track") {
+            playAudio(item, queue.drop(at + 1))
+            return
+        }
+        controller.seekToDefaultPosition(place)
+        if (controller.playbackState == androidx.media3.common.Player.STATE_IDLE) controller.prepare()
+        controller.play()
+    }
+
+    /** the server is asked for an order */
+    var orderingQueue by mutableStateOf(false)
+        private set
+
+    internal fun orderQueueBySound(done: (QueueText.Ordered) -> Unit) {
+        if (orderingQueue || !queueEditable) return
+        val ask = MusicQueue.editor?.soundAsk() ?: return done(QueueText.Ordered.NOT_ENOUGH)
+        orderingQueue = true
+        scope.launch {
+            val reply = MusicNextClient(homeApi.baseUrl, homeApi.pinnedAuthenticatedClient).flow(ask.songs, ask.now)
+            orderingQueue = false
+            done(
+                when {
+                    reply !is Reply.Ok -> QueueText.Ordered.FAILED
+                    editQueue { arrange(ask, reply.data) } -> QueueText.Ordered.DONE
+                    else -> QueueText.Ordered.SAME
+                },
+            )
+        }
+    }
+
+    private var seenShot: net.ssync.player.QueueShot? = null
+
+    private fun followShot(shot: net.ssync.player.QueueShot) {
+        seenShot = shot
+        queueLive = true
+        AudioQueueEdit.mirror(queue, shot.items.map(MusicQueue::rowOf)) { fromMediaItem(shot.items[it]) }?.let { queue = it }
+    }
+
+    /** the player's own list is the queue: the service adds songs to it and lets old ones go */
+    private fun followQueue(controller: MediaController) {
+        val shot = MusicQueue.shot.value
+        val row = MusicQueue.rowOf(controller.currentMediaItem)
+        // the player hears of a new queue or a new song a moment after the controller here
+        if (shot != null && shot.items.size == controller.mediaItemCount && shot.items.any { MusicQueue.rowOf(it) == row }) {
+            followShot(shot)
+            return
+        }
+        queueLive = false
+        val items = controller.playOrder().map(controller::getMediaItemAt)
+        AudioQueueEdit.mirror(queue, items.map(MusicQueue::rowOf), ordered = false) { fromMediaItem(items[it]) }?.let { queue = it }
+    }
+
+    /** the queue's own entry for what the player plays */
+    private fun entryOf(media: MediaItem): ActivePlayable {
+        val row = MusicQueue.rowOf(media)
+        return queue.firstOrNull { if (row.isEmpty()) it.itemId == media.mediaId else it.row == row } ?: fromMediaItem(media)
+    }
+
+    private fun plays(item: ActivePlayable, media: MediaItem): Boolean {
+        val row = MusicQueue.rowOf(media)
+        return if (row.isEmpty() || item.row.isEmpty()) item.itemId == media.mediaId else item.row == row
     }
 
     private fun startLocalAudio(item: ActivePlayable) {
@@ -566,6 +692,10 @@ class PlaybackCoordinator(
      * without interrupting Chromecast playback.
      */
     fun syncCastAdvancedTo(title: String?, key: String? = null) {
+        activeItem?.takeIf { audioOnCast && !it.isVideo }?.let {
+            followCastSong(it, key)
+            return
+        }
         if (videoQueue.size <= 1) return
         val finished = activeItem
         if (finished != null && finished.isLiveGuide && finished.itemType == "movie") {
@@ -590,6 +720,45 @@ class PlaybackCoordinator(
         durationMs = next.durationMs.coerceAtLeast(0L)
         isPlaying = true
         reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+    }
+
+    private fun followCastSong(from: ActivePlayable, key: String?) {
+        val next = MusicCast.playing(queue, from, key) ?: return
+        activeItem = next
+        positionMs = 0L
+        durationMs = next.durationMs.coerceAtLeast(0L)
+        lyricsText = null
+        reportPresence(next, paused = false, overridePositionMs = 0L, overrideDurationMs = durationMs)
+        if (next.itemType != "track") return
+        scope.launch {
+            val res = apiFor(next).fetchTrackLyrics(next.itemId)
+            if (res is MusicApiResult.Success && activeItem === next) lyricsText = res.data
+        }
+    }
+
+    /** what goes along when the item playing moves to a cast device */
+    fun castUpcoming(): List<ActivePlayable> {
+        val item = activeItem
+        return if (item != null && !item.isVideo) MusicCast.rest(queue, item) else videoQueue.drop(1)
+    }
+
+    /** what the cast device plays after [key], the one it's on */
+    fun castNext(key: String?): ActivePlayable? {
+        val item = activeItem
+        return if (item != null && !item.isVideo) MusicCast.next(queue, item, key) else videoQueue.getOrNull(1)
+    }
+
+    /** music that was started on a cast device stopped there: this phone has it, paused at the same spot */
+    fun musicBackFromCast(atMs: Long) {
+        if (!audioOnCast) return
+        audioOnCast = false
+        val item = activeItem?.takeIf { !it.isVideo } ?: return
+        val controller = controllerProvider() ?: return
+        isPlaying = false
+        positionMs = atMs
+        controller.pause()
+        controller.setMediaItems(queue.map { toMediaItem(it) }, AudioQueueEdit.currentIndex(queue, item).coerceAtLeast(0), atMs)
+        controller.prepare()
     }
 
     /** Hide the local video overlay when handing off playback to Chromecast while keeping activeItem & videoQueue intact. */
@@ -1014,10 +1183,16 @@ class PlaybackCoordinator(
         private set
     private var sleepJob: kotlinx.coroutines.Job? = null
 
+    /** the playback service is told too: a song that's the last one tonight isn't blended into the next */
+    private fun stopAtEnd(on: Boolean) {
+        sleepAtEndOfItem = on
+        net.ssync.player.SongEnd.stops = on
+    }
+
     /** minutes > 0 starts it (or moves it), 0 turns it off */
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
-        sleepAtEndOfItem = false
+        stopAtEnd(false)
         restoreVolume()
         if (minutes <= 0) {
             sleepEndsAtMs = 0L
@@ -1041,7 +1216,7 @@ class PlaybackCoordinator(
         sleepJob?.cancel()
         restoreVolume()
         sleepEndsAtMs = 0L
-        sleepAtEndOfItem = true
+        stopAtEnd(true)
         val key = activeItem?.let { "${it.itemType}:${it.itemId}" }
         sleepJob = scope.launch {
             while (true) {
@@ -1061,7 +1236,7 @@ class PlaybackCoordinator(
         if (isPlaying) togglePlayPause()
         restoreVolume()
         sleepEndsAtMs = 0L
-        sleepAtEndOfItem = false
+        stopAtEnd(false)
     }
 
     private fun restoreVolume() {
@@ -1163,6 +1338,7 @@ class PlaybackCoordinator(
             mixKey = extras?.getString(QueueMarks.MIX),
             added = extras?.getString(QueueMarks.ADDED),
             shuffle = QueueMarks.readShuffle(extras?.getString(QueueMarks.SHUFFLE)),
+            row = MusicQueue.rowOf(mediaItem),
         )
     }
 
@@ -1184,13 +1360,11 @@ class PlaybackCoordinator(
 
         if (cur == null && !playingOrReady) return
 
-        // the player's own list is the queue: the service adds songs to it and lets old ones go
-        val ids = (0 until controller.mediaItemCount).map { controller.getMediaItemAt(it).mediaId }
-        AudioQueueEdit.mirror(queue, ids) { fromMediaItem(controller.getMediaItemAt(it)) }?.let { queue = it }
+        followQueue(controller)
 
-        val resolved = queue.firstOrNull { it.itemId == currentMedia.mediaId } ?: fromMediaItem(currentMedia)
+        val resolved = entryOf(currentMedia)
         val prevItemId = activeItem?.itemId
-        if (prevItemId != resolved.itemId) {
+        if (activeItem?.let { plays(it, currentMedia) } != true) {
             activeItem = resolved
             lyricsText = null
             if (resolved.itemType == "track" && resolved.inLibrary) {
@@ -1239,16 +1413,13 @@ class PlaybackCoordinator(
         val prevItemId = item.itemId
         val prevItem = item
         val currentMedia = controller.currentMediaItem
-        val playingId = currentMedia?.mediaId
-        if (playingId != null && playingId != item.itemId) {
+        if (MusicQueue.shot.value !== seenShot) followQueue(controller)
+        if (currentMedia != null && !plays(item, currentMedia)) {
             // the song before ran to its end (not skipped): its album may be done
             if (prevItem.itemType == "track" && durationMs > 0 && positionMs >= durationMs - 4_000L) {
                 if (!isFriends(prevItem)) RatePrompts.trackEnded(homeApi, prevItem, queue)
             }
-            val next = queue.firstOrNull { it.itemId == playingId } ?: fromMediaItem(currentMedia)
-            if (queue.none { it.itemId == playingId }) {
-                rehydrateFromController()
-            }
+            val next = entryOf(currentMedia)
             activeItem = next
             item = next
             lyricsText = null
@@ -1342,9 +1513,11 @@ class PlaybackCoordinator(
         }
     }
 
-    private fun toMediaItem(item: ActivePlayable): MediaItem {
+    private fun toMediaItem(item: ActivePlayable, next: Boolean = false): MediaItem {
         val extras = android.os.Bundle().apply {
             putString(QueueMarks.TYPE, item.itemType)
+            putString(QueueMarks.ROW, item.row)
+            if (next) putBoolean(QueueMarks.NEXT, true)
             putString(QueueMarks.STREAM, item.streamUrl)
             if (!item.parentId.isNullOrBlank()) putString(QueueMarks.PARENT, item.parentId)
             if (!item.artworkUrl.isNullOrBlank()) putString(QueueMarks.ART, item.artworkUrl)

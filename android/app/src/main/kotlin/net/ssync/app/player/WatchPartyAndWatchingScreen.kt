@@ -1584,6 +1584,7 @@ private fun WatchPartyRoomDialog(
                         subtitle = "${lt.artist} · Theater Lobby",
                         artworkUrl = api.artwork.resolve(lt.artwork) ?: api.artwork.albumArtwork(lt.albumId),
                         streamUrl = api.streamUrl("track", lt.trackId),
+                        parentId = lt.albumId?.toString(),
                         resumePositionMs = (lt.livePosition * 1000.0).toLong().coerceAtLeast(0L),
                         partyId = p.id,
                     ),

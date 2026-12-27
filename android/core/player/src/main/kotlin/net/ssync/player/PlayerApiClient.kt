@@ -429,12 +429,32 @@ class PlayerApiClient(
         }
     }
 
-    suspend fun fetchArtistDetail(artistId: Int): MusicApiResult<LibArtistDetail> =
-        getJson("$base/api/library/v2/artists/$artistId") { body ->
+    /** [resolve] for their own page: with the releases that aren't in the library, which the server looks up in the background */
+    suspend fun fetchArtistDetail(artistId: Int, resolve: Boolean = false): MusicApiResult<LibArtistDetail> =
+        getJson("$base/api/library/v2/artists/$artistId" + if (resolve) "?resolve=1" else "") { body ->
             requireNotNull(json.decodeFromString<ArtistDetailEnvelope>(body).artist) {
                 "Artist not found"
-            }
+            }.inPageOrder()
         }
+
+    /** asks again until the server has looked up everything the artist released, or [maxWaitMs] */
+    suspend fun pollArtistListing(
+        artistId: Int,
+        intervalMs: Long = 2_000L,
+        maxWaitMs: Long = 90_000L,
+        onUpdate: (LibArtistDetail) -> Unit,
+    ) {
+        var waited = 0L
+        while (waited < maxWaitMs) {
+            delay(intervalMs)
+            waited += intervalMs
+            val r = fetchArtistDetail(artistId, resolve = true)
+            if (r is MusicApiResult.DeviceRevoked) return
+            val now = (r as? MusicApiResult.Success)?.data ?: continue
+            if (now.isListingPending) continue
+            return onUpdate(now)
+        }
+    }
 
     suspend fun fetchAlbums(
         search: String = "",
@@ -1255,7 +1275,7 @@ class PlayerApiClient(
 
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
-            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server) }
+            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server.copy(songKbps = it.songKbps)) }
         }
 
     /** which sides the server turned off (soulsync #2783); an older server can't say */
@@ -1279,7 +1299,8 @@ class PlayerApiClient(
                 .put(json.encodeToString(PlayerSettings.serializer(), settings).toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             execute(req) { body ->
-                json.decodeFromString<PlayerSettingsEnvelope>(body).settings
+                // a save answers with the settings alone: what the server is stays as it was
+                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = settings.server)
             }
         }
 
@@ -2284,12 +2305,19 @@ class PlayerApiClient(
             SidebarWeather.parse(body)
         }
 
-    suspend fun fetchVideoRequestOptions(): MusicApiResult<VideoRequestModes> =
-        getJson("$base/api/video/requests/options") { body ->
+    /**
+     * may this profile get or ask for a movie, a show, a youtube video.
+     * [showTmdbId]: the show the button is for. an anime show goes by the
+     * profile's anime setting, not tv's, and only the server knows which it is
+     */
+    suspend fun fetchVideoRequestOptions(showTmdbId: Int? = null): MusicApiResult<VideoRequestModes> =
+        getJson("$base/api/video/requests/options" + if (showTmdbId != null && showTmdbId > 0) "?kind=show&tmdb_id=$showTmdbId" else "") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val modes = root["modes"] as? JsonObject
             val movie = (modes?.get("movie") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            val show = (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
+            // the answer for the one show asked about, else the one for shows
+            val show = (root["mode"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             VideoRequestModes(movie = movie, show = show, youtube = youtube)
         }
@@ -2483,6 +2511,7 @@ class PlayerApiClient(
                         artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
                         playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
                         imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
+                        albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
                     )
                 }.orEmpty()
 
@@ -2570,6 +2599,7 @@ class PlayerApiClient(
                     artistId = o["artist_id"]?.jsonPrimitive?.intOrNull,
                     playCount = o["play_count"]?.jsonPrimitive?.intOrNull ?: o["plays"]?.jsonPrimitive?.intOrNull ?: 0,
                     imageUrl = o["image_url"]?.jsonPrimitive?.contentOrNull,
+                    albumId = o["album_id"]?.jsonPrimitive?.intOrNull,
                 )
             }.orEmpty()
         } as? MusicApiResult.Success)?.data.orEmpty()

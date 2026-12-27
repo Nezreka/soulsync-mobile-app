@@ -508,12 +508,12 @@ internal fun TvEpisodeRequestButton(
         )
     }
     LaunchedEffect(show.id) {
-        (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.show }
         if (showTmdbId == null) {
             (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { cat ->
                 showTmdbId = cat.data.shows.firstOrNull { it.id == show.id }?.tmdbId
             }
         }
+        (api.fetchVideoRequestOptions(showTmdbId) as? MusicApiResult.Success)?.let { requestMode = it.data.show }
     }
     val tid = showTmdbId
     val canRequest = tid != null && tid > 0 && (requestMode == "download" || requestMode == "ask")
@@ -583,12 +583,12 @@ internal fun TvSeasonMissingButton(
     var busy by remember(season.id) { mutableStateOf(false) }
     var done by remember(season.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(show.id) {
-        (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { requestMode = it.data.show }
         if (showTmdbId == null) {
             (api.fetchVideoCatalog() as? MusicApiResult.Success)?.let { cat ->
                 showTmdbId = cat.data.shows.firstOrNull { it.id == show.id }?.tmdbId
             }
         }
+        (api.fetchVideoRequestOptions(showTmdbId) as? MusicApiResult.Success)?.let { requestMode = it.data.show }
     }
     val tid = showTmdbId
     val canRequest = tid != null && tid > 0 && (requestMode == "download" || requestMode == "ask")

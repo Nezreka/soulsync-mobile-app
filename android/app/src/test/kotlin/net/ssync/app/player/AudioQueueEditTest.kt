@@ -10,6 +10,7 @@ import org.junit.Test
 class AudioQueueEditTest {
 
     private fun song(id: String) = ActivePlayable(itemType = "track", itemId = id, title = id, streamUrl = "s/$id")
+    private fun row(id: String, row: String) = song(id).copy(row = row)
 
     @Test
     fun playNextGoesRightAfterTheOnePlayingInOrder() {
@@ -41,25 +42,42 @@ class AudioQueueEditTest {
     fun theQueueFollowsThePlayersOwnList() {
         val made = mutableListOf<Int>()
         val make = { i: Int -> made += i; song("new$i") }
-        val q = listOf(song("a").copy(subtitle = "Mitski"), song("b"), song("c"))
+        val q = listOf(row("a", "1").copy(subtitle = "Mitski"), row("b", "2"), row("c", "3"))
         // the same songs: nothing to do
-        assertEquals(null, AudioQueueEdit.mirror(q, listOf("a", "b", "c"), make))
-        assertEquals(null, AudioQueueEdit.mirror(q, emptyList(), make))
+        assertEquals(null, AudioQueueEdit.mirror(q, listOf("1", "2", "3"), make = make))
+        assertEquals(null, AudioQueueEdit.mirror(q, emptyList(), make = make))
         // the service added two and let the first go: what is known of the others is kept
-        val got = AudioQueueEdit.mirror(listOf(song("z")) + q, listOf("a", "b", "c", "d", "e"), make)!!
+        val got = AudioQueueEdit.mirror(listOf(row("z", "0")) + q, listOf("1", "2", "3", "4", "5"), make = make)!!
         assertEquals(listOf("a", "b", "c", "new3", "new4"), got.map { it.itemId })
         assertEquals("Mitski", got[0].subtitle)
         assertEquals(listOf(3, 4), made)
     }
 
     @Test
-    fun theOnePlayingIsThePlayersIndexWhenTheyAgree() {
-        val q = listOf(song("a"), song("b"), song("a"))
-        assertEquals(2, AudioQueueEdit.currentIndex(q, "track", "a", 2))
-        // the player says another song: first match
-        assertEquals(0, AudioQueueEdit.currentIndex(q, "track", "a", 1))
-        assertEquals(0, AudioQueueEdit.currentIndex(q, "track", "a", null))
-        assertEquals(-1, AudioQueueEdit.currentIndex(q, "track", "z", 0))
+    fun aSongQueuedTwiceKeepsBothRowsWhenTheyMove() {
+        val q = listOf(row("a", "1"), row("b", "2"), row("a", "3").copy(added = "similar"))
+        val got = AudioQueueEdit.mirror(q, listOf("3", "2", "1")) { error("all are known") }!!
+        assertEquals(listOf("3", "2", "1"), got.map { it.row })
+        assertEquals("similar", got[0].added)
+    }
+
+    @Test
+    fun anOrderThatIsntCertainYetChangesNothing() {
+        val q = listOf(row("a", "1"), row("b", "2"))
+        assertEquals(null, AudioQueueEdit.mirror(q, listOf("2", "1"), ordered = false) { error("known") })
+        assertEquals(listOf("2", "1"), AudioQueueEdit.mirror(q, listOf("2", "1")) { error("known") }!!.map { it.row })
+        // a row more is certain
+        assertEquals(3, AudioQueueEdit.mirror(q, listOf("2", "1", "3"), ordered = false) { song("c") }!!.size)
+    }
+
+    @Test
+    fun theOnePlayingIsFoundByItsRow() {
+        val q = listOf(row("a", "1"), row("b", "2"), row("a", "3"))
+        assertEquals(2, AudioQueueEdit.currentIndex(q, q[2]))
+        // its row isn't there: the first of the same song
+        assertEquals(0, AudioQueueEdit.currentIndex(q, row("a", "9")))
+        assertEquals(0, AudioQueueEdit.currentIndex(q, song("a")))
+        assertEquals(-1, AudioQueueEdit.currentIndex(q, row("z", "9")))
     }
 
     @Test
@@ -79,6 +97,9 @@ class AudioQueueEditTest {
         assertTrue(row.contains("AudioQueueEdit.showsPlaylistQueueActions(songs.size, coordinator.activeItem) || focused"))
         assertTrue(row.contains("coordinator.playAudioNext(songs)"))
         assertTrue(row.contains("coordinator.enqueueAudio(songs)"))
+        // it says so only when they went in (on a cast device they don't)
+        assertTrue(row.contains("if (coordinator.playAudioNext(songs)) "))
+        assertTrue(row.contains("if (coordinator.enqueueAudio(songs)) "))
         // the row stays while it holds the tv focus
         assertTrue(row.contains("Modifier.onFocusChanged { focused = it.hasFocus }"))
     }
@@ -86,10 +107,12 @@ class AudioQueueEditTest {
     @Test
     fun theCoordinatorKeepsItsQueueAndThePlayerInStep() {
         val src = File("src/main/kotlin/net/ssync/app/player/PlaybackCoordinator.kt").readText().replace("\r\n", "\n")
-        val next = src.substringAfter("fun playAudioNext(items: List<ActivePlayable>) {").substringBefore("\n    }\n")
+        val next = src.substringAfter("fun playAudioNext(items: List<ActivePlayable>): Boolean {").substringBefore("\n    }\n")
         assertTrue(next.contains("queue = AudioQueueEdit.insertAfter(queue, at, resolved)"))
-        assertTrue(next.contains("c.addMediaItems(slot, resolved.map { toMediaItem(it) })"))
-        val add = src.substringAfter("fun enqueueAudio(items: List<ActivePlayable>) {").substringBefore("\n    }\n")
+        // right behind the one playing, and marked: shuffled or not, it plays next
+        assertTrue(next.contains("val slot = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)"))
+        assertTrue(next.contains("c.addMediaItems(slot, resolved.map { toMediaItem(it, next = true) })"))
+        val add = src.substringAfter("fun enqueueAudio(items: List<ActivePlayable>): Boolean {").substringBefore("\n    }\n")
         assertTrue(add.contains("queue = queue + resolved"))
         assertTrue(add.contains("controllerProvider()?.addMediaItems(resolved.map { toMediaItem(it) })"))
     }

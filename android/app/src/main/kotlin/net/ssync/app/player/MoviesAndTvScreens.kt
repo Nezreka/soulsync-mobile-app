@@ -870,7 +870,7 @@ internal fun UnownedTitleRequestSheet(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(target.tmdbId, api) {
-        when (val r = api.fetchVideoRequestOptions()) {
+        when (val r = api.fetchVideoRequestOptions(target.tmdbId.takeIf { target.kind == "show" })) {
             is MusicApiResult.Success -> modes = r.data
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
             is MusicApiResult.Error -> modes = VideoRequestModes(movie = "ask", show = "ask")
@@ -1070,7 +1070,7 @@ fun ShowDetailScreen(
             }
             // Stream all secondary metadata in parallel (never re-fetch 8930-movie catalog!)
             launch {
-                (api.fetchVideoRequestOptions() as? MusicApiResult.Success)?.let { opts ->
+                (api.fetchVideoRequestOptions(showTmdbId) as? MusicApiResult.Success)?.let { opts ->
                     showRequestMode = opts.data.show
                 }
             }

@@ -18,6 +18,10 @@ object QueueMarks {
     /** a music channel or a watch party: its queue is someone else's to fill */
     const val CLOSED = "closed"
     const val SHUFFLE = "shuffle"
+    /** its row in the queue (QueueRows): the same song queued twice has two */
+    const val ROW = "row"
+    /** "Play next": it goes right after whatever plays when it gets there */
+    const val NEXT = "next"
 
     const val RADIO = "radio"
     const val SIMILAR = "similar"
@@ -65,9 +69,14 @@ object KeepGoing {
         val shuffle: ShuffleSpot? = null,
         /** a music channel, a watch party, a friend's song: never topped up */
         val closed: Boolean = false,
+        /** when it was queued: a bigger number is later. reordering the queue doesn't change it */
+        val queued: Long = 0L,
     ) {
         /** its number in this library; a song that isn't in it has none */
         val number: Int? get() = if (type == "track") id.toIntOrNull() else null
+
+        /** what came after it was cleared: the shuffle or the radio it's from is over */
+        fun leftOver(): Song = copy(shuffle = null, added = added.takeUnless { it == QueueMarks.RADIO })
     }
 
     sealed interface Ask {
@@ -84,7 +93,8 @@ object KeepGoing {
         val now = played.firstOrNull() ?: return null
         if (now.type != "track" || now.closed || ahead.size > AHEAD) return null
         // the last to say so decides: a radio started inside a shuffle takes over
-        queue.lastOrNull { it.shuffle != null || it.added == QueueMarks.RADIO }?.shuffle?.let { return Ask.Shuffle(it) }
+        queue.filter { it.shuffle != null || it.added == QueueMarks.RADIO }
+            .reduceOrNull { a, b -> if (b.queued >= a.queued) b else a }?.shuffle?.let { return Ask.Shuffle(it) }
         val radio = (ahead + now).any { it.added == QueueMarks.RADIO }
         if (!wanted && !radio) return null
         if (repeating || ahead.any { it.type != "track" }) return null

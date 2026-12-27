@@ -114,7 +114,6 @@ import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
-import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
@@ -178,8 +177,10 @@ fun AudioNowPlayingSheet(
     // On TV default right pane to Live Lyrics; on mobile default center pager to Cover Art / Visualizer
     val parsedLyrics = remember(coordinator.lyricsText) { LyricsLrc.parse(coordinator.lyricsText) }
     var panel by remember(isTv) { mutableStateOf(if (isTv) NowPlayingPanel.LYRICS else NowPlayingPanel.ARTWORK) }
-    var showVisualizer by remember { mutableStateOf(false) }
-    var visualizerTheme by remember { mutableStateOf(DesktopVisualizerTheme.BARSCOPE) }
+    // the same choice as "Music visuals" in Settings
+    val showVisualizer = MusicVisual.of(prefs) != null
+    val visualizerTheme = MusicVisual.last(prefs)
+    val toggleVisualizer: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::toggled) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     var sleepSecondsLeft by remember { mutableIntStateOf(0) }
     var showEq by remember { mutableStateOf(false) }
@@ -209,10 +210,7 @@ fun AudioNowPlayingSheet(
             onDismiss = { showInfo = false },
         )
     }
-    val cycleTheme: () -> Unit = {
-        val themes = DesktopVisualizerTheme.entries
-        visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
-    }
+    val cycleTheme: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::stepped) }
 
     val playPauseFocus = remember { FocusRequester() }
     LaunchedEffect(isTv) {
@@ -258,8 +256,9 @@ fun AudioNowPlayingSheet(
 
     val pillText = buildString {
         if (isOfflineLocal) append("OFFLINE · ")
-        if (prefs.crossfadeSeconds > 0 && isTrack) append("CROSSFADE ${prefs.crossfadeSeconds}s")
-        else append("GAPLESS · HI-FI")
+        val mix = if (isTrack) mixLabel(prefs) else null
+        // the "s" of seconds stays small, as it was
+        append(mix?.let { if (it.startsWith("Crossfade")) it.replace("Crossfade", "CROSSFADE") else it.uppercase() } ?: "GAPLESS · HI-FI")
     }
     val speed = coordinator.playbackSpeed
     val speedLabel = if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
@@ -324,7 +323,7 @@ fun AudioNowPlayingSheet(
                 durationMs = dur,
                 liked = liked,
                 onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                crossfadeSeconds = prefs.crossfadeSeconds,
+                mixLabel = mixLabel(prefs),
                 sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
                 sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
                 showVisualizer = showVisualizer,
@@ -344,7 +343,7 @@ fun AudioNowPlayingSheet(
                     onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
                     onVolume = { showVolume = true },
                     onEq = { showEq = true },
-                    onToggleVisualizer = { showVisualizer = !showVisualizer },
+                    onToggleVisualizer = toggleVisualizer,
                     onCycleTheme = cycleTheme,
                     onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
                     onSpeed = { coordinator.cycleSpeed() },
@@ -514,7 +513,7 @@ fun AudioNowPlayingSheet(
                                                 )
                                                 .clip(RoundedCornerShape(22.dp))
                                                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                                                .clickable { showVisualizer = !showVisualizer },
+                                                .clickable(onClick = toggleVisualizer),
                                         ) {
                                             AnimatedContent(
                                                 targetState = showVisualizer,
@@ -526,10 +525,7 @@ fun AudioNowPlayingSheet(
                                                         artworkUrl = item.artworkUrl,
                                                         theme = visualizerTheme,
                                                         isPlaying = coordinator.isPlaying,
-                                                        onCycleTheme = {
-                                                            val themes = DesktopVisualizerTheme.entries
-                                                            visualizerTheme = themes[(themes.indexOf(visualizerTheme) + 1) % themes.size]
-                                                        },
+                                                        onCycleTheme = cycleTheme,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 } else {
@@ -546,11 +542,7 @@ fun AudioNowPlayingSheet(
                                     }
 
                                     else -> {
-                                        UpNextQueueList(
-                                            queue = coordinator.queue,
-                                            currentItem = item,
-                                            onSelect = { idx, qItem -> coordinator.playAudio(qItem, coordinator.queue.drop(idx + 1)) },
-                                        )
+                                        QueuePage(coordinator, item)
                                     }
                                 }
                             }
@@ -823,10 +815,10 @@ fun AudioNowPlayingSheet(
                             onClick = {
                                 scope.launch {
                                     if (pagerState.currentPage != 1) {
-                                        showVisualizer = true
+                                        if (!showVisualizer) toggleVisualizer()
                                         pagerState.animateScrollToPage(1)
                                     } else {
-                                        showVisualizer = !showVisualizer
+                                        toggleVisualizer()
                                     }
                                 }
                             },
@@ -1315,83 +1307,6 @@ private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
-    }
-}
-
-@Composable
-internal fun UpNextQueueList(
-    queue: List<ActivePlayable>,
-    currentItem: ActivePlayable,
-    /** the tv player: tighter rows so four or five fit beside the cover, not two */
-    compact: Boolean = false,
-    onSelect: (Int, ActivePlayable) -> Unit,
-) {
-    if (queue.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Queue is empty", color = SoulSyncColors.TextSecondary, fontSize = 14.sp)
-        }
-        return
-    }
-    val moreFrom = QueueText.moreFrom(queue)
-    val clips by net.ssync.player.MissingSongs.clips.collectAsState()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
-    ) {
-        itemsIndexed(queue, key = { idx, q -> "${idx}_${q.itemType}_${q.itemId}" }) { idx, qItem ->
-            val isCurrent = qItem.itemId == currentItem.itemId && qItem.itemType == currentItem.itemType
-            if (idx == moreFrom) MoreLikeThisLabel()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvArtFocus(RoundedCornerShape(12.dp))
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
-                    .border(
-                        1.dp,
-                        if (isCurrent) SoulSyncColors.Accent.copy(alpha = 0.55f) else Color.Transparent,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .clickable { onSelect(idx, qItem) }
-                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
-            ) {
-                Box(modifier = Modifier.size(if (compact) 32.dp else 42.dp).clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))) {
-                    SoulSyncArtwork(url = qItem.artworkUrl, contentDescription = qItem.title, fallbackIcon = audioFallbackIcon(qItem.itemType), modifier = Modifier.fillMaxSize())
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = qItem.title,
-                        color = if (isCurrent) SoulSyncColors.AccentLight else Color.White,
-                        fontSize = if (compact) 13.sp else 14.sp,
-                        lineHeight = if (compact) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (qItem.subtitle.isNotBlank()) {
-                        Text(
-                            text = MissingPlays.line(qItem, clips),
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = if (compact) 11.sp else 12.sp,
-                            lineHeight = if (compact) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (isCurrent) {
-                    Text(
-                        text = "PLAYING",
-                        color = SoulSyncColors.AccentLight,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
-            }
-        }
     }
 }
 

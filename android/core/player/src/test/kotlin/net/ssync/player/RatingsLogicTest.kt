@@ -195,6 +195,15 @@ class RatingsLogicTest {
     }
 
     @Test
+    fun anAlbumsSongsSpreadOverAQueueAreNoAlbumListen() {
+        val heard = setOf("1", "2", "3")
+        val spread = listOf(s("1"), s("x", "B"), s("y", "C"), s("2"), s("z", "D"), s("3"))
+        assertNull(AlbumListen.finished(heard, s("3"), spread))
+        // one song put in between with "Play next" is still the album
+        assertEquals("A", AlbumListen.finished(heard, s("3"), listOf(s("1"), s("x", "B"), s("2"), s("3"))))
+    }
+
+    @Test
     fun aYoutubeRatingOpensItsChannelOnThatVideo() {
         assertEquals("/player/youtube/UC1?video=abc", RateLinks.youtubeHref("abc", "UC1"))
         assertNull(RateLinks.youtubeHref("abc", null))

@@ -163,6 +163,15 @@ class SoulSyncCastController(private val appContext: Context) {
     /** Invoked when Chromecast natively advances to the next queued item on the TV. */
     var onQueueItemChanged: ((title: String?, key: String?) -> Unit)? = null
 
+    /** music stopped playing on the device, at this position */
+    var onMusicLeft: ((positionMs: Long) -> Unit)? = null
+
+    /** it's music that is cast (a book or a podcast counts), and the song the device is on */
+    var castsAudio by mutableStateOf(false)
+        private set
+    var castingKey by mutableStateOf<String?>(null)
+        private set
+
     private var castContext: CastContext? = null
     private var mediaRouter: MediaRouter? = null
     private var selector: MediaRouteSelector? = null
@@ -198,11 +207,20 @@ class SoulSyncCastController(private val appContext: Context) {
         attachedRemote = null
     }
 
+    /** the device says what it's on itself: true after a restart of the app too */
+    private fun readWhatPlays(status: MediaStatus) {
+        val info = status.mediaInfo ?: return
+        val key = runCatching { info.customData?.optString("key") }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+        castingKey = key
+        castsAudio = info.metadata?.mediaType == MediaMetadata.MEDIA_TYPE_MUSIC_TRACK
+    }
+
     private fun handleRemoteStatusUpdate() {
         val remote = activeSession?.remoteMediaClient ?: return
         val status = remote.mediaStatus ?: return
 
         // Detect Chromecast native queue advancing to the next program on the TV
+        readWhatPlays(status)
         val curItemId = status.currentItemId
         if (curItemId != MediaQueueItem.INVALID_ITEM_ID && curItemId != lastQueueItemId) {
             val wasValid = lastQueueItemId != MediaQueueItem.INVALID_ITEM_ID
@@ -280,6 +298,7 @@ class SoulSyncCastController(private val appContext: Context) {
 
         override fun onSessionEnded(session: CastSession, error: Int) {
             detachRemoteCallback()
+            leaveMusic()
             activeSession = null
             connectedDeviceName = null
             isCastingMedia = false
@@ -434,7 +453,7 @@ class SoulSyncCastController(private val appContext: Context) {
             .setMetadata(meta)
             // which item this is, so a queue advance on the tv maps back to it
             // exactly (titles repeat: commercials, same-named episodes)
-            .setCustomData(org.json.JSONObject().put("key", "${item.itemType}:${item.itemId}"))
+            .setCustomData(org.json.JSONObject().put("key", MusicCast.key(item)))
         if (castInfo.hls) {
             mediaInfoBuilder.setHlsSegmentFormat(HlsSegmentFormat.TS)
             mediaInfoBuilder.setHlsVideoSegmentFormat(HlsVideoSegmentFormat.MPEG2_TS)
@@ -521,7 +540,7 @@ class SoulSyncCastController(private val appContext: Context) {
                 remote.load(loadReq)
             }
             // Append remaining upcoming shows asynchronously after TV playback has already started
-            val rest = upcoming.drop(1).take(6)
+            val rest = upcoming.drop(1).take(MusicCast.more(item.isVideo))
             if (rest.isNotEmpty()) {
                 // one appender at a time: casting something else (or disconnecting)
                 // stops it, or the old show's episodes landed in the new queue
@@ -549,6 +568,8 @@ class SoulSyncCastController(private val appContext: Context) {
         }
 
         isCastingMedia = true
+        castsAudio = !item.isVideo
+        castingKey = MusicCast.key(item)
         remoteIsPlaying = true
         castingTitle = item.title
         castingSubtitle = item.subtitle.takeIf { it.isNotBlank() }
@@ -672,8 +693,14 @@ class SoulSyncCastController(private val appContext: Context) {
         }
     }
 
+    private fun leaveMusic() {
+        if (isCastingMedia && castsAudio) onMusicLeft?.invoke(remotePositionMs)
+        castingKey = null
+    }
+
     fun stopRemote() {
         activeSession?.remoteMediaClient?.stop()
+        leaveMusic()
         isCastingMedia = false
         remoteIsPlaying = false
         castingTitle = null
@@ -811,6 +838,8 @@ fun CastDeviceSheet(
     activeItem: ActivePlayable?,
     currentPositionMs: Long,
     upcoming: List<ActivePlayable> = emptyList(),
+    /** what the device plays after this one */
+    nextUp: ActivePlayable? = upcoming.firstOrNull(),
     onPlayNext: (() -> Unit)? = null,
     onCastStarted: () -> Unit,
     onDismiss: () -> Unit,
@@ -1078,7 +1107,6 @@ fun CastDeviceSheet(
                     }
 
                     // Truthful "Up Next" card with live countdown in the final 20 seconds (zero receiver loop bug!)
-                    val nextUp = upcoming.firstOrNull()
                     if (nextUp != null) {
                         val remSec = if (castController.remoteDurationMs > 0L) {
                             ((castController.remoteDurationMs - castController.remotePositionMs) / 1000L).coerceAtLeast(0L)

@@ -53,6 +53,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +99,7 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtistDetail
 import net.ssync.player.LibTrack
+import net.ssync.player.MissingSongs
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
@@ -340,11 +342,17 @@ fun CinemaArtistDetailScreen(
         if (!warmHit) isLoading = true
         coroutineScope {
             launch {
-                when (val r = api.fetchArtistDetail(artistId)) {
+                when (val r = api.fetchArtistDetail(artistId, resolve = MissingPlays.here())) {
                     is MusicApiResult.Success -> {
                         artist = r.data
                         HomeWarmCache.artistDetails[artistId] = r.data
                         isLoading = false
+                        if (r.data.isListingPending) launch {
+                            api.pollArtistListing(artistId) {
+                                artist = it
+                                HomeWarmCache.artistDetails[artistId] = it
+                            }
+                        }
                         // Pull same-genre albums by OTHER artists in library for "Fans Also Like"
                         val primaryGenre = (r.data.genres + r.data.about?.tags.orEmpty())
                             .map { it.trim() }
@@ -414,23 +422,12 @@ fun CinemaArtistDetailScreen(
             if (shuffle) scope.launch { LibraryShuffle.start(api, coordinator, mapOf("artist" to "$artistId"), loaded = base) }
             else coordinator.playAudio(base.first(), base.drop(1))
         } else {
-            val firstOwned = (a.albums + a.eps + a.singles).firstOrNull { it.tracksPresent > 0 || it.trackCount > 0 }
-            if (firstOwned != null) {
+            // nothing of theirs is here: their newest release, looked for song by song
+            val first = (a.albums + a.eps + a.singles).let { all -> all.firstOrNull { it.tracksPresent > 0 } ?: all.firstOrNull() }
+            if (first != null) {
                 scope.launch {
                     if (shuffle && LibraryShuffle.start(api, coordinator, mapOf("artist" to "$artistId"))) return@launch
-                    val det = (api.fetchAlbumDetail(firstOwned.id) as? MusicApiResult.Success)?.data ?: return@launch
-                    val cover = api.artwork.resolve(det.imageUrl) ?: api.artwork.albumArtwork(det.id)
-                    val list = det.tracks.filter { it.isOwned }.map { tr ->
-                        ActivePlayable(
-                            itemType = "track",
-                            itemId = tr.id.toString(),
-                            title = tr.title,
-                            subtitle = a.name,
-                            artworkUrl = cover,
-                            streamUrl = api.streamUrl("track", tr.id.toString()),
-                            parentId = det.id.toString(),
-                        )
-                    }.let { if (shuffle) it.shuffled() else it }
+                    val list = api.albumSongs(first.id).let { if (shuffle) it.shuffled() else it }
                     if (list.isNotEmpty()) coordinator.playAudio(list.first(), list.drop(1))
                 }
             }
@@ -541,9 +538,11 @@ fun CinemaArtistDetailScreen(
                 // 1. Hero Header (TV landscape split vs Mobile centered)
                 item(key = "artist-hero") {
                     val releaseSummary = buildList {
-                        if (a.albums.isNotEmpty()) add("${a.albums.size} ${if (a.albums.size == 1) "Album" else "Albums"}")
-                        if (a.eps.isNotEmpty()) add("${a.eps.size} ${if (a.eps.size == 1) "EP" else "EPs"}")
-                        if (a.singles.isNotEmpty()) add("${a.singles.size} ${if (a.singles.size == 1) "Single" else "Singles"}")
+                        // what's in the library, not all they released
+                        fun count(of: List<LibAlbum>, one: String) = of.count { it.isHere }.let { n -> if (n > 0) add(if (n == 1) "1 $one" else "$n ${one}s") }
+                        count(a.albums, "Album")
+                        count(a.eps, "EP")
+                        count(a.singles, "Single")
                         fmtMusicBytes(a.totalSizeBytes)?.let { add(it) }
                     }.joinToString(" · ")
 
@@ -1006,6 +1005,17 @@ fun CinemaArtistDetailScreen(
                     }
                 }
 
+                if (a.isListingPending) {
+                    item(key = "artist-listing") {
+                        Text(
+                            text = "Looking up everything ${a.name} has released…",
+                            color = Color.White.copy(alpha = 0.62f),
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(start = sideStart, end = sideEnd, top = 14.dp),
+                        )
+                    }
+                }
+
                 // 5. Fans Also Like (In Your Library)
                 if (similarAlbums.size >= 2) {
                     item(key = "artist-similar") {
@@ -1183,7 +1193,7 @@ private fun CinemaDiscographyRail(
                     title = album.title,
                     subtitle = listOfNotNull(
                         album.year?.toString(),
-                        if (album.trackCount > 0) "${album.trackCount} tracks" else null,
+                        if (!album.isHere) MissingPlays.NOT_HERE else if (album.trackCount > 0) "${album.trackCount} tracks" else null,
                     ).joinToString(" · "),
                     artworkUrl = alArt,
                     tracksPresent = album.tracksPresent,
@@ -1250,7 +1260,7 @@ fun CinemaAlbumDetailScreen(
                             }
                         if (aDet != null) {
                             moreByArtist = (aDet.albums + aDet.eps)
-                                .filter { it.id != albumId }
+                                .filter { it.id != albumId && it.isHere }
                                 .distinctBy { it.id }
                                 .take(16)
                         }
@@ -1306,19 +1316,12 @@ fun CinemaAlbumDetailScreen(
     val sideStart = if (isTv) 78.dp else 18.dp
     val sideEnd = if (isTv) 32.dp else 18.dp
 
-    val playableTracks = remember(al.tracks, coverUrl) {
-        al.tracks.filter { it.isOwned }.map { t ->
-            ActivePlayable(
-                itemType = "track",
-                itemId = t.id.toString(),
-                title = t.title,
-                subtitle = al.primaryArtist?.name ?: al.title,
-                artworkUrl = coverUrl,
-                streamUrl = api.streamUrl("track", t.id.toString()),
-                parentId = al.id.toString(),
-            )
-        }
-    }
+    // each song that plays and its row: the ones that aren't in the library too, when this profile plays those
+    val playsMissing = MissingPlays.here()
+    val queue = remember(al, coverUrl, playsMissing) { al.queue(api, playsMissing) }
+    val playableTracks = remember(queue) { queue.map { it.second } }
+    val ownedCount = remember(al.tracks) { al.tracks.count { it.isOwned } }
+    val clips by MissingSongs.clips.collectAsState()
     val missingEntries = al.tracks.mapIndexedNotNull { idx, t ->
         if (t.isRequestable) Triple(idx, t, "${t.id ?: "m-$idx"}") else null
     }
@@ -1455,10 +1458,10 @@ fun CinemaAlbumDetailScreen(
                     val metaParts = buildList {
                         al.albumType?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }?.let { add(it) }
                         al.year?.let { add(it.toString()) }
-                        if (playableTracks.size == al.tracks.size) {
+                        if (ownedCount == al.tracks.size) {
                             add("${al.tracks.size} tracks")
                         } else {
-                            add("${playableTracks.size}/${al.tracks.size} tracks")
+                            add("$ownedCount/${al.tracks.size} tracks")
                         }
                         totalDuration?.let { add(it) }
                         fmtMusicBytes(al.totalSizeBytes)?.let { add(it) }
@@ -1572,7 +1575,7 @@ fun CinemaAlbumDetailScreen(
                                                 coordinator.playAudio(s.first(), s.drop(1))
                                             },
                                         )
-                                        RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
+                                        if (ownedCount > 0) RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
                                     }
                                     AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                     if (artistRefId != null) {
@@ -1685,7 +1688,7 @@ fun CinemaAlbumDetailScreen(
                                             coordinator.playAudio(s.first(), s.drop(1))
                                         },
                                     )
-                                    RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
+                                    if (ownedCount > 0) RadioPill(RadioSet.ALBUM, albumId, al.title, api, coordinator)
                                     AlbumRatePill(api, albumRate, al.title, artistName, coverUrl)
                                 }
                                 if (unrequestedMissing.isNotEmpty()) {
@@ -1710,13 +1713,13 @@ fun CinemaAlbumDetailScreen(
 
                 // 2. Tracklist Header (with the whole album's download, or send to a phone on a tv)
                 item(key = "album-tracks-head") {
-                    if (playableTracks.isNotEmpty()) {
+                    if (ownedCount > 0) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = sideStart, end = sideEnd, top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${playableTracks.size} ${if (playableTracks.size == 1) "song" else "songs"}",
+                                text = "$ownedCount ${if (ownedCount == 1) "song" else "songs"}",
                                 color = Color.White.copy(alpha = 0.6f),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1748,7 +1751,10 @@ fun CinemaAlbumDetailScreen(
                     val thisDisc = tr.discNumber ?: 1
                     val showDisc = showDiscHeaders && (idx == 0 || thisDisc != prevDisc)
                     val owned = tr.isOwned
-                    val isPlaying = owned && activeTrackId == tr.id.toString()
+                    // it isn't in the library and plays anyway, looked for when its turn comes
+                    val lookedFor = if (owned) null else queue.firstOrNull { it.first == idx }?.second
+                    val plays = owned || lookedFor != null
+                    val isPlaying = plays && activeTrackId == (lookedFor?.itemId ?: tr.id.toString())
                     val isHighlighted = highlightTrackId != null && tr.id == highlightTrackId
                     val trackKey = "${tr.id ?: "m-$idx"}"
                     val rStatus = reqState[trackKey]
@@ -1789,10 +1795,10 @@ fun CinemaAlbumDetailScreen(
                         // only tints it, so the button's own ring shows
                         var rowSelf by remember { mutableStateOf(false) }
                         var rowHasFocus by remember { mutableStateOf(false) }
-                        // a missing song's row can't take focus (its Request badge is
-                        // the stop): no row-to-button handoff, and never the row's white
-                        val tvRow = if (owned) rememberTvTrackRow() else null
-                        val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = owned)
+                        // a song that can't play: its row can't take focus (its Request badge
+                        // is the stop), no row-to-button handoff, and never the row's white
+                        val tvRow = if (plays) rememberTvTrackRow() else null
+                        val paint = trackRowPaint(rowSelf, rowHasFocus, rowFocusable = plays)
                         val rowFocused = paint == TrackRowPaint.Lit
                         CompositionLocalProvider(LocalTvTrackRow provides tvRow) {
                         Row(
@@ -1810,9 +1816,9 @@ fun CinemaAlbumDetailScreen(
                                 .onFocusChanged { rowSelf = it.isFocused; rowHasFocus = it.hasFocus }
                                 .tvTrackRow(tvRow, onMenu = pItem?.let { p -> { openContext(p.toContextItem(songRef)) } })
                                 .combinedClickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = if (net.ssync.pairing.ui.LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, 
-                                    enabled = owned,
+                                    enabled = plays,
                                     onClick = {
-                                        val playIdx = playableTracks.indexOfFirst { it.itemId == tr.id.toString() }
+                                        val playIdx = queue.indexOfFirst { it.first == idx }
                                         if (playIdx >= 0) {
                                             coordinator.playAudio(playableTracks[playIdx], playableTracks.drop(playIdx + 1))
                                         }
@@ -1835,7 +1841,7 @@ fun CinemaAlbumDetailScreen(
                                 } else {
                                     Text(
                                         text = "${tr.trackNumber ?: (idx + 1)}",
-                                        color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = if (owned) 0.56f else 0.30f),
+                                        color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = if (plays) 0.56f else 0.30f),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -1845,7 +1851,7 @@ fun CinemaAlbumDetailScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = tr.displayTitle(idx + 1),
-                                        color = if (rowFocused) SoulSyncColors.Ink else Color.White.copy(alpha = if (owned) 1f else 0.45f),
+                                        color = if (rowFocused) SoulSyncColors.Ink else Color.White.copy(alpha = if (owned) 1f else if (plays) 0.82f else 0.45f),
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -1883,6 +1889,14 @@ fun CinemaAlbumDetailScreen(
                                         }
                                     }
                                 }
+                                if (lookedFor != null) {
+                                    Text(
+                                        text = if (clips[lookedFor.itemId] == true) MissingPlays.CLIP else MissingPlays.NOT_HERE,
+                                        color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = 0.55f),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                             if (pItem != null && songRef != null) {
                                 TrackRowActionIcons(
@@ -1899,19 +1913,21 @@ fun CinemaAlbumDetailScreen(
                                     "owned" -> "Owned"
                                     else -> "Request"
                                 }
+                                // on the row's white it turns dark, or nobody reads it
+                                val badgeInk = if (rowFocused) SoulSyncColors.Ink else Color.White
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.12f),
-                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
+                                    color = badgeInk.copy(alpha = 0.12f),
+                                    border = BorderStroke(0.75.dp, badgeInk.copy(alpha = 0.24f)),
                                     modifier = Modifier
-                                        .then(tvRowAction(first = owned && pItem == null, last = true))
+                                        .then(tvRowAction(first = plays && pItem == null, last = true))
                                         .clip(CircleShape)
                                         .dpadFocusable(CircleShape)
                                         .clickable { scope.launch { requestTrack(idx, tr, trackKey) } },
                                 ) {
                                     Text(
                                         text = badgeLabel,
-                                        color = Color.White,
+                                        color = badgeInk,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1921,7 +1937,7 @@ fun CinemaAlbumDetailScreen(
                             fmtMusicDuration(tr.duration)?.let { dur ->
                                 Text(
                                     text = dur,
-                                    color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = if (owned) 0.62f else 0.35f),
+                                    color = if (rowFocused) Color(0xFF475569) else Color.White.copy(alpha = if (plays) 0.62f else 0.35f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 )

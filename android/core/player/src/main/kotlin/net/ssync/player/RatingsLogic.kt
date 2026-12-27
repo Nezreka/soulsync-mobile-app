@@ -173,8 +173,9 @@ data class ReviewPowers(
 
 /**
  * a song ended: was that its album, listened through? the last of the
- * album's songs in the queue, three or more of them, and most (70%) played
- * to their end here, not skipped. the album's id, or null
+ * album's songs in the queue, three or more of them and together (a song or
+ * two put in between is fine), and most (70%) played to their end here, not
+ * skipped. the album's id, or null
  */
 object AlbumListen {
     data class Song(val id: String, val albumId: String?)
@@ -183,6 +184,8 @@ object AlbumListen {
         val album = ended.albumId ?: return null
         val songs = queue.filter { it.albumId == album }
         if (songs.size < 3 || songs.last().id != ended.id) return null
+        // spread over a playlist or a shuffle they are no album
+        if (queue.indexOfLast { it.albumId == album } - queue.indexOfFirst { it.albumId == album } + 1 > songs.size + 2) return null
         val got = songs.count { it.id in heard }
         return if (got >= ceil(songs.size * 0.7).toInt()) album else null
     }

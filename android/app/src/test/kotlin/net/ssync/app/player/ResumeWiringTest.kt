@@ -90,8 +90,8 @@ class ResumeWiringTest {
         assertTrue("a closed player must not start the next one", next.contains("if (activeItem !== finished) return@launch"))
         val answer = body(coord, "fun answerResumeAsk(")
         assertTrue(answer.contains("if (!resume) holds.hold(holdKey(a.item), a.atMs)"))
-        // a person's Next waits for them
-        assertTrue(src("PlayerShell.kt").contains("onPlayNext = { coordinator.playNextVideo(autoplay = false) },"))
+        // a person's Next waits for them (music has none on the cast sheet)
+        assertTrue(src("PlayerShell.kt").contains("onPlayNext = if (coordinator.activeItem?.isVideo == false) null else ({ coordinator.playNextVideo(autoplay = false) }),"))
     }
 
     @Test

@@ -677,7 +677,12 @@ data class LibAlbum(
     val trackCount: Int = 0,
     @SerialName("tracks_present")
     val tracksPresent: Int = 0,
-)
+    /** "discography": a release the artist has that nobody added here */
+    val origin: String? = null,
+) {
+    /** something of it is in the library */
+    val isHere: Boolean get() = origin != "discography" || tracksPresent > 0
+}
 
 @Serializable
 data class LibArtistAbout(
@@ -706,7 +711,17 @@ data class LibArtistDetail(
     val singles: List<LibAlbum> = emptyList(),
     @SerialName("appears_on")
     val appearsOn: List<LibAlbum> = emptyList(),
-)
+    /** the releases that aren't in the library, for a profile that plays those (resolve): "pending" while they're looked up */
+    val listing: TracklistSync? = null,
+) {
+    val isListingPending: Boolean get() = listing?.status == "pending"
+
+    /** each shelf with what's in the library first, then what isn't */
+    fun inPageOrder(): LibArtistDetail {
+        fun List<LibAlbum>.hereFirst() = sortedByDescending { it.isHere }
+        return copy(albums = albums.hereFirst(), eps = eps.hereFirst(), singles = singles.hereFirst(), appearsOn = appearsOn.hereFirst())
+    }
+}
 
 @Serializable
 data class LibTrackFile(
@@ -737,6 +752,7 @@ data class LibTrack(
     @SerialName("server_track_id")
     val serverTrackId: String? = null,
     val file: LibTrackFile? = null,
+    val artists: List<LibArtistRef> = emptyList(),
 ) {
     /** True only when this album track actually has a playable local/server file. */
     val isOwned: Boolean
@@ -789,6 +805,13 @@ data class LibAlbumDetail(
     /** the server is still fetching this release's real tracklist */
     val isTracklistPending: Boolean
         get() = tracklistSync?.status.equals("pending", ignoreCase = true)
+
+    /** a song of it that isn't in the library, as it's looked for. null: it is, or it has no name to look for */
+    fun lookedFor(track: LibTrack): MissingSong? {
+        val artist = track.artists.map { it.name }.filter { it.isNotBlank() }.joinToString(", ").ifBlank { primaryArtist?.name.orEmpty() }
+        return if (track.isOwned || !track.hasTitle || artist.isBlank()) null
+        else MissingSong(track.title.trim(), artist, title, track.duration ?: 0L)
+    }
 }
 
 @Serializable
@@ -1871,6 +1894,21 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("play_missing_songs") val playMissingSongs: Boolean? = null,
+    /** even loudness (SongLevels.kt): off, track, album or smart; null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_mode") val loudnessMode: String? = null,
+    /** LUFS */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_target") val loudnessTarget: Float? = null,
+    /** dB on top of it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_preamp") val loudnessPreamp: Float? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("loudness_prevent_clipping") val loudnessPreventClipping: Boolean? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -1935,6 +1973,9 @@ data class ServerPrefs(
     val sidebarOrder: List<String> = emptyList(),
     @SerialName("sidebar_hidden")
     val sidebarHidden: List<String> = emptyList(),
+    /** the smaller sizes a song can be streamed in (SongSizes.kt). none: an older server, or it can't */
+    @kotlinx.serialization.Transient
+    val songKbps: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -2811,7 +2852,11 @@ internal data class GuideFavoritesEnvelope(val channels: List<String> = emptyLis
 internal data class MusicChannelsEnvelope(val channels: List<MusicChannel> = emptyList())
 
 @Serializable
-internal data class PlayerSettingsEnvelope(val server: ServerPrefs = ServerPrefs(), val settings: PlayerSettings = PlayerSettings())
+internal data class PlayerSettingsEnvelope(
+    val server: ServerPrefs = ServerPrefs(),
+    val settings: PlayerSettings = PlayerSettings(),
+    @SerialName("song_kbps") val songKbps: List<Int> = emptyList(),
+)
 
 /**
  * What an admin told this screen, carried back on the presence heartbeat's
@@ -3184,6 +3229,8 @@ data class StatsTopTrack(
     val playCount: Int = 0,
     @SerialName("image_url")
     val imageUrl: String? = null,
+    @SerialName("album_id")
+    val albumId: Int? = null,
 )
 
 @Serializable
