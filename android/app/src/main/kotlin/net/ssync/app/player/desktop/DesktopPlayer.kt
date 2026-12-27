@@ -47,6 +47,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -117,7 +119,7 @@ private class Desk {
 @Composable
 internal fun DesktopPlayer(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, held: Held, clock: SkinClock, ways: DesktopWays, modifier: Modifier = Modifier, live: Boolean = true, queue: @Composable () -> Unit) {
     val real = LocalDensity.current
-    OldDots(modifier.fillMaxSize()) {
+    OldDots(modifier.fillMaxSize(), lying = 300) {
         val font = rememberOldFont()
         val old = remember(scene.look, font) { OldLook(scene.look, font) }
         val desk = remember { Desk() }
@@ -140,7 +142,9 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
     val starts = remember { mutableStateMapOf<Int, Float>() }
     val spoken = p.item.itemType in AUDIO_RESUMABLE
     val menus = menus(c, p, ways, desk, spoken)
-    Box(Modifier.fillMaxSize().onGloballyPositioned { window = it }) {
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { window = it }) {
+        // a short phone: smaller tools and one field less, so the pane keeps its size
+        val low = upright && maxHeight < 650.dp
         Column(Modifier.fillMaxSize()) {
             OldTitle("${p.item.title} - SoulSync", OldIcons.mark) {
                 OldTitleKey('_', "Put the player away", p.onDismiss)
@@ -161,12 +165,12 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
             val covers = remember(c.queue, p.item.row) { covers(c, p) }
             val panes: @Composable (Modifier) -> Unit = { m -> Panes(p, c, scene, clock, desk, covers, m) }
             val track: @Composable () -> Unit = {
-                Fields(p, scene, { desk.list = !desk.list }) { at -> window?.takeIf { it.isAttached && at.isAttached }?.let { field = it.localPositionOf(at, Offset.Zero) } }
+                Fields(p, scene, low, { desk.list = !desk.list }) { at -> window?.takeIf { it.isAttached && at.isAttached }?.let { field = it.localPositionOf(at, Offset.Zero) } }
             }
             if (desk.big) {
                 Monitor(scene.look, covers, desk.show, c.isPlaying, p.casting, Modifier.weight(1f).fillMaxWidth().padding(top = 3.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Back to the window") { desk.big = false })
             } else if (upright) {
-                Tools(p, desk, ways)
+                Tools(p, desk, ways, low)
                 Groove(Modifier.padding(bottom = 6.dp))
                 panes(Modifier.weight(1f))
                 Column(Modifier.padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -193,7 +197,8 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
 
         if (desk.menu != null || desk.list || desk.queue || desk.asks) {
             // a tap beside it closes it
-            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { if (!desk.asks) desk.back() })
+            // from one menu to the next is one tap
+            Box(Modifier.fillMaxSize().padding(top = if (desk.menu != null) 51.dp else 0.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { if (!desk.asks) desk.back() })
         }
         desk.menu?.let { i ->
             OldMenu(menus[i].second, Modifier.offset { IntOffset(starts[i]?.toInt() ?: 0, 50.dp.roundToPx()) }.widthIn(min = 190.dp, max = 300.dp)) { desk.menu = null }
@@ -245,21 +250,21 @@ private fun menus(c: PlaybackCoordinator, p: PhonePlayer, ways: DesktopWays, des
 private val TABS = listOf(OldIcons.picture to "Picture", OldIcons.monitor to "Monitor", OldIcons.words to "Lyrics", OldIcons.about to "About")
 
 @Composable
-private fun Tools(p: PhonePlayer, desk: Desk, ways: DesktopWays) = Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-    Tool(OldIcons.queue, "Queue") { desk.queue = true }
-    Tool(OldIcons.lyrics, "Lyrics") { desk.big = false; desk.set(tab = LYRICS) }
-    Tool(OldIcons.equalizer, "Equalizer") { p.more.firstOrNull { it.icon == Icons.Default.Equalizer }?.onClick?.invoke() }
-    p.onCast?.let { Tool(OldIcons.cast, "Cast", onClick = it) }
-    Tool(OldIcons.skins, "Skins", onClick = ways.onSkins)
+private fun Tools(p: PhonePlayer, desk: Desk, ways: DesktopWays, low: Boolean) = Row(Modifier.fillMaxWidth().height(if (low) 30.dp else 46.dp).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Tool(OldIcons.queue, "Queue", low) { desk.queue = true }
+    Tool(OldIcons.lyrics, "Lyrics", low) { desk.big = false; desk.set(tab = LYRICS) }
+    Tool(OldIcons.equalizer, "Equalizer", low) { p.more.firstOrNull { it.icon == Icons.Default.Equalizer }?.onClick?.invoke() }
+    p.onCast?.let { Tool(OldIcons.cast, "Cast", low, onClick = it) }
+    Tool(OldIcons.skins, "Skins", low, onClick = ways.onSkins)
 }
 
 @Composable
-private fun RowScope.Tool(icon: OldIcon, name: String, onClick: () -> Unit) = Column(
+private fun RowScope.Tool(icon: OldIcon, name: String, low: Boolean, onClick: () -> Unit) = Column(
     Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick),
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 ) {
-    OldImage(icon)
-    Words(name, Modifier.padding(top = 2.dp))
+    OldImage(icon, if (low) Modifier.semantics { contentDescription = name } else Modifier)
+    if (!low) Words(name, Modifier.padding(top = 2.dp))
 }
 
 @Composable
@@ -280,11 +285,11 @@ private fun Panes(p: PhonePlayer, c: PlaybackCoordinator, scene: SkinScene, cloc
 
 /** the song in three fields. the first opens what's next, like a drawer */
 @Composable
-private fun Fields(p: PhonePlayer, scene: SkinScene, onList: () -> Unit, onPlaced: (LayoutCoordinates) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun Fields(p: PhonePlayer, scene: SkinScene, low: Boolean, onList: () -> Unit, onPlaced: (LayoutCoordinates) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Field("Track:", OldIcons.song, p.item.title, bold = true, modifier = Modifier.onGloballyPositioned(onPlaced), onArrow = onList)
-    if (scene.artist.isNotBlank()) Field("Artist:", OldIcons.artist, scene.artist)
     val album = p.facts.album ?: MissingPlays.line(p.item).substringAfter(" · ", "").takeIf { it.isNotBlank() }
-    if (album != null) Field("Album:", OldIcons.album, album + p.facts.year?.let { " ($it)" }.orEmpty())
+    if (scene.artist.isNotBlank()) Field("Artist:", OldIcons.artist, if (low && album != null) "${scene.artist}, $album" else scene.artist)
+    if (album != null && !(low && scene.artist.isNotBlank())) Field("Album:", OldIcons.album, album + p.facts.year?.let { " ($it)" }.orEmpty())
 }
 
 @Composable
@@ -310,7 +315,7 @@ private fun Upcoming(c: PlaybackCoordinator, p: PhonePlayer, field: Offset, onDo
     val top = with(LocalDensity.current) { field.y.toDp() }
     val up = top > maxHeight / 2
     Box(
-        if (up) Modifier.fillMaxWidth().height(top).padding(start = 47.dp) else Modifier.fillMaxWidth().padding(start = 47.dp, top = top + 26.dp).offset { IntOffset(field.x.toInt(), 0) },
+        if (up) Modifier.fillMaxWidth().height(top).padding(start = 47.dp) else Modifier.fillMaxWidth().padding(start = 47.dp + with(LocalDensity.current) { field.x.toDp() }, top = top + 26.dp),
         contentAlignment = if (up) Alignment.BottomStart else Alignment.TopStart,
     ) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 250.dp).background(o.paperInk).padding(1.dp).background(o.paper)) {
