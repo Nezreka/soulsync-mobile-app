@@ -501,8 +501,10 @@ internal fun TvSpotlightHome(
         )
     }
     val visiting = LocalVisiting.current
-    LaunchedEffect(
-        continueItems, catalog, watchlist, studioCollections, discoverPlaylists,
+    var builtOnce by remember(api.baseUrl) { mutableStateOf(false) }
+    BootHold.While(shelves.isEmpty() && !builtOnce)
+    InTurnEffect(
+        api.baseUrl, continueItems, catalog, watchlist, studioCollections, discoverPlaylists,
         albums, podcasts, books, homeLayout, liveGuideHighlights, memories, homeClient, favoriteChannels,
     ) {
         val built = withContext(Dispatchers.Default) {
@@ -1030,8 +1032,9 @@ internal fun TvSpotlightHome(
             }
         }
             from to out
-        } ?: return@LaunchedEffect
+        } ?: return@InTurnEffect
         shelves = built.second
+        builtOnce = true
         HomeWarmCache.tvShelves = built.second
         HomeWarmCache.tvShelvesFrom = built.first
     }
