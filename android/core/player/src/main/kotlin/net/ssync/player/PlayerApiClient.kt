@@ -2059,11 +2059,14 @@ class PlayerApiClient(
             out
         }
 
-    suspend fun removeProgress(itemType: String, itemId: String): MusicApiResult<Unit> =
+    /** off Continue Watching for good (dismiss): only forgetting our own place
+     *  let the media server's card for the same film come back */
+    suspend fun hideFromContinue(itemType: String, itemId: String): MusicApiResult<Unit> =
         withContext(Dispatchers.IO) {
             val url = "$base/api/player/progress".toHttpUrl().newBuilder()
                 .addQueryParameter("item_type", itemType)
                 .addQueryParameter("item_id", itemId)
+                .addQueryParameter("dismiss", "1")
                 .build()
             execute(Request.Builder().url(url).delete().build()) { }
         }

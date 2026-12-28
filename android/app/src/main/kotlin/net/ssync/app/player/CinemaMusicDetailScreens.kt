@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,6 +88,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.pairing.theme.SoulSyncColors
@@ -1127,6 +1129,58 @@ fun CinemaArtistDetailScreen(
     }
 }
 
+/** the label, the date, the sound: boxes on a tv, one under the other on a phone */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReleaseFacts(al: LibAlbumDetail, sound: String?, isTv: Boolean) {
+    val facts = listOfNotNull(
+        al.label?.takeIf { it.isNotBlank() }?.let { Triple("RECORD LABEL", it, 200.dp) },
+        (al.releaseDate?.takeIf { it.isNotBlank() } ?: al.year?.toString())?.let { Triple("RELEASED", it, 150.dp) },
+        sound?.let { Triple("AUDIO FORMAT", it, 210.dp) },
+        listOfNotNull(al.style?.takeIf { it.isNotBlank() }, al.mood?.takeIf { it.isNotBlank() })
+            .joinToString(" · ").takeIf { it.isNotBlank() }?.let { Triple("STYLE & MOOD", it, 210.dp) },
+    )
+    if (isTv) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            facts.forEach { (label, value, width) ->
+                ArtistStatTile(label = label, value = value, modifier = Modifier.width(width))
+            }
+        }
+        return
+    }
+    Column {
+        facts.forEachIndexed { i, (label, value, _) ->
+            if (i > 0) HorizontalDivider(thickness = 0.75.dp, color = Color.White.copy(alpha = 0.10f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = Color.White.copy(alpha = 0.56f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = value,
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ArtistStatTile(
     label: String,
@@ -1393,9 +1447,15 @@ fun CinemaAlbumDetailScreen(
     val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
     JumpToReviews(albumListState)
     LaunchedEffect(al.tracks, highlightTrackId) {
-        if (highlightTrackId != null) {
-            val idx = al.tracks.indexOfFirst { it.id == highlightTrackId }
-            if (idx >= 0) albumListState.animateScrollToItem(idx + 1)
+        val idx = if (highlightTrackId == null) -1 else al.tracks.indexOfFirst { it.id == highlightTrackId }
+        if (idx >= 0) {
+            // the page's top and the list's head come before the first song.
+            // one that can be seen already leaves the cover where it is
+            val page = snapshotFlow { albumListState.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+            val row = page.visibleItemsInfo.firstOrNull { it.index == idx + 2 }
+            if (row == null || row.offset + row.size > page.viewportEndOffset - page.afterContentPadding) {
+                albumListState.animateScrollToItem(idx + 1)
+            }
         }
     }
 
@@ -1986,26 +2046,7 @@ fun CinemaAlbumDetailScreen(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                al.label?.takeIf { it.isNotBlank() }?.let {
-                                    ArtistStatTile(label = "RECORD LABEL", value = it, modifier = Modifier.width(200.dp))
-                                }
-                                (al.releaseDate?.takeIf { it.isNotBlank() } ?: al.year?.toString())?.let {
-                                    ArtistStatTile(label = "RELEASED", value = it, modifier = Modifier.width(150.dp))
-                                }
-                                audioBadge?.let { (text, _) ->
-                                    ArtistStatTile(label = "AUDIO FORMAT", value = text, modifier = Modifier.width(210.dp))
-                                }
-                                listOfNotNull(al.style?.takeIf { it.isNotBlank() }, al.mood?.takeIf { it.isNotBlank() })
-                                    .joinToString(" · ")
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let {
-                                        ArtistStatTile(label = "STYLE & MOOD", value = it, modifier = Modifier.width(210.dp))
-                                    }
-                            }
+                            ReleaseFacts(al, audioBadge?.first, isTv)
                         }
                     }
                 }
