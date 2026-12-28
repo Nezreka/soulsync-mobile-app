@@ -133,6 +133,7 @@ fun MediaRail(
     content: LazyListScope.() -> Unit,
 ) {
     val isTv = LocalIsTv.current
+    if (!isTv) StaysAtItsStart(state)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = if (isTv) 10.dp else 8.dp)) {
         SectionHeader(title = title, actionLabel = actionLabel, onAction = onAction)
         LazyRow(

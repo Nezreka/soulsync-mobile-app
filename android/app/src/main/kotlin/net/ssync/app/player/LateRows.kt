@@ -2,9 +2,11 @@ package net.ssync.app.player
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.launch
 
@@ -21,6 +23,30 @@ internal fun OpensAtTheTop(list: LazyListState, rows: Set<String>, settled: Bool
         if (had[0] == rows) return@SideEffect
         had[0] = rows
         if (!settled && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+    }
+}
+
+/** tells a row that slipped along because something came in at its front from one somebody moved */
+internal class RowStart(private var there: Boolean) {
+    fun slipped(card: Int, into: Int, moving: Boolean): Boolean {
+        if (there && !moving && card > 0 && into == 0) return true
+        there = card == 0 && into == 0
+        return false
+    }
+}
+
+/**
+ * a phone's row that stands at its start stays there when something newer comes in at the front.
+ * it held on to the card it showed first, so what you watched last on the tv was the one card of
+ * Continue Watching that couldn't be seen
+ */
+@Composable
+internal fun StaysAtItsStart(row: LazyListState) {
+    LaunchedEffect(row) {
+        // a row that comes back where it was left isn't at its start
+        val start = RowStart(row.firstVisibleItemIndex == 0 && row.firstVisibleItemScrollOffset == 0)
+        snapshotFlow { Triple(row.firstVisibleItemIndex, row.firstVisibleItemScrollOffset, row.isScrollInProgress) }
+            .collect { (card, into, moving) -> if (start.slipped(card, into, moving)) row.requestScrollToItem(0) }
     }
 }
 
