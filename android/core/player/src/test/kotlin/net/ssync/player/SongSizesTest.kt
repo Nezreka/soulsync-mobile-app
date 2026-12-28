@@ -3,6 +3,7 @@ package net.ssync.player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.concurrent.thread
 
 /** a song is one size from its first byte to its last, and never paid for twice */
 class SongSizesTest {
@@ -43,6 +44,20 @@ class SongSizesTest {
         plays(2)
         sizes.keep(setOf("track:2"))
         assertEquals(mapOf("track:2" to 0), SongSizes.open.value)
+    }
+
+    @Test(timeout = 5_000) fun `a slow disk holds up the song that asked and nobody else`() {
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        val slow = SongSizes({ made }, { wanted }, { asked.countDown(); answer.await(); false })
+        val loader = thread { slow.pick(url(1), "track:1", plays = true) }
+        asked.await()
+        // the main thread's, on every song change
+        slow.keep(setOf("track:2"))
+        assertNull(slow.of("track:1"))
+        answer.countDown()
+        loader.join()
+        assertEquals(0, slow.of("track:1"))
     }
 
     @Test fun `one that was only fetched ahead can still become another`() {
