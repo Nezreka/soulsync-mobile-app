@@ -108,12 +108,16 @@ internal fun TvShowTabs(
     val selectedTab = remember { FocusRequester() }
     var selectedTabShown by remember { mutableStateOf(false) }
     val row = rememberLazyListState()
-    LaunchedEffect(selected, seasons.size) {
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, seasons.size, here) {
+        // while the remote is on the tabs the row is where it takes it. when it's off them
+        // again the season you're in is back in view (a page that opens passes over them too)
+        if (here) return@LaunchedEffect
         // season 14 of 17 is past the end of the row: bring it in, or there's nothing to land on
         val at = if (selected == null) 0 else seasons.indexOfFirst { it.seasonNumber == selected } + 1
         withFrameNanos { }
         val seen = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
-        if (seen == null || seen.offset + seen.size > row.layoutInfo.viewportEndOffset) row.scrollToItem((at - 1).coerceAtLeast(0))
+        if (seen == null || seen.offset < 0 || seen.offset + seen.size > row.layoutInfo.viewportEndOffset) row.scrollToItem((at - 1).coerceAtLeast(0))
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
@@ -125,6 +129,7 @@ internal fun TvShowTabs(
                 .padding(end = endReserve)
                 .widthIn(max = 520.dp)
                 .fadesWhileMore { row.canScrollForward }
+                .onFocusChanged { here = it.hasFocus }
                 .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
                 .focusGroup(),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
