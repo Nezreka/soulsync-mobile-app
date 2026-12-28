@@ -22,6 +22,8 @@ internal data class DemoFilm(
     val genres: List<String>,
     val by: String,
     val cast: List<String>,
+    /** how big its file is. 0: nobody measured it */
+    val bytes: Long,
 )
 
 internal data class DemoSong(val id: Int, val n: Int, val title: String, val seconds: Int, val stream: String)
@@ -33,10 +35,13 @@ internal data class DemoAlbum(
     val art: String,
     val artist: String,
     val artistId: Int,
+    val genre: String,
     val songs: List<DemoSong>,
 )
 
 internal data class DemoArtist(val id: Int, val name: String, val art: String, val albums: List<DemoAlbum>)
+
+internal data class DemoPlaylist(val id: Int, val name: String, val about: String, val songs: List<Pair<DemoAlbum, DemoSong>>)
 
 internal data class DemoShelf(val id: Int, val name: String, val about: String, val members: List<Int>)
 
@@ -50,6 +55,12 @@ internal class DemoLibrary(val films: List<DemoFilm>, val albums: List<DemoAlbum
         shelf(1, "Blender Open Movies", "Films made in the open, by artists for everyone.") { it.credit == "CC BY 3.0" },
         shelf(2, "Midnight Movies", "Monsters, mad science and flying saucers.") { "Horror" in it.genres },
     )
+
+    /** nobody has made one in here, and an empty page shows nothing */
+    val playlists: List<DemoPlaylist> = listOf(
+        DemoPlaylist(1, "Piano after dark", "Slow Chopin for a late evening.", albums.filter { it.genre == "Classical" }.flatMap { al -> al.songs.take(3).map { al to it } }),
+        DemoPlaylist(2, "A bit of everything", "One from every album.", albums.mapNotNull { al -> al.songs.lastOrNull()?.let { al to it } }),
+    ).filter { it.songs.size > 1 }
 
     private fun shelf(id: Int, name: String, about: String, fits: (DemoFilm) -> Boolean): DemoShelf? =
         films.filter(fits).map { it.id }.takeIf { it.size > 1 }?.let { DemoShelf(id, name, about, it) }
@@ -81,6 +92,7 @@ internal class DemoLibrary(val films: List<DemoFilm>, val albums: List<DemoAlbum
                         genres = more?.genres.orEmpty(),
                         by = more?.by.orEmpty(),
                         cast = more?.cast.orEmpty(),
+                        bytes = more?.bytes ?: 0,
                     )
                 }
             if (films.isEmpty()) return null
@@ -96,6 +108,7 @@ internal class DemoLibrary(val films: List<DemoFilm>, val albums: List<DemoAlbum
                     art = o.art("cover"),
                     artist = artist,
                     artistId = 201 + names.indexOf(artist),
+                    genre = if ("jazz" in o.text("album").lowercase()) "Jazz" else "Classical",
                     songs = (o["tracks"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                         .filter { it.text("stream").isNotBlank() }
                         .map { DemoSong(id * 100 + it.num("n"), it.num("n"), it.text("title"), it.num("duration_sec"), it.text("stream")) },
@@ -116,20 +129,20 @@ internal class DemoLibrary(val films: List<DemoFilm>, val albums: List<DemoAlbum
         private fun JsonObject.art(key: String): String =
             text(key).let { if (it.isEmpty() || it.startsWith("http")) it else ADDRESS + it }
 
-        private class More(val seconds: Int, val by: String, val genres: List<String>, val cast: List<String> = emptyList())
+        private class More(val seconds: Int, val bytes: Long, val by: String, val genres: List<String>, val cast: List<String> = emptyList())
 
         /** what the catalog doesn't say about its films, by its own ids */
         private val MORE = mapOf(
-            "sintel" to More(889, "Colin Levy", listOf("Animation", "Fantasy"), listOf("Halina Reijn", "Thom Hoffman")),
-            "big-buck-bunny" to More(597, "Sacha Goedegebure", listOf("Animation", "Comedy")),
-            "tears-of-steel" to More(734, "Ian Hubert", listOf("Science Fiction"), listOf("Derek de Lint", "Sergio Hasselbaink", "Vanja Rukavina")),
-            "night-of-the-living-dead" to More(5732, "George A. Romero", listOf("Horror"), listOf("Duane Jones", "Judith O'Dea", "Karl Hardman")),
-            "charade" to More(6785, "Stanley Donen", listOf("Mystery", "Romance", "Comedy"), listOf("Cary Grant", "Audrey Hepburn", "Walter Matthau")),
-            "his-girl-friday" to More(5505, "Howard Hawks", listOf("Comedy", "Romance"), listOf("Cary Grant", "Rosalind Russell", "Ralph Bellamy")),
-            "plan-9-from-outer-space" to More(6688, "Edward D. Wood Jr.", listOf("Science Fiction", "Horror"), listOf("Gregory Walcott", "Mona McKinnon", "Tor Johnson")),
-            "the-general" to More(4039, "Buster Keaton", listOf("Comedy", "Action"), listOf("Buster Keaton", "Marion Mack", "Glen Cavender")),
-            "doa" to More(5005, "Rudolph Maté", listOf("Mystery", "Thriller"), listOf("Edmond O'Brien", "Pamela Britton", "Luther Adler")),
-            "little-shop-of-horrors" to More(2092, "Roger Corman", listOf("Comedy", "Horror"), listOf("Jonathan Haze", "Jackie Joseph", "Mel Welles")),
+            "sintel" to More(889, 92438766, "Colin Levy", listOf("Animation", "Fantasy"), listOf("Halina Reijn", "Thom Hoffman")),
+            "big-buck-bunny" to More(597, 40397043, "Sacha Goedegebure", listOf("Animation", "Comedy")),
+            "tears-of-steel" to More(734, 76435802, "Ian Hubert", listOf("Science Fiction"), listOf("Derek de Lint", "Sergio Hasselbaink", "Vanja Rukavina")),
+            "night-of-the-living-dead" to More(5732, 596399542, "George A. Romero", listOf("Horror"), listOf("Duane Jones", "Judith O'Dea", "Karl Hardman")),
+            "charade" to More(6785, 424901742, "Stanley Donen", listOf("Mystery", "Romance", "Comedy"), listOf("Cary Grant", "Audrey Hepburn", "Walter Matthau")),
+            "his-girl-friday" to More(5505, 575274912, "Howard Hawks", listOf("Comedy", "Romance"), listOf("Cary Grant", "Rosalind Russell", "Ralph Bellamy")),
+            "plan-9-from-outer-space" to More(6688, 657647016, "Edward D. Wood Jr.", listOf("Science Fiction", "Horror"), listOf("Gregory Walcott", "Mona McKinnon", "Tor Johnson")),
+            "the-general" to More(4039, 293030923, "Buster Keaton", listOf("Comedy", "Action"), listOf("Buster Keaton", "Marion Mack", "Glen Cavender")),
+            "doa" to More(5005, 999638629, "Rudolph Maté", listOf("Mystery", "Thriller"), listOf("Edmond O'Brien", "Pamela Britton", "Luther Adler")),
+            "little-shop-of-horrors" to More(2092, 217586138, "Roger Corman", listOf("Comedy", "Horror"), listOf("Jonathan Haze", "Jackie Joseph", "Mel Welles")),
         )
     }
 }

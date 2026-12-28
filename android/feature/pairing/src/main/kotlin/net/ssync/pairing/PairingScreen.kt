@@ -623,7 +623,7 @@ private fun CodeEntryCard(
 /** a look round with no server: the app's own films and music (DemoPlace) */
 @Composable
 private fun TryDemo(enabled: Boolean, compact: Boolean, onClick: () -> Unit) {
-    Spacer(modifier = Modifier.height(if (compact) 8.dp else 14.dp))
+    Spacer(modifier = Modifier.height(if (compact) 8.dp else 20.dp))
     TextButton(
         onClick = onClick,
         enabled = enabled,

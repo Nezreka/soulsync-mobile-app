@@ -220,6 +220,8 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     LaunchedEffect(vault) {
         val kept = vault.load()
         pairedRecord = if (kept == null || !DemoPlace.isDemo(kept)) kept else {
+            // it has one profile: nothing to ask
+            net.ssync.app.player.ProfileGate.pickedThisLaunch = true
             withContext(Dispatchers.IO) { DemoPlace.back(context, kept) }.also { if (it != kept) vault.save(it) }
         }
         loaded = true
