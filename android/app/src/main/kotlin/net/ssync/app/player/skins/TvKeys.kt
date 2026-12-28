@@ -6,14 +6,18 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -35,8 +39,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.PlayerVolume
 import net.ssync.player.PlayerVolumes
@@ -79,6 +85,33 @@ internal fun Modifier.remote(grabs: Boolean, onHeld: (Boolean) -> Unit = {}, onS
         }
         .focusable()
 }
+
+/**
+ * something long with nothing in it to stand on, like words without times: up and
+ * down turn its pages, and past its ends they go on. put it before a focusable
+ */
+@Composable
+internal fun Modifier.pages(by: ScrollableState): Modifier {
+    if (!LocalIsTv.current) return this
+    val scope = rememberCoroutineScope()
+    var tall by remember { mutableIntStateOf(0) }
+    return onSizeChanged { tall = it.height }.onKeyEvent { ev ->
+        val way = when (ev.key) {
+            Key.DirectionDown -> if (by.canScrollForward) 1 else return@onKeyEvent false
+            Key.DirectionUp -> if (by.canScrollBackward) -1 else return@onKeyEvent false
+            else -> return@onKeyEvent false
+        }
+        // a bit of the last page stays, to read on from
+        if (ev.type == KeyEventType.KeyDown) scope.launch { by.animateScrollBy(way * tall * 0.7f) }
+        true
+    }
+}
+
+/** the same, and a stop for the remote itself when there's more than fits */
+@Composable
+internal fun Modifier.pagedStop(by: ScrollableState): Modifier =
+    if (!LocalIsTv.current) this
+    else pages(by).focusProperties { canFocus = by.canScrollForward || by.canScrollBackward }.focusable()
 
 /** a menu or a window that opens takes the remote, and keeps it until it closes */
 @Composable

@@ -373,7 +373,11 @@ private fun Sung(hands: PocketHands, modifier: Modifier) = BoxWithConstraints(mo
     val n = (maxHeight / if (look.dots) 20.dp else 38.dp).toInt().coerceIn(3, 9)
     val now = p.lyrics.indexOfLast { it.timeMs != null && it.timeMs <= p.positionMs + 250L }
     val timed = p.lyrics.any { it.timeMs != null }
-    val from = if (timed) (now - n / 3).coerceIn(0, (p.lyrics.size - n).coerceAtLeast(0)) else 0
+    val last = (p.lyrics.size - n).coerceAtLeast(0)
+    // without times they move along with the song, or only the first lines are ever seen
+    val from = if (timed) (now - n / 3).coerceIn(0, last)
+    else if (p.durationMs > 0) (last * p.positionMs / p.durationMs).toInt().coerceIn(0, last)
+    else 0
     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
         for (i in from until (from + n).coerceAtMost(p.lyrics.size)) {
             Line(p.lyrics[i].text, Modifier.padding(vertical = if (look.dots) 0.dp else 5.dp), bold = i == now, color = if (i == now || !timed) look.ink else look.soft, align = TextAlign.Center, lines = 2)

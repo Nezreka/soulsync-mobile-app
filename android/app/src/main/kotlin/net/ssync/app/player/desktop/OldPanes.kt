@@ -58,6 +58,7 @@ import net.ssync.app.player.LocalSoulSyncImageLoader
 import net.ssync.app.player.NowPlayingFacts
 import net.ssync.app.player.SyncedLyricLine
 import net.ssync.app.player.skins.SkinClock
+import net.ssync.app.player.skins.pagedStop
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.player.AudioSpectrumBus
 import net.ssync.player.PlayerArtwork
@@ -230,7 +231,8 @@ internal fun LyricsPane(lines: List<SyncedLyricLine>, positionMs: Long, onSeek: 
         // with the remote on a line the words stand still, or that line scrolls off with it
         var picking by remember { mutableStateOf(false) }
         LaunchedEffect(now, picking) { if (now >= 0 && !picking && !list.isScrollInProgress) list.animateScrollToItem((now - 3).coerceAtLeast(0)) }
-        LazyColumn(Modifier.fillMaxSize().onFocusChanged { picking = it.hasFocus }, list) {
+        val timed = remember(lines) { lines.any { it.timeMs != null } }
+        LazyColumn(Modifier.fillMaxSize().onFocusChanged { picking = it.hasFocus }.then(if (timed) Modifier else Modifier.pagedStop(list)), list) {
             itemsIndexed(lines) { i, line ->
                 val on = i == now
                 val at = line.timeMs
@@ -250,7 +252,8 @@ internal fun LyricsPane(lines: List<SyncedLyricLine>, positionMs: Long, onSeek: 
 @Composable
 internal fun AboutPane(title: String, artist: String, facts: NowPlayingFacts, clock: String) {
     val o = LocalOld.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().pagedStop(scroll).verticalScroll(scroll)) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             OldImage(OldIcons.song)
             Column(Modifier.padding(start = 8.dp)) {
