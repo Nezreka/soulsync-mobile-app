@@ -74,8 +74,11 @@ internal fun RoomSheet(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         seen = last
     }
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).imePadding()) {
-            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().sheetPage()) {
+        // a tv's panel is full height from the start: while the list was still short, the
+        // remote landing on its button scrolled it, and the title stayed cut off
+        val full = LocalIsTv.current
+        Column(Modifier.weight(1f, fill = full).imePadding()) {
+            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = full).fillMaxWidth().sheetPage()) {
                 item(key = "top") { Top(room, api) }
                 if (jukebox) {
                     comingUp(room, api, allComing) { allComing = true }
@@ -215,7 +218,8 @@ private fun LazyListScope.chat(messages: List<WatchPartyMessage>) {
 private fun Said(m: WatchPartyMessage) {
     val name = m.profile?.name ?: "Someone"
     if (m.kind == "system") {
-        Text("$name ${m.body}", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+        // the server's lines begin with a capital
+        Text("$name ${m.body.replaceFirstChar { it.lowercase() }}", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
         return
     }
     Box(Modifier.fillMaxWidth().padding(vertical = 3.dp), contentAlignment = if (m.you) Alignment.CenterEnd else Alignment.CenterStart) {

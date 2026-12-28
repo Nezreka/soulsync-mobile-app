@@ -52,7 +52,8 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
     var error by remember { mutableStateOf<String?>(if (casting) "It plays on this phone. Stop casting first" else null) }
 
     fun start() {
-        val songs = ListenTogether.songs(ask.songs)
+        val from = ask.again() ?: ask
+        val songs = ListenTogether.songs(from.songs)
         if (songs.isEmpty()) {
             error = "Only songs in the library can play here"
             return
@@ -60,14 +61,14 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
         busy = true
         error = null
         // left out before the one it starts at, the count changes; left out itself, the next one starts
-        val before = ListenTogether.songs(ask.songs.take(ask.index)).size
-        val first = ListenTogether.songs(ask.songs.drop(ask.index).take(1)).isNotEmpty()
+        val before = ListenTogether.songs(from.songs.take(from.index)).size
+        val first = ListenTogether.songs(from.songs.drop(from.index).take(1)).isNotEmpty()
         scope.launch {
             val no = ListeningRooms.start(
                 RoomStart(
                     tracks = songs.map { it.itemId.toInt() },
                     index = before.coerceAtMost(songs.size - 1),
-                    seconds = if (first) ask.seconds else 0.0,
+                    seconds = if (first) from.seconds else 0.0,
                     title = title.trim(),
                     adds = adds,
                     everyoneSteers = everyoneSteers,
@@ -80,7 +81,7 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
                 error = no
                 return@launch
             }
-            val left = ask.songs.size - songs.size
+            val left = from.songs.size - songs.size
             if (left > 0) Toast.makeText(context.applicationContext, RoomText.leftOut(left), Toast.LENGTH_SHORT).show()
             ListenTogether.open = true
             onDismiss()
@@ -88,7 +89,8 @@ internal fun StartRoomSheet(ask: ListenAsk, api: PlayerApiClient, casting: Boole
     }
 
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).sheetPage()) {
+        // full height on a tv, like the room's own panel: a short one scrolled its title away
+        Column(Modifier.weight(1f, fill = LocalIsTv.current).verticalScroll(rememberScrollState()).sheetPage()) {
             Text("Listen together", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             Text(if (jukebox) RoomText.HOW_JUKEBOX else RoomText.HOW, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
             // on a tv the field took the focus and the keyboard covered the rest. it's named after who starts it there

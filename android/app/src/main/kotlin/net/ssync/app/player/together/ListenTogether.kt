@@ -32,8 +32,18 @@ import net.ssync.player.together.ListeningRoom
 import net.ssync.player.together.ListeningRooms
 import net.ssync.player.together.RoomWhere
 
-/** a room to start: these songs, from this one on. [seconds] into it when it plays already */
-internal data class ListenAsk(val songs: List<ActivePlayable>, val index: Int = 0, val seconds: Double = 0.0, val title: String? = null)
+/**
+ * a room to start: these songs, from this one on. [seconds] into it when it plays already.
+ * [again]: the same asked once more. the music plays on while the sheet is open, and the
+ * room used to jump back to where it was when it opened
+ */
+internal data class ListenAsk(
+    val songs: List<ActivePlayable>,
+    val index: Int = 0,
+    val seconds: Double = 0.0,
+    val title: String? = null,
+    val again: () -> ListenAsk? = { null },
+)
 
 /** listening together on the app's pages: what's asked for and what's open. the music side is ListeningRooms */
 internal object ListenTogether {
@@ -53,11 +63,14 @@ internal object ListenTogether {
     fun songs(list: List<ActivePlayable>): List<ActivePlayable> =
         list.filter { it.itemType == "track" && it.inLibrary && it.itemId.toIntOrNull() != null && VisitPaths.friendId(it.streamUrl) == null }
 
+    /** something plays that a room could play too */
+    fun fits(item: ActivePlayable?): Boolean = item != null && songs(listOf(item)).isNotEmpty() && !item.isLiveGuide
+
     /** what plays now, as a room. null: there's nothing a room could play */
     fun ofNow(coordinator: PlaybackCoordinator): ListenAsk? {
-        val now = coordinator.activeItem?.takeIf { songs(listOf(it)).isNotEmpty() && !it.isLiveGuide } ?: return null
+        val now = coordinator.activeItem?.takeIf { fits(it) } ?: return null
         val songs = coordinator.queue.ifEmpty { listOf(now) }
-        return ListenAsk(songs, songs.indexOfFirst { it.row == now.row }.coerceAtLeast(0), coordinator.positionMs / 1000.0)
+        return ListenAsk(songs, songs.indexOfFirst { it.row == now.row }.coerceAtLeast(0), coordinator.positionMs / 1000.0) { ofNow(coordinator) }
     }
 
     suspend fun join(id: String) {
