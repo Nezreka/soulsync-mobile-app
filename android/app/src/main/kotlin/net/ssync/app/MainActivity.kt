@@ -329,7 +329,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                 }
             }
         }
-        SoulSyncBootOverlay(ready = loaded)
+        SoulSyncBootOverlay(ready = loaded, hold = net.ssync.app.player.BootHold.on)
 
         val prompt = linkPrompt
         val record = pairedRecord

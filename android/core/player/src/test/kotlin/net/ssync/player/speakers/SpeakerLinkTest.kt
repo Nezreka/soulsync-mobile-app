@@ -157,6 +157,34 @@ class SpeakerLinkTest {
     }
 
     @Test
+    fun `a look that's answered late doesn't take the sound from the one that listens`() {
+        val server = SoundServer(8000, InetAddress.getByName("127.0.0.1"))
+        try {
+            val to = URI(server.address(1))
+            fun call() = Socket(to.host, to.port).apply { soTimeout = 4000 }
+            // the look comes first, and its last line is slow
+            val look = call().apply { getOutputStream().write("GET ${to.path} HTTP/1.1\r\n".toByteArray()) }
+            Thread.sleep(100)
+            val real = call().apply { getOutputStream().write("GET ${to.path} HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()) }
+            val sound = real.getInputStream().buffered()
+            HttpHead.read(sound)
+            until { server.heard }
+            look.getOutputStream().write("Host: x\r\n\r\n".toByteArray())
+            val late = look.getInputStream().buffered()
+            HttpHead.read(late)
+            // it gets the start of a wav and is let go
+            while (late.read() >= 0) Unit
+            assertTrue(server.heard)
+            server.send(ShortArray(8000) { 7 })
+            repeat(44 + 8000) { assertTrue(sound.read() >= 0) }
+            look.close()
+            real.close()
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun `one that wants no length gets it that way, and is asked for nothing else after`() {
         val p = PretendSpeaker(takes = { it["transfer-encoding"] == "chunked" })
         val l = link(p)

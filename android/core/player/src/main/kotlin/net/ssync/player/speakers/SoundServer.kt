@@ -35,13 +35,15 @@ internal class SoundServer(private val rate: Int, at: InetAddress) {
 
     init {
         thread(name = "speaker-door", isDaemon = true) {
+            var turn = 0
             while (!closed) {
                 val who = try {
                     socket.accept()
                 } catch (_: java.io.IOException) {
                     break
                 }
-                thread(name = "speaker-sound", isDaemon = true) { runCatching { who.use(::answer) } }
+                val mine = ++turn
+                thread(name = "speaker-sound", isDaemon = true) { runCatching { who.use { answer(it, mine) } } }
             }
         }
     }
@@ -62,7 +64,7 @@ internal class SoundServer(private val rate: Int, at: InetAddress) {
         ear = null
     }
 
-    private fun answer(who: Socket) {
+    private fun answer(who: Socket, turn: Int) {
         who.soTimeout = 10_000
         val (first, headers) = HttpHead.read(BufferedInputStream(who.getInputStream())) ?: return
         val (method, path) = first.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
@@ -76,12 +78,12 @@ internal class SoundServer(private val rate: Int, at: InetAddress) {
                 out.write(head("200 OK", listOf("Content-Type: audio/wav", "Content-Length: ${short.size}", "transferMode.dlna.org: Streaming")))
                 if (method == "GET") out.write(short)
             }
-            else -> sound(who, out, method == "HEAD", headers["range"])
+            else -> sound(who, out, method == "HEAD", headers["range"], turn)
         }
         out.flush()
     }
 
-    private fun sound(who: Socket, out: OutputStream, onlyHead: Boolean, range: String?) {
+    private fun sound(who: Socket, out: OutputStream, onlyHead: Boolean, range: String?, turn: Int) {
         val way = wire
         val start = if (way == Wire.L16) ByteArray(0) else Wav.head(rate, ENDLESS)
         // a speaker that lost the line asks for the rest. there is no rest of a sound that's made now: it goes on here
@@ -96,9 +98,14 @@ internal class SoundServer(private val rate: Int, at: InetAddress) {
         who.sendBufferSize = 32 * 1024
         val into = if (way.sized) out else Chunks(out)
         if (from < start.size) into.write(start, from.toInt(), start.size - from.toInt())
-        val mine = Ear(big = way == Wire.L16, rate)
-        ear?.shut()
-        ear = mine
+        val mine = Ear(big = way == Wire.L16, rate, turn)
+        synchronized(socket) {
+            // it had a look first and is back already: a look that's answered late must not
+            // take the sound away from it
+            if ((ear?.turn ?: 0) > turn) return
+            ear?.shut()
+            ear = mine
+        }
         // something to hold on to when the network stutters
         mine.take(ShortArray(rate * CUSHION_MS / 1000 * 2))
         mine.run(into)
@@ -107,7 +114,7 @@ internal class SoundServer(private val rate: Int, at: InetAddress) {
     private fun head(first: String, lines: List<String>): ByteArray =
         (listOf("HTTP/1.1 $first", "Server: UPnP/1.0 SoulSync", "Connection: close") + lines).joinToString("\r\n", postfix = "\r\n\r\n").toByteArray()
 
-    private class Ear(private val big: Boolean, rate: Int) {
+    private class Ear(private val big: Boolean, rate: Int, val turn: Int) {
         private val waiting = ArrayBlockingQueue<ShortArray>(1000)
         @Volatile var open = true
             private set

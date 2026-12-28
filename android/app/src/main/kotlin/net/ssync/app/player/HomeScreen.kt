@@ -504,6 +504,7 @@ fun HomeScreen(
     }
 
     if (isLoading) {
+        if (isTv) BootHold.While(true)
         HomeSkeleton()
         return
     }
