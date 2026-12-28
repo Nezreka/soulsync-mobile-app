@@ -944,7 +944,7 @@ private fun TvCinemaBrowseScaffold(
                     imageLoader = imageLoader,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    alignment = bigPictureAt(url),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
