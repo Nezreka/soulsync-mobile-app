@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import net.ssync.app.player.PersonAvatar
 import net.ssync.app.player.SettingChoices
 import net.ssync.app.player.SoulSyncArtwork
+import net.ssync.app.player.clickableWhile
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
@@ -181,7 +182,7 @@ internal fun PressButton(label: String, kind: Press, modifier: Modifier = Modifi
         .clip(CircleShape)
         .background(kind.fill)
         .dpadFocusable(CircleShape, onLightSurface = kind == Press.MAIN)
-        .clickable(enabled = enabled, onClick = onClick)
+        .clickableWhile(enabled, onClick = onClick)
         .padding(horizontal = if (small) 14.dp else 20.dp),
     contentAlignment = Alignment.Center,
 ) {

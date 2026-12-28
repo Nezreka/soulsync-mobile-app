@@ -332,7 +332,7 @@ private fun Composer(
                 .clip(CircleShape)
                 .background(if (ready) SoulSyncColors.AccentLight else Color.White.copy(alpha = 0.08f))
                 .dpadFocusable(CircleShape)
-                .clickable(enabled = ready, onClick = onSend),
+                .clickableWhile(ready, onClick = onSend),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post", tint = if (ready) SoulSyncColors.OnAccent else SoulSyncColors.TextSecondary, modifier = Modifier.size(17.dp))
