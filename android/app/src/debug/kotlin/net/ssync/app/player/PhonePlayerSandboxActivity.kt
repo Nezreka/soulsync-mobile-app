@@ -151,6 +151,11 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                         AskShowSheet("The Long Way Round", gets = ask == "get", mayFollow = ask != "old", onDismiss = { finish() }) { _, _ -> finish() }
                         return@CompositionLocalProvider
                     }
+                    val languages = intent.getStringExtra("languages")
+                    if (languages != null) {
+                        LanguageSandbox.Show(languages, api) { finish() }
+                        return@CompositionLocalProvider
+                    }
                     Box(Modifier.fillMaxSize()) {
                         if (nowPlaying && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
                         if (speakers != null) SpeakerSandbox.Show(speakers, api, coordinator)
