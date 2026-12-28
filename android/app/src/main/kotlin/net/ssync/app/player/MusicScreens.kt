@@ -113,6 +113,7 @@ import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlaylistDetail
 import net.ssync.player.SongRefPayload
+import net.ssync.player.albumKind
 
 private enum class MusicSubTab(val label: String) {
     FOR_YOU("For you"),
@@ -945,7 +946,7 @@ fun MusicScreen(
                                         ?: api.artwork.albumArtwork(album.id)
                                     AlbumGridTile(
                                         title = album.title,
-                                        subtitle = listOfNotNull(album.year?.toString(), album.albumType?.replaceFirstChar { it.uppercase() }).joinToString(" · "),
+                                        subtitle = listOfNotNull(album.year?.toString(), albumKind(album.albumType)).joinToString(" · "),
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,

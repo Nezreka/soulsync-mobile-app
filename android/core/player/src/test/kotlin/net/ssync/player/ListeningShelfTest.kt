@@ -143,6 +143,7 @@ class ListeningShelfTest {
     fun `the last play is a day on this phone's clock`() {
         val ny = java.time.ZoneId.of("America/New_York")
         val now = java.time.OffsetDateTime.parse("2026-12-27T20:00:00Z").toEpochSecond()
+        assertEquals(listOf("EP", "Album", "Single", null, null), listOf("ep", "album", "Single", " ", null).map(::albumKind))
         assertEquals("Today", lastPlayedOn("2026-12-27 19:12:33", now, ny))
         // three in the morning utc is still the evening before over there
         assertEquals("Yesterday", lastPlayedOn("2026-12-27 03:10:00", now, ny))
