@@ -231,7 +231,8 @@ private fun Program(c: PlaybackCoordinator, p: PhonePlayer, scene: SkinScene, he
             key(i) {
                 OldMenu(
                     menus[i].second,
-                    Modifier.offset { IntOffset(starts[i]?.toInt() ?: 0, 50.dp.roundToPx()) }.widthIn(min = 190.dp, max = 300.dp).onKeyEvent {
+                    // it ends where the window does: the end of a long one was under the edge of the tv
+                    Modifier.padding(top = 50.dp).offset { IntOffset(starts[i]?.toInt() ?: 0, 0) }.widthIn(min = 190.dp, max = 300.dp).onKeyEvent {
                         if (it.type != KeyEventType.KeyDown) false else when (it.key) { Key.DirectionLeft -> { beside(-1); true }; Key.DirectionRight -> { beside(1); true }; else -> false }
                     }.takesRemote(),
                 ) { desk.menu = null }
