@@ -42,7 +42,9 @@ object SongSize {
  * better: it costs nothing. [made]: the sizes the server has. [wanted]: null when
  * there's no network, then the best one that's here.
  *
- * Asked on the loading threads.
+ * Asked on the loading threads. [keep] is the main thread's, so the lock is
+ * never held while the disk is asked: a slow one is written to for seconds when
+ * songs are fetched ahead, and the whole app stood still on a song change.
  */
 class SongSizes(
     private val made: () -> List<Int>,
@@ -54,9 +56,8 @@ class SongSizes(
     private val opened = HashMap<String, Int>()
 
     /** [plays]: the player opens it. else it's only fetched ahead, and can still become another */
-    @Synchronized
     fun pick(url: String, key: String, plays: Boolean): Int {
-        opened[key]?.let { return it }
+        of(key)?.let { return it }
         // a friend's server has its own idea of what goes over the line
         if (!STREAM.containsMatchIn(url) || VisitPaths.friendId(url) != null) return SongSize.ORIGINAL
         val want = wanted()
@@ -67,10 +68,15 @@ class SongSizes(
             want != null && want in all -> want
             else -> SongSize.ORIGINAL
         }
-        if (plays) {
-            opened[key] = size
-            tell()
-        }
+        return if (plays) open(key, size) else size
+    }
+
+    /** both decks can ask for one song at once: the first answer is the song's */
+    @Synchronized
+    private fun open(key: String, size: Int): Int {
+        opened[key]?.let { return it }
+        opened[key] = size
+        tell()
         return size
     }
 
