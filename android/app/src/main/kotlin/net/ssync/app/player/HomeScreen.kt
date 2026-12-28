@@ -828,10 +828,11 @@ fun HomeScreen(
                     ?: item.meta?.subtitle?.trim()?.lowercase()?.let { chLower ->
                         catalog.youtube.firstOrNull { it.channelTitle?.trim()?.lowercase() == chLower }?.channelAvatar
                     }
-                val metaArt = (item.meta?.backdrop ?: item.meta?.artwork)
-                    ?.takeIf { it.isNotBlank() && !it.contains("/api/image-proxy") && !it.startsWith("file://", ignoreCase = true) }
-                api.artwork.resolve(channelCover ?: metaArt ?: ytItem?.thumbnailUrl)
+                // a wide card shows the video itself, like the tv's. the channel's
+                // round picture is for the tall ones, cut wide it said nothing
+                api.artwork.resolve(videoPicture(ytItem?.thumbnailUrl, item.meta?.backdrop, item.meta?.artwork))
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
+                    ?: api.artwork.resolve(channelCover)
             }
             "episode" -> {
                 val epIdInt = item.itemId.toIntOrNull()
