@@ -136,7 +136,7 @@ private fun TvStageBackdrop(url: String?) {
                     imageLoader = LocalSoulSyncImageLoader.current,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    alignment = bigPictureAt(u),
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
