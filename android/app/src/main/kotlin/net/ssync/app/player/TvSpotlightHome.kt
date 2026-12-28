@@ -191,6 +191,8 @@ internal fun TvSpotlightHome(
     homeClient: HomeVideosApiClient? = null,
     /** home's Favorite channels row (FavoriteChannelsRow.kt) */
     favoriteChannels: List<HomeLiveHighlight> = emptyList(),
+    /** a card taken off Continue Watching, or marked watched (TvContinueMenu.kt) */
+    onDropContinue: (ProgressRow, Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val imageLoader = LocalSoulSyncImageLoader.current
@@ -291,7 +293,7 @@ internal fun TvSpotlightHome(
     }
 
     /** a continue watching card: the main row and a library's own row draw the same */
-    fun continueCard(item: ProgressRow, prefix: String): TvSpotlightCard? {
+    fun continueTile(item: ProgressRow, prefix: String): TvSpotlightCard? {
         val frac = item.progressFraction.takeIf { it > 0.01f }
         item.friend?.let { f ->
             // at a friend's: drawn from what was kept with its place, opened there
@@ -549,7 +551,7 @@ internal fun TvSpotlightHome(
                 libRow is LibraryRow.Continue && lib != null -> {
                     val cards = HomeLibraries.continueIn(lib, continueItems, catalog.movies, catalog.shows, catalog.libraries)
                         .take(50)
-                        .mapNotNull { continueCard(it, "lc${lib.id}") }
+                        .mapNotNull { continueTile(it, "lc${lib.id}")?.held(it) }
                     if (cards.isNotEmpty()) {
                         out += TvSpotlightShelf(row.id, HomeLibraries.title(row.id, catalog.libraries).orEmpty(), cardStyle = TvCardStyle.POSTER, items = cards)
                     }
@@ -570,7 +572,7 @@ internal fun TvSpotlightHome(
                     // each episode's own still and each movie's backdrop (#2819)
                     val wideRow = row.style != "standard"
                     val cards = continueItems.take(50).mapNotNull { item ->
-                        continueCard(item, "cw")?.let { c ->
+                        continueTile(item, "cw")?.held(item)?.let { c ->
                             val picked = if (item.itemType == "movie" || item.itemType == "episode") {
                                 wideArtOf({ api.artwork.resolve(it) }, item.landscapeUrl, item.posterUrl)
                             } else null
@@ -1148,6 +1150,7 @@ internal fun TvSpotlightHome(
             TvHomeKept.scroll = shelfListState.firstVisibleItemIndex to shelfListState.firstVisibleItemScrollOffset
         }
     }
+    TvContinueHold(api, shelves, onDropContinue)
     val firstCardFocus = remember { FocusRequester() }
     // the sidebar's Home (HomeTop): back to the first card of the first row,
     // even from Home scrolled down. that row's scroll is kept out here so it
@@ -1881,6 +1884,12 @@ internal object TvReturnFocus {
         if (targets[key] === requester) targets.remove(key)
     }
 
+    /** true when that card is on the page and took the focus */
+    fun focus(screenKey: String, shelfIdx: Int, cardKey: String): Boolean {
+        val requester = targets[key(screenKey, shelfIdx, cardKey)] ?: return false
+        return runCatching { requester.requestFocus() }.isSuccess
+    }
+
     /** true when the card you left took the focus back */
     fun restore(): Boolean {
         val requester = lastKey?.let { targets[it] } ?: return false
@@ -1906,12 +1915,19 @@ internal object TvHomeKept {
     var navigateFriend: (FriendPlace, PlayerDestination?) -> Unit = { _, _ -> }
     val openFriend: (FriendPlace, PlayerDestination?) -> Unit = { place, dest -> navigateFriend(place, dest) }
 
+    /** hold OK on a continue watching card (TvContinueMenu.kt) */
+    var hold: (ProgressRow, TvSpotlightCard) -> Unit = { _, _ -> }
+
     /** the rows' scroll as Home was left: (first item, offset) */
     var scroll: Pair<Int, Int>? = null
 
     /** each row's own, by its id */
     val rows = HashMap<String, TvRowScroll>()
 }
+
+/** the card with its menu. a friend's has none: it's their place, not one here */
+private fun TvSpotlightCard.held(item: ProgressRow): TvSpotlightCard =
+    if (item.friend != null) this else copy(onLongClick = { TvHomeKept.hold(item, this) })
 
 /** a row's scroll as it was left: the first card, how far into it, and the last one on screen */
 internal class TvRowScroll(val first: Int, val offset: Int, val last: Int)

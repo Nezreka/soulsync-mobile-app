@@ -601,6 +601,14 @@ fun HomeScreen(
             delay(120_000L)
         }
     }
+    // a continue card taken off its row: gone at once, then the server (watched marks it, else it's hidden there)
+    fun dropContinue(item: ProgressRow, watched: Boolean) {
+        continueItems = continueItems.filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
+        HomeWarmCache.continueItems = continueItems
+        scope.launch {
+            if (watched) api.markWatched(item.itemType, item.itemId) else api.hideFromContinue(item.itemType, item.itemId)
+        }
+    }
     if (isTv) {
         TvSpotlightHome(
             api = api,
@@ -619,6 +627,7 @@ fun HomeScreen(
             onNavigate = onNavigate,
             memories = memories,
             homeClient = homeClient,
+            onDropContinue = { item, watched -> dropContinue(item, watched) },
         )
         if (showEditor) {
             HomeEditorSheet(
@@ -759,14 +768,6 @@ fun HomeScreen(
         })
     }
     // a continue watching card: the main row and a library's own row draw the same
-    // a continue card taken off its row: gone at once, then the server (watched marks it, else the place is forgotten)
-    fun dropContinue(item: ProgressRow, watched: Boolean?) {
-        continueItems = continueItems.filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
-        HomeWarmCache.continueItems = continueItems
-        scope.launch {
-            if (watched == true) api.markWatched(item.itemType, item.itemId) else api.removeProgress(item.itemType, item.itemId)
-        }
-    }
     val continueCard: @Composable (ProgressRow) -> Unit = continueCard@{ item ->
         val openFriend = LocalOpenFriendTitle.current
         item.friend?.let { f ->
@@ -880,7 +881,7 @@ fun HomeScreen(
                     else -> item.meta?.parentId
                 },
                 // off the row, or watched (which takes it off too), like the web player
-                extraActions = continueRowActions { dropContinue(item, null) },
+                extraActions = continueRowActions { dropContinue(item, false) },
                 watched = false.takeIf { item.itemType in CONTINUE_MARKABLE },
                 onSetWatched = { dropContinue(item, true) },
                 onOpenDetails = {

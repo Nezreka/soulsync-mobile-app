@@ -932,7 +932,12 @@ fun PlayerShell(
                                         },
                                         onExpandMinimizedVideo = { coordinator.expandVideo() },
                                         onCastClick = { showCastSheet = true },
-                                        onSearch = { navigateTo(PlayerDestination.Search) },
+                                        // the search page has a bar of its own right under this one
+                                        onSearch = if (current is PlayerDestination.Search || current is PlayerDestination.SearchQuery) {
+                                            null
+                                        } else {
+                                            { navigateTo(PlayerDestination.Search) }
+                                        },
                                         onProfileClick = { showProfileSheet = true },
                                         notifyCount = notifyUnread,
                                         onNotifications = { navigateTo(PlayerDestination.Notifications) },
@@ -1550,7 +1555,7 @@ private fun FloatingTopHeader(
     onOpenDrawer: () -> Unit,
     onExpandMinimizedVideo: () -> Unit = {},
     onCastClick: () -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     onProfileClick: () -> Unit,
     notifyCount: Int = 0,
     onNotifications: (() -> Unit)? = null,
@@ -1634,7 +1639,7 @@ private fun FloatingTopHeader(
             // Sleek Search pill right beside the logo mark. a phone only: the tv's
             // sidebar has Search, and this pill sat a little left of the page, so
             // left from a row landed on it instead of opening the sidebar (Dec 6)
-            if (!isTv) Row(
+            if (!isTv && onSearch != null) Row(
                 modifier = Modifier
                     .height(36.dp)
                     .clip(RoundedCornerShape(999.dp))

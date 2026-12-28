@@ -736,7 +736,11 @@ internal fun <T> BrowseHeaderAndTabs(
             modifier = Modifier
                 .fillMaxWidth()
                 // the music player in the corner lay over the last tab
-                .padding(start = 78.dp, end = if (TvMiniPlayerState.shown) TvMiniReserve else 32.dp, top = 18.dp, bottom = 8.dp),
+                // the small player is taller than the tabs: the page starts under it too, not behind it
+                .padding(
+                    start = 78.dp, end = if (TvMiniPlayerState.shown) TvMiniReserve else 32.dp,
+                    top = 18.dp, bottom = if (TvMiniPlayerState.shown) 22.dp else 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
