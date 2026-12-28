@@ -69,7 +69,8 @@ internal fun ChapterCard(chapter: VideoChapter, index: Int, current: Boolean, wi
         modifier = Modifier
             .width(width)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
+            // on a tv the ring shows focus; the default highlight greyed a box behind the name
+            .clickable(null, if (LocalIsTv.current) null else androidx.compose.foundation.LocalIndication.current, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(

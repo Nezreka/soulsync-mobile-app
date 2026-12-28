@@ -428,7 +428,8 @@ private fun MorePanelEpisodes(
                         .width(236.dp)
                         .then(if (i == startIndex) Modifier.focusRequester(firstFocus) else Modifier)
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                        .clickable { onPick(ep) },
+                        // no grey box behind the title, the ring shows focus
+                        .clickable(interactionSource = null, indication = null) { onPick(ep) },
                 ) {
                     Box(
                         modifier = Modifier

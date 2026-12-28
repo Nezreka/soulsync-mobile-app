@@ -128,6 +128,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.app.player.skins.staysIn
 import net.ssync.player.AudioDelay
 import net.ssync.player.AudioDelaySteps
 import net.ssync.pairing.ui.dpadFocusable
@@ -1474,6 +1475,7 @@ fun VideoPlayerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .staysIn()
                 .focusRequester(rootFocus)
                 .onFocusChanged {
                     rootSelfFocused = it.isFocused
