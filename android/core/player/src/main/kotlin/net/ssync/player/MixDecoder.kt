@@ -9,26 +9,47 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.min
 
-/** a small sound file as its samples: a piece between two songs is needed whole, before it plays */
+/** a sound file as its samples: a piece between two songs is needed whole, before it plays. or only a song's end, or its start */
 internal object MixDecoder {
     class Sound(val rate: Int, val channels: Int, val samples: ShortArray)
 
     /** the most it may be: a minute of two channels at 48 kHz. pieces are 15 to 30 seconds */
     private const val MOST = 60 * 48_000 * 2
     private const val WAIT_US = 10_000L
+    /** how much too early a seek may land (s) */
+    private const val FAR_S = 15.0
 
     /** null: this device can't read it */
-    fun decode(file: ByteArray): Sound? = runCatching {
+    fun decode(file: ByteArray): Sound? = read(Bytes(file), 0.0, Double.MAX_VALUE)
+
+    /** the last [seconds] of a song that's [lastS] long */
+    fun end(song: MediaDataSource, lastS: Double, seconds: Double): Sound? {
+        val from = lastS - seconds
+        // some files can only be read from their start: not for a few seconds of the end
+        val sound = read(song, from, Double.MAX_VALUE, earliest = from - FAR_S) ?: return null
+        val most = (seconds * sound.rate).toInt() * sound.channels
+        val all = sound.samples
+        return if (all.size <= most) sound else Sound(sound.rate, sound.channels, all.copyOfRange(all.size - most, all.size))
+    }
+
+    /** the first [seconds] of a song */
+    fun start(song: MediaDataSource, seconds: Double): Sound? = read(song, 0.0, seconds)
+
+    private fun read(from: MediaDataSource, startS: Double, seconds: Double, earliest: Double = 0.0): Sound? = runCatching {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(Bytes(file))
+            extractor.setDataSource(from)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: return@runCatching null
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
+            if (startS > 0) {
+                extractor.seekTo((startS * 1e6).toLong(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                if (extractor.sampleTime < earliest * 1e6) return@runCatching null
+            }
             // android 8 reads a flac as plain samples already
-            if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_RAW) plain(extractor, format) else decoded(extractor, format)
+            if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_RAW) plain(extractor, format, seconds) else decoded(extractor, format, seconds)
         } finally {
             extractor.release()
         }
@@ -37,10 +58,17 @@ internal object MixDecoder {
     private class Taken {
         var samples = ShortArray(48_000 * 2 * 20)
         var count = 0
+        /** there was more than fits */
+        var over = false
+
+        /** true: that's as many [seconds] as were wanted */
+        fun enough(seconds: Double, format: MediaFormat): Boolean =
+            count >= seconds * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) * format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
 
         fun add(from: ByteBuffer) {
             val more = from.order(ByteOrder.nativeOrder()).asShortBuffer()
             val n = min(more.remaining(), MOST - count)
+            if (n < more.remaining()) over = true
             if (count + n > samples.size) samples = samples.copyOf(min(MOST, (count + n) * 2))
             more.get(samples, count, n)
             count += n
@@ -49,11 +77,11 @@ internal object MixDecoder {
         fun all(): ShortArray = samples.copyOf(count)
     }
 
-    private fun plain(extractor: MediaExtractor, format: MediaFormat): Sound? {
+    private fun plain(extractor: MediaExtractor, format: MediaFormat, seconds: Double): Sound? {
         if (!is16Bit(format)) return null
         val taken = Taken()
         val room = ByteBuffer.allocateDirect(256 * 1024)
-        while (true) {
+        while (!taken.enough(seconds, format)) {
             room.clear()
             val n = extractor.readSampleData(room, 0)
             if (n < 0) break
@@ -61,10 +89,10 @@ internal object MixDecoder {
             taken.add(room)
             extractor.advance()
         }
-        return Sound(format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), taken.all())
+        return if (taken.over) null else Sound(format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), taken.all())
     }
 
-    private fun decoded(extractor: MediaExtractor, format: MediaFormat): Sound? {
+    private fun decoded(extractor: MediaExtractor, format: MediaFormat, seconds: Double): Sound? {
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
@@ -90,10 +118,10 @@ internal object MixDecoder {
                     taken.add(sound)
                 }
                 codec.releaseOutputBuffer(o, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || taken.enough(seconds, codec.outputFormat)) break
             }
             val out = codec.outputFormat
-            if (!is16Bit(out)) return null
+            if (!is16Bit(out) || taken.over) return null
             return Sound(out.getInteger(MediaFormat.KEY_SAMPLE_RATE), out.getInteger(MediaFormat.KEY_CHANNEL_COUNT), taken.all())
         } finally {
             codec.release()

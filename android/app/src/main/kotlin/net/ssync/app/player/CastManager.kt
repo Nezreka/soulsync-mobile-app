@@ -1,6 +1,9 @@
 package net.ssync.app.player
 
 import net.ssync.network.isFireTv
+import net.ssync.app.player.speakers.SpeakerPanel
+import net.ssync.app.player.speakers.SpeakersSection
+import net.ssync.app.player.speakers.rememberSpeakerPanel
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.dpadFocusable
 
@@ -845,6 +848,8 @@ fun CastDeviceSheet(
     onDismiss: () -> Unit,
     /** a SoulSync screen picked: the phone drives it (RemotePlay) */
     onRemoteTarget: ((net.ssync.player.RemoteTarget) -> Unit)? = null,
+    /** sonos and dlna. a film keeps its sound where its picture is, so not then */
+    speakers: SpeakerPanel? = if (activeItem?.isVideo == true) null else rememberSpeakerPanel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -855,6 +860,7 @@ fun CastDeviceSheet(
         containerColor = SoulSyncColors.Surface,
         contentColor = SoulSyncColors.TextPrimary,
     ) {
+        LightBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -872,8 +878,10 @@ fun CastDeviceSheet(
                     Text(
                         text = if (castController.isConnected) {
                             "Connected to ${castController.connectedDeviceName}"
-                        } else {
+                        } else if (speakers == null) {
                             "Cast to a Device"
+                        } else {
+                            speakers.on?.takeIf { it.ready }?.let { "Playing on ${it.speaker.title}" } ?: "Play somewhere else"
                         },
                         color = Color.White,
                         fontSize = 18.sp,
@@ -888,6 +896,10 @@ fun CastDeviceSheet(
             // your own SoulSync screens first: the TV app itself plays, with
             // everything it does, and this phone is its remote
             if (onRemoteTarget != null) RemoteTargetsSection(api, onRemoteTarget)
+
+            if (speakers != null && (!castController.isConnected || speakers.on != null)) {
+                SpeakersSection(speakers, closed = "Disconnect ${castController.connectedDeviceName} to play on another speaker.".takeIf { castController.isConnected })
+            }
 
             if (castController.isConnected) {
                 HorizontalDivider(color = SoulSyncColors.Line)
@@ -1226,7 +1238,10 @@ fun CastDeviceSheet(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.05f))
                                 .border(1.dp, SoulSyncColors.Line, RoundedCornerShape(12.dp))
-                                .clickable { castController.selectRoute(route.id) }
+                                .clickable {
+                                    speakers?.leave?.invoke()
+                                    castController.selectRoute(route.id)
+                                }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

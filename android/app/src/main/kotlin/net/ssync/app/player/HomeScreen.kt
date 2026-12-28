@@ -340,7 +340,14 @@ fun HomeScreen(
         coroutineScope {
             // 1. Prioritize above-the-fold primary endpoints so Billboard + Continue Watching paint ASAP
             //    without contending with 6 below-the-fold secondary requests on cold start.
-            val cDef = async { api.fetchContinue(friends = true) }
+            // shown the moment it's there: it waited for the library, and a film taken off was back until then
+            val continued = launch {
+                (api.fetchContinue(friends = true) as? MusicApiResult.Success)?.let {
+                    continueItems = it.data
+                    HomeWarmCache.continueItems = it.data
+                    ContinueWatchingWidget.refresh(layoutContext)
+                }
+            }
             val vDef = async { api.fetchVideoCatalog(forceRefresh = forceRefresh, revalidate = revalidate) }
             val lDef = async { layoutForThisScreen() }
 
@@ -358,11 +365,7 @@ fun HomeScreen(
                 }
                 is MusicApiResult.Error -> Unit
             }
-            (cDef.await() as? MusicApiResult.Success)?.let {
-                continueItems = it.data
-                HomeWarmCache.continueItems = it.data
-                ContinueWatchingWidget.refresh(layoutContext)
-            }
+            continued.join()
             (lDef.await() as? MusicApiResult.Success)?.let { resp ->
                 if (resp.data.catalog.rows.isNotEmpty()) layoutCatalog = resp.data.catalog
                 if (resp.data.layout.rows.isNotEmpty()) {
@@ -410,7 +413,7 @@ fun HomeScreen(
                             }
                         },
                         launch {
-                            (api.fetchRecentAlbums(limit = 50) as? MusicApiResult.Success)?.data?.let { alb ->
+                            if (musicIsOn()) (api.fetchRecentAlbums(limit = 50) as? MusicApiResult.Success)?.data?.let { alb ->
                                 albums = alb; HomeWarmCache.albums = alb
                             }
                         },
@@ -434,7 +437,7 @@ fun HomeScreen(
                     HomeWarmCache.secondaryFetchedAtMs = System.currentTimeMillis()
                 }
                 launch {
-                    (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
+                    if (musicIsOn()) (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
                         discoverPlaylists = it.data
                         HomeWarmCache.discoverPlaylists = it.data
                     }
@@ -501,6 +504,7 @@ fun HomeScreen(
     }
 
     if (isLoading) {
+        if (isTv) BootHold.While(true)
         HomeSkeleton()
         return
     }
@@ -601,6 +605,14 @@ fun HomeScreen(
             delay(120_000L)
         }
     }
+    // a continue card taken off its row: gone at once, then the server (watched marks it, else it's hidden there)
+    fun dropContinue(item: ProgressRow, watched: Boolean) {
+        continueItems = continueItems.filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
+        HomeWarmCache.continueItems = continueItems
+        scope.launch {
+            if (watched) api.markWatched(item.itemType, item.itemId) else api.hideFromContinue(item.itemType, item.itemId)
+        }
+    }
     if (isTv) {
         TvSpotlightHome(
             api = api,
@@ -609,8 +621,8 @@ fun HomeScreen(
             catalog = catalog,
             watchlist = watchlist,
             studioCollections = studioCollections,
-            discoverPlaylists = discoverPlaylists,
-            albums = albums,
+            discoverPlaylists = if (musicIsOn()) discoverPlaylists else emptyList(),
+            albums = if (musicIsOn()) albums else emptyList(),
             podcasts = podcasts,
             books = books,
             homeLayout = homeLayout,
@@ -619,6 +631,7 @@ fun HomeScreen(
             onNavigate = onNavigate,
             memories = memories,
             homeClient = homeClient,
+            onDropContinue = { item, watched -> dropContinue(item, watched) },
         )
         if (showEditor) {
             HomeEditorSheet(
@@ -759,14 +772,6 @@ fun HomeScreen(
         })
     }
     // a continue watching card: the main row and a library's own row draw the same
-    // a continue card taken off its row: gone at once, then the server (watched marks it, else the place is forgotten)
-    fun dropContinue(item: ProgressRow, watched: Boolean?) {
-        continueItems = continueItems.filterNot { it.itemType == item.itemType && it.itemId == item.itemId }
-        HomeWarmCache.continueItems = continueItems
-        scope.launch {
-            if (watched == true) api.markWatched(item.itemType, item.itemId) else api.removeProgress(item.itemType, item.itemId)
-        }
-    }
     val continueCard: @Composable (ProgressRow) -> Unit = continueCard@{ item ->
         val openFriend = LocalOpenFriendTitle.current
         item.friend?.let { f ->
@@ -823,10 +828,11 @@ fun HomeScreen(
                     ?: item.meta?.subtitle?.trim()?.lowercase()?.let { chLower ->
                         catalog.youtube.firstOrNull { it.channelTitle?.trim()?.lowercase() == chLower }?.channelAvatar
                     }
-                val metaArt = (item.meta?.backdrop ?: item.meta?.artwork)
-                    ?.takeIf { it.isNotBlank() && !it.contains("/api/image-proxy") && !it.startsWith("file://", ignoreCase = true) }
-                api.artwork.resolve(channelCover ?: metaArt ?: ytItem?.thumbnailUrl)
+                // a wide card shows the video itself, like the tv's. the channel's
+                // round picture is for the tall ones, cut wide it said nothing
+                api.artwork.resolve(videoPicture(ytItem?.thumbnailUrl, item.meta?.backdrop, item.meta?.artwork))
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
+                    ?: api.artwork.resolve(channelCover)
             }
             "episode" -> {
                 val epIdInt = item.itemId.toIntOrNull()
@@ -880,7 +886,7 @@ fun HomeScreen(
                     else -> item.meta?.parentId
                 },
                 // off the row, or watched (which takes it off too), like the web player
-                extraActions = continueRowActions { dropContinue(item, null) },
+                extraActions = continueRowActions { dropContinue(item, false) },
                 watched = false.takeIf { item.itemType in CONTINUE_MARKABLE },
                 onSetWatched = { dropContinue(item, true) },
                 onOpenDetails = {
@@ -1447,7 +1453,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                row.id == "discovery-playlists" && discoverPlaylists.isNotEmpty() -> {
+                row.id == "discovery-playlists" && discoverPlaylists.isNotEmpty() && musicIsOn() -> {
                     item(key = "row-discovery-playlists") {
                         MediaRail(
                             title = "SoulSync Discovery Playlists",
@@ -1458,7 +1464,7 @@ fun HomeScreen(
                                 val tiles = dp.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                 AlbumGridTile(
                                     title = dp.title,
-                                    subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
+                                    subtitle = dp.subtitle ?: tracks(dp.trackCount),
                                     artworkUrl = api.artwork.resolve(dp.coverUrl),
                                     mosaicUrls = tiles,
                                     tracksPresent = 0,
@@ -1680,7 +1686,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                row.id == "recent-music" && albums.isNotEmpty() -> {
+                row.id == "recent-music" && albums.isNotEmpty() && musicIsOn() -> {
                     item(key = "row-music") {
                         MediaRail("Recently Added Music", actionLabel = "Library", onAction = { onNavigate(PlayerDestination.Music) }) {
                             items(albums.take(20), key = { it.id }) { album ->

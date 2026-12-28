@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,19 +29,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -73,6 +79,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.ssync.app.player.skins.TvPicture
+import net.ssync.app.player.skins.TvStage
+import net.ssync.app.player.together.JukeboxCode
 import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
@@ -115,6 +124,10 @@ internal fun TvMusicNowPlaying(
     onCycleTheme: () -> Unit,
     playPauseFocus: FocusRequester,
     moreActions: List<TvPlayerAction>,
+    /** the skin's own picture, where the cover is. null: the cover */
+    stage: TvStage? = null,
+    /** false: the remote is in the row of skins */
+    mine: Boolean = true,
 ) {
     val isTrack = item.itemType == "track"
     val hasDuration = durationMs > 0L
@@ -151,7 +164,7 @@ internal fun TvMusicNowPlaying(
     val moreButtonFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80L)
-        runCatching { playPauseFocus.requestFocus() }
+        if (mine) runCatching { playPauseFocus.requestFocus() }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -165,9 +178,11 @@ internal fun TvMusicNowPlaying(
                 modifier = Modifier
                     .fillMaxHeight(0.74f)
                     .aspectRatio(1f)
-                    .shadow(40.dp, RoundedCornerShape(20.dp), spotColor = Color.Black)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f)),
+                    .then(
+                        // a turntable or a cassette has a shape of its own
+                        if (stage != null && !showVisualizer) Modifier
+                        else Modifier.shadow(40.dp, RoundedCornerShape(20.dp), spotColor = Color.Black).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f)),
+                    ),
             ) {
                 AnimatedContent(
                     targetState = showVisualizer,
@@ -182,6 +197,8 @@ internal fun TvMusicNowPlaying(
                             onCycleTheme = onCycleTheme,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    } else if (stage != null) {
+                        TvPicture(stage, Modifier.fillMaxSize())
                     } else {
                         SoulSyncArtwork(
                             url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
@@ -195,45 +212,53 @@ internal fun TvMusicNowPlaying(
             }
 
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                // quality and playback chips
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
-                    heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
-                    if (mixLabel != null && isTrack) Chip(mixLabel)
-                    if (item.streamUrl.startsWith("file://")) Chip("Offline")
-                    if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    item.title,
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    lineHeight = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.4).sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
                 val artist = item.subtitle.substringBefore(" · ").ifBlank { item.subtitle }
-                // a single's album is its own title: say it once
-                val album = (facts.album ?: MissingPlays.line(item).substringAfter(" · ", "").ifBlank { null })
-                    ?.takeUnless { it.equals(item.title, ignoreCase = true) }
-                Text(
-                    listOfNotNull(artist.ifBlank { null }, album).joinToString("  ·  "),
-                    color = Color.White.copy(alpha = 0.86f),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                facts.metaLine?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        // quality and playback chips
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val heard = facts.sentIn(sizes[VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
+                            heard.quality?.let { Chip(if (heard.lossless) "LOSSLESS · $it" else it, accent = heard.lossless) }
+                            if (mixLabel != null && isTrack) Chip(mixLabel)
+                            if (item.streamUrl.startsWith("file://")) Chip("Offline")
+                            if (sleepActive) Chip(sleepLabel, icon = Icons.Default.Bedtime)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            item.title,
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        // a single's album is its own title: say it once
+                        val album = (facts.album ?: MissingPlays.line(item).substringAfter(" · ", "").ifBlank { null })
+                            ?.takeUnless { it.equals(item.title, ignoreCase = true) }
+                        Text(
+                            listOfNotNull(artist.ifBlank { null }, album).joinToString("  ·  "),
+                            color = Color.White.copy(alpha = 0.86f),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        facts.metaLine?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    JukeboxCode()
                 }
 
                 // the middle: lyrics, what's next, or the song's facts
                 Column(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 14.dp)) {
+                    val inLibrary = item.itemId.takeIf { isTrack && item.inLibrary }
+                    val words = remember(inLibrary, lyrics) { LyricsTrackExtras() }
+                    val tools = remember { FocusRequester() }
                     MiddleHeader(
                         middle = middle,
                         hasLyrics = lyrics.isNotEmpty(),
@@ -244,7 +269,10 @@ internal fun TvMusicNowPlaying(
                             coordinator.queueEditable -> "Hold OK on a song for its options"
                             else -> null
                         },
+                        // in a row of their own they took the words' place: one line was left
+                        end = { LyricsPills(lyrics, inLibrary, api, words, Modifier.weight(1f), tools) },
                     ) { showQueue = it }
+                    if (middle == Middle.LYRICS) LyricsTiming(words)
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
@@ -258,9 +286,11 @@ internal fun TvMusicNowPlaying(
                                     positionMs = positionMs,
                                     isTv = true,
                                     onSeek = { coordinator.seekTo(it) },
-                                    trackId = item.itemId.takeIf { isTrack && item.inLibrary },
+                                    trackId = inLibrary,
                                     api = api,
                                     playing = coordinator.isPlaying,
+                                    extras = words,
+                                    toolsElsewhere = tools,
                                 )
                                 Middle.QUEUE -> TvQueueList(
                                     state = queueState,
@@ -377,6 +407,8 @@ private fun MiddleHeader(
     isTrack: Boolean,
     upcoming: List<ActivePlayable>,
     hint: String?,
+    /** the lyrics' own buttons, while they show */
+    end: @Composable RowScope.() -> Unit,
     onQueue: (Boolean) -> Unit,
 ) {
     var onLyrics by remember { mutableStateOf(false) }
@@ -393,6 +425,7 @@ private fun MiddleHeader(
         }
         val note = if (middle == Middle.QUEUE && hint != null) hint else "No lyrics for this song".takeIf { !hasLyrics && isTrack }
         if (note != null) Text(note, color = Color.White.copy(alpha = 0.38f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (middle == Middle.LYRICS) end()
     }
 }
 
@@ -411,22 +444,35 @@ internal fun tvMusicMoreActions(
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
+    ways: SongWays,
+    /** who's in the listening party you're in */
+    together: String?,
+    onTogether: (() -> Unit)?,
     /** null on a phone: its equalizer page has the volume */
     onVolume: (() -> Unit)?,
     onEq: () -> Unit,
     onToggleVisualizer: () -> Unit,
     onCycleTheme: () -> Unit,
     onSleep: () -> Unit,
-    onSpeed: () -> Unit,
+    /** null in a listening party: it has one speed for everyone */
+    onSpeed: (() -> Unit)?,
     onStartOver: () -> Unit,
     onInfo: (() -> Unit)?,
     onReport: (() -> Unit)?,
     onStop: () -> Unit,
+    /** a tv's row of skins. a phone has its own way there */
+    onSkins: (() -> Unit)? = null,
 ): List<TvPlayerAction> = buildList {
     if (isTrack) {
         add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", onClick = onAddToPlaylist))
         onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
+    }
+    ways.album?.let { add(TvPlayerAction(Icons.Default.Album, "Go to album", onClick = it)) }
+    ways.artist?.let { add(TvPlayerAction(Icons.Default.Person, "Go to artist", onClick = it)) }
+    ways.rate?.let { add(TvPlayerAction(Icons.Default.StarBorder, "Rate\u2026", onClick = it)) }
+    onTogether?.let {
+        add(TvPlayerAction(Icons.Default.Groups, if (together == null) "Listen together" else "Listening party", together ?: "Everyone hears the same song at once", onClick = it))
     }
     onVolume?.let { add(TvPlayerAction(Icons.AutoMirrored.Filled.VolumeUp, "Volume", net.ssync.player.VolumeRules.label(volume), onClick = it)) }
     add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", eqNow, onClick = onEq))
@@ -439,8 +485,9 @@ internal fun tvMusicMoreActions(
         ),
     )
     if (showVisualizer) add(TvPlayerAction(Icons.Default.GraphicEq, "Visual style", visualizerThemeLabel, keepOpen = true, onClick = onCycleTheme))
+    onSkins?.let { add(TvPlayerAction(Icons.Default.Palette, "Skins", "How the player looks", onClick = it)) }
     add(TvPlayerAction(Icons.Default.Bedtime, "Sleep timer", sleepLabel, keepOpen = true, onClick = onSleep))
-    add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = onSpeed))
+    onSpeed?.let { add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = it)) }
     add(TvPlayerAction(Icons.Default.Replay, "Play from the start", onClick = onStartOver))
     onInfo?.let { add(TvPlayerAction(Icons.Default.Info, "Song info", "File, quality and tags", onClick = it)) }
     onReport?.let { add(TvPlayerAction(Icons.Default.Flag, "Report a problem", onClick = it)) }

@@ -89,6 +89,7 @@ import net.ssync.player.ExtraTitle
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.ShowDetail
+import net.ssync.player.ShowSeasons
 import net.ssync.player.TitleExtras
 import net.ssync.player.TmdbSeasonDetail
 import net.ssync.player.TmdbTitle
@@ -119,13 +120,22 @@ private class TitleRequester(
     val onDeviceRevoked: () -> Unit,
 ) {
     var modes by mutableStateOf<VideoRequestModes?>(null)
+
+    /** the sheet with a show's seasons is open */
+    var asking by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var result by mutableStateOf<VideoRequestResult?>(null)
     val episodeResults = mutableStateMapOf<Pair<Int, Int>, VideoRequestResult>()
 
     fun mode(kind: String): String = if (kind == "show") modes?.show ?: "ask" else modes?.movie ?: "ask"
 
-    fun request(t: TmdbTitle) {
+    /** the main button: a movie goes right away, a show is asked about first */
+    fun ask(t: TmdbTitle) {
+        if (busy) return
+        if (t.kind == "show") asking = true else request(t)
+    }
+
+    fun request(t: TmdbTitle, seasons: ShowSeasons? = null, follow: Boolean? = null) {
         if (busy) return
         busy = true
         scope.launch {
@@ -133,6 +143,7 @@ private class TitleRequester(
                 val r = api.requestVideoTitle(
                     kind = t.kind, tmdbId = t.tmdbId, title = t.title, year = t.year,
                     posterUrl = t.posterUrl, get = mode(t.kind) == "download",
+                    seasons = seasons, follow = follow,
                 )
             ) {
                 is MusicApiResult.Success -> result = r.data
@@ -238,6 +249,17 @@ internal fun UnownedTitleScreen(
         TvUnownedTitle(t, extras, requester, api, coordinator, onNavigate)
     } else {
         PhoneUnownedTitle(t, extras, requester, api, onNavigate)
+    }
+    if (requester.asking) {
+        AskShowSheet(
+            title = t.title,
+            gets = requester.mode("show") == "download",
+            mayFollow = requester.modes?.follow == true,
+            onDismiss = { requester.asking = false },
+        ) { seasons, follow ->
+            requester.asking = false
+            requester.request(t, seasons, follow)
+        }
     }
 }
 
@@ -398,6 +420,7 @@ private fun TvUnownedTitle(
             modifier = Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
                     0.0f to animatedAmbient,
+                    0.22f to animatedAmbient,
                     0.38f to animatedAmbient.copy(alpha = 0.94f),
                     0.60f to animatedAmbient.copy(alpha = 0.45f),
                     0.82f to Color.Transparent,
@@ -496,7 +519,7 @@ private fun TvUnownedTitle(
                                     active = requester.done,
                                     alwaysLabelled = true,
                                     modifier = Modifier.focusRequester(requestFocus).onFocusChanged { heroButtonFocused = it.isFocused || it.hasFocus },
-                                    onClick = { if (canAsk && !requester.done) requester.request(t) },
+                                    onClick = { if (canAsk && !requester.done) requester.ask(t) },
                                 )
                                 if (trailerAction != null) {
                                     TvHeroButton(label = "Trailer", icon = Icons.Default.PlayArrow, alwaysLabelled = true, onClick = trailerAction)
@@ -617,7 +640,7 @@ private fun TvUnownedTitle(
                                     icon = if (requester.done) Icons.Default.Check else Icons.Default.Tv,
                                     active = requester.done,
                                     alwaysLabelled = true,
-                                    onClick = { if (requester.mode(t.kind) != "none" && !requester.done) requester.request(t) },
+                                    onClick = { if (requester.mode(t.kind) != "none" && !requester.done) requester.ask(t) },
                                 )
                             }
                         }
@@ -705,7 +728,7 @@ private fun PhoneUnownedTitle(
             ) {
                 val canAsk = requester.mode(t.kind) != "none"
                 Button(
-                    onClick = { if (canAsk && !requester.done) requester.request(t) },
+                    onClick = { if (canAsk && !requester.done) requester.ask(t) },
                     enabled = canAsk && !requester.busy,
                     modifier = Modifier.weight(1f).height(46.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -783,7 +806,7 @@ private fun PhoneUnownedTitle(
                                 tint = if (done) SoulSyncColors.AccentLight else Color.White,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .dpadFocusable(CircleShape).clickable(enabled = !done) { requester.requestEpisode(t, n, e.episodeNumber) }
+                                    .dpadFocusable(CircleShape).clickableWhile(!done) { requester.requestEpisode(t, n, e.episodeNumber) }
                                     .padding(10.dp)
                                     .size(20.dp),
                             )

@@ -110,6 +110,8 @@ data class PlayableDecision(
     val quality: PlayQuality? = null,
     /** the converter's signed address, for the quality menu (null: a server without it) */
     val converterUrl: String? = null,
+    /** the tracks to start with (null: an older server, or the file's only language is yours) */
+    val pick: TrackPick? = null,
 )
 
 /**
@@ -125,11 +127,12 @@ object ConverterHls {
         return if (u.startsWith("/")) base.trimEnd('/') + u else u
     }
 
-    fun playlist(converterUrl: String, quality: String, audioIndex: Int): String {
+    fun playlist(converterUrl: String, quality: String, audioIndex: Int, burn: Int? = null): String {
         val path = converterUrl.substringBefore('?').removeSuffix("/start")
         val kept = converterUrl.substringAfter('?', "").split('&')
-            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio") }
-        val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList())
+            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio", "burn") }
+        val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList()) +
+            listOfNotNull(burn?.let { "burn=$it" })
         return "$path/index.m3u8?" + (picks + kept).joinToString("&")
     }
 }
@@ -431,19 +434,32 @@ data class HomeDiskSnapshot(
             coerceInputValues = true
         }
 
-        fun read(cacheDir: java.io.File, baseUrl: String): HomeDiskSnapshot? = runCatching {
+        private val ahead = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.FutureTask<HomeDiskSnapshot?>?>()
+
+        private fun decode(cacheDir: java.io.File): HomeDiskSnapshot? = runCatching {
             val file = java.io.File(cacheDir, "home_snapshot_v1.json")
-            if (!file.exists()) return null
-            val snap = codec.decodeFromString(serializer(), file.readText())
+            if (file.exists()) codec.decodeFromString(serializer(), file.readText()) else null
+        }.getOrNull()
+
+        /** start reading while the logo is up: a big library's took long enough to leave an empty page after it */
+        fun readAhead(cacheDir: java.io.File) {
+            val job = java.util.concurrent.FutureTask { decode(cacheDir) }
+            if (ahead.compareAndSet(null, job)) kotlin.concurrent.thread(name = "home-ahead", isDaemon = true) { job.run() }
+        }
+
+        fun read(cacheDir: java.io.File, baseUrl: String): HomeDiskSnapshot? = runCatching {
+            val snap = ahead.getAndSet(null)?.get() ?: decode(cacheDir) ?: return null
             if (snap.baseUrl == baseUrl && (snap.catalog.movies.isNotEmpty() || snap.catalog.shows.isNotEmpty())) snap else null
         }.getOrNull()
 
         /** another profile: its home isn't this one's */
         fun clear(cacheDir: java.io.File) {
+            ahead.set(null)
             runCatching { java.io.File(cacheDir, "home_snapshot_v1.json").delete() }
         }
 
         fun write(cacheDir: java.io.File, snap: HomeDiskSnapshot) {
+            ahead.set(null)
             runCatching {
                 val tmp = java.io.File(cacheDir, "home_snapshot_v1.json.tmp")
                 val target = java.io.File(cacheDir, "home_snapshot_v1.json")
@@ -934,6 +950,12 @@ data class PlaylistTrackItem(
     /** its cover from where the playlist is from, when it isn't in the library */
     @SerialName("image_url")
     val imageUrl: String? = null,
+    /** its place in the playlist, from 1. null: an old server */
+    val position: Int? = null,
+    /** which row it is, for taking it out. null: the server can't tell it from another */
+    val key: String? = null,
+    @SerialName("added_at")
+    val addedAt: String? = null,
 ) {
     /** looked for and played when its turn comes. never one the profile hides */
     val missing: MissingSong?
@@ -961,7 +983,13 @@ data class PlaylistDetail(
     val sharedBy: String? = null,
     @SerialName("source_problem")
     val sourceProblem: SourceProblem? = null,
+    /** what this profile may change in it. null: a server where only the web can */
+    val may: PlaylistMay? = null,
 )
+
+/** [songs]: put in, taken out and in another order. [playlist]: its name, and deleting it */
+@Serializable
+data class PlaylistMay(val songs: Boolean = false, val playlist: Boolean = false)
 
 @Serializable
 data class SongRefPayload(
@@ -1539,6 +1567,10 @@ data class SocialProfileRef(
     val avatarColor: String? = null,
     @SerialName("avatar_url")
     val avatarUrl: String? = null,
+    /** came by a listening party's link: a browser and a name, no account */
+    val guest: Boolean = false,
+    @SerialName("guest_id")
+    val guestId: Int? = null,
 )
 
 @Serializable
@@ -1909,6 +1941,15 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("loudness_prevent_clipping") val loudnessPreventClipping: Boolean? = null,
+    /**
+     * the languages films and shows start in. null: an older server without them.
+     * the server fills in the ones you never chose, so they're saved on their own
+     * (saveLanguage): sent back with the rest, its guess would become your choice
+     */
+    @SerialName("audio_language") val audioLanguage: String? = null,
+    @SerialName("subtitle_language") val subtitleLanguage: String? = null,
+    /** "auto", "always" or "off" */
+    val subtitles: String? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -1976,7 +2017,13 @@ data class ServerPrefs(
     /** the smaller sizes a song can be streamed in (SongSizes.kt). none: an older server, or it can't */
     @kotlinx.serialization.Transient
     val songKbps: List<Int> = emptyList(),
+    /** the languages to choose from. none: an older server */
+    @kotlinx.serialization.Transient
+    val languages: List<LanguageChoice> = emptyList(),
 )
+
+@Serializable
+data class LanguageChoice(val code: String, val name: String)
 
 @Serializable
 data class CommercialClip(
@@ -2241,6 +2288,8 @@ data class VideoRequestModes(
     val show: String = "none",
     /** one youtube video, from a channel page */
     val youtube: String = "none",
+    /** the server can leave new episodes out of what's asked for (#3082) */
+    val follow: Boolean = false,
 )
 
 sealed class VideoRequestResult {
@@ -2270,6 +2319,9 @@ internal data class VideoRequestPayload(
     val season: Int? = null,
     val episode: Int? = null,
     val get: Boolean = false,
+    /** a show's [ShowSeasons], the server's default without it */
+    val monitor: String? = null,
+    val follow: Boolean? = null,
 )
 
 @Serializable
@@ -2797,10 +2849,18 @@ internal data class ArtistsEnvelope(
 
 /** the server pages first and hides rows after (hidden, explicit), so a short page can still have a next one */
 @Serializable
-internal data class LibPagination(@SerialName("has_next") val hasNext: Boolean? = null)
+internal data class LibPagination(
+    @SerialName("has_next") val hasNext: Boolean? = null,
+    @SerialName("total_count") val total: Int? = null,
+    /** it stopped counting there: more than that, not that many */
+    @SerialName("total_capped") val capped: Boolean = false,
+    @SerialName("total_pages") val totalPages: Int = 0,
+) {
+    val known: Int? get() = total.takeIf { !capped }
+}
 
 /** one page of a library list, and whether the server has another */
-data class LibPage<T>(val items: List<T>, val hasNext: Boolean)
+data class LibPage<T>(val items: List<T>, val hasNext: Boolean, val total: Int? = null)
 
 @Serializable
 internal data class ArtistDetailEnvelope(val artist: LibArtistDetail? = null)
@@ -2817,13 +2877,7 @@ internal data class AlbumDetailEnvelope(val album: LibAlbumDetail? = null)
 @Serializable
 internal data class SongsEnvelope(
     val songs: List<LibSong> = emptyList(),
-    val pagination: SongsPagination? = null,
-)
-
-@Serializable
-internal data class SongsPagination(
-    @SerialName("total_pages") val totalPages: Int = 0,
-    @SerialName("has_next") val hasNext: Boolean? = null,
+    val pagination: LibPagination? = null,
 )
 
 @Serializable
@@ -2856,6 +2910,7 @@ internal data class PlayerSettingsEnvelope(
     val server: ServerPrefs = ServerPrefs(),
     val settings: PlayerSettings = PlayerSettings(),
     @SerialName("song_kbps") val songKbps: List<Int> = emptyList(),
+    val languages: List<LanguageChoice> = emptyList(),
 )
 
 /**

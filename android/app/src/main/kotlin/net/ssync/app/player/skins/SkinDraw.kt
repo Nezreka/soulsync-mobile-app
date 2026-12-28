@@ -5,13 +5,16 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -55,8 +58,12 @@ private const val VU_SWEEP = (PI / 2).toFloat()
 internal fun DrawScope.vuMeter(box: Rect, level: Float, face: Color, mark: Color, needle: Color, text: TextMeasurer, style: TextStyle, name: String) {
     val r = CornerRadius(box.height * 0.07f)
     drawRoundRect(Brush.verticalGradient(listOf(face.lighter(0.16f), face, face.darker(0.14f)), box.top, box.bottom), box.topLeft, box.size, r)
-    val hub = Offset(box.center.x, box.bottom + box.height * 0.10f)
-    val reach = box.height * 0.80f
+    // on a narrow face the scale is smaller, its ends stay on it
+    val reach = minOf(box.height * 0.80f, (box.width / 2 - box.height * 0.08f) / (1.16f * cos(PI.toFloat() / 4)))
+    val low = box.bottom + box.height * 0.10f - (box.height * 0.80f - reach) * 0.4f
+    // a tall face has room to spare above the scale: the dial goes up, and the dark cover a real one has goes below it
+    val lift = ((low - reach * 1.22f - box.top - box.height * 0.13f) * 0.5f).takeIf { it > box.height * 0.1f } ?: 0f
+    val hub = Offset(box.center.x, low - lift)
     fun at(k: Double) = VU_FROM + VU_SWEEP * k.toFloat()
     val arc = Rect(hub, reach)
     val deg = 180f / PI.toFloat()
@@ -72,10 +79,13 @@ internal fun DrawScope.vuMeter(box: Rect, level: Float, face: Color, mark: Color
         val p = polar(hub, reach * 1.16f, a)
         drawText(label, topLeft = Offset(p.x - label.size.width / 2f, p.y - label.size.height / 2f))
     }
-    val vu = text.measure("VU", style.copy(color = mark, fontSize = (box.height * 0.13f).toSp()))
-    drawText(vu, topLeft = Offset(box.center.x - vu.size.width / 2f, box.top + box.height * 0.52f))
+    // on a tall face the dial is small, and so is what's drawn inside it: the letters were half behind the cap
+    val big = if (lift > 0f) reach / 0.80f else box.height
+    val cap = big * 0.17f
+    val vu = text.measure("VU", style.copy(color = mark, fontSize = (big * 0.13f).toSp()))
+    drawText(vu, topLeft = Offset(box.center.x - vu.size.width / 2f, if (lift > 0f) hub.y - reach + big * 0.12f else maxOf(box.top + box.height * 0.52f, hub.y - reach + box.height * 0.12f)))
     val side = text.measure(name, style.copy(color = mark.copy(alpha = mark.alpha * 0.7f), fontSize = (box.height * 0.075f).toSp()))
-    drawText(side, topLeft = Offset(box.left + box.width * 0.05f, box.bottom - side.size.height - box.height * 0.05f))
+    if (lift == 0f) drawText(side, topLeft = Offset(box.left + box.width * 0.05f, box.bottom - side.size.height - box.height * 0.05f))
     drawContextClip(box) {
         val a = at(level.toDouble())
         val from = polar(hub, reach * 0.16f, a)
@@ -83,7 +93,15 @@ internal fun DrawScope.vuMeter(box: Rect, level: Float, face: Color, mark: Color
         val fall = Offset(box.width * 0.012f, box.height * 0.02f)
         drawLine(Color.Black.copy(alpha = 0.22f), from + fall, to + fall, box.height * 0.018f, StrokeCap.Round)
         drawLine(needle, from, to, box.height * 0.014f, StrokeCap.Round)
-        drawCircle(mark.darker(0.2f), box.height * 0.17f, hub)
+        drawCircle(mark.darker(0.2f), cap, hub)
+        if (lift > 0f) {
+            // the cap sits on the cover
+            val top = minOf(box.bottom - lift, hub.y + cap * 0.4f)
+            val tall = box.bottom - top
+            clipPath(Path().apply { addRoundRect(RoundRect(box, r)) }) { drawRect(mark.darker(0.2f), Offset(box.left, top), Size(box.width, tall)) }
+            val on = text.measure(name, style.copy(color = face.copy(alpha = face.alpha * 0.75f), fontSize = (box.height * 0.075f).toSp()))
+            drawText(on, topLeft = Offset(box.left + box.width * 0.05f, top + (tall - on.size.height) / 2f))
+        }
     }
     // glass
     drawRoundRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.20f), 0.38f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent, start = box.topLeft, end = box.bottomRight), box.topLeft, box.size, r)

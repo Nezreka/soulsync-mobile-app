@@ -52,6 +52,9 @@ class PlayerApiClient(
     val ratings: RatingsApiClient by lazy { RatingsApiClient(base, pinnedAuthenticatedClient) }
 
     /** pinned playlists and the person's own order of them */
+    val playlists: PlaylistClient by lazy { PlaylistClient(base, pinnedAuthenticatedClient) }
+
+    val folders: FolderClient by lazy { FolderClient(base, pinnedAuthenticatedClient) }
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
     /** what the recommendations aren't learned from */
@@ -62,6 +65,9 @@ class PlayerApiClient(
 
     /** the equalizer's curves, and headphones to find one for */
     val equalizer: net.ssync.player.eq.EqClient by lazy { net.ssync.player.eq.EqClient(base, pinnedAuthenticatedClient) }
+
+    /** looks for Now Playing that people here share */
+    val skins: net.ssync.player.skins.SkinClient by lazy { net.ssync.player.skins.SkinClient(base, pinnedAuthenticatedClient) }
 
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     /** the last catalog answer's fingerprint: the same answer hands back the same object */
@@ -87,9 +93,11 @@ class PlayerApiClient(
         part: String? = null,
         delayMs: Int = 0,
         caps: DeviceCaps? = null,
+        /** for one that starts now: with the tracks to start with */
+        pick: Boolean = false,
     ): MusicApiResult<PlayableDecision> = getJson(
         "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: "") +
-            AudioDelay.param(delayMs) + (caps?.declaration() ?: ""),
+            AudioDelay.param(delayMs) + (caps?.declaration() ?: "") + if (pick) "&pick=1" else "",
     ) { body ->
         val root = json.parseToJsonElement(body).jsonObject
         val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
@@ -103,6 +111,7 @@ class PlayerApiClient(
             fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
             quality = parsePlayQuality(root),
             converterUrl = converterUrl(root),
+            pick = TrackPick.from(root),
         )
     }
 
@@ -121,7 +130,7 @@ class PlayerApiClient(
     ): MusicApiResult<PlayableDecision> {
         val kbps = SpeedProbe.remembered() ?: measureSpeed()
         val q = buildString {
-            append("q=auto&").append(caps.query())
+            append("q=auto&pick=1&").append(caps.query())
             if (kbps != null) append("&kbps=").append(kbps)
             if (!part.isNullOrBlank()) append("&part=").append(part)
             if (!cap.isNullOrBlank()) append("&cap=").append(cap)
@@ -161,6 +170,7 @@ class PlayerApiClient(
                 needsChoice = question,
                 quality = parsePlayQuality(root),
                 converterUrl = converterUrl(root),
+                pick = TrackPick.from(root),
             )
         }
     }
@@ -206,10 +216,13 @@ class PlayerApiClient(
         delayMs: Int = 0,
         audioIndex: Int = 0,
         caps: DeviceCaps? = null,
+        /** a picture subtitle's number in the file, drawn into the film */
+        burn: Int? = null,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
         append(AudioDelay.audioParam(audioIndex))
+        if (burn != null) append("&burn=$burn")
         append(AudioDelay.param(delayMs))
         // what this device plays, as playable heard it: without it the converter
         // planned by browser rules and copied a 4k av1 picture to a shield with
@@ -240,10 +253,11 @@ class PlayerApiClient(
         delayMs: Int = 0,
         audioIndex: Int = 0,
         caps: DeviceCaps? = null,
+        burn: Int? = null,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs) +
-            (caps?.declaration() ?: "")
+        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) +
+            (burn?.let { "&burn=$it" } ?: "") + AudioDelay.param(delayMs) + (caps?.declaration() ?: "")
         val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
@@ -420,15 +434,19 @@ class PlayerApiClient(
     suspend fun fetchArtists(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<List<LibArtist>> =
         fetchArtistsPage(search, limit, page, sort).items()
 
-    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name"): MusicApiResult<LibPage<LibArtist>> {
+    /** [letter]: only the names that start with it, "#" for the ones that start with none */
+    suspend fun fetchArtistsPage(search: String = "", limit: Int = 80, page: Int = 1, sort: String = "name", letter: String = ""): MusicApiResult<LibPage<LibArtist>> {
         val url = "$base/api/library/v2/artists".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", limit.toString())
             .addQueryParameter("sort", sort)
-            .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
+            .apply {
+                if (search.isNotBlank()) addQueryParameter("search", search.trim())
+                if (letter.isNotBlank()) addQueryParameter("letter", letter)
+            }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit)) }
+            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit), it.pagination?.known) }
         }
     }
 
@@ -473,6 +491,8 @@ class PlayerApiClient(
         page: Int = 1,
         genre: String = "",
         sort: String = "added",
+        label: String = "",
+        letter: String = "",
     ): MusicApiResult<LibPage<LibAlbum>> {
         val url = "$base/api/library/v2/albums".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
@@ -481,13 +501,15 @@ class PlayerApiClient(
             .apply {
                 if (search.isNotBlank()) addQueryParameter("search", search.trim())
                 if (genre.isNotBlank()) addQueryParameter("genre", genre.trim())
+                if (label.isNotBlank()) addQueryParameter("label", label.trim())
+                if (letter.isNotBlank()) addQueryParameter("letter", letter)
             }
             .build()
         return getJson(url.toString()) { body ->
             json.decodeFromString<AlbumsEnvelope>(body).let { env ->
                 // a release the library has no title for still needs words on its tile
                 val albums = env.albums.map { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
-                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit))
+                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit), env.pagination?.known)
             }
         }
     }
@@ -604,7 +626,7 @@ class PlayerApiClient(
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit)) }
+            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit), it.pagination?.known) }
         }
     }
 
@@ -655,6 +677,7 @@ class PlayerApiClient(
     suspend fun fetchPlaylists(): MusicApiResult<List<MusicPlaylist>> =
         getJson("$base/api/player/playlists") { body ->
             val env = json.decodeFromString<PlayerPlaylistsEnvelope>(body)
+            playlists.mayCreate.value = env.mayCreate
             env.yours + env.mirrored
         }
 
@@ -689,16 +712,6 @@ class PlayerApiClient(
             .build()
         execute(req) { }
     }
-
-    suspend fun addTrackToPlaylist(playlistId: Int, song: SongRefPayload): MusicApiResult<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = PlaylistTracksWriteRequest(listOf(song))
-            val req = Request.Builder()
-                .url("$base/api/user-playlists/$playlistId/tracks")
-                .post(json.encodeToString(PlaylistTracksWriteRequest.serializer(), payload).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            execute(req) { }
-        }
 
     suspend fun fetchTrackLyrics(trackId: String): MusicApiResult<String?> =
         getJson("$base/api/player/lyrics/track/$trackId") { body ->
@@ -781,13 +794,23 @@ class PlayerApiClient(
             json.decodeFromString<PodcastsWatchlistEnvelope>(body).podcasts
         }
 
-    suspend fun fetchPodcastShow(feedUrl: String): MusicApiResult<PodcastShow> {
+    /**
+     * a show and its episodes, the notes left out (a whole feed is up to 6 MB, and
+     * nothing here shows them). [newest] asks for that many episodes and the ones
+     * you're in the middle of. an older server sends everything
+     */
+    suspend fun fetchPodcastShow(feedUrl: String, newest: Int? = null): MusicApiResult<PodcastShow> {
         val url = "$base/api/podcasts/show".toHttpUrl().newBuilder()
             .addQueryParameter("url", feedUrl)
+            .addQueryParameter("brief", "1")
+            .apply { if (newest != null) addQueryParameter("limit", newest.toString()) }
             .build()
         return getJson(url.toString()) { body ->
             val env = json.decodeFromString<PodcastShowEnvelope>(body)
-            env.show ?: throw IllegalStateException(env.error ?: "That podcast couldn't be loaded")
+            val show = env.show ?: throw IllegalStateException(env.error ?: "That podcast couldn't be loaded")
+            // the short answer says the show's own picture once
+            if (show.artworkUrl == null || show.episodes.none { it.artworkUrl == null }) show
+            else show.copy(episodes = show.episodes.map { if (it.artworkUrl == null) it.copy(artworkUrl = show.artworkUrl) else it })
         }
     }
 
@@ -815,6 +838,10 @@ class PlayerApiClient(
         getJson("$base/api/player/continue?item_type=audiobook,podcast_episode&limit=$limit") { body ->
             json.decodeFromString<ContinueResponse>(body).items
         }
+
+    /** what this profile played, as albums and artists of its library */
+    suspend fun fetchMusicListening(): MusicApiResult<MusicListening> =
+        getJson("$base/api/player/music/listening") { body -> json.decodeFromString<MusicListening>(body) }
 
     // ── Guide, Watchlist, Presence & Settings ────────────────────────────────
 
@@ -1278,7 +1305,9 @@ class PlayerApiClient(
 
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
-            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server.copy(songKbps = it.songKbps)) }
+            json.decodeFromString<PlayerSettingsEnvelope>(body).let {
+                it.settings.copy(server = it.server.copy(songKbps = it.songKbps, languages = it.languages))
+            }
         }
 
     /** which sides the server turned off (soulsync #2783); an older server can't say */
@@ -1295,15 +1324,22 @@ class PlayerApiClient(
         }
     }
 
-    suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> =
+    suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> {
+        val all = json.encodeToJsonElement(PlayerSettings.serializer(), settings).jsonObject
+        return putSettings(JsonObject(all - LANGUAGE_KEYS), settings.server)
+    }
+
+    /** one of the language settings, alone: [key] is "audio_language", "subtitle_language" or "subtitles" */
+    suspend fun saveLanguage(key: String, value: String, server: ServerPrefs): MusicApiResult<PlayerSettings> =
+        putSettings(JsonObject(mapOf(key to kotlinx.serialization.json.JsonPrimitive(value))), server)
+
+    private suspend fun putSettings(changes: JsonObject, server: ServerPrefs): MusicApiResult<PlayerSettings> =
         withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$base/api/player/settings")
-                .put(json.encodeToString(PlayerSettings.serializer(), settings).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            val req = Request.Builder().url("$base/api/player/settings")
+                .put(changes.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
             execute(req) { body ->
                 // a save answers with the settings alone: what the server is stays as it was
-                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = settings.server)
+                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = server)
             }
         }
 
@@ -2023,11 +2059,14 @@ class PlayerApiClient(
             out
         }
 
-    suspend fun removeProgress(itemType: String, itemId: String): MusicApiResult<Unit> =
+    /** off Continue Watching for good (dismiss): only forgetting our own place
+     *  let the media server's card for the same film come back */
+    suspend fun hideFromContinue(itemType: String, itemId: String): MusicApiResult<Unit> =
         withContext(Dispatchers.IO) {
             val url = "$base/api/player/progress".toHttpUrl().newBuilder()
                 .addQueryParameter("item_type", itemType)
                 .addQueryParameter("item_id", itemId)
+                .addQueryParameter("dismiss", "1")
                 .build()
             execute(Request.Builder().url(url).delete().build()) { }
         }
@@ -2322,7 +2361,8 @@ class PlayerApiClient(
             val show = (root["mode"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                 ?: (modes?.get("show") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
             val youtube = (modes?.get("youtube") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "none"
-            VideoRequestModes(movie = movie, show = show, youtube = youtube)
+            val follow = (root["follow"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            VideoRequestModes(movie = movie, show = show, youtube = youtube, follow = follow)
         }
 
     suspend fun requestVideoTitle(
@@ -2334,6 +2374,9 @@ class PlayerApiClient(
         season: Int? = null,
         episode: Int? = null,
         get: Boolean = false,
+        /** a show: which of its episodes, and new ones too or not */
+        seasons: ShowSeasons? = null,
+        follow: Boolean? = null,
     ): MusicApiResult<VideoRequestResult> = withContext(Dispatchers.IO) {
         val payload = VideoRequestPayload(
             kind = kind,
@@ -2344,6 +2387,8 @@ class PlayerApiClient(
             season = season,
             episode = episode,
             get = get,
+            monitor = seasons?.id,
+            follow = follow,
         )
         postVideoRequest(json.encodeToString(VideoRequestPayload.serializer(), payload))
     }
@@ -3001,6 +3046,9 @@ class PlayerApiClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** saved one by one (saveLanguage), never along with the rest */
+        private val LANGUAGE_KEYS = setOf("audio_language", "subtitle_language", "subtitles")
     }
 }
 

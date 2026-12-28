@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.playlists.NewPlaylistSheet
+import net.ssync.app.player.playlists.NewPlaylistTile
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.tvArtFocus
@@ -122,7 +125,7 @@ internal class PlaylistShelves(playlists: List<MusicPlaylist>, discover: List<Di
 
 /** a playlist card's words */
 internal object PlaylistCardText {
-    fun songs(n: Int): String = if (n == 1) "1 track" else "$n tracks"
+    fun songs(n: Int): String = tracks(n)
 
     /** "Smart · 24 tracks"; one its service took away says that instead */
     fun under(p: MusicPlaylist): String {
@@ -256,6 +259,8 @@ private class PlaylistCards(
     val mixMenu: (DiscoverPlaylistSummary) -> MediaContextItem?,
     val open: (MusicPlaylist, String) -> Unit,
     val openMix: (DiscoverPlaylistSummary, String) -> Unit,
+    /** makes one. null: not here, or not on this server */
+    val new: (() -> Unit)? = null,
 )
 
 @Composable
@@ -310,10 +315,20 @@ private fun rememberPlaylistCards(
     val go by rememberUpdatedState(onNavigate)
     // a guest keeps nothing, and a friend's shelves are theirs to order
     val mayOrder = !LocalIsGuest.current && !LocalVisiting.current
+    val mayCreate by api.playlists.mayCreate.collectAsState()
+    // naming one is typing, a phone's
+    val mayName = mayCreate && mayOrder && !LocalIsTv.current
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        NewPlaylistSheet(api, onDismiss = { naming = false }) { id, _ ->
+            naming = false
+            go(PlayerDestination.PlaylistDetail(id))
+        }
+    }
     val actions = remember(api, scope) {
         PlaylistShelfActions(api, scope, { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }, { lists }, { change(it) })
     }
-    return remember(shelves, api, actions, mayOrder) {
+    return remember(shelves, api, actions, mayOrder, mayName) {
         PlaylistCards(
             api = api,
             spots = spots,
@@ -349,6 +364,7 @@ private fun rememberPlaylistCards(
                 spots.leave(kind(), spot)
                 go(PlayerDestination.DiscoverPlaylistDetail(d.key, d.title))
             },
+            new = if (mayName) ({ naming = true }) else null,
         )
     }
 }
@@ -386,15 +402,15 @@ private fun PlaylistOverview(
         item(key = "pl-hero") { PlaylistHero(shelves, cards) }
         if (shelves.shortcuts.isNotEmpty()) item(key = "pl-shortcuts") { PlaylistShortcuts(shelves.shortcuts, cards) }
         if (shelves.kinds.size > 2) item(key = "pl-filters") { filters(Modifier) }
-        playlistRail("your-pl-rail", "Your playlists", shelves.yours, cards) { onKind(PlaylistShelves.YOURS) }
+        playlistRail("your-pl-rail", "Your playlists", shelves.yours, cards, cards.new) { onKind(PlaylistShelves.YOURS) }
         shelves.first.forEach { discoverRail(it, cards, onKind) }
         playlistRail("mirrored-pl-rail", "Mirrored playlists", shelves.mirrored, cards) { onKind(PlaylistShelves.MIRRORED) }
         shelves.last.forEach { discoverRail(it, cards, onKind) }
     }
 }
 
-private fun LazyListScope.playlistRail(key: String, title: String, list: List<MusicPlaylist>, cards: PlaylistCards, onAll: () -> Unit) {
-    if (list.isEmpty()) return
+private fun LazyListScope.playlistRail(key: String, title: String, list: List<MusicPlaylist>, cards: PlaylistCards, new: (() -> Unit)? = null, onAll: () -> Unit) {
+    if (list.isEmpty() && new == null) return
     item(key = key) {
         MediaRail(
             title = title,
@@ -402,6 +418,7 @@ private fun LazyListScope.playlistRail(key: String, title: String, list: List<Mu
             onAction = onAll.takeIf { list.size > 6 },
             state = cards.spots.row(key),
         ) {
+            if (new != null) item(key = "new playlist") { NewPlaylistTile(Modifier.width(cardWidth()), new) }
             items(list.take(MOST_IN_A_RAIL), key = { it.idString }) { PlaylistCard(it, cards, key, Modifier.width(cardWidth())) }
         }
     }
@@ -444,7 +461,10 @@ private fun PlaylistKindGrid(kind: String, shelves: PlaylistShelves, cards: Play
             modifier = Modifier.fillMaxSize(),
         ) {
             if (shelf != null) gridItems(shelf.playlists, key = { "f-disc-${it.key}" }) { MixCard(it, cards, "grid") }
-            else gridItems(list, key = { "f-pl-${it.idString}" }) { PlaylistCard(it, cards, "grid") }
+            else {
+                if (cards.new != null && kind == PlaylistShelves.YOURS) item(key = "new playlist") { NewPlaylistTile(onClick = cards.new) }
+                gridItems(list, key = { "f-pl-${it.idString}" }) { PlaylistCard(it, cards, "grid") }
+            }
         }
     }
 }
@@ -559,6 +579,8 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = if (isTv) pick.badge else pick.badge.substringAfter(" · "),
             color = SoulSyncColors.AccentLight,
             fontSize = 10.5.sp,
+            // the usual line is 24 high: three of them pushed the last one out of the card
+            lineHeight = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.9.sp,
             maxLines = 1,
@@ -567,6 +589,7 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = pick.title,
             color = Color.White,
             fontSize = if (isTv) 21.sp else 18.sp,
+            lineHeight = if (isTv) 26.sp else 23.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -575,6 +598,7 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = pick.about,
             color = Color.White.copy(alpha = 0.72f),
             fontSize = 12.5.sp,
+            lineHeight = 17.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

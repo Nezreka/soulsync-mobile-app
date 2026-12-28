@@ -141,6 +141,7 @@ internal fun SmartFilterSheet(
         containerColor = SoulSyncColors.PanelSolid,
         contentColor = SoulSyncColors.TextPrimary,
     ) {
+        LightBars()
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Filter and sort", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))

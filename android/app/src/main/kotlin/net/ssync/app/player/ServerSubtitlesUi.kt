@@ -68,6 +68,8 @@ class ServerSubtitleState(
     private val scope: CoroutineScope,
     /** the file they belong to; null while the server hasn't said which one plays */
     private val copy: PlayingCopy? = PlayingCopy(itemId, null),
+    /** what the film itself plays with */
+    val tracks: FilmTracks,
 ) {
     var subtitles by mutableStateOf<List<ServerSubtitle>>(emptyList())
         private set
@@ -106,6 +108,17 @@ class ServerSubtitleState(
 
     val textSubtitles: List<ServerSubtitle> get() = subtitles.filter { it.isText }
 
+    /** pictures inside the file: a converted film has them drawn in */
+    val pictureSubtitles: List<ServerSubtitle> get() = subtitles.filter(net.ssync.player.FileTracks::isPicture)
+
+    /** why the picked one isn't on */
+    var pictureNote by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    /** what the server says to start with, once its list is here */
+    var startWith: net.ssync.player.TrackPick? = null
+        private set
+
     // saves outlive the player screen, so a nudge right before closing still lands
     private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val saver = DelaySaveDebouncer(saveScope) { sub, ms ->
@@ -117,7 +130,7 @@ class ServerSubtitleState(
         val file = copy ?: return false
         val res = client.allTracks(itemType, file.itemId, part = file.part)
         if (res is MusicApiResult.Success) {
-            val (subs, audioTracks) = res.data
+            val (subs, audioTracks, pick) = res.data
             // the language names, looked up now and off the main thread, so
             // the Audio & Subtitles panel opens without doing it
             kotlinx.coroutines.withContext(Dispatchers.Default) {
@@ -125,12 +138,76 @@ class ServerSubtitleState(
             }
             subtitles = subs
             audio = audioTracks
+            startWith = pick
             loaded = true
             // keep the picked one current (its delay may have come back from the web player)
             selected?.let { cur -> subs.firstOrNull { it.id == cur.id } }?.let { selected = it }
             return true
         }
         return false
+    }
+
+    private var picked = false
+
+    /** the film just started: its subtitle, unless somebody was faster */
+    fun showFirst() {
+        if (picked || selected != null) return
+        select(subtitles.firstOrNull { it.id == startWith?.subtitle && it.isText })
+    }
+
+    /**
+     * a subtitle picked by hand ([sub] null: off), kept for this film or show.
+     * true when the converter has to leave out the one it was drawing
+     */
+    fun pick(sub: ServerSubtitle?): Boolean {
+        val drawn = tracks.burn != null
+        tracks.noPicture()
+        pictureNote = null
+        select(sub)
+        keep(net.ssync.player.TrackPick.subtitleBody(sub?.id))
+        return drawn
+    }
+
+    /** one of the pictures the player on this device draws ([id] as the server calls it, if it does) */
+    fun pickOwn(id: String?) {
+        select(null)
+        pictureNote = null
+        picked = true
+        tracks.pickPicture(net.ssync.player.FileTracks.numberOf(id), drawn = false)
+        // the answer says whether the server may draw it in, should the film be converted later
+        if (id != null) keep(net.ssync.player.TrackPick.subtitleBody(id)) { tracks.mayDraw(it?.burn != null) }
+    }
+
+    /** a picture the converter has to draw into the film: [again] once the server said it may */
+    fun pickDrawn(sub: ServerSubtitle, again: () -> Unit) {
+        val file = copy ?: return
+        picked = true
+        pictureNote = null
+        scope.launch {
+            val answer = client.keepPick(itemType, file.itemId, net.ssync.player.TrackPick.subtitleBody(sub.id), part = file.part)
+            if (answer is MusicApiResult.Success && answer.data != null && answer.data?.burn == null) {
+                pictureNote = sub.id to "This server doesn't convert 4K films, so it can't draw these in."
+                return@launch
+            }
+            select(null)
+            tracks.pickPicture(net.ssync.player.FileTracks.numberOf(sub.id), drawn = true)
+            again()
+        }
+    }
+
+    init {
+        tracks.onPick = { keep(net.ssync.player.TrackPick.audioBody(it)) }
+    }
+
+    /** an older server, a guest or no signal: then it's for this time only */
+    private fun keep(change: String, then: (net.ssync.player.TrackPick?) -> Unit = {}) {
+        picked = true
+        val file = copy ?: return
+        if (!loaded) return
+        saveScope.launch {
+            val answer = client.keepPick(itemType, file.itemId, change, part = file.part)
+            if (answer is MusicApiResult.Success) then(answer.data)
+        }
     }
 
     /** shows [sub] (null hides the server's subtitles) */
@@ -344,7 +421,7 @@ private fun DelayPill(label: String, modifier: Modifier, onClick: () -> Unit) {
 
 /** a server subtitle in the tracks list: "English (AI)" and its small line */
 @Composable
-fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, onClick: () -> Unit) {
+fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, /** why a tap on it did nothing */ note: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -375,6 +452,7 @@ fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, onClick: () -> Uni
                     fontSize = 11.sp,
                 )
             }
+            if (note != null) Text(note, color = SoulSyncColors.AccentLight, fontSize = 12.sp)
         }
     }
 }

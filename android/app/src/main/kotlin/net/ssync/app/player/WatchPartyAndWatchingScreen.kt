@@ -75,6 +75,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.together.openRooms
+import net.ssync.app.player.together.rememberOpenRooms
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.MusicApiResult
@@ -277,6 +279,7 @@ fun WatchingNowScreen(
     }
 
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
+    val rooms by rememberOpenRooms(api)
     if (isTv) {
         TvWatchingNow(
             api = api,
@@ -319,6 +322,7 @@ fun WatchingNowScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            openRooms(rooms, api)
             if (liveGames.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2228,7 +2232,7 @@ private fun WatchPartyRoomDialog(
                                     border = BorderStroke(1.dp, SoulSyncColors.Line),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = !isRateLimited) {
+                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickableWhile(!isRateLimited) {
                                             sendRoomReaction(p, em)
                                         },
                                 ) {

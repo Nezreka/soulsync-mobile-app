@@ -22,6 +22,8 @@ object QueueMarks {
     const val ROW = "row"
     /** "Play next": it goes right after whatever plays when it gets there */
     const val NEXT = "next"
+    /** its number in a listening party: everyone's queue, and nothing blends into it (together/) */
+    const val ROOM = "room"
 
     const val RADIO = "radio"
     const val SIMILAR = "similar"

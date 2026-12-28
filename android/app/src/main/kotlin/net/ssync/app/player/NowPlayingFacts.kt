@@ -17,6 +17,8 @@ internal data class NowPlayingFacts(
     val lossless: Boolean = false,
     /** the file's own */
     val kbps: Int? = null,
+    /** 44 for 44.1 kHz */
+    val khz: Int? = null,
     /** the rows worth showing when there are no lyrics and nothing queued */
     val about: List<Pair<String, String>> = emptyList(),
 ) {
@@ -40,7 +42,7 @@ internal data class NowPlayingFacts(
     fun sentIn(size: Int): NowPlayingFacts = when {
         size <= 0 || quality == null -> this
         kbps != null && kbps <= size * (if (lossless) 1.0 else 1.25) -> this
-        else -> copy(quality = "AAC · $size kbps", lossless = false)
+        else -> copy(quality = "AAC · $size kbps", lossless = false, kbps = size)
     }
 
     /** "2026 · Ambient · Played 3 times" */
@@ -64,8 +66,15 @@ internal data class NowPlayingFacts(
                 quality = quality(format, v("Bitrate"), v("Sample rate"), v("Bit depth")),
                 lossless = format != null && format.substringBefore(' ') in LOSSLESS,
                 kbps = v("Bitrate")?.filter { it.isDigit() }?.toIntOrNull(),
+                khz = khzOf(v("Sample rate")),
                 about = ABOUT.mapNotNull { l -> v(l)?.let { l to it } },
             )
+        }
+
+        /** "44.1 kHz" or "44100 Hz" */
+        fun khzOf(rate: String?): Int? {
+            val n = rate?.let { Regex("""\d+(\.\d+)?""").find(it.replace(",", ""))?.value?.toDoubleOrNull() } ?: return null
+            return (if (n >= 1_000) n / 1_000 else n).toInt().takeIf { it > 0 }
         }
 
         fun yearOf(released: String?): String? =

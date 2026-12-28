@@ -120,7 +120,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -129,6 +128,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.app.player.skins.staysIn
 import net.ssync.player.AudioDelay
 import net.ssync.player.AudioDelaySteps
 import net.ssync.pairing.ui.dpadFocusable
@@ -358,8 +358,7 @@ fun VideoPlayerOverlay(
     // the picked audio track by its number among the file's audio (the
     // converter's audio=, ffmpeg 0:a:N). exoplayer lists a file's audio in the
     // same order, so a pick in direct play carries over and back
-    var audioIndex by remember(item.streamUrl) { mutableIntStateOf(0) }
-    var directAudioPending by remember(item.streamUrl) { mutableStateOf(false) }
+    val filmTracks = played.tracks
 
     // the first ready of this item: did its resume land (resume on an unseekable file)
     var resumeChecked by remember(item.streamUrl) { mutableStateOf(false) }
@@ -428,7 +427,7 @@ fun VideoPlayerOverlay(
                 val point = api.transcodeStart(
                     item.itemType, autoPlayback.itemFor(item.itemId), startSec, quality = transcodeQuality,
                     part = autoPlayback.partFor(item.part),
-                    delayMs = audioDelayMs, audioIndex = audioIndex,
+                    delayMs = audioDelayMs, audioIndex = filmTracks.audio, burn = filmTracks.burn,
                     caps = VideoVolume.caps(context),
                 )
                 if (point != null) {
@@ -445,7 +444,8 @@ fun VideoPlayerOverlay(
                 quality = transcodeQuality,
                 part = autoPlayback.partFor(item.part),
                 delayMs = audioDelayMs,
-                audioIndex = audioIndex,
+                audioIndex = filmTracks.audio,
+                burn = filmTracks.burn,
                 caps = played.volume.askedWith(playQuality),
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
@@ -461,6 +461,7 @@ fun VideoPlayerOverlay(
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             if (!isRemoteStream) {
+                filmTracks.startAlone()
                 exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
                 if (item.resumePositionMs > 0L) {
                     exoPlayer.seekTo(item.resumePositionMs)
@@ -475,8 +476,9 @@ fun VideoPlayerOverlay(
                 val res = if (useAuto) {
                     autoPlayback.decide(item.itemType, item.itemId, item.part)
                 } else {
-                    api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = VideoVolume.caps(context))
+                    api.fetchPlayable(item.itemType, item.itemId, part = item.part, caps = VideoVolume.caps(context), pick = true)
                 }
+                filmTracks.startWith((res as? MusicApiResult.Success)?.data?.pick)
                 played.copy = PlayingCopy.of(item.itemId, item.part, (res as? MusicApiResult.Success)?.data)
                 if (res == null) {
                     // the 4k question was answered no
@@ -594,17 +596,9 @@ fun VideoPlayerOverlay(
         }
     }
 
-    /** leaving direct play: the track exoplayer plays now is the one to keep */
-    fun keepDirectAudioTrack() {
-        if (usingTranscode) return
-        val groups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        val playing = groups.indexOfFirst { it.isSelected }
-        if (playing >= 0) audioIndex = playing
-    }
-
     fun startHlsQualityAt(quality: String, targetMs: Long, play: Boolean = true) {
         val idInt = item.itemId.toIntOrNull()
-        keepDirectAudioTrack()
+        if (!usingTranscode) filmTracks.keepWhatPlays(exoPlayer)
         if (audioDelayMs != 0) {
             // hls and direct play can't move the sound: the converter at this quality can
             val prevSid = activeHlsSessionId
@@ -622,7 +616,7 @@ fun VideoPlayerOverlay(
             usingTranscode = false
             playingConverterHls = false
             transcodeStartJob?.cancel()
-            directAudioPending = audioIndex > 0
+            filmTracks.backToFile()
             transcodeOffsetMs = 0L
             playbackError = null
             isBuffering = true
@@ -650,7 +644,7 @@ fun VideoPlayerOverlay(
             exoPlayer.stop()
             exoPlayer.setMediaItem(
                 MediaItem.Builder()
-                    .setUri(net.ssync.player.ConverterHls.playlist(signed, quality, audioIndex))
+                    .setUri(net.ssync.player.ConverterHls.playlist(signed, quality, filmTracks.audio, filmTracks.burn))
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
                     .build(),
                 clamped,
@@ -675,7 +669,7 @@ fun VideoPlayerOverlay(
                 itemId = idInt,
                 quality = quality,
                 startS = clamped / 1000.0,
-                audioIndex = audioIndex,
+                audioIndex = filmTracks.audio,
                 replaceSessionId = activeHlsSessionId,
             )
             when (res) {
@@ -782,7 +776,7 @@ fun VideoPlayerOverlay(
         if (v == audioDelayMs) return
         audioDelays.save(AudioDelay.key(playingFileId, item.itemType, item.itemId), v)
         audioDelayMs = v
-        keepDirectAudioTrack()
+        if (!usingTranscode) filmTracks.keepWhatPlays(exoPlayer)
         val at = effectivePositionMs()
         when (val route = AudioDelay.route(v, selectedQuality, fileNeedsServer)) {
             is AudioDelay.Route.Converted -> {
@@ -798,8 +792,8 @@ fun VideoPlayerOverlay(
     /** another of the file's tracks while converted: the converter again, same spot */
     fun pickServerAudio(index: Int) {
         showTracksSheet = false
-        if (index == audioIndex) return
-        audioIndex = index
+        if (index == filmTracks.audio) return
+        filmTracks.pickConverted(index)
         val at = effectivePositionMs()
         if ((playingConverterHls || activeHlsSessionId != null) && selectedQuality != "direct") {
             startHlsQualityAt(selectedQuality, at)
@@ -823,11 +817,9 @@ fun VideoPlayerOverlay(
         showTracksSheet = false
     }
     val latestPickPlayerAudio = androidx.compose.runtime.rememberUpdatedState<(Int, androidx.media3.common.Tracks.Group) -> Unit> @DontMemoize { gIdx, group ->
-        if (!usingTranscode) audioIndex = gIdx
-        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-            .buildUpon()
-            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-            .build()
+        if (!usingTranscode) {
+            filmTracks.pickAudio(exoPlayer, gIdx, group)
+        }
         showTracksSheet = false
     }
     // the stream once more, at the same spot. null: the way it plays now. for the
@@ -836,7 +828,7 @@ fun VideoPlayerOverlay(
     val latestReopen = androidx.compose.runtime.rememberUpdatedState<(Boolean?) -> Unit> @DontMemoize { asItIs ->
         val at = effectivePositionMs()
         if (asItIs != null) {
-            keepDirectAudioTrack()
+            if (!usingTranscode) filmTracks.keepWhatPlays(exoPlayer)
             if (asItIs && audioDelayMs == 0) startHlsQualityAt("direct", at, exoPlayer.playWhenReady) else startTranscodeAt(at, exoPlayer.playWhenReady)
         } else if (playingConverterHls) {
             startHlsQualityAt(selectedQuality, at)
@@ -938,17 +930,11 @@ fun VideoPlayerOverlay(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (directAudioPending && !usingTranscode) {
-                    val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                    if (groups.isNotEmpty()) {
-                        directAudioPending = false
-                        groups.getOrNull(audioIndex)?.let { g ->
-                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                .buildUpon()
-                                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0))
-                                .build()
-                        }
-                    }
+                // your language only comes in a sound this device can't play: converted, it does
+                if (!usingTranscode && filmTracks.settle(exoPlayer, tracks)) {
+                    fileNeedsServer = true
+                    startTranscodeAt(effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs)
+                    return
                 }
                 // If direct play reached READY and selected no supported video or audio track
                 // (e.g. Dolby E-AC-3/DTS/TrueHD or 10-bit HEVC/AV1 where ExoPlayer silently drops
@@ -962,7 +948,7 @@ fun VideoPlayerOverlay(
                     val audioUnsupported = audioGroups.isNotEmpty() && audioGroups.none { it.isSupported }
                     if (videoUnsupported || audioUnsupported) {
                         fileNeedsServer = true
-                        keepDirectAudioTrack()
+                        filmTracks.keepWhatPlays(exoPlayer)
                         val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: item.resumePositionMs
                         startTranscodeAt(resumeAt)
                     }
@@ -1041,7 +1027,7 @@ fun VideoPlayerOverlay(
                         msg.contains("Decoder", ignoreCase = true)
                 if (!usingTranscode && curCanTranscode && isCodecOrRendererError) {
                     fileNeedsServer = true
-                    keepDirectAudioTrack()
+                    filmTracks.keepWhatPlays(exoPlayer)
                     val resumeAt = effectivePositionMs().takeIf { it > 0L } ?: cur.resumePositionMs
                     startTranscodeAt(resumeAt)
                     return
@@ -1123,11 +1109,15 @@ fun VideoPlayerOverlay(
             itemId = item.itemId,
             scope = scope,
             copy = played.copy,
+            tracks = filmTracks,
         )
     }
     Part {
         LaunchedEffect(serverSubs) @DontMemoize {
-            if (isRemoteStream && canTranscode) serverSubs.refreshTracks()
+            if (isRemoteStream && canTranscode && serverSubs.refreshTracks()) {
+                filmTracks.know(serverSubs.subtitles, serverSubs.startWith, exoPlayer, usingTranscode)
+                serverSubs.showFirst()
+            }
         }
         // an ai job keeps being asked about while the player is open, sheet or not
         LaunchedEffect(serverSubs, serverSubs.aiJob?.id, serverSubs.aiJob?.isActive == true) @DontMemoize {
@@ -1485,6 +1475,7 @@ fun VideoPlayerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .staysIn()
                 .focusRequester(rootFocus)
                 .onFocusChanged {
                     rootSelfFocused = it.isFocused
@@ -2748,7 +2739,7 @@ fun VideoPlayerOverlay(
                         qualities = if (isRemoteStream && canTranscode && item.itemId.toIntOrNull() != null) hlsQualities else emptyList(),
                         selectedQuality = selectedQuality,
                         usingTranscode = usingTranscode,
-                        audioIndex = audioIndex,
+                        audioIndex = filmTracks.audio,
                         syncMs = audioDelayMs,
                         actions = audioSubsActions,
                         mode = tracksMode,
@@ -3585,7 +3576,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                         if (isPaused) Color(0x3834D399) else Color.White.copy(alpha = 0.10f),
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                    .dpadFocusable(CircleShape).clickable(enabled = !pauseDisabled) {
+                    .dpadFocusable(CircleShape).clickableWhile(!pauseDisabled) {
                         onInteract()
                         onTogglePause()
                     }
@@ -3609,7 +3600,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                         if (peeCooldownSec > 0) Color.White.copy(alpha = 0.05f) else Color(0x33F59E0B),
                     )
                     .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.38f), CircleShape)
-                    .dpadFocusable(CircleShape).clickable(enabled = !peeDisabled) {
+                    .dpadFocusable(CircleShape).clickableWhile(!peeDisabled) {
                         onInteract()
                         onPee()
                     }
@@ -3628,7 +3619,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .dpadFocusable(CircleShape).clickable(enabled = !isRateLimited) {
+                        .dpadFocusable(CircleShape).clickableWhile(!isRateLimited) {
                             onInteract()
                             onReact(emoji)
                         },

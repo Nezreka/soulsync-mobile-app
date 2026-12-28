@@ -47,7 +47,7 @@ internal fun MetersStage(scene: SkinScene, clock: SkinClock, modifier: Modifier)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val stacked = maxHeight > maxWidth * 0.86f
         val tall = if (stacked) minOf(maxHeight, maxWidth * 1.24f) else minOf(maxHeight, maxWidth * 0.40f)
-        Canvas(Modifier.width(maxWidth).height(tall).tap(scene.live, "Visuals", scene.onTap)) {
+        Canvas(Modifier.width(maxWidth).height(tall).tap(scene.touch, "Visuals", scene.onTap)) {
             clock.frame
             val r = CornerRadius(size.width * 0.05f)
             drawRoundRect(Brush.verticalGradient(listOf(case.lighter(0.12f), case, case.darker(0.3f))), cornerRadius = r)
@@ -98,7 +98,7 @@ internal fun TunerStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) 
         Canvas(
             Modifier
                 .width(maxWidth).height(tall)
-                .tap(scene.live, "Visuals", scene.onTap)
+                .tap(scene.touch, "Visuals", scene.onTap)
                 .tunable(scene, held)
                 .windable(scene, held, knob, perTurnMs = KNOB_MS) { s -> Dial(s).let { listOf(it.knob to it.knobR * 1.25f) } },
         ) {

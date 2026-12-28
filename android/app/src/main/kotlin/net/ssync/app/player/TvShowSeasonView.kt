@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package net.ssync.app.player
 
@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -35,24 +36,28 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -94,28 +99,58 @@ internal fun TvShowTabs(
     /** the top right the clock and music player take: the tabs stop short of it */
     endReserve: Dp = 0.dp,
 ) {
+    // coming up from the episodes lands on the season you're in, not the nearest tab
+    val selectedTab = remember { FocusRequester() }
+    var selectedTabShown by remember { mutableStateOf(false) }
+    val row = rememberLazyListState()
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, seasons.size, here) {
+        // while the remote is on the tabs the row is where it takes it. when it's off them
+        // again the season you're in is back in view (a page that opens passes over them too)
+        if (here) return@LaunchedEffect
+        // season 14 of 17 is past the end of the row: bring it in, or there's nothing to land on
+        val at = if (selected == null) 0 else seasons.indexOfFirst { it.seasonNumber == selected } + 1
+        withFrameNanos { }
+        val seen = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+        if (seen == null || seen.offset < 0 || seen.offset + seen.size > row.layoutInfo.viewportEndOffset) row.scrollToItem((at - 1).coerceAtLeast(0))
+    }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
+            state = row,
             // capped like plex's: a show with 17 seasons filled the top of the
             // screen edge to edge, under the music player and the clock. the
             // rest scroll in as focus moves along
-            modifier = modifier.padding(end = endReserve).widthIn(max = 440.dp),
+            modifier = modifier
+                .padding(end = endReserve)
+                .widthIn(max = 520.dp)
+                .fadesWhileMore { row.canScrollForward }
+                .onFocusChanged { here = it.hasFocus }
+                .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
+                .focusGroup(),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            item(key = "tab-show") { TvTab("Show", selected == null) { onSelect(null) } }
+            val mark: (Boolean) -> Unit = { selectedTabShown = it }
+            item(key = "tab-show") { TvTab("Show", selected == null, selectedTab, mark) { onSelect(null) } }
             items(seasons, key = { "tab-${it.seasonNumber}" }) { s ->
-                TvTab(seasonLabel(s), selected == s.seasonNumber) { onSelect(s.seasonNumber) }
+                TvTab(seasonLabel(s), selected == s.seasonNumber, selectedTab, mark) { onSelect(s.seasonNumber) }
             }
         }
     }
 }
 
 @Composable
-private fun TvTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TvTab(label: String, selected: Boolean, whenSelected: FocusRequester, onSelectedShown: (Boolean) -> Unit, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    if (selected) {
+        // scrolled out of the row its requester isn't attached: then plain search has to do
+        DisposableEffect(Unit) {
+            onSelectedShown(true)
+            onDispose { onSelectedShown(false) }
+        }
+    }
     Box(
-        modifier = Modifier
+        modifier = (if (selected) Modifier.focusRequester(whenSelected) else Modifier)
             .clip(CircleShape)
             .background(
                 when {
@@ -449,6 +484,10 @@ internal fun TvSeasonStrip(
     val state = rememberLazyListState()
     val startFocus = remember(season.seasonNumber) { FocusRequester() }
     val startIndex = eps.indexOfFirst { it.id == startEpisodeId }.coerceAtLeast(0)
+    // back in from the buttons or the tabs: the episode the page is about. the nearest card was E1
+    // for the Resume under E2, and the page turned to that one
+    val lastFocus = remember(season.seasonNumber) { FocusRequester() }
+    var last by remember(season.seasonNumber, startEpisodeId) { mutableStateOf(eps.getOrNull(startIndex)?.id) }
     LaunchedEffect(season.seasonNumber, startEpisodeId) {
         state.scrollToItem((startIndex - 1).coerceAtLeast(0))
         if (focusOnOpen) {
@@ -459,6 +498,14 @@ internal fun TvSeasonStrip(
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
             state = state,
+            modifier = Modifier
+                .focusProperties {
+                    enter = { from ->
+                        val shown = state.layoutInfo.visibleItemsInfo.any { it.key == last }
+                        if (shown && from != FocusDirection.Enter) lastFocus else FocusRequester.Default
+                    }
+                }
+                .focusGroup(),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -469,10 +516,11 @@ internal fun TvSeasonStrip(
                         ?: if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 520) else fallbackStill,
                     watched = isWatched(ep),
                     badges = badges,
-                    onFocused = { onFocusEpisode(ep) },
+                    onFocused = { last = ep.id; onFocusEpisode(ep) },
                     onClick = { onActivate(ep) },
                     onLongClick = { onLongPress(ep) },
-                    modifier = if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier,
+                    modifier = (if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier)
+                        .then(if (ep.id == last) Modifier.focusRequester(lastFocus) else Modifier),
                     cornerTag = if (cornerTagOf != null) cornerTagOf(ep) else "E${ep.episodeNumber}",
                     undatedIsMissing = undatedIsMissing,
                 )

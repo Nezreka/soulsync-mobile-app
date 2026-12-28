@@ -150,6 +150,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.R
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
+import net.ssync.app.player.speakers.LocalSpeaker
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
@@ -260,7 +261,7 @@ fun PlayerShell(
     // Refresh live LAN + WAN candidate addresses from /api/devices/me (picks up UPnP port changes,
     // tailscale and a proved tunnel address without re-pairing)
     LaunchedEffect(homeApi, currentRecord.lookupId) {
-        reproveSavedPublic(currentRecord)
+        net.ssync.player.provePublic(currentRecord)
         val fresh = refreshCandidates(homeApi, currentRecord)
         if (fresh != null) {
             if (fresh != currentRecord.candidateAddresses) {
@@ -273,7 +274,7 @@ fun PlayerShell(
 
     // Seamless Wi-Fi <-> 5G LAN/WAN failover: race cached candidate addresses on start & network change
     LaunchedEffect(currentRecord.lookupId, pinnedClient, networkEpoch) {
-        reproveSavedPublic(currentRecord)
+        net.ssync.player.provePublic(currentRecord)
         if (currentRecord.candidateAddresses.size > 1) {
             val best = CandidateAddressRacer(pinnedClient).selectBestBaseUrl(currentRecord.candidateAddresses)
             if (best != null && best != activeBaseUrl) {
@@ -330,6 +331,7 @@ fun PlayerShell(
         coordinator.castMusicOn = castController.connectedDeviceName.takeIf { castController.isCastingMedia && castController.castsAudio }
     }
     QueueNotices(coordinator)
+    net.ssync.app.player.together.ListenTogetherHost(coordinator, homeApi, castController.isConnected)
 
     // Keep Chromecast Live Guide & queued playback advancing continuously even when the Cast sheet is closed
     LaunchedEffect(castController, coordinator) {
@@ -373,6 +375,9 @@ fun PlayerShell(
     val contentFocusRequester = remember { FocusRequester() }
     // the page has the focus already: it put it on the card it wants
     val contentFocusNow = remember { booleanArrayOf(false) }
+    val pageLanding = remember {
+        TvPageLanding(scope, contentFocusRequester) { contentFocusNow[0] || sidebarHasFocus || tvSidebarForcedOpen }
+    }
     var headerScrolled by remember { mutableStateOf(false) }
     var homeHasHero by remember { mutableStateOf(false) }
     var watchingOthersCount by remember { mutableIntStateOf(0) }
@@ -393,6 +398,7 @@ fun PlayerShell(
         val fallback = api.artwork.profileAvatar(currentRecord.profileId)
         val activeProf = (api.fetchActiveDeviceProfile() as? MusicApiResult.Success)?.data
         isGuest = activeProf?.guest == true
+        if (activeProf != null) net.ssync.player.MusicQueue.guest = activeProf.guest
         val fetched = activeProf?.avatarUrl
             ?: (api.fetchDeviceProfiles() as? MusicApiResult.Success)?.data
                 ?.firstOrNull { it.id.toString() == currentRecord.profileId }
@@ -411,7 +417,10 @@ fun PlayerShell(
     // place being left, so it stops, and nothing kept for it stays on screen
     fun visit(to: net.ssync.player.FriendPlace?, open: PlayerDestination? = null) {
         if (to?.id != Visiting.place?.id) {
+            // your own queue waits at home
+            net.ssync.player.MusicQueue.setAside()
             coordinator.stopPlayback()
+            if (to == null) net.ssync.player.MusicQueue.moved()
             remoteTarget = null
             contextMenuItem = null
             HomeWarmCache.forgetProfile()
@@ -493,8 +502,6 @@ fun PlayerShell(
 
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
     NotificationsWhileOpen(homeApi, currentRecord, isTv)
-    // a music link shared to the app: what it is and what to do with it
-    SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
     val notifyUnread by NotificationCenter.unread.collectAsState()
     val notifyTap by NotificationCenter.pendingTap.collectAsState()
     LaunchedEffect(notifyTap, api) {
@@ -516,6 +523,7 @@ fun PlayerShell(
         if (NotificationRoutes.opensNotificationSettings(tap.link)) NotificationsSettingsJump.request()
         ReviewJump.request(ReviewJump.idIn(tap.link))
         TitleLinks.note(tap.link)
+        scope.launch { net.ssync.app.player.together.ListenTogether.follow(tap.link) }
         navigateTo(NotificationRoutes.destinationFor(tap.link) ?: PlayerDestination.Notifications)
         if (tap.ids.isNotEmpty()) {
             NotificationCenter.onRead(context, tap.ids)
@@ -714,6 +722,8 @@ fun PlayerShell(
             val changed = updated.profileId != currentRecord.profileId
             // someone else's visit isn't theirs to walk into
             if (changed) {
+                // it's somebody else's name in the room
+                coordinator.leaveRoom()
                 Visiting.go(null)
                 net.ssync.player.WatchedMarks.moveTo(null)
             }
@@ -724,6 +734,8 @@ fun PlayerShell(
             KeystoreServerVault(context.applicationContext).save(updated)
             showProfileSheet = false
             if (changed) {
+                coordinator.leaveResting()
+                net.ssync.player.MusicQueue.moved()
                 // the last profile's home and guide stayed on screen
                 // (its continue watching, its watchlist) until a restart
                 HomeWarmCache.forgetProfile()
@@ -881,7 +893,8 @@ fun PlayerShell(
                                             if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
                                         }
                                         false
-                                    },
+                                    }
+                                    .then(if (isTv) Modifier.upAndDownStayOnPage(focusManager) else Modifier),
                             ) {
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
@@ -921,7 +934,12 @@ fun PlayerShell(
                                         },
                                         onExpandMinimizedVideo = { coordinator.expandVideo() },
                                         onCastClick = { showCastSheet = true },
-                                        onSearch = { navigateTo(PlayerDestination.Search) },
+                                        // the search page has a bar of its own right under this one
+                                        onSearch = if (current is PlayerDestination.Search || current is PlayerDestination.SearchQuery) {
+                                            null
+                                        } else {
+                                            { navigateTo(PlayerDestination.Search) }
+                                        },
                                         onProfileClick = { showProfileSheet = true },
                                         notifyCount = notifyUnread,
                                         onNotifications = { navigateTo(PlayerDestination.Notifications) },
@@ -1113,15 +1131,10 @@ fun PlayerShell(
                                             // calling focusManager.clearFocus() synchronously (which recurses
                                             // via View.rootViewRequestFocus() on Android TV and crashes).
                                             sidebarHasFocus = false
-                                            scope.launch {
-                                                delay(120L)
-                                                // the new page may have the focus by now: asking
-                                                // again moved it off the card it chose, to the
-                                                // page's first button (Games: Surprise me)
-                                                if (!tvSidebarForcedOpen && !contentFocusNow[0]) {
-                                                    runCatching { contentFocusRequester.requestFocus() }
-                                                }
-                                            }
+                                            // the new page may have the focus by then: asking
+                                            // again moved it off the card it chose, to the
+                                            // page's first button (Games: Surprise me)
+                                            pageLanding.start(120L)
                                         } else if (hasFocus) {
                                             sidebarHasFocus = true
                                         } else {
@@ -1145,14 +1158,7 @@ fun PlayerShell(
                                         sidebarHasFocus = false
                                         focusManager.clearFocus(force = true)
                                         navigateTo(dest, clearToRoot = true)
-                                        scope.launch {
-                                            delay(90L)
-                                            if (!contentFocusNow[0]) runCatching { contentFocusRequester.requestFocus() }
-                                            delay(200L)
-                                            if (!sidebarHasFocus && !contentFocusNow[0]) {
-                                                runCatching { contentFocusRequester.requestFocus() }
-                                            }
-                                        }
+                                        pageLanding.start(90L)
                                     },
                                     onToggleCollapse = {
                                         tvSidebarHidden = !tvSidebarHidden
@@ -1176,6 +1182,9 @@ fun PlayerShell(
                             onExpand = { showCastSheet = true },
                         )
                     }
+
+                    // a jukebox this phone picks songs for. your own music may play under it
+                    if (!isTv) net.ssync.app.player.together.JukeboxBar(homeApi)
 
                     // Persistent Mini Transport Bar on Phone/Tablet (on TV, docked as a sleek top-right pill next to Profile)
                     val active = coordinator.activeItem
@@ -1330,7 +1339,13 @@ fun PlayerShell(
                     coordinator = coordinator,
                     api = coordinator.activeItem?.let { coordinator.apiFor(it) } ?: api,
                     castConnected = castController.isConnected,
+                    onTop = transition.targetState == androidx.compose.animation.EnterExitState.Visible &&
+                        !coordinator.showVideoOverlay && net.ssync.app.games.GameHost.request == null,
                     onOpenCast = { showCastSheet = true },
+                    onOpenPage = {
+                        coordinator.showAudioSheet = false
+                        navigateTo(it)
+                    },
                     onDismiss = { coordinator.showAudioSheet = false },
                 )
             }
@@ -1464,12 +1479,17 @@ fun PlayerShell(
             FourKDialogHost(api)
 
             CopyHomeHost(copyHome)
+
+            // a music link shared to the app: what it is and what to do with it
+            SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
+            net.ssync.app.player.together.ListenTogetherSheets(homeApi, castController.isConnected)
             contextMenuItem?.let { item ->
                 MediaContextMenuSheet(
                     item = item,
                     api = api,
                     coordinator = coordinator,
                     onNavigate = { navigateTo(it) },
+                    onAlbum = (backStack.last() as? PlayerDestination.AlbumDetail)?.albumId,
                     onDismiss = { contextMenuItem = null },
                 )
             }
@@ -1531,7 +1551,7 @@ private fun FloatingTopHeader(
     onOpenDrawer: () -> Unit,
     onExpandMinimizedVideo: () -> Unit = {},
     onCastClick: () -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     onProfileClick: () -> Unit,
     notifyCount: Int = 0,
     onNotifications: (() -> Unit)? = null,
@@ -1615,7 +1635,7 @@ private fun FloatingTopHeader(
             // Sleek Search pill right beside the logo mark. a phone only: the tv's
             // sidebar has Search, and this pill sat a little left of the page, so
             // left from a row landed on it instead of opening the sidebar (Dec 6)
-            if (!isTv) Row(
+            if (!isTv && onSearch != null) Row(
                 modifier = Modifier
                     .height(36.dp)
                     .clip(RoundedCornerShape(999.dp))
@@ -1689,6 +1709,7 @@ private fun FloatingTopHeader(
             }
 
             if (showCastButton) {
+                val castConnected = castConnected || LocalSpeaker.current?.ready == true
                 IconButton(
                     onClick = onCastClick,
                     modifier = Modifier
@@ -1935,7 +1956,7 @@ private fun ProfileMenuSheet(
                                 RoundedCornerShape(14.dp),
                             )
                             .onFocusChanged { pFocused = it.isFocused || it.hasFocus }
-                            .clickable(enabled = !switching) {
+                            .clickableWhile(!switching) {
                                 switchError = null
                                 if (p.needs != null) {
                                     pendingAuthProfile = p
@@ -2397,6 +2418,7 @@ private fun PlayerSidebar(
                     }
                     .then(firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .then(pillFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                    .focusProperties { canFocus = !TvLeftEdge.upOrDown }
                     .clickable { onFocusStateChanged?.invoke(true) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2454,7 +2476,9 @@ private fun PlayerSidebar(
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType != "movie")
     val isYouTubeSel = current is PlayerDestination.YouTube || current is PlayerDestination.YouTubeChannel
     val isVideoPlaylistsSel = current is PlayerDestination.VideoPlaylists
-    val isMusicSel = current is PlayerDestination.Music || current is PlayerDestination.AlbumDetail || current is PlayerDestination.ArtistDetail
+    val isMusicSel = current is PlayerDestination.Music || current is PlayerDestination.AlbumDetail || current is PlayerDestination.ArtistDetail ||
+        current is PlayerDestination.MusicGenre || current is PlayerDestination.MusicLabel || current is PlayerDestination.MusicMood ||
+        current is PlayerDestination.MusicFolder
     val isPlaylistsSel = current is PlayerDestination.Playlists || current is PlayerDestination.PlaylistDetail ||
         current is PlayerDestination.DiscoverPlaylistDetail
     val isPodcastsSel = current is PlayerDestination.Podcasts || current is PlayerDestination.PodcastDetail
@@ -3056,6 +3080,8 @@ private fun PlayerContent(
         is PlayerDestination.PlaylistDetail -> PlaylistDetailScreen(current.playlistId, api, coordinator, onDeviceRevoked)
         is PlayerDestination.DiscoverPlaylistDetail ->
             DiscoverPlaylistDetailScreen(current.key, current.title, api, coordinator, onDeviceRevoked)
+        is PlayerDestination.MusicGenre, is PlayerDestination.MusicLabel, is PlayerDestination.MusicMood, is PlayerDestination.MusicFolder ->
+            net.ssync.app.player.genres.ShelfRoute(current, api, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.YouTube -> YouTubeScreen(
             api, coordinator, { id, title -> onNavigate(PlayerDestination.YouTubeChannel(id, title)) }, onDeviceRevoked,
             onVideoClick = { id, title, video -> onNavigate(PlayerDestination.YouTubeChannel(id, title, video)) },
@@ -3134,12 +3160,6 @@ private fun PlayerContent(
     }
 }
 
-/** "3:07" */
-private fun clock(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(total / 60, total % 60)
-}
-
 /**
  * What is playing, in the corner of a TV page: the cover, the title and
  * artist, how far in it is, and play / next / stop. One card of a fixed
@@ -3184,6 +3204,7 @@ internal fun TvTopRightMiniPlayer(
         modifier = Modifier
             .width(width)
             .height(52.dp)
+            .focusProperties { canFocus = !TvPageLanding.waiting }
             .onFocusChanged { focusedWithin = it.hasFocus },
     ) {
         Box(
@@ -3233,7 +3254,7 @@ internal fun TvTopRightMiniPlayer(
                                 video = false,
                                 listOfNotNull(
                                     item.subtitle.takeIf { it.isNotBlank() },
-                                    if (duration > 0L) "${clock(position)} / ${clock(duration)}" else null,
+                                    if (duration > 0L) "${formatTimeMs(position)} / ${formatTimeMs(duration)}" else null,
                                 ).joinToString("  ·  "),
                             ),
                             color = SoulSyncColors.TextSecondary,
@@ -3285,7 +3306,7 @@ private fun TvMiniButton(
 }
 
 @Composable
-private fun MiniTransportBarHost(
+internal fun MiniTransportBarHost(
     coordinator: PlaybackCoordinator,
     item: ActivePlayable,
 ) {
@@ -3358,7 +3379,7 @@ private fun MiniTransportBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val line = mutedLine(video = false, item.subtitle)
+                    val line = mutedLine(video = false, item.subtitle).let { l -> LocalSpeaker.current?.takeIf { it.ready }?.let { "On ${it.speaker.title} · $l" } ?: l }
                     if (line.isNotBlank()) {
                         Text(
                             text = line,
@@ -3402,3 +3423,9 @@ private fun MiniTransportBar(
  *  music player beside it (TvTopRightMiniPlayer's resting width) */
 internal val TvHudReserve = 150.dp
 internal val TvHudReserveWithMusic = 450.dp
+
+/** the room above a page's title. it was the height of the bar once, when pages went under it: now an empty strip */
+internal val PageTop = 14.dp
+
+/** the same corner on a page with no clock: the player at rest and its margin */
+internal val TvMiniReserve = 316.dp

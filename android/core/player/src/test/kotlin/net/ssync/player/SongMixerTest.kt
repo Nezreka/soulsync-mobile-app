@@ -58,8 +58,13 @@ class SongMixerTest {
     private val desk = MixDesk().apply { rate = 44_100 }
     private var again = 0
 
-    private fun TestScope.mixer(server: Server, sound: MixDecoder.Sound? = MixDecoder.Sound(44_100, 2, ShortArray(44_100 * 40))) =
-        SongMixer(desk, backgroundScope, { MusicNextClient(it, server) }, { "http://paired:8008" }, { again++ }, { sound }, StandardTestDispatcher(testScheduler))
+    private val here = SongMix(MixTimes(1.0, 2.5, 4.0, 2.0, 6.0, 8.5, false), 44_100, ShortArray(17 * 44_100))
+    private val faded = ArrayList<String>()
+
+    private fun TestScope.mixer(server: Server, sound: MixDecoder.Sound? = MixDecoder.Sound(44_100, 2, ShortArray(44_100 * 40))) = SongMixer(
+        desk, backgroundScope, { MusicNextClient(it, server) }, { "http://paired:8008" }, { again++ }, { sound }, StandardTestDispatcher(testScheduler),
+        plain = { pair, seconds, rate -> here.also { faded += "${pair.from}>${pair.to} $seconds s at $rate" } },
+    )
 
     /** the calls go to the io threads: wait for them for real */
     private fun TestScope.until(what: () -> Boolean) {
@@ -72,8 +77,8 @@ class SongMixerTest {
         error("it never came")
     }
 
-    private fun SongMixer.look(pair: MixPair? = one, now: String = "r1", next: String? = "r2", left: Long = 60_000, mode: AutoMix = AutoMix.DJ) =
-        watch(now, next, pair, mode, 12, left)
+    private fun SongMixer.look(pair: MixPair? = one, now: String = "r1", next: String? = "r2", left: Long = 60_000, mode: AutoMix = AutoMix.DJ, fade: Int = 0) =
+        watch(now, next, pair, mode, 12, left, fade)
 
     @Test fun `it asks while there's time, again while it's being made, and has it then`() = runTest {
         val server = Server(200 to """{"success":true,"ready":false}""", 200 to """{"success":true,"ready":false}""", 200 to ready)
@@ -170,6 +175,39 @@ class SongMixerTest {
         assertFalse(m.look(mode = AutoMix.OFF))
         assertFalse(m.look(left = 3_000))
         testScheduler.runCurrent()
+        assertEquals(0, server.asked.size)
+    }
+
+    @Test fun `the ordinary fade is made here, and no server is asked`() = runTest {
+        val server = Server(200 to ready)
+        val m = mixer(server)
+        assertFalse(m.look(mode = AutoMix.OFF, fade = 4, left = 100_000))
+        assertFalse(m.look(mode = AutoMix.OFF, fade = 4))
+        testScheduler.runCurrent()
+        assertTrue("the old one isn't wanted any more", m.look(mode = AutoMix.OFF, fade = 4, left = 30_000))
+        assertEquals(here, desk.ready)
+        // another length in the settings: made again
+        assertFalse(m.look(mode = AutoMix.OFF, fade = 8, left = 29_000))
+        testScheduler.runCurrent()
+        assertEquals(listOf("r1>r2 4 s at 44100", "r1>r2 8 s at 44100"), faded)
+        assertEquals(0, server.asked.size)
+        // and none at all
+        assertFalse(m.look(mode = AutoMix.OFF, fade = 0, left = 28_000))
+        assertNull(desk.ready)
+    }
+
+    @Test fun `it steps in when the server has nothing better`() = runTest {
+        val m = mixer(Server(200 to """{"success":true,"ready":true,"kind":"none","why":"short"}"""))
+        m.look(fade = 4)
+        until { desk.ready != null }
+        assertEquals(here, desk.ready)
+        // songs the server doesn't know: it isn't asked for them
+        val server = Server(200 to ready)
+        val n = mixer(server)
+        desk.ready = null
+        n.look(one.copy(fromId = MixPair.NOBODYS, toId = MixPair.NOBODYS), fade = 4)
+        testScheduler.runCurrent()
+        assertEquals(here, desk.ready)
         assertEquals(0, server.asked.size)
     }
 

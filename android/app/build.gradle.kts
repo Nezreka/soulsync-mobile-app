@@ -12,8 +12,8 @@ android {
         applicationId = "net.ssync.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 82
-        versionName = "1.0.26"
+        versionCode = 83
+        versionName = "1.0.27"
     }
 
     // releases are signed with one key so an installed app updates in place.
@@ -93,6 +93,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.lottie.compose)
     implementation(libs.kotlinx.coroutines.android)
+    // codes to scan (QrCode.kt)
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
     // games: the server-hosted game stream (WebRTC: low-latency video + audio, input over a data channel).

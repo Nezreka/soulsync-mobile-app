@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     // are the game's, never the app's focus (net.ssync.app.games.GameInputHook)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // a key while the screensaver is up only wakes the app
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey(event.keyCode)) return true
         net.ssync.app.player.Screensaver.noteActivity()
         return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } ||
             (tv && HeldOk.handle(event, window.decorView)) || super.dispatchKeyEvent(event) ||
@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
+        if (!net.ssync.app.player.HomeWarmCache.hasLoadedOnce) net.ssync.player.HomeDiskSnapshot.readAhead(applicationContext.cacheDir)
         // a recreated activity already handled the link it started with
         if (savedInstanceState == null) takeLink(intent)
         watchPip()
@@ -304,27 +305,31 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                     },
                 )
             } else {
-                PlayerShell(
-                    record = activeRecord,
-                    mediaController = controller,
-                    onDeviceRevoked = {
-                        scope.launch {
-                            vault.clear()
-                            revokedNotice = "This device was revoked in SoulSync. Pair again to continue listening."
-                            pairedRecord = null
-                        }
-                    },
-                    onUnpair = {
-                        scope.launch {
-                            vault.clear()
-                            revokedNotice = null
-                            pairedRecord = null
-                        }
-                    },
-                )
+                net.ssync.app.player.speakers.SpeakerHost {
+                    PlayerShell(
+                        record = activeRecord,
+                        mediaController = controller,
+                        onDeviceRevoked = {
+                            scope.launch {
+                                vault.clear()
+                                net.ssync.player.MusicQueue.forget(context)
+                                revokedNotice = "This device was revoked in SoulSync. Pair again to continue listening."
+                                pairedRecord = null
+                            }
+                        },
+                        onUnpair = {
+                            scope.launch {
+                                vault.clear()
+                                net.ssync.player.MusicQueue.forget(context)
+                                revokedNotice = null
+                                pairedRecord = null
+                            }
+                        },
+                    )
+                }
             }
         }
-        SoulSyncBootOverlay(ready = loaded)
+        SoulSyncBootOverlay(ready = loaded, hold = net.ssync.app.player.BootHold.on)
 
         val prompt = linkPrompt
         val record = pairedRecord

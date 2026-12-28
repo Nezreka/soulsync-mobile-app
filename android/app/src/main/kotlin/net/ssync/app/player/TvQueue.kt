@@ -141,7 +141,7 @@ internal fun TvQueueList(state: TvQueueState, upcoming: List<ActivePlayable>, ed
     val rows = if (state.held) state.drawn else upcoming
     LazyColumn(
         state = state.list,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().fadesUpAndDown(state.list, on = { state.focused == null }),
         contentPadding = PaddingValues(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

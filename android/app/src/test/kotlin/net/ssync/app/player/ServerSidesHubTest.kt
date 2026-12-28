@@ -74,7 +74,8 @@ class ServerSidesHubTest {
         assertEquals("podcasts", sideOf(PlayerDestination.Podcasts))
         assertEquals("audiobooks", sideOf(PlayerDestination.Audiobooks))
         assertEquals("games", sideOf(PlayerDestination.Games))
-        assertNull(sideOf(PlayerDestination.Music))
+        assertEquals("music", sideOf(PlayerDestination.Music))
+        assertEquals("music", sideOf(PlayerDestination.Playlists))
         assertNull(sideOf(PlayerDestination.Guide))
         assertNull(sideOf(PlayerDestination.WatchingNow))
     }
@@ -89,6 +90,21 @@ class ServerSidesHubTest {
         assertTrue(shownWithSides(PlayerDestination.Music, off))
         assertTrue(shownWithSides(PlayerDestination.Guide, off))
         assertTrue(shownWithSides(PlayerDestination.Movies, emptySet()))
+    }
+
+    /** soulsync #3051 */
+    @Test
+    fun musicOffTakesItsPlacesAndTheGuideGoesWithVideo() {
+        assertTrue(musicIsOn())
+        ServerSidesHub.take(a, SidesRead.Known(setOf("music")))
+        assertFalse(musicIsOn())
+        assertFalse(shownWithSides(PlayerDestination.Music, ServerSidesHub.off.value))
+        assertTrue(shownWithSides(PlayerDestination.Guide, ServerSidesHub.off.value))
+        assertFalse(shownWithSides(PlayerDestination.Guide, setOf("music", "video")))
+        assertTrue("/player/music/playlists" in hiddenWithSides(emptySet(), setOf("music")))
+        // an older server that never heard of it
+        ServerSidesHub.take(a, SidesRead.Unknown)
+        assertTrue(musicIsOn())
     }
 
     @Test

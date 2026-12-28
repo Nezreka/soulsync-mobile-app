@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,6 +49,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.Alignment
@@ -732,7 +735,12 @@ internal fun <T> BrowseHeaderAndTabs(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 78.dp, end = 32.dp, top = 18.dp, bottom = 8.dp),
+                // the music player in the corner lay over the last tab
+                // the small player is taller than the tabs: the page starts under it too, not behind it
+                .padding(
+                    start = 78.dp, end = if (TvMiniPlayerState.shown) TvMiniReserve else 32.dp,
+                    top = 18.dp, bottom = if (TvMiniPlayerState.shown) 22.dp else 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -747,9 +755,27 @@ internal fun <T> BrowseHeaderAndTabs(
             // coming up from the page lands on the tab you're on, not the nearest one
             val selectedTab = remember { FocusRequester() }
             var selectedTabShown by remember { mutableStateOf(false) }
+            var onTabs by remember { mutableStateOf(false) }
+            var last by remember { mutableStateOf(selected) }
+            LaunchedEffect(selected) {
+                if (last == selected) return@LaunchedEffect
+                last = selected
+                // a rail's "All" opened this tab and went away with its page: the remote is on the new tab
+                if (!onTabs) runCatching { selectedTab.requestFocus() }
+            }
+            val row = rememberLazyListState()
+            LaunchedEffect(TvMiniPlayerState.shown) {
+                // music starts and the row gets shorter: the tab you're on stays in it
+                val at = tabs.indexOfFirst { it.first == selected }
+                withFrameNanos { }
+                val seen = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+                if (at >= 0 && (seen == null || seen.offset + seen.size > row.layoutInfo.viewportEndOffset)) row.scrollToItem(at)
+            }
             LazyRow(
+                state = row,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
+                    .onFocusChanged { onTabs = it.hasFocus }
                     .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
                     .focusGroup()
                     .onPreviewKeyEvent { e ->
@@ -782,7 +808,7 @@ internal fun <T> BrowseHeaderAndTabs(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
@@ -790,8 +816,10 @@ internal fun <T> BrowseHeaderAndTabs(
             style = MaterialTheme.typography.headlineMedium,
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // more tabs than fit run off the edge of the screen, not off a line before it
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tabs, key = { it.second }) { (value, label) ->
                 val on = value == selected
                 Box(

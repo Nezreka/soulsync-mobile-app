@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -71,12 +73,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
+import net.ssync.app.player.skins.TvSkinned
+import net.ssync.app.player.skins.neverLost
+import net.ssync.app.player.skins.pages
+import net.ssync.app.player.skins.staysIn
+import net.ssync.app.player.together.ListenTogether
+import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.ItemInfoTypes
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SongRefPayload
+import net.ssync.player.direct.DirectSound
+import net.ssync.player.direct.DirectWords
+import net.ssync.player.together.ListeningRooms
 
 private val SLEEP_PRESETS_MIN = listOf(0, 15, 30, 45, 60)
 
@@ -102,7 +114,9 @@ fun AudioNowPlayingSheet(
     coordinator: PlaybackCoordinator,
     api: PlayerApiClient,
     castConnected: Boolean = false,
+    onTop: Boolean = true,
     onOpenCast: (() -> Unit)? = null,
+    onOpenPage: (PlayerDestination) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val item = coordinator.activeItem ?: return
@@ -145,6 +159,10 @@ fun AudioNowPlayingSheet(
         SonicAdventureSheet(adventureFrom, item.title, api, coordinator, onDismiss = { showAdventure = false })
     }
     val repeatMode = coordinator.repeatMode
+    val room = roomHere()
+    val anyRoom by ListeningRooms.room.collectAsState()
+    // no blend and no fade there, so it says that in their place
+    val straight = DirectSound.now.collectAsState().value?.format?.let { DirectWords.TITLE }
     var addPlaylistTarget by remember { mutableStateOf<SongRefPayload?>(null) }
     var showReportIssue by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
@@ -160,6 +178,7 @@ fun AudioNowPlayingSheet(
         )
     }
     val cycleTheme: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::stepped) }
+    val ways = rememberSongWays(item, api, onOpenPage)
 
     val playPauseFocus = remember { FocusRequester() }
     LaunchedEffect(isTv) {
@@ -201,7 +220,7 @@ fun AudioNowPlayingSheet(
 
     // the rare things: a tv has them in its panel, a phone in a sheet
     val volumeNow = net.ssync.player.PlayerVolumes.music(LocalContext.current).percent.collectAsState().value
-    val moreActions: ((() -> Unit)?) -> List<TvPlayerAction> = { onVolume ->
+    val moreActions: ((() -> Unit)?, (() -> Unit)?) -> List<TvPlayerAction> = { onVolume, onSkins ->
         tvMusicMoreActions(
             isTrack = isTrack,
             showVisualizer = showVisualizer,
@@ -211,14 +230,21 @@ fun AudioNowPlayingSheet(
             volume = volumeNow,
             eqNow = eqNow,
             onAddToPlaylist = { addPlaylistTarget = songRef },
-            onRadio = startRadioHere.takeIf { inLibrary },
-            onAdventure = if (adventureFrom != null) ({ showAdventure = true }) else null,
+            onRadio = startRadioHere.takeIf { inLibrary && room == null },
+            onAdventure = if (adventureFrom != null && room == null) ({ showAdventure = true }) else null,
+            together = anyRoom?.let { RoomText.who(it.party) },
+            ways = ways,
+            onTogether = when {
+                anyRoom != null -> ({ ListenTogether.open = true })
+                ListenTogether.fits(coordinator.activeItem) -> ({ ListenTogether.asking = ListenTogether.ofNow(coordinator) })
+                else -> null
+            },
             onVolume = onVolume,
             onEq = { showEq = true },
             onToggleVisualizer = toggleVisualizer,
             onCycleTheme = cycleTheme,
             onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
-            onSpeed = { coordinator.cycleSpeed() },
+            onSpeed = if (room == null) ({ coordinator.cycleSpeed() }) else null,
             onStartOver = { if (isTrack) coordinator.seekTo(0L) else coordinator.startOverAudio() },
             onInfo = if (inLibrary && ItemInfoTypes.supports(item.itemType)) ({ showInfo = true }) else null,
             onReport = if (inLibrary && !theirs) ({ showReportIssue = true }) else null,
@@ -226,6 +252,33 @@ fun AudioNowPlayingSheet(
                 coordinator.stopPlayback()
                 onDismiss()
             },
+            onSkins = onSkins,
+        )
+    }
+
+    // for the players that show all of it themselves
+    val whole: @Composable (List<TvPlayerAction>) -> PhonePlayer = { more ->
+        val facts = rememberSoundFacts(item, api)
+        PhonePlayer(
+            item = item,
+            lyrics = parsedLyrics,
+            positionMs = pos,
+            durationMs = dur,
+            liked = liked,
+            onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
+            sound = soundLine(facts, straight ?: mixLabel(prefs).takeIf { isTrack && room == null }),
+            facts = facts,
+            sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
+            onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
+            speed = speedLabel,
+            visual = visualizerTheme.takeIf { showVisualizer },
+            onVisual = toggleVisualizer,
+            onNextVisual = cycleTheme,
+            casting = castConnected,
+            onCast = onOpenCast.takeUnless { isTv },
+            more = more,
+            ways = ways,
+            onDismiss = onDismiss,
         )
     }
 
@@ -233,6 +286,8 @@ fun AudioNowPlayingSheet(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF08090F))
+            .neverLost(playPauseFocus, onTop)
+            .staysIn()
             .onPreviewKeyEvent { ev ->
                 if (net.ssync.player.MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) {
                     return@onPreviewKeyEvent musicMediaKey(coordinator, ev.nativeKeyEvent)
@@ -252,70 +307,33 @@ fun AudioNowPlayingSheet(
             },
     ) {
         if (isTv) {
-            // the cover, far out of focus (180 px is plenty for a blur)
-            SoulSyncArtwork(
-                url = net.ssync.player.PlayerArtwork.full(item.artworkUrl),
-                contentDescription = null,
-                maxPx = 180,
-                modifier = Modifier
-                    .fillMaxSize()
-                    // zoomed past the edges, so a cover's own frame never shows as bands
-                    .graphicsLayer {
-                        scaleX = 1.5f
-                        scaleY = 1.5f
-                    }
-                    .blur(64.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(0.0f to Color(0xA80A0C16), 0.45f to Color(0xCC090B14), 1.0f to Color(0xFA07080E))),
-            )
-            // the tv player: cover, the song in full, lyrics or what's next, one row of controls, More
-            TvMusicNowPlaying(
-                coordinator = coordinator,
-                api = api,
-                item = item,
-                lyrics = parsedLyrics,
-                positionMs = pos,
-                durationMs = dur,
-                liked = liked,
-                onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                mixLabel = mixLabel(prefs),
-                sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
-                sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
-                showVisualizer = showVisualizer,
-                visualizerTheme = visualizerTheme,
-                onCycleTheme = cycleTheme,
-                playPauseFocus = playPauseFocus,
-                moreActions = moreActions({ showVolume = true }),
-            )
-        } else {
-            Part {
-                PhoneNowPlaying(
+            var skins by remember { mutableStateOf(false) }
+            TvSkinned(coordinator, api, prefs, item, pos, dur, playPauseFocus, skins, { skins = it }, { whole(moreActions({ showVolume = true }, null)) }) { stage ->
+                // the tv player: cover, the song in full, lyrics or what's next, one row of controls, More
+                TvMusicNowPlaying(
                     coordinator = coordinator,
                     api = api,
-                    prefs = prefs,
-                    p = PhonePlayer(
-                        item = item,
-                        lyrics = parsedLyrics,
-                        positionMs = pos,
-                        durationMs = dur,
-                        liked = liked,
-                        onLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
-                        sound = rememberSoundLine(item, api, mixLabel(prefs).takeIf { isTrack }),
-                        sleep = sleepLabel(coordinator, sleepSecondsLeft).takeIf { sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem },
-                        onSleep = { nextSleep(coordinator, sleepSecondsLeft) },
-                        speed = speedLabel,
-                        visual = visualizerTheme.takeIf { showVisualizer },
-                        onVisual = toggleVisualizer,
-                        onNextVisual = cycleTheme,
-                        casting = castConnected,
-                        onCast = onOpenCast,
-                        more = moreActions(null),
-                        onDismiss = onDismiss,
-                    ),
+                    item = item,
+                    lyrics = parsedLyrics,
+                    positionMs = pos,
+                    durationMs = dur,
+                    liked = liked,
+                    onToggleLike = if (isTrack && !theirs) ({ scope.launch { likedState.toggle(songRef) } }) else null,
+                    mixLabel = straight ?: mixLabel(prefs).takeIf { room == null },
+                    sleepLabel = sleepLabel(coordinator, sleepSecondsLeft),
+                    sleepActive = sleepSecondsLeft > 0 || coordinator.sleepAtEndOfItem,
+                    showVisualizer = showVisualizer,
+                    visualizerTheme = visualizerTheme,
+                    onCycleTheme = cycleTheme,
+                    playPauseFocus = playPauseFocus,
+                    moreActions = moreActions({ showVolume = true }, { skins = true }),
+                    stage = stage,
+                    mine = !skins,
                 )
+            }
+        } else {
+            Part {
+                PhoneNowPlaying(coordinator, api, prefs, whole(moreActions(null, null)))
             }
         }
     }
@@ -485,6 +503,9 @@ internal fun SyncedLyricsView(
     trackId: String? = null,
     api: PlayerApiClient? = null,
     playing: Boolean = true,
+    extras: LyricsTrackExtras = remember(trackId, lines) { LyricsTrackExtras() },
+    /** the way to the lyrics' buttons when they're drawn somewhere else (the tv's player) */
+    toolsElsewhere: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     if (lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -504,7 +525,6 @@ internal fun SyncedLyricsView(
         return
     }
 
-    val extras = remember(trackId, lines) { LyricsTrackExtras() }
     val hasTimestamps = remember(lines) { lines.any { it.timeMs != null } }
     val activeIdx = remember(lines, positionMs, hasTimestamps, extras.offsetMs) {
         if (!hasTimestamps) -1
@@ -557,26 +577,10 @@ internal fun SyncedLyricsView(
 
     // the pills sit above the lyrics: on a tv every synced line is a stop, so
     // under them they were 60 presses away. Up from the top line on screen reaches them
-    val toolsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val ownTools = remember { androidx.compose.ui.focus.FocusRequester() }
+    val toolsFocus = toolsElsewhere ?: ownTools
     Column(modifier = Modifier.fillMaxSize()) {
-    LyricsToolsRow(
-        lines = lines,
-        trackId = trackId,
-        api = api,
-        extras = extras,
-        synced = hasTimestamps,
-        firstFocus = toolsFocus,
-        fileTranslation = if (hasSubs) {
-            {
-                LyricTranslationSwitch(
-                    hidden = prefs.hideLyricTranslation,
-                    onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
-                )
-            }
-        } else {
-            null
-        },
-    )
+    if (toolsElsewhere == null) LyricsToolsRow(lines, trackId, api, extras, firstFocus = ownTools)
     var boxFocused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -585,12 +589,19 @@ internal fun SyncedLyricsView(
             .then(
                 if (isTv) {
                     Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(
-                            2.dp,
-                            if (boxFocused) SoulSyncColors.AccentLight else Color.Transparent,
-                            RoundedCornerShape(12.dp),
-                        )
+                        // under what's in it: a border went through the words of the hint that sits on it
+                        .drawBehind {
+                            val line = 2.dp.toPx()
+                            if (boxFocused) {
+                                drawRoundRect(
+                                    SoulSyncColors.AccentLight,
+                                    androidx.compose.ui.geometry.Offset(line / 2, line / 2),
+                                    androidx.compose.ui.geometry.Size(size.width - line, size.height - line),
+                                    androidx.compose.ui.geometry.CornerRadius(12.dp.toPx() - line / 2),
+                                    androidx.compose.ui.graphics.drawscope.Stroke(line),
+                                )
+                            }
+                        }
                         .onFocusChanged { f ->
                             boxFocused = f.isFocused
                             // stepped out past the first or last line: one stop again
@@ -599,7 +610,8 @@ internal fun SyncedLyricsView(
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when {
-                                boxFocused && (ev.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
+                                // words without times have no line to go to
+                                hasTimestamps && boxFocused && (ev.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
                                     ev.key == androidx.compose.ui.input.key.Key.Enter ||
                                     ev.key == androidx.compose.ui.input.key.Key.NumPadEnter) -> {
                                     pickIdx = if (activeIdx >= 0) activeIdx else listState.firstVisibleItemIndex
@@ -613,6 +625,7 @@ internal fun SyncedLyricsView(
                                 else -> false
                             }
                         }
+                        .then(if (hasTimestamps) Modifier else Modifier.pages(listState))
                         .focusRequester(boxFocus)
                         .focusProperties { canFocus = tvFocus.boxFocusable }
                         .focusable()
@@ -627,6 +640,7 @@ internal fun SyncedLyricsView(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .fadesUpAndDown(listState, on = { tvFocus.mode == LyricsTvFocus.Mode.CLOSED })
             .onSizeChanged { viewportPx = it.height },
         contentPadding = PaddingValues(vertical = edgePad),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
@@ -717,18 +731,20 @@ internal fun SyncedLyricsView(
             }
         }
     }
-    if (isTv && boxFocused) {
+    if (isTv && boxFocused && hasTimestamps) {
         Text(
             text = "OK to pick a line",
             color = Color.White,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
+                // sits on the frame: with room for one line only it lay over the words
                 .align(Alignment.BottomEnd)
-                .padding(10.dp)
+                .offset(x = (-14).dp, y = 13.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .background(Color(0xFF14121C))
+                .border(1.dp, SoulSyncColors.AccentLight, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
     }
@@ -761,7 +777,7 @@ internal class LyricsTvFocus {
 
 /** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */
 @Composable
-private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
+internal fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
     val lit = net.ssync.app.player.skins.LocalLit.current ?: SoulSyncColors.Accent
     val rest = if (hidden) Color.White.copy(alpha = 0.06f) else lit.copy(alpha = 0.18f)
     Surface(
@@ -784,12 +800,8 @@ private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
     }
 }
 
-internal fun formatTimeMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val m = totalSec / 60L
-    val s = totalSec % 60L
-    return "%d:%02d".format(m, s)
-}
+/** a nine hour book is 9:08:25, not 548:25 */
+internal fun formatTimeMs(ms: Long): String = net.ssync.player.ResumeRules.clock(ms)
 
 /** play/pause keys on the music sheet: toggle, play, pause, and the tv remote's cec pause
  * that means play again. eats the key up and held repeats so the session doesn't act too */

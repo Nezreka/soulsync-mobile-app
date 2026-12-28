@@ -210,4 +210,17 @@ class EffectsTest {
         assertEquals(Effect.entries.map { 20 }, Effect.entries.map { Effects(20, 20, 20, 20, 20)[it] })
         assertTrue(!Effects().any && Effects(punch = 1).any)
     }
+
+    @Test
+    fun balanceTakesFromOneSideAndLeavesTheOther() {
+        val song = tone(440.0, 0.3)
+        val flat = run(Effects(balance = 1), 1.0, song = song).r.at(440.0)
+        val half = run(Effects(balance = -50), 1.0, song = song)
+        assertEquals(flat, half.l.at(440.0), 0.002)
+        assertEquals(flat / 2, half.r.at(440.0), 0.002)
+        val right = run(Effects(balance = 100), 1.0, song = song)
+        assertEquals(0.0, right.l.at(440.0), 0.0005)
+        assertEquals(flat, right.r.at(440.0), 0.002)
+        assertTrue(Effects(balance = -1).any)
+    }
 }

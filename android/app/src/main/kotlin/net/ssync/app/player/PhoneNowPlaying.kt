@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -64,7 +67,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import net.ssync.app.player.classic.ClassicPlayer
+import net.ssync.app.player.classic.ClassicSong
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +82,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -93,12 +101,17 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.desktop.DesktopPlayer
+import net.ssync.app.player.desktop.DesktopWays
+import net.ssync.app.player.pocket.PocketPlayer
+import net.ssync.app.player.rack.RackPlayer
 import net.ssync.app.player.skins.DARK_CARD
 import net.ssync.app.player.skins.Held
 import net.ssync.app.player.skins.LYING
 import net.ssync.app.player.skins.LocalLit
 import net.ssync.app.player.skins.SkinBackdrop
 import net.ssync.app.player.skins.SkinClock
+import net.ssync.app.player.skins.SkinGallery
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.app.player.skins.SkinPicker
 import net.ssync.app.player.skins.SkinScene
@@ -106,11 +119,17 @@ import net.ssync.app.player.skins.SkinSeek
 import net.ssync.app.player.skins.SkinStage
 import net.ssync.app.player.skins.rememberSkinClock
 import net.ssync.app.player.skins.rememberSkinLook
+import net.ssync.app.player.speakers.LocalSpeaker
+import net.ssync.app.player.together.ListenTogether
+import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.WaveformBars
+import net.ssync.player.skins.Skin
 import net.ssync.player.skins.SkinShelf
 import net.ssync.player.skins.SkinStore
+import net.ssync.player.together.ListeningRoom
 
 /** what the phone's player shows and does that isn't in the coordinator */
 internal class PhonePlayer(
@@ -122,6 +141,7 @@ internal class PhonePlayer(
     val onLike: (() -> Unit)?,
     /** "FLAC · 24-bit · 96 kHz", then what mixes the songs */
     val sound: String?,
+    val facts: NowPlayingFacts,
     /** "14m" while a sleep timer runs */
     val sleep: String?,
     val onSleep: () -> Unit,
@@ -132,6 +152,7 @@ internal class PhonePlayer(
     val casting: Boolean,
     val onCast: (() -> Unit)?,
     val more: List<TvPlayerAction>,
+    val ways: SongWays,
     val onDismiss: () -> Unit,
 )
 
@@ -146,7 +167,8 @@ private const val QUEUE = 2
 @Composable
 internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiClient, prefs: DeviceDisplayPrefs, p: PhonePlayer) {
     val own = remember(prefs.ownSkins) { SkinStore.read(prefs.ownSkins) }
-    val skin = SkinShelf.find(prefs.skin, own)
+    val gallery = remember(coordinator.homeApi) { SkinGallery(coordinator.homeApi.skins) }
+    val skin = gallery.trying?.skin ?: SkinShelf.find(prefs.skin, own)
     val look = rememberSkinLook(skin, p.item.artworkUrl)
     val clock = rememberSkinClock(coordinator.isPlaying, rememberReducedMotion())
     val wave = rememberSongWave(p.item, api)
@@ -154,9 +176,15 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
     val scope = rememberCoroutineScope()
     val pages = rememberPagerState(initialPage = STAGE, pageCount = { 3 })
     var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        LaunchedEffect(gallery) { gallery.load() }
+        DisposableEffect(gallery) { onDispose { gallery.keep() } }
+    }
     var more by remember { mutableStateOf(false) }
     var big by remember { mutableStateOf(false) }
-    if (p.visual == null) big = false
+    var lent by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    if (p.visual == null && !lent) big = false
 
     val place by rememberUpdatedState(if (p.durationMs > 0L) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f)
     val scene = SkinScene(
@@ -173,20 +201,43 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         onPlay = { want -> if (coordinator.isPlaying != want) coordinator.togglePlayPause() },
         onTap = p.onVisual,
     )
+    val small: () -> Unit = {
+        big = false
+        // the classic player only borrowed them
+        if (lent) p.onVisual()
+        lent = false
+    }
     val open: (Int) -> Unit = { page -> scope.launch { pages.animateScrollToPage(if (pages.currentPage == page) STAGE else page) } }
     BackHandler(picking || big || pages.currentPage != STAGE) {
-        if (picking) picking = false else if (big) big = false else open(STAGE)
+        if (picking) picking = false else if (big) small() else open(STAGE)
     }
 
     BarsOf(dark = !look.light || big)
     BoxWithConstraints(Modifier.fillMaxSize().swipeDown(!picking, p.onDismiss)) {
         SkinBackdrop(look, p.item.artworkUrl, clock)
         val sideways = maxWidth > maxHeight * LYING
+        // lying down it's the classic player, for whoever switched it on
+        val classic = sideways && prefs.classic && !big
+        if (classic) NoBars()
         val screen = PhoneScreen(coordinator, api, p, look, clock, scene, held, pages, open, onSkins = { picking = !picking }, onMore = { more = true }, onBig = { big = true })
         when {
-            big && p.visual != null -> BigVisual(p, coordinator.isPlaying) { big = false }
-            sideways -> Sideways(screen, picking, skin, own) { picking = false }
-            else -> Upright(screen, picking, skin, own, low = maxHeight < 620.dp) { picking = false }
+            big && p.visual != null -> BigVisual(p, coordinator.isPlaying, small)
+            classic -> ClassicPlayer(
+                coordinator,
+                ClassicSong(
+                    title = p.item.title, artist = scene.artist, positionMs = p.positionMs, durationMs = p.durationMs, kbps = p.facts.kbps, khz = p.facts.khz,
+                    spoken = p.item.itemType in AUDIO_RESUMABLE,
+                    onMore = { more = true },
+                    onEqualizer = { p.more.firstOrNull { it.icon == Icons.Default.Equalizer }?.onClick?.invoke() },
+                    onVisuals = { if (p.visual == null) { lent = true; p.onVisual() }; big = true },
+                    onLeave = { PlayerDevicePrefs.update { it.copy(classic = false) }; say(context, "The classic player is off. Skins has it.") },
+                    onClose = p.onDismiss,
+                ),
+                prefs.classicSkin, still = rememberReducedMotion(),
+            ) { Panel(look) { QueuePage(coordinator, p.item) } }
+            skin.stage in Skin.WHOLE -> Whole(screen, picking, skin, own, gallery, sideways, { p.onVisual(); lent = true; big = true }) { picking = false }
+            sideways -> Sideways(screen, picking, skin, own, gallery) { picking = false }
+            else -> Upright(screen, picking, skin, own, gallery, low = maxHeight < 620.dp) { picking = false }
         }
     }
     if (more) PhoneMoreSheet(p, api) { more = false }
@@ -238,6 +289,25 @@ private fun behindTheBars(window: Window): () -> Unit {
     }
 }
 
+/** the whole screen, no clock over it, while the classic player lies there */
+@Composable
+private fun NoBars() {
+    val view = LocalView.current
+    val window = remember(view) { generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window } ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val was = bars.systemBarsBehavior
+        bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            bars.systemBarsBehavior = was
+        }
+    }
+}
+
+private fun say(context: android.content.Context, line: String) = android.widget.Toast.makeText(context.applicationContext, line, android.widget.Toast.LENGTH_SHORT).show()
+
 /** the pieces every part of the page draws from */
 private class PhoneScreen(
     val coordinator: PlaybackCoordinator,
@@ -276,7 +346,7 @@ private fun Modifier.swipeDown(on: Boolean, close: () -> Unit): Modifier {
 }
 
 @Composable
-private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, low: Boolean, onPicked: () -> Unit) {
+private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, gallery: SkinGallery, low: Boolean, onPicked: () -> Unit) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -293,7 +363,7 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
             if (skins) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Part { Sample(s, Modifier.widthIn(max = 620.dp).padding(horizontal = 24.dp)) }
-                    SkinPicker(s.look, s.scene, skin, own, low = low, onDone = onPicked)
+                    SkinPicker(s.look, s.scene, skin, own, gallery, low = low, onDone = onPicked)
                 }
             } else {
                 Column(Modifier.navigationBarsPadding().widthIn(max = 620.dp).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -313,9 +383,48 @@ private fun Upright(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.ski
     }
 }
 
+/** a skin that is the whole player. while you pick another one it's still all there, only smaller */
+@Composable
+private fun Whole(s: PhoneScreen, picking: Boolean, skin: Skin, own: List<Skin>, gallery: SkinGallery, sideways: Boolean, onVisuals: () -> Unit, onPicked: () -> Unit) {
+    val context = LocalContext.current
+    val ways = DesktopWays(
+        onSkins = s.onSkins,
+        onVisuals = { if (s.p.visual == null) onVisuals() else s.onBig() },
+        onLeave = { PlayerDevicePrefs.update { it.copy(skin = SkinShelf.DEFAULT.id) }; say(context, "Skins has it when you want it back") },
+    )
+    val still = rememberReducedMotion()
+    val player: @Composable (Modifier) -> Unit = { m ->
+        if (skin.stage == "pocket") PocketPlayer(s.coordinator, s.p, s.scene, ways, still, m, live = !picking)
+        else if (skin.stage == "rack") RackPlayer(s.coordinator, s.p, s.scene, s.held, s.clock, ways, s.onMore, m, live = !picking) { Panel(s.look) { QueuePage(s.coordinator, s.p.item) } }
+        else DesktopPlayer(s.coordinator, s.p, s.scene, s.held, s.clock, ways, m, live = !picking) { Panel(s.look) { QueuePage(s.coordinator, s.p.item) } } }
+    if (!picking) {
+        player(Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding().navigationBarsPadding())
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        val whole = maxWidth to maxHeight
+        if (sideways) Row(Modifier.fillMaxSize().displayCutoutPadding().navigationBarsPadding()) {
+            Smaller(whole.first, whole.second, Modifier.weight(1f).fillMaxHeight(), player)
+            SkinPicker(s.look, s.scene, skin, own, gallery, Modifier.weight(1f), low = true, onDone = onPicked)
+        } else Column {
+            Smaller(whole.first, whole.second, Modifier.weight(1f).fillMaxWidth(), player)
+            SkinPicker(s.look, s.scene, skin, own, gallery, onDone = onPicked)
+        }
+    }
+}
+
+/** drawn as big as it is, and shown as big as there's room */
+@Composable
+private fun Smaller(width: Dp, height: Dp, modifier: Modifier, content: @Composable (Modifier) -> Unit) = BoxWithConstraints(modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+    val k = minOf(maxWidth / width, maxHeight / height)
+    Box(Modifier.size(width * k, height * k), contentAlignment = Alignment.Center) {
+        content(Modifier.requiredSize(width, height).graphicsLayer { scaleX = k; scaleY = k })
+    }
+}
+
 /** the picture on one side, the controls on the other */
 @Composable
-private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, onPicked: () -> Unit) {
+private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.skins.Skin, own: List<net.ssync.player.skins.Skin>, gallery: SkinGallery, onPicked: () -> Unit) {
     Row(
         Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -325,7 +434,7 @@ private fun Sideways(s: PhoneScreen, picking: Boolean, skin: net.ssync.player.sk
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             if (picking) {
                 Part { Sample(s, Modifier.padding(horizontal = 8.dp)) }
-                SkinPicker(s.look, s.scene, skin, own, Modifier.weight(1f, fill = false), low = true, onDone = onPicked)
+                SkinPicker(s.look, s.scene, skin, own, gallery, Modifier.weight(1f, fill = false), low = true, onDone = onPicked)
             } else {
                 Part { TopRow(s, Modifier) }
                 Part { TitleRow(s) }
@@ -342,11 +451,15 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
     val page = s.pages.currentPage
     Row(modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.Default.KeyboardArrowDown, "Close", s.look.ink, 28.dp, onClick = s.p.onDismiss)
-        Text(
+        val room = roomHere()
+        val speaker = LocalSpeaker.current?.takeIf { it.ready }
+        room?.takeIf { page != LYRICS && page != QUEUE }?.let {
+            TogetherLine(it, s.look, Modifier.weight(1f))
+        } ?: Text(
             when (page) {
                 LYRICS -> "Lyrics"
                 QUEUE -> QueueText.upNext(QueueText.after(s.coordinator.queue, s.p.item))
-                else -> if (s.p.item.streamUrl.startsWith("file://")) "Playing from this phone" else "Now playing"
+                else -> speaker?.let { "Playing on ${it.speaker.title}" } ?: if (s.p.item.streamUrl.startsWith("file://")) "Playing from this phone" else "Now playing"
             },
             color = s.look.soft,
             fontSize = 13.sp,
@@ -357,9 +470,30 @@ private fun TopRow(s: PhoneScreen, modifier: Modifier) {
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         if (s.p.onCast != null) {
-            RoundButton(if (s.p.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast", if (s.p.casting) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
+            val away = s.p.casting || speaker != null
+            RoundButton(if (speaker != null) Icons.Default.Speaker else if (away) Icons.Default.CastConnected else Icons.Default.Cast, "Play somewhere else", if (away) s.look.bright else s.look.ink, 22.dp, onClick = s.p.onCast)
         } else {
             Spacer(Modifier.size(46.dp))
+        }
+    }
+}
+
+/** who's listening along, and the way into the room */
+@Composable
+private fun TogetherLine(room: ListeningRoom, look: SkinLook, modifier: Modifier) = Box(modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(look.bright.copy(alpha = 0.18f))
+            .clickable(onClickLabel = "Open the listening party") { ListenTogether.open = true }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Default.Groups, null, tint = look.bright, modifier = Modifier.size(17.dp))
+        Text(RoomText.line(room), color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (room.party.steers && room.suggestions.isNotEmpty()) {
+            Text("${room.suggestions.size} new", color = look.bright, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -428,15 +562,19 @@ private fun Sample(s: PhoneScreen, modifier: Modifier) = Column(modifier.fillMax
 }
 
 @Composable
-private fun SongName(s: PhoneScreen, size: TextUnit) = Text(
+private fun SongName(s: PhoneScreen, size: TextUnit, modifier: Modifier = Modifier) = Text(
     s.p.item.title,
     color = s.look.ink,
     fontFamily = s.look.font,
     fontSize = size,
     fontWeight = s.look.weight,
     maxLines = 1,
-    modifier = Modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
+    modifier = modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
 )
+
+/** the name leads to the album, the artist to theirs. no ripple: they're words */
+private fun Modifier.leadsTo(label: String, go: (() -> Unit)?): Modifier =
+    if (go == null) this else clickable(interactionSource = null, indication = null, onClickLabel = label, onClick = go)
 
 @Composable
 private fun TitleRow(s: PhoneScreen) {
@@ -444,9 +582,9 @@ private fun TitleRow(s: PhoneScreen) {
     val quiet = s.look.skin.stage == "type" && s.pages.currentPage == STAGE && s.p.visual == null
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            SongName(s, if (quiet) 16.sp else 23.sp)
+            SongName(s, if (quiet) 16.sp else 23.sp, Modifier.leadsTo("Go to album", s.p.ways.album))
             if (s.p.item.subtitle.isNotBlank()) {
-                Text(MissingPlays.line(s.p.item), color = s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(MissingPlays.line(s.p.item), color = s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.leadsTo("Go to artist", s.p.ways.artist))
             }
         }
         if (s.p.onLike != null) {
@@ -498,11 +636,13 @@ private fun Transport(s: PhoneScreen, play: Dp) {
     val c = s.coordinator
     // a book or a podcast isn't shuffled: it's started over, and played faster
     val spoken = s.p.item.itemType in AUDIO_RESUMABLE
+    // the room has one order for everyone. a tap says so
+    val order = Modifier.alpha(if (roomHere() == null) 1f else 0.35f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         if (spoken) {
             RoundButton(Icons.Default.Replay, "Start over", s.look.soft, 24.dp) { c.startOverAudio() }
         } else {
-            Switch(Icons.Default.Shuffle, "Shuffle", c.shuffleEnabled, s.look) { c.toggleShuffle() }
+            Switch(Icons.Default.Shuffle, "Shuffle", c.shuffleEnabled, s.look, order) { c.toggleShuffle() }
         }
         RoundButton(Icons.Default.SkipPrevious, "Previous", s.look.ink, 38.dp, box = 58.dp) { c.skipPrevious() }
         PlayButton(c.isPlaying, s.look, play) { c.togglePlayPause() }
@@ -515,7 +655,7 @@ private fun Transport(s: PhoneScreen, play: Dp) {
             val mode = c.repeatMode
             Switch(
                 if (mode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                "Repeat", mode != androidx.media3.common.Player.REPEAT_MODE_OFF, s.look,
+                "Repeat", mode != androidx.media3.common.Player.REPEAT_MODE_OFF, s.look, order,
             ) { c.cycleRepeatMode() }
         }
     }
@@ -542,7 +682,7 @@ internal fun RoundButton(icon: ImageVector, label: String, tint: Color, size: Dp
 
 /** on is the accent and a dot under it: colour alone doesn't tell everyone */
 @Composable
-private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onClick: () -> Unit) = Box(contentAlignment = Alignment.Center) {
+private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook, modifier: Modifier, onClick: () -> Unit) = Box(modifier, contentAlignment = Alignment.Center) {
     RoundButton(icon, label, if (on) look.bright else look.soft, 23.dp, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" }, onClick = onClick)
     if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.bright))
 }
@@ -590,7 +730,7 @@ private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: Skin
 
 /** the visual on the whole screen, with the song in a corner. a tap goes back */
 @Composable
-private fun BigVisual(p: PhonePlayer, playing: Boolean, onBack: () -> Unit) {
+internal fun BigVisual(p: PhonePlayer, playing: Boolean, onBack: () -> Unit) {
     val theme = p.visual ?: return
     var words by remember(p.item.itemId) { mutableStateOf(true) }
     LaunchedEffect(p.item.itemId) {
@@ -647,7 +787,7 @@ private fun PhoneMoreSheet(p: PhonePlayer, api: PlayerApiClient, onDismiss: () -
 
 /** what you're hearing: "FLAC · 24-bit · 96 kHz", or the smaller size it's sent in, and what goes between the songs */
 @Composable
-internal fun rememberSoundLine(item: ActivePlayable, api: PlayerApiClient, mix: String?): String? {
+internal fun rememberSoundFacts(item: ActivePlayable, api: PlayerApiClient): NowPlayingFacts {
     var facts by remember(item.itemType, item.itemId) { mutableStateOf(NowPlayingFacts()) }
     LaunchedEffect(item.itemType, item.itemId) {
         if (item.itemType != "track" || !item.inLibrary) return@LaunchedEffect
@@ -655,9 +795,10 @@ internal fun rememberSoundLine(item: ActivePlayable, api: PlayerApiClient, mix: 
         (client.fetch("track", item.itemId) as? net.ssync.player.MusicApiResult.Success)?.let { facts = NowPlayingFacts.from(it.data) }
     }
     val sizes by net.ssync.player.SongSizes.open.collectAsState()
-    val heard = facts.sentIn(sizes[net.ssync.network.VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0).quality
-    return listOfNotNull(heard, mix).joinToString("  ·  ").ifBlank { null }
+    return facts.sentIn(sizes[net.ssync.network.VisitPaths.itemKey(item.itemType, item.itemId, item.streamUrl)] ?: 0)
 }
+
+internal fun soundLine(heard: NowPlayingFacts, mix: String?): String? = listOfNotNull(heard.quality, mix).joinToString("  ·  ").ifBlank { null }
 
 /** how loud the song is along its length. one the server hasn't listened to yet is asked for again a little later */
 @Composable

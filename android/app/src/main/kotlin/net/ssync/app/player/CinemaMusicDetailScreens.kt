@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,6 +88,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ssync.pairing.theme.SoulSyncColors
@@ -99,6 +100,8 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtistDetail
 import net.ssync.player.LibTrack
+import net.ssync.player.albumKind
+import net.ssync.player.lastPlayedOn
 import net.ssync.player.MissingSongs
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
@@ -495,6 +498,7 @@ fun CinemaArtistDetailScreen(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to ambient,
+                        (if (isTv) 0.28f else 0f) to ambient,
                         0.38f to ambient.copy(alpha = 0.88f),
                         0.72f to Color.Transparent,
                         1.0f to Color.Transparent,
@@ -514,7 +518,7 @@ fun CinemaArtistDetailScreen(
                 ),
         )
 
-        val artistListState = rememberLazyListState()
+        val artistListState = keptList("page")
         // a tv opens the artist on play, not the sidebar; a key press stops it pulling focus
         val artistPlayFocus = remember { FocusRequester() }
         var artistHeroFocused by remember(artistId) { mutableStateOf(false) }
@@ -609,7 +613,7 @@ fun CinemaArtistDetailScreen(
                                         a.genres.take(4).forEach { g ->
                                             CinemaMusicTagChip(
                                                 label = g,
-                                                onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
+                                                onClick = { onNavigate(PlayerDestination.MusicGenre(g)) },
                                             )
                                         }
                                         a.style?.takeIf { it.isNotBlank() }?.let {
@@ -687,7 +691,7 @@ fun CinemaArtistDetailScreen(
                                     a.genres.take(4).forEach { g ->
                                         CinemaMusicTagChip(
                                             label = g,
-                                            onClick = { onNavigate(PlayerDestination.SearchQuery(g)) },
+                                            onClick = { onNavigate(PlayerDestination.MusicGenre(g)) },
                                         )
                                     }
                                 }
@@ -758,12 +762,15 @@ fun CinemaArtistDetailScreen(
                                     color = Color.White,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                stats.lastPlayed?.take(10)?.let { lp ->
+                                lastPlayedOn(stats.lastPlayed, System.currentTimeMillis() / 1000)?.let { on ->
                                     Text(
-                                        text = "Last played $lp",
+                                        text = "Last played $on",
                                         color = Color.White.copy(alpha = 0.56f),
                                         fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(start = 12.dp),
                                     )
                                 }
                             }
@@ -784,7 +791,8 @@ fun CinemaArtistDetailScreen(
                                 stats.rank?.let { rk ->
                                     ArtistStatTile(
                                         label = "YOUR RANK",
-                                        value = "#$rk${stats.artistsPlayed?.let { " / $it" }.orEmpty()}",
+                                        // a phone's tile has no room for "of how many"
+                                        value = "#$rk" + stats.artistsPlayed?.takeIf { isTv }?.let { " / $it" }.orEmpty(),
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -1030,6 +1038,7 @@ fun CinemaArtistDetailScreen(
                                 modifier = Modifier.padding(start = sideStart, end = sideEnd),
                             )
                             LazyRow(
+                                state = keptList("similar"),
                                 contentPadding = PaddingValues(start = sideStart, end = sideEnd),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -1042,7 +1051,7 @@ fun CinemaArtistDetailScreen(
                                         artworkUrl = simArt,
                                         tracksPresent = sim.tracksPresent,
                                         trackCount = sim.trackCount,
-                                        modifier = Modifier.width(if (isTv) 156.dp else 138.dp),
+                                        modifier = Modifier.width(if (isTv) 156.dp else 138.dp).keptCard("similar-${sim.id}"),
                                         onClick = {
                                             if (sim.artistId != null) {
                                                 onNavigate(PlayerDestination.ArtistDetail(sim.artistId!!, sim.artistName?.takeIf { it.isNotBlank() }?.let { ArtistSeed(it) }))
@@ -1121,6 +1130,58 @@ fun CinemaArtistDetailScreen(
     }
 }
 
+/** the label, the date, the sound: boxes on a tv, one under the other on a phone */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReleaseFacts(al: LibAlbumDetail, sound: String?, isTv: Boolean) {
+    val facts = listOfNotNull(
+        al.label?.takeIf { it.isNotBlank() }?.let { Triple("RECORD LABEL", it, 200.dp) },
+        (al.releaseDate?.takeIf { it.isNotBlank() } ?: al.year?.toString())?.let { Triple("RELEASED", it, 150.dp) },
+        sound?.let { Triple("AUDIO FORMAT", it, 210.dp) },
+        listOfNotNull(al.style?.takeIf { it.isNotBlank() }, al.mood?.takeIf { it.isNotBlank() })
+            .joinToString(" · ").takeIf { it.isNotBlank() }?.let { Triple("STYLE & MOOD", it, 210.dp) },
+    )
+    if (isTv) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            facts.forEach { (label, value, width) ->
+                ArtistStatTile(label = label, value = value, modifier = Modifier.width(width))
+            }
+        }
+        return
+    }
+    Column {
+        facts.forEachIndexed { i, (label, value, _) ->
+            if (i > 0) HorizontalDivider(thickness = 0.75.dp, color = Color.White.copy(alpha = 0.10f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = Color.White.copy(alpha = 0.56f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = value,
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ArtistStatTile(
     label: String,
@@ -1185,6 +1246,7 @@ private fun CinemaDiscographyRail(
             )
         }
         LazyRow(
+            state = keptList("albums-$title"),
             contentPadding = PaddingValues(start = startPad, end = endPad),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1195,7 +1257,7 @@ private fun CinemaDiscographyRail(
                     title = album.title,
                     subtitle = listOfNotNull(
                         album.year?.toString(),
-                        if (!album.isHere) MissingPlays.NOT_HERE else if (album.trackCount > 0) "${album.trackCount} tracks" else null,
+                        if (!album.isHere) MissingPlays.NOT_HERE else if (album.trackCount > 0) tracks(album.trackCount) else null,
                     ).joinToString(" · "),
                     artworkUrl = alArt,
                     tracksPresent = album.tracksPresent,
@@ -1210,7 +1272,7 @@ private fun CinemaDiscographyRail(
                         onOpenDetails = { onAlbumClick(album) },
                     ),
                     onClick = { onAlbumClick(album) },
-                    modifier = Modifier.width(if (isTv) 162.dp else 144.dp),
+                    modifier = Modifier.width(if (isTv) 162.dp else 144.dp).keptCard("albums-$title-${album.id}"),
                 )
             }
         }
@@ -1335,6 +1397,9 @@ fun CinemaAlbumDetailScreen(
     val showDiscHeaders = distinctDiscs.size > 1
     val totalDuration = fmtAlbumTotalRuntime(al.tracks)
 
+    // the album says what it is at the top. a row says it again only when its songs differ, or a tv has the room
+    val showsFormat = remember(al.tracks, isTv) { isTv || al.tracks.mapNotNull { it.file?.format?.uppercase()?.ifBlank { null } }.distinct().size > 1 }
+
     // Audio quality rollup from owned track files (Plexamp-grade Lossless / Hi-Res / Bitrate badge!)
     val audioBadge = remember(al.tracks) {
         val files = al.tracks.mapNotNull { it.file }
@@ -1379,13 +1444,19 @@ fun CinemaAlbumDetailScreen(
         }
     }
 
-    val albumListState = rememberLazyListState()
+    val albumListState = keptList("page")
     val albumRate = remember(albumId) { RateTarget("album", albumId.toString()) }
     JumpToReviews(albumListState)
     LaunchedEffect(al.tracks, highlightTrackId) {
-        if (highlightTrackId != null) {
-            val idx = al.tracks.indexOfFirst { it.id == highlightTrackId }
-            if (idx >= 0) albumListState.animateScrollToItem(idx + 1)
+        val idx = if (highlightTrackId == null) -1 else al.tracks.indexOfFirst { it.id == highlightTrackId }
+        if (idx >= 0) {
+            // the page's top and the list's head come before the first song.
+            // one that can be seen already leaves the cover where it is
+            val page = snapshotFlow { albumListState.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+            val row = page.visibleItemsInfo.firstOrNull { it.index == idx + 2 }
+            if (row == null || row.offset + row.size > page.viewportEndOffset - page.afterContentPadding) {
+                albumListState.animateScrollToItem(idx + 1)
+            }
         }
     }
 
@@ -1429,6 +1500,7 @@ fun CinemaAlbumDetailScreen(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to ambient,
+                        (if (isTv) 0.28f else 0f) to ambient,
                         0.40f to ambient.copy(alpha = 0.88f),
                         0.76f to Color.Transparent,
                         1.0f to Color.Transparent,
@@ -1458,12 +1530,12 @@ fun CinemaAlbumDetailScreen(
                 // 1. Hero Stage (TV split vs Mobile centered Plexamp hero)
                 item(key = "album-hero") {
                     val metaParts = buildList {
-                        al.albumType?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }?.let { add(it) }
+                        albumKind(al.albumType)?.let { add(it) }
                         al.year?.let { add(it.toString()) }
                         if (ownedCount == al.tracks.size) {
-                            add("${al.tracks.size} tracks")
+                            add(tracks(al.tracks.size))
                         } else {
-                            add("$ownedCount/${al.tracks.size} tracks")
+                            add("$ownedCount/${tracks(al.tracks.size)}")
                         }
                         totalDuration?.let { add(it) }
                         fmtMusicBytes(al.totalSizeBytes)?.let { add(it) }
@@ -1546,9 +1618,9 @@ fun CinemaAlbumDetailScreen(
                                     audioBadge?.let { (text, isLossless) ->
                                         CinemaMusicTagChip(label = if (isLossless) "LOSSLESS · $text" else text, accent = isLossless)
                                     }
-                                    al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it) }
+                                    al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it, onClick = { onNavigate(PlayerDestination.MusicLabel(it)) }) }
                                     al.genres.take(3).forEach { g ->
-                                        CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.SearchQuery(g)) })
+                                        CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.MusicGenre(g)) })
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -1665,8 +1737,9 @@ fun CinemaAlbumDetailScreen(
                                 audioBadge?.let { (text, isLossless) ->
                                     CinemaMusicTagChip(label = if (isLossless) "LOSSLESS · $text" else text, accent = isLossless)
                                 }
+                                al.label?.takeIf { it.isNotBlank() }?.let { CinemaMusicTagChip(label = it, onClick = { onNavigate(PlayerDestination.MusicLabel(it)) }) }
                                 al.genres.take(3).forEach { g ->
-                                    CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.SearchQuery(g)) })
+                                    CinemaMusicTagChip(label = g, onClick = { onNavigate(PlayerDestination.MusicGenre(g)) })
                                 }
                             }
                             // five buttons don't fit a narrow phone: they wrap
@@ -1875,7 +1948,7 @@ fun CinemaAlbumDetailScreen(
                                             )
                                         }
                                     }
-                                    tr.file?.format?.uppercase()?.takeIf { it.isNotBlank() }?.let { fmt ->
+                                    tr.file?.format?.uppercase()?.takeIf { showsFormat && it.isNotBlank() }?.let { fmt ->
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
@@ -1975,26 +2048,7 @@ fun CinemaAlbumDetailScreen(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                al.label?.takeIf { it.isNotBlank() }?.let {
-                                    ArtistStatTile(label = "RECORD LABEL", value = it, modifier = Modifier.width(200.dp))
-                                }
-                                (al.releaseDate?.takeIf { it.isNotBlank() } ?: al.year?.toString())?.let {
-                                    ArtistStatTile(label = "RELEASED", value = it, modifier = Modifier.width(150.dp))
-                                }
-                                audioBadge?.let { (text, _) ->
-                                    ArtistStatTile(label = "AUDIO FORMAT", value = text, modifier = Modifier.width(210.dp))
-                                }
-                                listOfNotNull(al.style?.takeIf { it.isNotBlank() }, al.mood?.takeIf { it.isNotBlank() })
-                                    .joinToString(" · ")
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let {
-                                        ArtistStatTile(label = "STYLE & MOOD", value = it, modifier = Modifier.width(210.dp))
-                                    }
-                            }
+                            ReleaseFacts(al, audioBadge?.first, isTv)
                         }
                     }
                 }
@@ -2078,7 +2132,7 @@ private fun AlbumSeedSkeleton(seed: AlbumSeed, isTv: Boolean) {
                     val line = listOfNotNull(
                         seed.artist?.takeIf { it.isNotBlank() },
                         seed.year?.toString(),
-                        seed.trackCount.takeIf { it > 0 }?.let { "$it tracks" },
+                        seed.trackCount.takeIf { it > 0 }?.let { tracks(it) },
                     ).joinToString(" · ")
                     if (line.isNotBlank()) {
                         Text(text = line, color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1)

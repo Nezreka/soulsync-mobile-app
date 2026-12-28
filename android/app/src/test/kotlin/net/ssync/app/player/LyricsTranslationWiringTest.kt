@@ -18,11 +18,12 @@ class LyricsTranslationWiringTest {
 
     @Test
     fun theSwitchIsRememberedOnThisDeviceAndOnlyShowsForBilingualFiles() {
-        val view = src.substringAfter("private fun SyncedLyricsView(").substringBefore("private fun LyricTranslationSwitch(")
+        val view = src.substringAfter("internal fun SyncedLyricsView(").substringBefore("internal fun LyricTranslationSwitch(")
         assertTrue(view.contains("val showSubs = hasSubs && !prefs.hideLyricTranslation"))
-        assertTrue(view.contains("if (hasSubs) {"))
-        assertTrue(view.contains("PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) }"))
-        val sw = src.substringAfter("private fun LyricTranslationSwitch(")
+        val button = File("src/main/kotlin/net/ssync/app/player/LyricsExtras.kt").readText().replace("\r\n", "\n").substringAfter("private fun fileTranslation(")
+        assertTrue(button.contains("LyricsLrc.hasSubLines(lines) }) return null"))
+        assertTrue(button.contains("PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) }"))
+        val sw = src.substringAfter("internal fun LyricTranslationSwitch(")
         assertTrue(sw.contains("""text = if (hidden) "Show translation" else "Hide translation","""))
         assertTrue(sw.contains(".dpadFocusable(CircleShape)"))
         val prefs = File("src/main/kotlin/net/ssync/app/player/PlayerDevicePrefs.kt").readText()

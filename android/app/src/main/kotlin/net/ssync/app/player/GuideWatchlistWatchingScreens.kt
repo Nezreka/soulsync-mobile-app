@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,8 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,6 +63,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -212,26 +214,8 @@ fun WatchlistScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = !sortByTitle,
-                    onClick = { sortByTitle = false },
-                    label = { Text("Recently added") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
-                    ),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                )
-                FilterChip(
-                    selected = sortByTitle,
-                    onClick = { sortByTitle = true },
-                    label = { Text("A to Z") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
-                    ),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                )
+                ChoicePill("Recently added", !sortByTitle) { sortByTitle = false }
+                ChoicePill("A to Z", sortByTitle) { sortByTitle = true }
             }
             TvAwareTextButton(onClick = { gridView = !gridView }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
                 Text(if (gridView) "List" else "Grid", color = SoulSyncColors.AccentLight)
@@ -344,8 +328,8 @@ fun SearchScreen(
             val colDef = async { api.fetchCollections() }
             val chDef = async { api.fetchSavedGuideChannels() }
             val linDef = async { api.fetchGuideLineup() }
-            val mcDef = async { api.fetchMusicChannels() }
-            val mplDef = async { api.fetchPlaylists() }
+            val mcDef = async { if (musicIsOn()) api.fetchMusicChannels() else null }
+            val mplDef = async { if (musicIsOn()) api.fetchPlaylists() else null }
             val vplDef = async { api.fetchVideoPlaylists() }
             val v = vDef.await()
             if (v is MusicApiResult.DeviceRevoked) {
@@ -398,7 +382,7 @@ fun SearchScreen(
                 val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     LocalSearch.run(typed, latestSources.value)
                 }
-                val wantsMusic = local.query.length >= 2
+                val wantsMusic = local.query.length >= 2 && musicIsOn()
                 val wantsMissing = local.query.length >= net.ssync.player.UnownedSearch.MIN_QUERY
                 emit(local.copy(musicPending = wantsMusic, missingPending = wantsMissing))
                 // what the library doesn't have asks tmdb alongside the music read;
@@ -678,7 +662,7 @@ fun SearchScreen(
                     },
                     browse = browseTargets(
                         hasVideo = catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty() || catalog.youtube.isNotEmpty(),
-                        hasMusic = true,
+                        hasMusic = musicIsOn(),
                         hasPodcasts = podcasts.isNotEmpty(),
                         hasBooks = books.isNotEmpty(),
                     ),
@@ -701,11 +685,18 @@ fun SearchScreen(
                     resultsListState.scrollToItem(0)
                 }
             }
+            // the keyboard hid the small player and half the results: a touch on them puts it away
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             LazyColumn(
                 state = resultsListState,
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(bottom = 32.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().pointerInput(isTv) {
+                    if (!isTv) awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        keyboard?.hide()
+                    }
+                },
             ) {
                 // 1. Elevated Spotlight Top Result (Apple TV / Spotify hero card with blurred ambient glow)
                 if (filter == "all" && topResult != null) {

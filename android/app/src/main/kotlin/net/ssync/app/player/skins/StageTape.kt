@@ -154,7 +154,7 @@ private fun Cassette(scene: SkinScene, clock: SkinClock, modifier: Modifier) {
     val pen = look.on(label, look.part("pen", "#24242B"))
     BoxWithConstraints(
         modifier
-            .tap(scene.live, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
+            .tap(scene.touch, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
             .windable(scene, held, left) { s -> Shell(s).let { listOf(it.left to it.full, it.right to it.full) } },
     ) {
         val at = held.at ?: scene.progress()
@@ -268,7 +268,7 @@ internal fun ReelStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) {
         Box(
             Modifier
                 .aspectRatio(0.98f)
-                .tap(scene.live, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
+                .tap(scene.touch, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
                 .windable(scene, held, left) { s -> listOf(Offset(s.width * 0.26f, s.width * 0.265f) to s.width * 0.23f, Offset(s.width * 0.74f, s.width * 0.265f) to s.width * 0.23f) },
         ) {
             val at = held.at ?: scene.progress()

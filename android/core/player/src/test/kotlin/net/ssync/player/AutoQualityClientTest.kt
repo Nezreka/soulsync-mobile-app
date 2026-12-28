@@ -39,7 +39,7 @@ class AutoQualityClientTest {
         val probe = server.takeRequest()
         assertTrue(probe.path!!.startsWith("/api/player/speedtest"))
         val ask = server.takeRequest().path!!
-        assertTrue(ask, ask.startsWith("/api/player/playable/movie/5?q=auto&max_h=1080&codecs=h264,hevc&hdr=0&dec_h=1080"))
+        assertTrue(ask, ask.startsWith("/api/player/playable/movie/5?q=auto&pick=1&max_h=1080&codecs=h264,hevc&hdr=0&dec_h=1080"))
         assertTrue(ask, ask.contains("&cap=720p"))
         assertTrue(res.data.url.endsWith("/api/player/stream/movie/6?part=12"))
         assertEquals(AutoPick("original", false, "12", "6"), res.data.auto)

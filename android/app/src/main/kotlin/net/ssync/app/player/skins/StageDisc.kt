@@ -39,7 +39,7 @@ internal fun DiscStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) {
             Modifier
                 .aspectRatio(1f)
                 .padding(6.dp)
-                .tap(scene.live, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) },
+                .tap(scene.touch, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) },
             contentAlignment = Alignment.Center,
         ) {
             val wide = maxWidth.value

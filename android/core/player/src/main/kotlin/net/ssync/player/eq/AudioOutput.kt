@@ -8,10 +8,11 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import net.ssync.player.speakers.Speakers
 
 /** where the music comes out. [key] is the same one every time it's back */
 data class AudioOutput(val kind: Kind, val name: String, val key: String) {
-    enum class Kind { HEADPHONES, BLUETOOTH, USB, HDMI, SPEAKER }
+    enum class Kind { HEADPHONES, BLUETOOTH, USB, HDMI, SPEAKER, NETWORK }
 
     companion object {
         val SPEAKER = AudioOutput(Kind.SPEAKER, "Built-in speaker", "speaker")
@@ -58,6 +59,7 @@ class AudioOutputs(context: Context, private val found: (AudioOutput) -> Unit) {
     }
 
     private fun now(): AudioOutput? {
+        Speakers.now.value?.takeIf { it.ready }?.speaker?.let { return AudioOutput(AudioOutput.Kind.NETWORK, it.name, "network:${it.id}") }
         val am = manager ?: return null
         val devices = if (Build.VERSION.SDK_INT >= 33) {
             am.getAudioDevicesForAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())

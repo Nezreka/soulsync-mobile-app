@@ -133,6 +133,7 @@ fun MediaRail(
     content: LazyListScope.() -> Unit,
 ) {
     val isTv = LocalIsTv.current
+    if (!isTv) StaysAtItsStart(state)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = if (isTv) 10.dp else 8.dp)) {
         SectionHeader(title = title, actionLabel = actionLabel, onAction = onAction)
         LazyRow(
@@ -1054,8 +1055,9 @@ fun AdaptiveTvSheet(
                                 RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
                             )
                             .padding(vertical = 22.dp, horizontal = 8.dp),
-                        content = content,
-                    )
+                    ) {
+                        TvPanelScrolls { content() }
+                    }
                 }
             }
         }
@@ -1065,7 +1067,10 @@ fun AdaptiveTvSheet(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = containerColor,
             contentColor = contentColor,
-            content = content,
+            content = {
+                LightBars()
+                content()
+            },
         )
     }
 }

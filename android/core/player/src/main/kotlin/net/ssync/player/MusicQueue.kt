@@ -28,6 +28,36 @@ object MusicQueue {
     var editor: QueueEditor<MediaItem>? = null
         private set
 
+    /** the queue of the last time. null: the service isn't up, or it's a tv */
+    internal var last: LastQueue? = null
+
+    /** the queue was brought back and didn't play yet: nobody is listening to it */
+    val resting: Boolean get() = last?.resting == true
+
+    /** the profile is a guest's: nothing is kept for the next one */
+    @Volatile var guest = false
+
+    /** another profile, or home from a friend's: its own last queue */
+    fun moved() {
+        last?.moved()
+    }
+
+    /** the player is told to stop, but the queue is wanted again later */
+    fun setAside() {
+        last?.setAside()
+    }
+
+    /** this phone isn't paired any more */
+    fun forget(context: android.content.Context) {
+        last?.forget()
+        val shelf = QueueShelf(java.io.File(context.filesDir, QueueShelf.DIR))
+        val places = PlaceBooks.of(context.applicationContext)
+        kotlin.concurrent.thread(isDaemon = true) {
+            shelf.clear()
+            places.clear()
+        }
+    }
+
     internal fun open(with: QueueEditor<MediaItem>) {
         editor = with
     }
@@ -38,6 +68,7 @@ object MusicQueue {
 
     internal fun close() {
         editor = null
+        last = null
         now.value = null
     }
 

@@ -12,6 +12,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -40,8 +41,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import net.ssync.network.CertPinningOkHttp
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import net.ssync.player.direct.DirectRules
 import net.ssync.player.eq.MusicEqualizer
 import net.ssync.player.fx.Effects
+import net.ssync.player.speakers.SpeakerControls
+import net.ssync.player.speakers.Speakers
+import net.ssync.player.together.JukeboxAwake
+import net.ssync.player.together.ListeningRooms
+import net.ssync.player.together.RoomControls
+import net.ssync.player.together.roomSong
 import net.ssync.storage.KeystoreServerVault
 import okhttp3.OkHttpClient
 import java.io.File
@@ -84,14 +94,23 @@ object SoulSyncAudioCache {
  */
 private const val ACTION_LIKE = "net.ssync.player.LIKE"
 private const val ACTION_SHUFFLE = "net.ssync.player.SHUFFLE"
+private const val ACTION_BACK = "net.ssync.player.BACK_15"
+private const val ACTION_AHEAD = "net.ssync.player.AHEAD_30"
 /** a song plays this long before the ones after it are loaded */
 private const val PREFETCH_AFTER_MS = 1_000L
 
 class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
+    private var jukebox: JukeboxAwake? = null
     /** android auto and other media browsers: the library as folders (CarLibrary) */
-    private val car by lazy { CarLibrary(applicationContext) }
+    private val car by lazy {
+        CarLibrary(applicationContext) { type, id ->
+            val profile = runCatching { KeystoreServerVault(applicationContext).load()?.profileId }.getOrNull()
+            profile?.let { PlaceBooks.of(applicationContext).of(it).of(type, id) }?.let { net.ssync.player.car.CarPlace((it.positionS * 1000).toLong(), it.kind == "watched") }
+        }
+    }
+    private var places: PlaceKeeper? = null
     @Volatile private var lastSearch: Pair<String, List<MediaItem>>? = null
 
     /** a row of its own for every song that comes in, whoever sends it */
@@ -113,6 +132,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private var fadeOutPlayer: ExoPlayer? = null
     /** a book or a podcast is on. the decks read it from their own thread */
     @Volatile private var spoken = false
+    /** songs go past everything here, to a usb dac */
+    @Volatile private var straight = false
     /** songs skipped back to back because they wouldn't play (SkipOnError) */
     private var skippedInARow = 0
     /** songs nobody has, passed over back to back (MissingSongs.kt) */
@@ -122,6 +143,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var crossfadeMonitorJob: Job? = null
     private var activeFadeJob: Job? = null
+    /** how long the second player took to be heard the last time */
+    private var deckBeginsMs = 250L
     /** the sound between two songs in smart fades and dj mode (SongMixer.kt) */
     private val mixes = MixDesk()
     private var mixer: SongMixer? = null
@@ -140,6 +163,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        SongFiles.open(applicationContext)
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networks) }
         // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
 
@@ -177,29 +202,51 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val equalizer = MusicEqualizer.of(this)
         // the dials are for songs: nobody reads a book aloud in a hall
         val effects = { if (spoken) Effects.NONE else equalizer.effects }
-        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects)
+        val renderersFactory = VolumeRenderers(this, volume, TeeAudioProcessor(AudioSpectrumBus), desk = mixes, levels = levels, equalizer = equalizer::sound, effects = effects, direct = { straight }, listen = AudioSpectrumBus, speakers = true)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
+            .setLoadControl(SongLoad())
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            // with the screen off the phone slept between two songs, or while one was still loading
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         // Secondary deck used solely for equal-power crossfade tail (no audio focus theft)
-        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound, effects = effects))
+        fadeOutPlayer = ExoPlayer.Builder(this, VolumeRenderers(this, volume, levels = levels, equalizer = equalizer::sound, effects = effects, speakers = true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
 
         listOfNotNull(player, fadeOutPlayer).forEach { deck -> serviceScope.launch { VolumeFollower(deck, volume).run() } }
 
+        serviceScope.launch { combine(equalizer.book, equalizer.output) { b, o -> b.straight(o) }.distinctUntilChanged().collect { settle(player) } }
+
         // first of the listeners: it puts new songs in their place before the others look
         val deck = MusicDeck(player) { keeper }.also { player.addListener(it) }
+        // the second: the others ask it whether anybody is listening
+        val ahead = MissingSongAhead(player, finder, serviceScope)
+        if (resources.getBoolean(R.bool.ss_keeps_last_queue)) {
+            MusicQueue.last = LastQueue(
+                player,
+                QueueShelf(java.io.File(filesDir, QueueShelf.DIR)),
+                serviceScope,
+                server = { KeystoreServerVault(applicationContext).load() },
+                place = car::place,
+                woke = {
+                    keeper?.woke()
+                    ahead.woke()
+                    triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
+                },
+            ).also { player.addListener(it) }
+        }
         MusicQueue.open(QueueEditor(deck, ::libraryNumber) { it.addedItself() })
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 spoken = mediaItem?.mediaMetadata?.extras?.getString("itemType") in listOf("audiobook", "podcast_episode", "podcast")
+                settle(player)
                 val at = player.currentMediaItemIndex
                 val near = listOf(at, player.previousMediaItemIndex, player.nextMediaItemIndex).filter { it in 0 until player.mediaItemCount }
                 sizes.keep(near.mapNotNull { player.getMediaItemAt(it).localConfiguration }.map { it.customCacheKey ?: "${it.uri}" }.toSet())
@@ -225,6 +272,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                     player.play()
                 }
             }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = settle(player)
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
@@ -253,14 +302,19 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         })
 
+        places = PlaceKeeper(player, serviceScope, PlaceClient(httpClient), PlaceBooks.of(applicationContext), { KeystoreServerVault(applicationContext).load() }).also {
+            player.addListener(it)
+            it.follow()
+        }
         keeper = MusicKeeper(player, httpClient, serviceScope, prefs, ::homeBase).also { player.addListener(it) }
-        player.addListener(MissingSongAhead(player, finder, serviceScope))
+        player.addListener(ahead)
         mixer = SongMixer(
             mixes,
             serviceScope,
             client = { MusicNextClient(it, httpClient) },
             home = ::homeBase,
             again = { player.seekTo(player.currentPosition) },
+            plain = { pair, seconds, rate -> phoneFade(player, playbackDataSourceFactory, pair, seconds, rate) },
         )
         val book = SongLevelBook(
             levels,
@@ -273,6 +327,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         serviceScope.launch { MusicQueue.shot.collect(book::follow) }
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
+        ListeningRooms.open(player, serviceScope)
+        JukeboxAwake(this, player).let { awake ->
+            jukebox = awake
+            player.addListener(awake)
+            serviceScope.launch { ListeningRooms.room.collect { awake.look() } }
+        }
         // the lock screen and the media notification: the song, its artist and its
         // cover. the cover is fetched over the same signed-in, pinned client the
         // music streams on (the stock loader had no token and got nothing), and a
@@ -295,7 +355,16 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        mediaSession = MediaLibrarySession.Builder(this, player, LockScreenActions())
+        // in a listening party the buttons are the room's (RoomControls), with a speaker on some of them are its own
+        val controls = SpeakerControls(RoomControls(player), serviceScope, alone = { !ListeningRooms.on })
+        Speakers.moved = { back, wait -> elsewhere(player, back, wait) }
+        Speakers.pressed = { play, back ->
+            if (play) controls.play() else if (player.isPlaying) {
+                player.pause()
+                player.seekTo((player.currentPosition - back).coerceAtLeast(0))
+            }
+        }
+        mediaSession = MediaLibrarySession.Builder(this, controls, LockScreenActions())
             .setBitmapLoader(artLoader)
             .apply { if (openApp != null) setSessionActivity(openApp) }
             .build()
@@ -310,6 +379,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         })
         refreshLockScreenButtons()
         pushWidget(withArt = true)
+        MusicQueue.last?.run {
+            follow()
+            back()
+        }
     }
 
     /** the Now Playing widget follows the player: the item, playing or not,
@@ -339,6 +412,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private val likeCommand = androidx.media3.session.SessionCommand(ACTION_LIKE, android.os.Bundle.EMPTY)
     private val shuffleCommand = androidx.media3.session.SessionCommand(ACTION_SHUFFLE, android.os.Bundle.EMPTY)
+    private val backCommand = androidx.media3.session.SessionCommand(ACTION_BACK, android.os.Bundle.EMPTY)
+    private val aheadCommand = androidx.media3.session.SessionCommand(ACTION_AHEAD, android.os.Bundle.EMPTY)
 
     /** the song a heart would like. a friend's has none: its number is another song's here */
     private fun currentSong(): MediaItem? = mediaSession?.player?.currentMediaItem?.takeIf {
@@ -346,7 +421,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             net.ssync.network.VisitPaths.friendId(it.localConfiguration?.uri?.toString()) == null
     }
 
-    /** a song: like and shuffle. anything else: shuffle only when there's a queue */
+    private fun stepButton(icon: Int, name: String, command: androidx.media3.session.SessionCommand) =
+        androidx.media3.session.CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(command).build()
+
+    /** a song: like and shuffle. a book: a step back and ahead. anything else: shuffle only when there's a queue */
     @OptIn(UnstableApi::class)
     private fun refreshLockScreenButtons() {
         val session = mediaSession ?: return
@@ -363,7 +441,10 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                         .build(),
                 )
             }
-            if (player.mediaItemCount > 1) {
+            if (player.currentMediaItem?.isSpoken() == true) {
+                add(stepButton(androidx.media3.session.CommandButton.ICON_SKIP_BACK_15, "Back 15 seconds", backCommand))
+                add(stepButton(androidx.media3.session.CommandButton.ICON_SKIP_FORWARD_30, "Ahead 30 seconds", aheadCommand))
+            } else if (player.mediaItemCount > 1) {
                 val on = player.shuffleModeEnabled
                 add(
                     androidx.media3.session.CommandButton.Builder()
@@ -427,6 +508,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(likeCommand)
                 .add(shuffleCommand)
+                .add(backCommand)
+                .add(aheadCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -449,10 +532,29 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             when (customCommand.customAction) {
                 ACTION_LIKE -> toggleLike()
                 ACTION_SHUFFLE -> session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
+                ACTION_BACK -> session.player.run { seekTo((currentPosition - 15_000L).coerceAtLeast(0L)) }
+                // never over the end: the next book isn't what they asked for
+                ACTION_AHEAD -> session.player.run { seekTo((currentPosition + 30_000L).coerceAtMost((duration - 1_000L).takeIf { duration > 0 } ?: Long.MAX_VALUE)) }
             }
             return com.google.common.util.concurrent.Futures.immediateFuture(
                 androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS),
             )
+        }
+
+        /** play on the headphones, in the car or on the widget, and the app was closed */
+        @OptIn(UnstableApi::class)
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> = later {
+            MusicQueue.last?.again() ?: run {
+                // nothing to go on with: the notification a start has to show goes again
+                if (mediaSession.player.mediaItemCount == 0) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                throw UnsupportedOperationException("no queue from the last time")
+            }
         }
 
         // ── the library a car browses (CarLibrary) ──
@@ -481,11 +583,8 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             params: androidx.media3.session.MediaLibraryService.LibraryParams?,
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
             later {
-                val all = car.children(parentId)
-                val from = (page * pageSize).coerceAtMost(all.size)
-                val to = (from + pageSize).coerceAtMost(all.size)
                 androidx.media3.session.LibraryResult.ofItemList(
-                    com.google.common.collect.ImmutableList.copyOf(if (pageSize > 0) all.subList(from, to) else all),
+                    com.google.common.collect.ImmutableList.copyOf(net.ssync.player.car.CarIds.page(car.children(parentId), page, pageSize)),
                     params,
                 )
             }
@@ -516,7 +615,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> =
             later {
                 val hits = lastSearch?.takeIf { it.first == query }?.second ?: car.search(query)
-                androidx.media3.session.LibraryResult.ofItemList(com.google.common.collect.ImmutableList.copyOf(hits), params)
+                androidx.media3.session.LibraryResult.ofItemList(
+                    com.google.common.collect.ImmutableList.copyOf(net.ssync.player.car.CarIds.page(hits, page, pageSize)), params,
+                )
             }
 
         /** a car (or the assistant) picks an item by id: it becomes its whole
@@ -538,12 +639,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             return later {
                 val byId = picked.mediaId.takeIf { it.isNotBlank() }?.let { car.resolve(it) }
                 val bySearch = if (byId == null && query != null) {
-                    car.search(query).firstOrNull()?.let { car.resolve(it.mediaId) }
+                    car.asked(net.ssync.player.car.CarSearch.heard(query) { picked.requestMetadata.extras?.getString(it) })
                 } else {
                     null
                 }
-                val (items, start) = byId ?: bySearch ?: car.resolve(CarLibrary.SHUFFLE) ?: (emptyList<MediaItem>() to 0)
-                MediaSession.MediaItemsWithStartPosition(items.withRows(), start, C.TIME_UNSET)
+                val pick = byId ?: bySearch ?: car.resolve(net.ssync.player.car.CarIds.SHUFFLE)
+                MediaSession.MediaItemsWithStartPosition(pick?.items.orEmpty().withRows(), pick?.start ?: 0, pick?.startMs ?: C.TIME_UNSET)
             }
         }
 
@@ -558,7 +659,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             return later {
                 mediaItems.flatMap { item ->
                     if (item.localConfiguration != null) listOf(item)
-                    else car.resolve(item.mediaId)?.let { (items, start) -> items.drop(start).take(1) }.orEmpty()
+                    else car.resolve(item.mediaId)?.let { it.items.drop(it.start).take(1) }.orEmpty()
                 }.withRows()
             }
         }
@@ -573,11 +674,12 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         // what it was loading may not be next any more
         prefetchJob?.cancel()
         val count = prefs.getInt("prefetch_count", 10).coerceIn(0, 10)
-        if (count <= 0 || player.mediaItemCount == 0) return
+        if (count <= 0 || player.mediaItemCount == 0 || MusicQueue.resting) return
         // as they'll play: shuffled, the list's neighbours aren't what comes next.
-        // only remote audio: a download is here already
+        // only remote audio: a download is here already. and no episodes: ten of
+        // them are a gigabyte of somebody's mobile data
         val upcoming = player.placesAhead(count).map(player::getMediaItemAt)
-            .filter { it.localConfiguration?.uri?.scheme in setOf("http", "https") }
+            .filter { it.localConfiguration?.uri?.scheme in setOf("http", "https") && !it.isSpoken() }
         if (upcoming.isEmpty()) return
 
         prefetchJob = serviceScope.launch(Dispatchers.IO) {
@@ -658,6 +760,34 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** whether songs go straight to the dac or not. a song's sound picks its way when it begins, so it begins again where it is */
+    private fun settle(player: ExoPlayer) {
+        val eq = MusicEqualizer.of(this)
+        val want = !Speakers.on && DirectRules.wanted(eq.book.value.straight(eq.output.value), spoken, player.playbackParameters.speed)
+        if (want == straight) return
+        straight = want
+        if (player.playbackState != Player.STATE_BUFFERING && player.playbackState != Player.STATE_READY) return
+        player.stop()
+        player.prepare()
+    }
+
+    /** the sound goes to a speaker now, or comes back from one. [back]: what wasn't heard yet */
+    private fun elsewhere(player: ExoPlayer, back: Long, wait: Boolean) {
+        if (wait) player.pause()
+        player.setHandleAudioBecomingNoisy(!Speakers.on)
+        MusicEqualizer.look()
+        settle(player)
+        if (player.playbackState != Player.STATE_BUFFERING && player.playbackState != Player.STATE_READY) return
+        activeFadeJob?.cancel()
+        activeFadeJob = null
+        fadeOutPlayer?.stop()
+        player.volume = 1f
+        val at = (player.currentPosition - back).coerceAtLeast(0)
+        player.stop()
+        player.seekTo(at)
+        player.prepare()
+    }
+
     /** a downloaded song names no server: the paired one */
     private suspend fun homeBase(): String? =
         runCatching { KeystoreServerVault(applicationContext).load()?.lastWorkingBaseUrl?.trimEnd('/') }.getOrNull()
@@ -675,7 +805,9 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val nextIdx = player.nextMediaItemIndex
                 val next = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx) else null
 
-                val fades = next != null && !SongEnd.stops && CrossfadeRules.fades(
+                // a room's songs start for everyone at once, a blend would be ahead of them
+                // and one that goes straight to a dac is left as it is, its end too
+                val fades = next != null && !straight && !SongEnd.stops && curr.roomSong() == null && CrossfadeRules.fades(
                     now = curr.albumSong(),
                     next = next.albumSong(),
                     repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
@@ -686,10 +818,11 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 val mixed = mixer?.watch(
                     now = MusicQueue.rowOf(curr),
                     next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else next?.let(MusicQueue::rowOf),
-                    pair = if (fades) CrossfadeRules.pair(curr, next!!)?.let { it.copy(fromDb = levels.dbOf(it.from), toDb = levels.dbOf(it.to)) } else null,
+                    pair = if (fades) (CrossfadeRules.pair(curr, next!!) ?: CrossfadeRules.rows(curr, next)).let { it.copy(fromDb = levels.dbOf(it.from), toDb = levels.dbOf(it.to)) } else null,
                     mode = autoMix,
                     longest = if (autoMix == AutoMix.SMART && cfSec > 0) cfSec else AutoMix.LONGEST,
                     leftMs = dur - pos,
+                    fade = cfSec,
                 ) == true
                 if (mixed || !fades || cfSec <= 0) continue
 
@@ -705,6 +838,17 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** the ordinary fade between the song that plays and the next, mixed here ([PhoneFade]) */
+    @OptIn(UnstableApi::class)
+    private suspend fun phoneFade(player: ExoPlayer, songs: androidx.media3.datasource.DataSource.Factory, pair: MixPair, seconds: Int, rate: Int): SongMix? {
+        val from = player.currentMediaItem?.takeIf { MusicQueue.rowOf(it) == pair.from } ?: return null
+        val next = player.nextMediaItemIndex.takeIf { it in 0 until player.mediaItemCount }?.let(player::getMediaItemAt) ?: return null
+        if (MusicQueue.rowOf(next) != pair.to || from.localConfiguration == null || next.localConfiguration == null) return null
+        val lastS = player.duration.takeIf { it > 0 }?.div(1000.0) ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) { PhoneFade.make(songs, from, next, lastS, seconds, rate, pair.fromDb, pair.toDb) }
+    }
+
+    /** what's left for songs the phone couldn't mix, and a jump to a song's last seconds */
     @OptIn(UnstableApi::class)
     private fun performEqualPowerCrossfade(
         primary: ExoPlayer,
@@ -715,20 +859,34 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         val outDeck = fadeOutPlayer ?: return
         activeFadeJob?.cancel()
 
-        // Start outgoing track on secondary deck at exact current position (instant from SimpleCache!)
+        // the second player takes the song over. it needs a moment to begin: it's sent
+        // that far ahead, and the first one plays on until it's really there
+        val from = outgoingPosMs + deckBeginsMs
         outDeck.stop()
         outDeck.setMediaItem(outgoingItem)
-        outDeck.seekTo(outgoingPosMs)
-        outDeck.volume = 1f
+        outDeck.seekTo(from)
+        outDeck.volume = 0f
         outDeck.prepare()
         outDeck.playWhenReady = true
 
-        // Advance primary deck to the next pre-cached track and ramp in from 0
-        primary.volume = 0f
-        primary.seekToNextMediaItem()
-        primary.playWhenReady = true
-
         activeFadeJob = serviceScope.launch {
+            var waited = 0L
+            while (outDeck.currentPosition < from + 20 && waited < 1_500L) {
+                delay(10L)
+                waited += 10
+            }
+            if (primary.currentMediaItem?.let(MusicQueue::rowOf) != MusicQueue.rowOf(outgoingItem)) {
+                // it's on another song by itself already
+                outDeck.stop()
+                outDeck.clearMediaItems()
+                return@launch
+            }
+            deckBeginsMs = (deckBeginsMs + primary.currentPosition - outDeck.currentPosition).coerceIn(0L, 1_000L)
+            outDeck.volume = 1f
+            primary.volume = 0f
+            primary.seekToNextMediaItem()
+            primary.playWhenReady = true
+
             val steps = (fadeDurationMs / 50L).coerceAtLeast(8L)
             for (step in 1..steps) {
                 if (!isActive) break
@@ -787,13 +945,27 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** a jukebox keeps its place in the shade while nothing is on: without it android freezes the app, and the next pick isn't heard */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) =
+        super.onUpdateNotification(session, startInForegroundRequired || ListeningRooms.jukebox)
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
     override fun onDestroy() {
-        // the queue goes with the service: the widget offers a shuffle instead
-        runCatching { NowPlayingWidget.push(applicationContext, null, null, null, false, null) }
+        // the widget shows what its play button goes on with. without a queue it offers a shuffle
+        runCatching {
+            val song = mediaSession?.player?.currentMediaItem.takeIf { MusicQueue.last?.mine == true }
+            NowPlayingWidget.push(applicationContext, song?.mediaId, song?.mediaMetadata?.title?.toString(), song?.mediaMetadata?.artist?.toString(), false, null)
+        }
         MusicQueue.close()
+        ListeningRooms.close()
+        jukebox?.end()
+        Speakers.moved = null
+        Speakers.pressed = null
+        Speakers.leave()
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(networks) }
+        car.release()
         crossfadeMonitorJob?.cancel()
         activeFadeJob?.cancel()
         mixer?.forget()
@@ -819,25 +991,43 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
      * out with no token. this re-reads the vault now and then and rebuilds
      * the client when the pairing changed.
      */
-    private fun buildPinnedPlaybackClient(): okhttp3.Call.Factory = VaultCallFactory()
+    private val calls = VaultCallFactory()
+    private fun buildPinnedPlaybackClient(): okhttp3.Call.Factory = calls
+
+    /** the wifi came or went. what was found on the network before says nothing about this one */
+    private val networks = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            calls.moved()
+            car.moved()
+            places?.flush()
+        }
+    }
 
     private inner class VaultCallFactory : okhttp3.Call.Factory {
         @Volatile private var key: String? = null
         @Volatile private var client: OkHttpClient = OkHttpClient()
         @Volatile private var checkedAt = 0L
+        @Volatile private var reach: ServerReach? = null
+
+        fun moved() {
+            reach?.moved()
+            checkedAt = 0L
+        }
 
         private fun current(): OkHttpClient {
             val now = System.currentTimeMillis()
             if (now - checkedAt < 30_000L && key != null) return client
             checkedAt = now
             val record = runCatching { runBlocking { KeystoreServerVault(applicationContext).load() } }.getOrNull()
-            val nextKey = record?.let { "${it.certFingerprintSha256}|${it.deviceToken}" } ?: ""
+            val nextKey = record?.let { "${it.certFingerprintSha256}|${it.deviceToken}|${it.lastWorkingBaseUrl}|${it.candidateAddresses.map { a -> a.url }}" } ?: ""
             if (nextKey != key) {
                 client = if (record != null) {
-                    CertPinningOkHttp.createPinnedClient(
+                    val pinned = CertPinningOkHttp.createPinnedClient(
                         expectedCertFingerprintSha256 = record.certFingerprintSha256,
                         deviceTokenProvider = { record.deviceToken },
                     )
+                    // a queue made at home goes on in the street
+                    pinned.newBuilder().addInterceptor(ServerReach.of(record, pinned).also { reach = it }).build()
                 } else {
                     OkHttpClient()
                 }

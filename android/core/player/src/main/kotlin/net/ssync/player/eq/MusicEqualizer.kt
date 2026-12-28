@@ -35,8 +35,11 @@ class MusicEqualizer(private val read: () -> String?, private val write: (String
         /** changed here and not on the server yet */
         val unsent: Set<String> = emptySet(),
         val gone: Set<String> = emptySet(),
+        /** the dacs that get a song as it is, with none of this done to it */
+        val direct: Set<String> = emptySet(),
     ) {
         fun of(output: AudioOutput): EqSetting = own[output.key] ?: everywhere
+        fun straight(output: AudioOutput): Boolean = output.kind == AudioOutput.Kind.USB && output.key in direct
     }
 
     private val _book = MutableStateFlow(runCatching { read()?.let { json.decodeFromString(Book.serializer(), it) } }.getOrNull() ?: Book(everywhere = old()))
@@ -93,6 +96,9 @@ class MusicEqualizer(private val read: () -> String?, private val write: (String
         val key = _output.value.key
         if (own) book.copy(own = book.own + (key to book.of(_output.value))) else book.copy(own = book.own - key)
     }
+
+    /** songs go to the dac that's plugged in as they are, or not */
+    fun straight(on: Boolean) = change { it.copy(direct = if (on) it.direct + _output.value.key else it.direct - _output.value.key) }
 
     fun preset(key: String) = set { it.copy(on = true, preset = key, curve = null) }
 

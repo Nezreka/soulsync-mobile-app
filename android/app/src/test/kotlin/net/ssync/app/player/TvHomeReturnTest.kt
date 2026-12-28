@@ -33,6 +33,18 @@ class TvHomeReturnTest {
     }
 
     @Test
+    fun `a card taken off its row hands the remote to the one beside it`() {
+        val rows = listOf(row("new", "n"), row("continue", "a", "b", "c"), row("movies", "x", "y"))
+        assertEquals(1 to "b", tvBeside(rows, TvFocusAnchor(1, 0, "a")))
+        assertEquals("the last one", 1 to "b", tvBeside(rows, TvFocusAnchor(1, 2, "c")))
+        assertEquals("the only one: the row under it", 1 to "a", tvBeside(rows, TvFocusAnchor(0, 0, "n")))
+        assertEquals("and with none under it", 0 to "n", tvBeside(listOf(row("new", "n"), row("continue", "a")), TvFocusAnchor(1, 0, "a")))
+        assertEquals(null, tvBeside(rows, TvFocusAnchor(1, 0, "elsewhere")))
+        assertEquals(null, tvBeside(rows, null))
+        assertEquals(null, tvBeside(listOf(row("continue", "a")), TvFocusAnchor(0, 0, "a")))
+    }
+
+    @Test
     fun `the same rows aren't built twice, a changed one is`() {
         val catalog = VideoCatalog()
         val first = TvShelfInputs(same = listOf(catalog), equal = listOf(listOf("a"), true))

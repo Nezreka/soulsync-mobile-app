@@ -31,12 +31,17 @@ class EffectRack(private val rate: Int) {
     private val room = Room(rate)
     private val limiter = Limiter(rate)
 
+    /** the side you turn away from gets quieter, the other one stays as it is */
+    private var side = 0.0
+    private var sideNow = 0.0
+
     fun turn(to: Effects) {
         for (e in Effect.entries) want[e.ordinal] = to[e] / 100.0
+        side = to.balance.coerceIn(-100, 100) / 100.0
     }
 
     /** every dial is at zero, and has been long enough to be there */
-    val idle: Boolean get() = want.indices.all { want[it] == 0.0 && have[it] < 0.0005 }
+    val idle: Boolean get() = want.indices.all { want[it] == 0.0 && have[it] < 0.0005 } && side == 0.0 && abs(sideNow) < 0.0005
 
     fun next(l: Double, r: Double) {
         // a dial goes where it's turned to without a step
@@ -48,8 +53,9 @@ class EffectRack(private val rate: Int) {
         width.next(a + air[0].next(a, have[2]), b + air[1].next(b, have[2]), have[3])
         room.next(width.left, width.right, have[4])
         limiter.next(room.left, room.right)
-        left = limiter.left
-        right = limiter.right
+        sideNow += (side - sideNow) * glide
+        left = limiter.left * (1 - sideNow.coerceAtLeast(0.0))
+        right = limiter.right * (1 + sideNow.coerceAtMost(0.0))
     }
 }
 

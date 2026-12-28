@@ -27,7 +27,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** how much longer the logo stays for a page that's still empty. then it goes, whatever there is */
+private const val HOLD_MS = 3_400L
 
 /**
  * Cinema OLED SoulSync boot splash (1:1 parity with Desktop /player & Chromecast):
@@ -57,6 +64,8 @@ import kotlinx.coroutines.delay
 fun SoulSyncBootOverlay(
     ready: Boolean,
     modifier: Modifier = Modifier,
+    /** the page under it is still empty: a little longer, instead of a blank page */
+    hold: Boolean = false,
 ) {
     var minElapsed by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
@@ -81,13 +90,15 @@ fun SoulSyncBootOverlay(
         delay(2200L)
         minElapsed = true
     }
-    LaunchedEffect(ready, minElapsed) {
-        if (ready && minElapsed) {
+    val holds by rememberUpdatedState(hold)
+    LaunchedEffect(ready, minElapsed, hold) {
+        if (ready && minElapsed && !hold) {
             visible = false
         }
     }
     LaunchedEffect(Unit) {
         delay(3600L)
+        withTimeoutOrNull(HOLD_MS) { snapshotFlow { holds }.first { !it } }
         visible = false
     }
 

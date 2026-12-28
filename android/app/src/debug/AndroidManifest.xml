@@ -26,6 +26,10 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
+            android:name="net.ssync.app.player.CarSandboxActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name="net.ssync.app.player.PartySandboxActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
@@ -36,6 +40,11 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name="net.ssync.app.player.PhonePlayerSandboxActivity"
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name="net.ssync.app.player.JukeboxSandboxActivity"
             android:exported="true"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:theme="@android:style/Theme.Material.NoActionBar" />

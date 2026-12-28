@@ -55,7 +55,11 @@ internal class MissingSongAhead(
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) look()
     }
 
+    /** the queue from the last time plays again */
+    fun woke() = look()
+
     private fun look() {
+        if (MusicQueue.resting) return
         val next = player.nextMediaItemIndex.takeIf { it in 0 until player.mediaItemCount && it != player.currentMediaItemIndex }
         val id = next?.let { player.getMediaItemAt(it) }
         val uri = id?.localConfiguration?.uri?.toString()

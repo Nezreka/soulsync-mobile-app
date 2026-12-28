@@ -944,7 +944,7 @@ private fun TvCinemaBrowseScaffold(
                     imageLoader = imageLoader,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    alignment = bigPictureAt(url),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -960,7 +960,8 @@ private fun TvCinemaBrowseScaffold(
                 .fillMaxHeight(0.66f)
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to animatedAmbient.copy(alpha = 0.97f),
+                        // solid where the picture begins, or its edge is a line down the screen
+                        0.0f to animatedAmbient,
                         0.11f to animatedAmbient.copy(alpha = 0.96f),
                         0.41f to animatedAmbient.copy(alpha = 0.48f),
                         0.70f to Color.Transparent,

@@ -342,17 +342,22 @@ internal fun TvYoutubeChannelDetail(
             imageLoader = imageLoader,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+            alignment = bigPictureAt(backdropUrl),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .fillMaxWidth(0.78f)
                 .fillMaxHeight(0.80f)
-                .graphicsLayer { alpha = backdropAlpha },
+                .graphicsLayer {
+                    alpha = backdropAlpha
+                    // taller than the others: a bit of the bars would be left
+                    if (hasBars(backdropUrl)) { scaleX = 1.05f; scaleY = 1.05f }
+                },
         )
         Box(
             modifier = Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
                     0.0f to animatedAmbient,
+                    0.22f to animatedAmbient,
                     0.38f to animatedAmbient.copy(alpha = 0.94f),
                     0.60f to animatedAmbient.copy(alpha = 0.45f),
                     0.82f to Color.Transparent,

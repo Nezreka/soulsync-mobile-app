@@ -76,7 +76,7 @@ internal fun OrbitStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) 
             SceneArt(
                 scene,
                 Modifier.fillMaxSize(0.66f).shadow(20.dp, CircleShape).clip(CircleShape)
-                    .tap(scene.live, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) },
+                    .tap(scene.touch, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) },
                 maxPx = 720,
             )
         }
@@ -137,7 +137,7 @@ private fun DrawScope.ring(at: Float, look: SkinLook, held: Boolean) {
 internal fun TypeStage(scene: SkinScene, modifier: Modifier) {
     val look = scene.look
     val text = rememberTextMeasurer(cacheSize = 4)
-    BoxWithConstraints(modifier.tap(scene.live, "Visuals", scene.onTap), contentAlignment = Alignment.CenterStart) {
+    BoxWithConstraints(modifier.tap(scene.touch, "Visuals", scene.onTap), contentAlignment = Alignment.CenterStart) {
         val small = maxHeight < 260.dp
         Column(Modifier.fillMaxSize()) {
             Canvas(Modifier.weight(1f).fillMaxWidth()) {
@@ -214,7 +214,7 @@ internal fun GlobeStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) 
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.aspectRatio(0.90f).tap(scene.live, "Visuals", scene.onTap).stirred(snow, scene.live), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.aspectRatio(0.90f).tap(scene.touch, "Visuals", scene.onTap).stirred(snow, scene.live), contentAlignment = Alignment.TopCenter) {
             val wide = maxWidth
             Canvas(Modifier.fillMaxSize()) { globeBase(look.part("base", "#4A2F1C")) }
             Box(Modifier.size(wide * 0.92f), contentAlignment = Alignment.Center) {

@@ -50,6 +50,20 @@ class PlayerContractTest {
         val res = client.fetchPodcastShow("https://feed") as MusicApiResult.Success
         assertEquals("Hardcore History", res.data.title)
         assertEquals(1, res.data.episodes.size)
+        assertEquals("/api/podcasts/show?url=https%3A%2F%2Ffeed&brief=1", server.takeRequest().path)
+    }
+
+    @Test
+    fun aShortShowSaysItsPictureOnceAndEveryEpisodeHasIt() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"success":true,"show":{"title":"S","artwork_url":"https://a/show.jpg","episodes":[
+                    {"title":"1","guid":"g1"},{"title":"2","guid":"g2","artwork_url":"https://a/own.jpg"}]}}""",
+            ),
+        )
+        val res = client.fetchPodcastShow("https://feed", newest = 40) as MusicApiResult.Success
+        assertEquals(listOf("https://a/show.jpg", "https://a/own.jpg"), res.data.episodes.map { it.artworkUrl })
+        assertTrue(server.takeRequest().path!!.endsWith("&brief=1&limit=40"))
     }
 
     @Test

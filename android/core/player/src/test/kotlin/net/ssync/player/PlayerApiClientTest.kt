@@ -54,6 +54,15 @@ class PlayerApiClientTest {
     }
 
     @Test
+    fun aCardTakenOffContinueWatchingStaysOff() = runTest {
+        server.enqueue(MockResponse().setBody("""{"success": true, "removed": true, "dismissed": true}"""))
+        assertTrue(client.hideFromContinue("movie", "230") is MusicApiResult.Success)
+        val asked = server.takeRequest()
+        assertEquals("DELETE", asked.method)
+        assertEquals("/api/player/progress?item_type=movie&item_id=230&dismiss=1", asked.path)
+    }
+
+    @Test
     fun decodesVideoCatalogAndArtworkUrls() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(

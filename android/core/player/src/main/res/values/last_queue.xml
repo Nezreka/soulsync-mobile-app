@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the last queue is brought back after a restart (LastQueue). not on a tv: values-television -->
+    <bool name="ss_keeps_last_queue">true</bool>
+</resources>

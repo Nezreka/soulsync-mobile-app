@@ -83,6 +83,10 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.app.player.skins.LocalLit
+import net.ssync.app.player.together.ListenTogether
+import net.ssync.app.player.together.RoomQueue
+import net.ssync.app.player.together.RoomText
+import net.ssync.app.player.together.roomHere
 import net.ssync.player.MissingSongs
 import net.ssync.player.QueueEditor
 
@@ -135,7 +139,7 @@ internal fun QueueRow(
             )
             if (item.subtitle.isNotBlank()) {
                 Text(
-                    text = MissingPlays.line(item, clips),
+                    text = listOfNotNull(MissingPlays.line(item, clips), RoomQueue.picker(item)).joinToString(" · "),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = if (compact) 11.sp else 12.sp,
                     lineHeight = if (compact) 14.sp else TextUnit.Unspecified,
@@ -185,12 +189,14 @@ internal class QueueChanges(
     private val list: LazyListState,
     val bar: SnackbarHostState,
 ) {
-    fun next(item: ActivePlayable) = change(QueueText.playsNext(item.title)) { next(item.row) }
-    fun remove(item: ActivePlayable) = change(QueueText.removed(item.title)) { remove(item.row) }
+    // in a listening party it's everyone's queue: the change is made there, and there's no undo
+    fun next(item: ActivePlayable) = RoomQueue.next(item) || change(QueueText.playsNext(item.title)) { next(item.row) }
+    fun remove(item: ActivePlayable) = RoomQueue.remove(item) || change(QueueText.removed(item.title)) { remove(item.row) }
     fun clear() = change(QueueText.CLEARED) { clear() }
-    fun up(item: ActivePlayable) = change(QueueText.moved(item.title)) { up(item.row) }
-    fun down(item: ActivePlayable) = change(QueueText.moved(item.title)) { down(item.row) }
-    fun drop(item: ActivePlayable, above: String?) = change(QueueText.moved(item.title)) { after(item.row, above) }
+    fun up(item: ActivePlayable) = RoomQueue.by(item, -1) || change(QueueText.moved(item.title)) { up(item.row) }
+    fun down(item: ActivePlayable) = RoomQueue.by(item, 1) || change(QueueText.moved(item.title)) { down(item.row) }
+    fun drop(item: ActivePlayable, above: String?) =
+        RoomQueue.after(item, above) || change(QueueText.moved(item.title)) { after(item.row, above) }
 
     fun orderBySound() = coordinator.orderQueueBySound { went ->
         if (went == QueueText.Ordered.DONE) offerUndo(went.line) else say(went.line)
@@ -219,6 +225,11 @@ internal class QueueChanges(
         }
     }
 }
+
+/** a row in the hand: over the others and solid, so their words don't show through */
+@Composable
+internal fun Modifier.heldRow(drag: QueueDrag): Modifier =
+    zIndex(1f).graphicsLayer { translationY = drag.shift() }.background(SoulSyncColors.CardRaised, RoundedCornerShape(12.dp))
 
 /** a row held by its handle: the queue as it would be, and where the row is on screen */
 @Stable
@@ -344,6 +355,17 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
         )
         return
     }
+    roomHere()?.let {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(RoomText.queue(it.party), color = SoulSyncColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            QueuePill("The room") { ListenTogether.open = true }
+        }
+        return
+    }
     if (!coordinator.queueEditable || upcoming.isEmpty()) return
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -358,7 +380,7 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
 }
 
 @Composable
-private fun QueuePill(label: String, onClick: () -> Unit) {
+internal fun QueuePill(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = Modifier
@@ -392,7 +414,7 @@ private fun QueueRows(
     LaunchedEffect(drag.row) { drag.follow(edge, most = edge / 6f) { playing } }
     val shown = if (drag.row != null) drag.queue else queue
     val playingAt = shown.indexOfFirst { it.row == now }
-    val editable = coordinator.queueEditable
+    val editable = roomHere()?.party?.steers ?: coordinator.queueEditable
     val places = remember(shown) { shown.withIndex().associate { (i, q) -> q.row to i } }
     LazyColumn(
         state = list,
@@ -407,7 +429,7 @@ private fun QueueRows(
             SwipeAway(
                 enabled = editable && !isCurrent,
                 onGone = { changes.remove(item) },
-                modifier = if (held) Modifier.zIndex(1f).graphicsLayer { translationY = drag.shift() } else Modifier.animateItem(),
+                modifier = if (held) Modifier.heldRow(drag) else Modifier.animateItem(),
             ) {
                 QueueRow(
                     item = item,
@@ -437,7 +459,7 @@ private fun QueueRows(
 
 /** a swipe to the left takes the song out. to the right it's the page's own: back to the cover */
 @Composable
-private fun SwipeAway(enabled: Boolean, onGone: () -> Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun SwipeAway(enabled: Boolean, onGone: () -> Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val shift = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val gone by rememberUpdatedState(onGone)
@@ -492,7 +514,7 @@ private fun Modifier.moveActions(item: ActivePlayable, changes: QueueChanges): M
 }
 
 @Composable
-private fun QueueHandle(onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit) {
+internal fun QueueHandle(onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit) {
     val lift by rememberUpdatedState(onLift)
     val move by rememberUpdatedState(onDrag)
     val drop by rememberUpdatedState(onDrop)

@@ -142,6 +142,9 @@ object AudioSpectrumBus : TeeAudioProcessor.AudioBufferSink {
         }
     }
 
+    /** one or two: what the song that's heard has */
+    val channels: Int get() = channelCount
+
     /** left and right right now (rms, 0..1). nothing playing here, paused or on a cast: null, so a needle rests */
     fun loudness(isPlaying: Boolean): Pair<Float, Float>? =
         if (isPlaying && System.nanoTime() - lastAudioNanos < 400_000_000L) rmsLeft to rmsRight else null

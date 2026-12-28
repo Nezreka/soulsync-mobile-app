@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,9 @@ import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.pairing.ui.tvRowArtFocus
+import net.ssync.app.player.folders.FoldersTab
+import net.ssync.app.player.genres.GenresTab
+import net.ssync.app.player.genres.playable
 import net.ssync.player.DiscoverPlaylistDetail
 import net.ssync.player.DiscoverPlaylistSummary
 import net.ssync.player.LibAlbum
@@ -97,6 +101,8 @@ import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtist
 import net.ssync.player.LibArtistDetail
 import net.ssync.app.player.year.rememberYearReady
+import net.ssync.app.player.together.openRooms
+import net.ssync.app.player.together.rememberOpenRooms
 import net.ssync.app.player.year.yearInvite
 import net.ssync.player.LibSong
 import net.ssync.player.LibTrack
@@ -107,12 +113,15 @@ import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlaylistDetail
 import net.ssync.player.SongRefPayload
+import net.ssync.player.albumKind
 
 private enum class MusicSubTab(val label: String) {
     FOR_YOU("For you"),
     ARTISTS("Artists"),
     ALBUMS("Albums"),
     SONGS("Tracks"),
+    GENRES("Genres"),
+    FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
 }
 
@@ -153,6 +162,10 @@ fun MusicScreen(
     // coming back, nothing is asked for that's already here (albums past the first page, another order)
     var isLoading by remember(api.baseUrl) { mutableStateOf(!warmHit) }
     var loadingMore by remember { mutableStateOf(false) }
+    // how many there really are, where the server says so
+    var albumsTotal by rememberKept("albumsTotal", api.baseUrl) { mutableStateOf<Int?>(null) }
+    var artistsTotal by rememberKept("artistsTotal", api.baseUrl) { mutableStateOf<Int?>(null) }
+    var songsTotal by rememberKept("songsTotal", api.baseUrl) { mutableStateOf<Int?>(null) }
     var albumsPage by rememberKept("albumsPage", api.baseUrl) { mutableStateOf(1) }
     var artistsPage by rememberKept("artistsPage", api.baseUrl) { mutableStateOf(1) }
     var songsPage by rememberKept("songsPage", api.baseUrl) { mutableStateOf(1) }
@@ -187,6 +200,7 @@ fun MusicScreen(
 
     val activeTrackId = coordinator.activeItem?.takeIf { it.itemType == "track" }?.itemId
     val settledRows = remember(api.baseUrl) { net.ssync.player.SettledRows() }
+    val rooms by rememberOpenRooms(api)
 
     LaunchedEffect(tab, api, albumSort, artistSort, songSort) {
         when (tab) {
@@ -203,6 +217,7 @@ fun MusicScreen(
                                 albumsPage = 1
                                 HomeWarmCache.albums = r.data.items
                                 hasMoreAlbums = r.data.hasNext
+                        albumsTotal = r.data.total
                                 isLoading = false
                             }
                             is MusicApiResult.Error -> Unit
@@ -216,6 +231,7 @@ fun MusicScreen(
                                 artistsPage = 1
                                 HomeWarmCache.musicArtists = it.data.items
                                 hasMoreArtists = it.data.hasNext
+                                artistsTotal = it.data.total
                             }
                         }
                     }
@@ -374,6 +390,7 @@ fun MusicScreen(
                             songsPage = 1
                             HomeWarmCache.musicSongs = it.data.items
                             hasMoreSongs = it.data.hasNext
+                            songsTotal = it.data.total
                         }
                     }
                     launch {
@@ -402,6 +419,7 @@ fun MusicScreen(
                         if (albumSort == MusicSorts.ALBUMS.first().key) HomeWarmCache.albums = r.data.items
                         albumsPage = 1
                         hasMoreAlbums = r.data.hasNext
+                        albumsTotal = r.data.total
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     // a failed re-sort keeps the order on screen, so the list never stays dimmed
@@ -417,6 +435,7 @@ fun MusicScreen(
                         if (artistSort == MusicSorts.ARTISTS.first().key) HomeWarmCache.musicArtists = r.data.items
                         artistsPage = 1
                         hasMoreArtists = r.data.hasNext
+                        artistsTotal = r.data.total
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     // a failed re-sort keeps the order on screen, so the list never stays dimmed
@@ -432,12 +451,15 @@ fun MusicScreen(
                         if (songSort == MusicSorts.SONGS.first().key) HomeWarmCache.musicSongs = r.data.items
                         songsPage = 1
                         hasMoreSongs = r.data.hasNext
+                        songsTotal = r.data.total
                     }
                     MusicApiResult.DeviceRevoked -> onDeviceRevoked()
                     // a failed re-sort keeps the order on screen, so the list never stays dimmed
                     is MusicApiResult.Error -> songSort = songsSortedBy
                 }
             }
+            // they read their own
+            MusicSubTab.GENRES, MusicSubTab.FOLDERS -> Unit
             MusicSubTab.PLAYLISTS -> {
                 if (playlists.isEmpty() && discoverPlaylists.isEmpty()) isLoading = true
                 coroutineScope {
@@ -491,8 +513,8 @@ fun MusicScreen(
     ) {
         BrowseHeaderAndTabs(
             title = if (tab == MusicSubTab.PLAYLISTS && startOnPlaylists) "Playlists" else "Music",
-            // a friend's playlists are theirs alone
-            tabs = MusicSubTab.entries.filter { it != MusicSubTab.PLAYLISTS || Visiting.place == null }.map { it to it.label },
+            // a friend's playlists are theirs alone, and so is how their disk is laid out
+            tabs = MusicSubTab.entries.filter { (it != MusicSubTab.PLAYLISTS && it != MusicSubTab.FOLDERS) || Visiting.place == null }.map { it to it.label },
             selected = tab,
             onSelect = { tab = it },
             downTo = if (tracksPlayReachable) tracksPlayFocus else null,
@@ -507,10 +529,10 @@ fun MusicScreen(
 
         // Compact utility bar (count + Grid/List toggle or Play/Shuffle pills)
         val countLabel = when (tab) {
-            MusicSubTab.FOR_YOU -> null
-            MusicSubTab.ALBUMS -> if (albums.isEmpty()) null else "${albums.size}${if (hasMoreAlbums) "+" else ""} albums"
-            MusicSubTab.ARTISTS -> if (artists.isEmpty()) null else "${artists.size}${if (hasMoreArtists) "+" else ""} artists"
-            MusicSubTab.SONGS -> if (songs.isEmpty()) null else "${songs.size}${if (hasMoreSongs) "+" else ""} tracks"
+            MusicSubTab.FOR_YOU, MusicSubTab.GENRES, MusicSubTab.FOLDERS -> null
+            MusicSubTab.ALBUMS -> if (albums.isEmpty()) null else howMany(albums.size, hasMoreAlbums, albumsTotal, "album")
+            MusicSubTab.ARTISTS -> if (artists.isEmpty()) null else howMany(artists.size, hasMoreArtists, artistsTotal, "artist")
+            MusicSubTab.SONGS -> if (songs.isEmpty()) null else howMany(songs.size, hasMoreSongs, songsTotal, "track")
             MusicSubTab.PLAYLISTS -> {
                 val totalPl = playlists.size + discoverPlaylists.size
                 if (totalPl == 0) null else "$totalPl playlists"
@@ -593,6 +615,47 @@ fun MusicScreen(
             }
         }
 
+        // the next page of the list you're in. an order picked meanwhile leaves a late answer without a list
+        val loadNext: () -> Unit = {
+            loadingMore = true
+            scope.launch {
+                when (tab) {
+                    MusicSubTab.ALBUMS -> {
+                        val by = albumsSortedBy
+                        val next = albumsPage + 1
+                        val r = (api.fetchAlbumsPage(limit = 40, page = next, sort = by) as? MusicApiResult.Success)?.data
+                        if (r != null && albumsSortedBy == by && albumsPage == next - 1) {
+                            albums = (albums + r.items).distinctBy { it.id }
+                            albumsPage = next
+                            hasMoreAlbums = r.hasNext
+                        }
+                    }
+                    MusicSubTab.ARTISTS -> {
+                        val by = artistsSortedBy
+                        val next = artistsPage + 1
+                        val r = (api.fetchArtistsPage(limit = 40, page = next, sort = by) as? MusicApiResult.Success)?.data
+                        if (r != null && artistsSortedBy == by && artistsPage == next - 1) {
+                            artists = (artists + r.items).distinctBy { it.id }
+                            artistsPage = next
+                            hasMoreArtists = r.hasNext
+                        }
+                    }
+                    MusicSubTab.SONGS -> {
+                        val by = songsSortedBy
+                        val next = songsPage + 1
+                        val r = (api.fetchSongsPage(limit = 50, page = next, sort = by) as? MusicApiResult.Success)?.data
+                        if (r != null && songsSortedBy == by && songsPage == next - 1) {
+                            songs = (songs + r.items).distinctBy { it.id }
+                            songsPage = next
+                            hasMoreSongs = r.hasNext
+                        }
+                    }
+                    else -> Unit
+                }
+                loadingMore = false
+            }
+        }
+
         // a new order is on its way: the old list dims, so the pill never names an order the list isn't in
         val sorting = when (tab) {
             MusicSubTab.ALBUMS -> albumsSortedBy != albumSort
@@ -603,255 +666,19 @@ fun MusicScreen(
         val listAlpha by androidx.compose.animation.core.animateFloatAsState(if (sorting) 0.35f else 1f, label = "sorting")
         Box(Modifier.weight(1f).fillMaxWidth().alpha(listAlpha)) {
         when (tab) {
-            MusicSubTab.ALBUMS -> {
-                if (albums.isEmpty()) {
-                    EmptyBox("No albums found.")
-                } else if (gridView) {
-                    LazyVerticalGrid(
-                        state = keptGrid("albums"),
-                        columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 176.dp else 152.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        items(albums, key = { it.id }) { album ->
-                            AlbumGridTile(
-                                title = album.title,
-                                subtitle = listOfNotNull(album.artistName, album.year?.toString()).joinToString(" · "),
-                                artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
-                                    ?: api.artwork.albumArtwork(album.id),
-                                tracksPresent = album.tracksPresent,
-                                trackCount = album.trackCount,
-                                modifier = Modifier.keptCard("album-${album.id}"),
-                                contextItem = album.menu(api.artwork.resolve(album.imageUrl) ?: api.artwork.albumArtwork(album.id)),
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
-                            )
-                        }
-                        if (hasMoreAlbums) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                LoadMorePill(
-                                    label = if (loadingMore) "Loading…" else "Load more albums",
-                                    enabled = !loadingMore,
-                                    onClick = {
-                                        loadingMore = true
-                                        scope.launch {
-                                            val next = albumsPage + 1
-                                            (api.fetchAlbumsPage(limit = 40, page = next, sort = albumsSortedBy) as? MusicApiResult.Success)?.let { r ->
-                                                albums = (albums + r.data.items).distinctBy { it.id }
-                                                albumsPage = next
-                                                hasMoreAlbums = r.data.hasNext
-                                            }
-                                            loadingMore = false
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        state = keptList("album-rows"),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                    ) {
-                        itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
-                            AlbumListRow(
-                                album = album,
-                                artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
-                                    ?: api.artwork.albumArtwork(album.id),
-                                showDivider = idx < albums.lastIndex,
-                                modifier = Modifier.keptCard("album-${album.id}"),
-                                onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
-                            )
-                        }
-                        if (hasMoreAlbums) {
-                            item {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                    LoadMorePill(
-                                        label = if (loadingMore) "Loading…" else "Load more albums",
-                                        enabled = !loadingMore,
-                                        onClick = {
-                                            loadingMore = true
-                                            scope.launch {
-                                                val next = albumsPage + 1
-                                                (api.fetchAlbumsPage(limit = 40, page = next, sort = albumsSortedBy) as? MusicApiResult.Success)?.let { r ->
-                                                    albums = (albums + r.data.items).distinctBy { it.id }
-                                                    albumsPage = next
-                                                    hasMoreAlbums = r.data.hasNext
-                                                }
-                                                loadingMore = false
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            MusicSubTab.ALBUMS -> AlbumsTab(albums, gridView, ListEnd(albumsPage to albumsSortedBy, hasMoreAlbums, loadingMore, sorting, loadNext), api, onNavigate)
 
-            MusicSubTab.ARTISTS -> {
-                if (artists.isEmpty()) {
-                    EmptyBox("No artists found.")
-                } else if (gridView) {
-                    LazyVerticalGrid(
-                        state = keptGrid("artists"),
-                        columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 144.dp else 108.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        items(artists, key = { it.id }) { artist ->
-                            ArtistCircleTile(
-                                artist = artist,
-                                artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
-                                modifier = Modifier.keptCard("artist-${artist.id}"),
-                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
-                            )
-                        }
-                        if (hasMoreArtists) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                LoadMorePill(
-                                    label = if (loadingMore) "Loading…" else "Load more artists",
-                                    enabled = !loadingMore,
-                                    onClick = {
-                                        loadingMore = true
-                                        scope.launch {
-                                            val next = artistsPage + 1
-                                            (api.fetchArtistsPage(limit = 40, page = next, sort = artistsSortedBy) as? MusicApiResult.Success)?.let { r ->
-                                                artists = (artists + r.data.items).distinctBy { it.id }
-                                                artistsPage = next
-                                                hasMoreArtists = r.data.hasNext
-                                            }
-                                            loadingMore = false
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        state = keptList("artist-rows"),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                    ) {
-                        itemsIndexed(artists, key = { _, a -> a.id }) { idx, artist ->
-                            ArtistListRow(
-                                artist = artist,
-                                artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
-                                showDivider = idx < artists.lastIndex,
-                                modifier = Modifier.keptCard("artist-${artist.id}"),
-                                onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
-                            )
-                        }
-                        if (hasMoreArtists) {
-                            item {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                    LoadMorePill(
-                                        label = if (loadingMore) "Loading…" else "Load more artists",
-                                        enabled = !loadingMore,
-                                        onClick = {
-                                            loadingMore = true
-                                            scope.launch {
-                                                val next = artistsPage + 1
-                                                (api.fetchArtistsPage(limit = 40, page = next, sort = artistsSortedBy) as? MusicApiResult.Success)?.let { r ->
-                                                    artists = (artists + r.data.items).distinctBy { it.id }
-                                                    artistsPage = next
-                                                    hasMoreArtists = r.data.hasNext
-                                                }
-                                                loadingMore = false
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            MusicSubTab.ARTISTS -> ArtistsTab(artists, gridView, ListEnd(artistsPage to artistsSortedBy, hasMoreArtists, loadingMore, sorting, loadNext), api, onNavigate)
 
-            MusicSubTab.SONGS -> {
-                if (songs.isEmpty()) {
-                    EmptyBox("No tracks found.")
-                } else {
-                    LazyColumn(
-                        state = keptList("songs"),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
-                    ) {
-                        itemsIndexed(songs, key = { _, s -> s.id }) { idx, song ->
-                            val isPlayingThis = activeTrackId == song.id.toString()
-                            val songRef = SongRefPayload(
-                                title = song.title,
-                                artist = song.artistName ?: "Unknown Artist",
-                                album = song.albumTitle,
-                                durationMs = song.duration,
-                                lib2TrackId = song.id,
-                            )
-                            val playable = ActivePlayable(
-                                itemType = "track",
-                                itemId = song.id.toString(),
-                                title = song.title,
-                                subtitle = song.artistName ?: "Unknown Artist",
-                                artworkUrl = api.artwork.albumArtwork(song.albumId),
-                                streamUrl = api.streamUrl("track", song.id.toString()),
-                                parentId = song.albumId?.toString(),
-                            )
-                            // the row has no modifier: a wrapper's focus properties reach its focus targets
-                            Box(
-                                (if (idx == 0 && tracksPlayReachable) Modifier.focusProperties { up = tracksPlayFocus } else Modifier)
-                                    .keptCard("song-${song.id}"),
-                            ) {
-                            MusicTrackRow(
-                                title = song.title,
-                                subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
-                                artworkUrl = api.artwork.albumArtwork(song.albumId),
-                                duration = formatTrackDuration(song.duration),
-                                isActive = isPlayingThis,
-                                showDivider = idx < songs.lastIndex,
-                                contextItem = playable.toContextItem(songRef),
-                                trailingActions = {
-                                    TrackRowActionIcons(
-                                        song = songRef,
-                                        playable = playable,
-                                        likedState = likedState,
-                                    )
-                                },
-                                onClick = {
-                                    val playables = songs.drop(idx).toPlayables(api)
-                                    if (playables.isNotEmpty()) {
-                                        coordinator.playAudio(playables.first(), playables.drop(1))
-                                    }
-                                },
-                            )
-                            }
-                        }
-                        if (hasMoreSongs) {
-                            item {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                    LoadMorePill(
-                                        label = if (loadingMore) "Loading…" else "Load more tracks",
-                                        enabled = !loadingMore,
-                                        onClick = {
-                                            loadingMore = true
-                                            scope.launch {
-                                                val next = songsPage + 1
-                                                (api.fetchSongsPage(limit = 50, page = next, sort = songsSortedBy) as? MusicApiResult.Success)?.let { r ->
-                                                    songs = (songs + r.data.items).distinctBy { it.id }
-                                                    songsPage = next
-                                                    hasMoreSongs = r.data.hasNext
-                                                }
-                                                loadingMore = false
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            MusicSubTab.SONGS -> SongsTab(songs, ListEnd(songsPage to songsSortedBy, hasMoreSongs, loadingMore, sorting, loadNext), api, coordinator, activeTrackId, likedState, tracksPlayFocus.takeIf { tracksPlayReachable })
+
+            MusicSubTab.GENRES -> GenresTab(api, onNavigate, onDeviceRevoked)
+
+            MusicSubTab.FOLDERS -> FoldersTab(api, coordinator, onNavigate)
 
             MusicSubTab.PLAYLISTS -> {
-                if (playlists.isEmpty() && discoverPlaylists.isEmpty()) {
+                val mayCreate by api.playlists.mayCreate.collectAsState()
+                if (playlists.isEmpty() && discoverPlaylists.isEmpty() && (!mayCreate || LocalIsTv.current)) {
                     EmptyBox("No playlists yet.")
                 } else {
                     PlaylistsHub(
@@ -1119,7 +946,7 @@ fun MusicScreen(
                                         ?: api.artwork.albumArtwork(album.id)
                                     AlbumGridTile(
                                         title = album.title,
-                                        subtitle = listOfNotNull(album.year?.toString(), album.albumType?.replaceFirstChar { it.uppercase() }).joinToString(" · "),
+                                        subtitle = listOfNotNull(album.year?.toString(), albumKind(album.albumType)).joinToString(" · "),
                                         artworkUrl = alArt,
                                         tracksPresent = album.tracksPresent,
                                         trackCount = album.trackCount,
@@ -1157,7 +984,12 @@ fun MusicScreen(
                     // 7. More in [Genres You've Been Listening To]
                     genreRails.forEach { (genreName, gAlbums) ->
                         item(key = "music-genre-$genreName") {
-                            MediaRail(title = "More in $genreName", state = keptList("genre-$genreName")) {
+                            MediaRail(
+                                title = "More in $genreName",
+                                actionLabel = "See all",
+                                onAction = { onNavigate(PlayerDestination.MusicGenre(genreName)) },
+                                state = keptList("genre-$genreName"),
+                            ) {
                                 items(gAlbums, key = { "mg-$genreName-${it.id}" }) { album ->
                                     val alArt = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
                                         ?: api.artwork.albumArtwork(album.id)
@@ -1237,7 +1069,7 @@ fun MusicScreen(
                         // 16dp sat a step left of the rows under it on the tv (Dec 6)
                         val railEdge = if (LocalIsTv.current) 24.dp else 18.dp
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SectionHeader(title = "Stations & Artist Mixes")
+                            SectionHeader(title = "Stations & Artist Mixes", actionLabel = "All genres", onAction = { tab = MusicSubTab.GENRES })
                             LazyRow(
                                 state = keptList("stations"),
                                 contentPadding = PaddingValues(horizontal = railEdge),
@@ -1281,17 +1113,7 @@ fun MusicScreen(
                                         accentTint = false,
                                         vibeTint = isVibe,
                                         onClick = {
-                                            val queue = st.trackItems.shuffled().take(100).map { t ->
-                                                ActivePlayable(
-                                                    itemType = "track",
-                                                    itemId = t.id.toString(),
-                                                    title = t.title,
-                                                    subtitle = t.artist,
-                                                    artworkUrl = api.artwork.albumArtwork(t.albumId),
-                                                    streamUrl = api.streamUrl("track", t.id.toString()),
-                                                    parentId = t.albumId?.toString(),
-                                                )
-                                            }
+                                            val queue = st.trackItems.shuffled().take(100).map { it.playable(api) }
                                             if (queue.isNotEmpty()) coordinator.playAudio(queue.first(), queue.drop(1))
                                         },
                                     )
@@ -1314,7 +1136,7 @@ fun MusicScreen(
                                     val tiles = dp.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                     AlbumGridTile(
                                         title = dp.title,
-                                        subtitle = dp.subtitle ?: "${dp.trackCount} tracks",
+                                        subtitle = dp.subtitle ?: tracks(dp.trackCount),
                                         artworkUrl = api.artwork.resolve(dp.coverUrl),
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
@@ -1337,7 +1159,7 @@ fun MusicScreen(
                                     val tiles = pl.coverTiles.mapNotNull { api.artwork.resolve(it) }
                                     AlbumGridTile(
                                         title = pl.name,
-                                        subtitle = "${pl.trackCount} tracks",
+                                        subtitle = tracks(pl.trackCount),
                                         artworkUrl = api.artwork.resolve(pl.imageUrl),
                                         mosaicUrls = tiles,
                                         tracksPresent = 0,
@@ -1368,6 +1190,7 @@ fun MusicScreen(
                 )
                 val list = keptList("for-you")
                 val year by rememberYearReady(api, list)
+                OpensAtTheTop(list, lateRows.filterValues { it }.keys, settledRows.isSettled)
                 LazyColumn(
                     state = list,
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
@@ -1377,6 +1200,7 @@ fun MusicScreen(
                         false
                     },
                 ) {
+                    openRooms(rooms, api)
                     yearInvite(year, top = true, api, coordinator)
                     // a piece two rows share (heavy rotation and most played tracks) draws once
                     val drawn = mutableSetOf<LazyListScope.() -> Unit>()
@@ -1398,9 +1222,9 @@ fun MusicScreen(
 }
 
 private fun formatArtistMeta(albumCount: Int, trackCount: Int): String = when {
-    albumCount > 0 && trackCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"} · $trackCount tracks"
+    albumCount > 0 && trackCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"} · ${tracks(trackCount)}"
     albumCount > 0 -> "$albumCount ${if (albumCount == 1) "album" else "albums"}"
-    trackCount > 0 -> "$trackCount tracks"
+    trackCount > 0 -> tracks(trackCount)
     else -> "Artist"
 }
 
@@ -1491,6 +1315,186 @@ private fun MiniActionPill(
                 fontWeight = FontWeight.SemiBold,
             )
         }
+    }
+}
+
+// the three long lists, each a function of its own: in one with the page they were
+// more than a shield compiles, and the whole page ran slowly
+@Composable
+private fun AlbumsTab(albums: List<LibAlbum>, gridView: Boolean, end: ListEnd, api: PlayerApiClient, onNavigate: (PlayerDestination) -> Unit) {
+    if (albums.isEmpty()) {
+        EmptyBox("No albums found.")
+    } else if (gridView) {
+        val list = keptGrid("albums")
+        end.LoadsOn { list.below() }
+        LazyVerticalGrid(
+            state = list,
+            columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 176.dp else 152.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(albums, key = { it.id }) { album ->
+                AlbumGridTile(
+                    title = album.title,
+                    subtitle = listOfNotNull(album.artistName, album.year?.toString()).joinToString(" · "),
+                    artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
+                        ?: api.artwork.albumArtwork(album.id),
+                    tracksPresent = album.tracksPresent,
+                    trackCount = album.trackCount,
+                    modifier = Modifier.keptCard("album-${album.id}"),
+                    contextItem = album.menu(api.artwork.resolve(album.imageUrl) ?: api.artwork.albumArtwork(album.id)),
+                    onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
+                )
+            }
+            if (end.more) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LoadMorePill(label = if (end.busy) "Loading…" else "Load more albums", enabled = !end.busy, onClick = end.load)
+                }
+            }
+        }
+    } else {
+        val list = keptList("album-rows")
+        end.LoadsOn { list.below() }
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
+                AlbumListRow(
+                    album = album,
+                    artworkUrl = api.artwork.resolve(album.imageUrl ?: album.remoteImageUrl)
+                        ?: api.artwork.albumArtwork(album.id),
+                    showDivider = idx < albums.lastIndex,
+                    modifier = Modifier.keptCard("album-${album.id}"),
+                    onClick = { onNavigate(PlayerDestination.AlbumDetail(album.id, seed = album.toSeed(api))) },
+                )
+            }
+            if (end.more) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        LoadMorePill(label = if (end.busy) "Loading…" else "Load more albums", enabled = !end.busy, onClick = end.load)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistsTab(artists: List<LibArtist>, gridView: Boolean, end: ListEnd, api: PlayerApiClient, onNavigate: (PlayerDestination) -> Unit) {
+    if (artists.isEmpty()) {
+        EmptyBox("No artists found.")
+    } else if (gridView) {
+        val list = keptGrid("artists")
+        end.LoadsOn { list.below() }
+        LazyVerticalGrid(
+            state = list,
+            columns = GridCells.Adaptive(minSize = if (net.ssync.pairing.ui.LocalIsTv.current) 144.dp else 108.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(artists, key = { it.id }) { artist ->
+                ArtistCircleTile(
+                    artist = artist,
+                    artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
+                    modifier = Modifier.keptCard("artist-${artist.id}"),
+                    onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
+                )
+            }
+            if (end.more) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LoadMorePill(label = if (end.busy) "Loading…" else "Load more artists", enabled = !end.busy, onClick = end.load)
+                }
+            }
+        }
+    } else {
+        val list = keptList("artist-rows")
+        end.LoadsOn { list.below() }
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+        ) {
+            itemsIndexed(artists, key = { _, a -> a.id }) { idx, artist ->
+                ArtistListRow(
+                    artist = artist,
+                    artworkUrl = api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl),
+                    showDivider = idx < artists.lastIndex,
+                    modifier = Modifier.keptCard("artist-${artist.id}"),
+                    onClick = { onNavigate(PlayerDestination.ArtistDetail(artist.id, ArtistSeed(artist.name, api.artwork.resolve(artist.imageUrl ?: artist.remoteImageUrl)))) },
+                )
+            }
+            if (end.more) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        LoadMorePill(label = if (end.busy) "Loading…" else "Load more artists", enabled = !end.busy, onClick = end.load)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [playPill] is what the first song's up goes to on a tv */
+@Composable
+private fun SongsTab(
+    songs: List<LibSong>, end: ListEnd, api: PlayerApiClient, coordinator: PlaybackCoordinator,
+    activeTrackId: String?, likedState: LikedTracksState, playPill: FocusRequester?,
+) {
+    if (songs.isEmpty()) {
+        EmptyBox("No tracks found.")
+    } else {
+        val list = keptList("songs")
+        end.LoadsOn { list.below() }
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+        ) {
+            itemsIndexed(songs, key = { _, s -> s.id }) { idx, _ ->
+                // the row has no modifier: a wrapper's focus properties reach its focus targets
+                Box(if (idx == 0 && playPill != null) Modifier.focusProperties { up = playPill } else Modifier) {
+                    LibSongRow(songs, idx, api, coordinator, activeTrackId, likedState)
+                }
+            }
+            if (end.more) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        LoadMorePill(label = if (end.busy) "Loading…" else "Load more tracks", enabled = !end.busy, onClick = end.load)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** a song of a list of them. a tap plays it, and the rest of the list after it */
+@Composable
+internal fun LibSongRow(songs: List<LibSong>, at: Int, api: PlayerApiClient, coordinator: PlaybackCoordinator, activeTrackId: String?, likedState: LikedTracksState) {
+    val song = songs[at]
+    val songRef = SongRefPayload(
+        title = song.title,
+        artist = song.artistName ?: "Unknown Artist",
+        album = song.albumTitle,
+        durationMs = song.duration,
+        lib2TrackId = song.id,
+    )
+    val playable = remember(song, api) { listOf(song).toPlayables(api).first() }
+    Box(Modifier.keptCard("song-${song.id}")) {
+        MusicTrackRow(
+            title = song.title,
+            subtitle = listOfNotNull(song.artistName, song.albumTitle).joinToString(" · "),
+            artworkUrl = playable.artworkUrl,
+            duration = formatTrackDuration(song.duration),
+            isActive = activeTrackId == song.id.toString(),
+            showDivider = at < songs.lastIndex,
+            contextItem = playable.toContextItem(songRef),
+            trailingActions = { TrackRowActionIcons(song = songRef, playable = playable, likedState = likedState) },
+            onClick = {
+                val playables = songs.drop(at).toPlayables(api)
+                coordinator.playAudio(playables.first(), playables.drop(1))
+            },
+        )
     }
 }
 
@@ -1847,7 +1851,7 @@ private fun AlbumListRow(
                 )
             } else if (album.trackCount > 0) {
                 Text(
-                    text = "${album.trackCount} tracks",
+                    text = tracks(album.trackCount),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(end = 6.dp),
@@ -2206,7 +2210,7 @@ private fun PlaylistListRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${playlist.trackCount} tracks",
+                    text = tracks(playlist.trackCount),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = 12.5.sp,
                 )
@@ -2453,7 +2457,7 @@ private fun DiscographyRailSection(
                     title = album.title,
                     subtitle = listOfNotNull(
                         album.year?.toString(),
-                        if (album.trackCount > 0) "${album.trackCount} tracks" else null,
+                        if (album.trackCount > 0) tracks(album.trackCount) else null,
                     ).joinToString(" · "),
                     artworkUrl = alArt,
                     tracksPresent = album.tracksPresent,
@@ -2693,9 +2697,9 @@ fun AlbumDetailScreen(
                     val metaParts = buildList {
                         al.year?.let { add(it.toString()) }
                         if (playableTracks.size == al.tracks.size) {
-                            add("${al.tracks.size} tracks")
+                            add(tracks(al.tracks.size))
                         } else {
-                            add("${playableTracks.size} of ${al.tracks.size} tracks")
+                            add("${playableTracks.size} of ${tracks(al.tracks.size)}")
                         }
                         totalDuration?.let { add(it) }
                     }

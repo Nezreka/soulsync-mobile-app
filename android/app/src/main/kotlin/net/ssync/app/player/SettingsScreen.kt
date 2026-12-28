@@ -94,7 +94,7 @@ internal enum class SettingsCategory(
 ) {
     PLAYBACK("Playback & Profile", "Colors, autoplay, video quality", Icons.Default.PlayArrow),
     DISPLAY("Music & Home", "Audio, visualizers, home page", Icons.Default.MusicNote),
-    SUBTITLES("Subtitles", "Size, style, live preview", Icons.Default.Subtitles),
+    SUBTITLES("Languages & Subtitles", "Your language, size, style", Icons.Default.Subtitles),
     LIVETV("Live TV & Issues", "Commercials, issue reports", Icons.Default.Tv),
     NOTIFICATIONS("Notifications", "What reaches you, quiet hours", Icons.Default.Notifications),
     SERVER("Server & Device", "Pairing and security", Icons.Default.Lock),
@@ -268,6 +268,20 @@ fun SettingsScreen(
         }
     }
 
+    fun saveLanguage(key: String, value: String) {
+        saveError = null
+        scope.launch {
+            val res = api.saveLanguage(key, value, profileSettings.server)
+            if (res is MusicApiResult.Success) {
+                profileSettings = res.data
+                onSettingsChanged(res.data)
+                flashSaved()
+            } else {
+                saveError = "Couldn't save that change. Try again in a moment."
+            }
+        }
+    }
+
     fun updateDevice(transform: (DeviceDisplayPrefs) -> DeviceDisplayPrefs) {
         PlayerDevicePrefs.update(transform)
         flashSaved()
@@ -367,7 +381,8 @@ fun SettingsScreen(
         contentPadding = PaddingValues(
             start = if (isTv) 8.dp else 16.dp,
             end = if (isTv) 32.dp else 16.dp,
-            top = if (isTv) 24.dp else 16.dp,
+            // under the small player, it hid the end of the first card's head
+            top = if (isTv && TvMiniPlayerState.shown) 76.dp else if (isTv) 24.dp else 16.dp,
             bottom = 48.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -609,7 +624,8 @@ fun SettingsScreen(
                     label = "Include retro commercials in Live Guide",
                     help = statusHint,
                     checked = commConfig?.enabled == true,
-                    enabled = isAdminUser && !savingComm,
+                    // not off while it saves: the remote would lose its place (the save itself waits its turn)
+                    enabled = isAdminUser,
                     onCheckedChange = { enabled -> updateServerComm(enabled = enabled) },
                 )
                 if (commConfig?.enabled == true) {
@@ -643,7 +659,7 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
                                         .dpadFocusable(RoundedCornerShape(999.dp))
-                                        .clickable(enabled = isAdminUser && !savingComm) {
+                                        .clickable(enabled = isAdminUser) {
                                             updateServerComm(era = key)
                                         }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -675,7 +691,7 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
                                         .dpadFocusable(RoundedCornerShape(999.dp))
-                                        .clickable(enabled = isAdminUser && !savingComm) {
+                                        .clickable(enabled = isAdminUser) {
                                             updateServerComm(mode = key)
                                         }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1118,6 +1134,7 @@ fun SettingsScreen(
         // 2. Subtitles (This screen) with live cinema preview
         }
         if (activeCategory == SettingsCategory.SUBTITLES) {
+        item(key = "languages") { LanguageSettingsCard(profileSettings, loadedProfile, saveError, ::saveLanguage) }
         item {
             SettingsCard(
                 icon = Icons.Default.Subtitles,

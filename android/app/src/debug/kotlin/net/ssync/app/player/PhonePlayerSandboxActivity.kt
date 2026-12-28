@@ -80,6 +80,8 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                 skin = intent.getStringExtra("skin") ?: it.skin,
                 musicVisual = intent.getStringExtra("visual") ?: MusicVisual.COVER,
                 ownSkins = if (intent.getBooleanExtra("forget", false)) "" else it.ownSkins,
+                classic = intent.getBooleanExtra("classic", false),
+                desktop = intent.getStringExtra("desk").orEmpty(),
             )
         }
         val first = intent.getIntExtra("song", 0).coerceIn(songs.indices)
@@ -89,13 +91,21 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
             val path = chain.request().url.encodedPath
             val answer = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
             when {
-                path.startsWith("/art/") -> answer.code(200).body(cover(path.substringAfterLast('/').substringBefore('.').toInt()).toResponseBody("image/png".toMediaType())).build()
+                "/art/" in path -> answer.code(200).body(cover(path.substringAfterLast('/').substringBefore('.').toInt()).toResponseBody("image/png".toMediaType())).build()
                 "/analysis/track/" in path -> answer.code(200).body("""{"success":true,"analysis":{"waveform":${levels()}}}""".toResponseBody("application/json".toMediaType())).build()
                 "/lyrics/track/" in path -> answer.code(200).body(org.json.JSONObject(mapOf("success" to true, "synced" to words)).toString().toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year/playlist") -> answer.code(200).body("""{"success":true,"id":9,"name":"Your 2026","track_count":50,"created":true}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/year") -> answer.code(200).body((if (chain.request().url.queryParameter("ready") != null) YearSandbox.ready(true) else YearSandbox.answer(intent.getStringExtra("year") ?: "whole")).toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/social/people") -> answer.code(200).body(RoomSandbox.people().toResponseBody("application/json".toMediaType())).build()
+                "/share-links" in path -> answer.code(200).body(RoomSandbox.LINK.toResponseBody("application/json".toMediaType())).build()
+                path.endsWith("/player/parties") -> answer.code(200).body("""{"parties":[${RoomSandbox.party("guest")}]}""".toResponseBody("application/json".toMediaType())).build()
+                "/player/parties/" in path -> answer.code(200).body("""{"party":${RoomSandbox.party(intent.getStringExtra("room") ?: "host")}}""".toResponseBody("application/json".toMediaType())).build()
+                "/player/skins" in path -> SkinSandbox.answer(chain.request()).let { (code, body) -> answer.code(code).body(body.toResponseBody("application/json".toMediaType())).build() }
                 path.endsWith("/player/eq-curves") -> answer.code(200).body("""{"success":true,"curves":[$CURVE,${CURVE.replace("own1", "own2").replace("HD 650", "Car, evenings")}]}""".toResponseBody("application/json".toMediaType())).build()
                 path.endsWith("/player/headphones") -> answer.code(200).body((if (chain.request().url.queryParameter("id") != null) """{"text":"Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70\nFilter 2: ON PK Fc 2400 Hz Gain -3 dB Q 1.8\nFilter 3: ON AP Fc 90 Hz Q 1"}""" else HEADPHONES).toResponseBody("application/json".toMediaType())).build()
+                "/v2/artwork/" in path -> answer.code(200).body(cover((path.substringAfterLast('/').toIntOrNull() ?: 0) % 4).toResponseBody("image/png".toMediaType())).build()
+                // "away": a server that's gone, for what the lists say then
+                LibrarySandbox.answer(path) != null && !intent.getBooleanExtra("away", false) -> answer.code(200).body(LibrarySandbox.answer(path)!!.toResponseBody("application/json".toMediaType())).build()
                 else -> answer.code(404).body("{}".toResponseBody("application/json".toMediaType())).build()
             }
         }.build()
@@ -121,18 +131,35 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
         val equalizer = intent.getStringExtra("eq")
         if (equalizer != null) seed(equalizer)
         val tv = intent.getBooleanExtra("tv", false)
+        // a tv shows only what was asked for, unless it's the player itself
+        val nowPlaying = intent.getBooleanExtra("nowplaying", !tv)
         val year = intent.getStringExtra("year")
+        val room = intent.getStringExtra("room")
+        val speakers = intent.getStringExtra("speakers")
+        val ask = intent.getStringExtra("ask")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
+                CompositionLocalProvider(net.ssync.app.player.speakers.LocalSpeaker provides SpeakerSandbox.on(speakers), LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
                     LaunchedEffect(Unit) { coordinator.showAudioSheet = true }
                     if (year != null) {
                         if (intent.hasExtra("page")) net.ssync.app.player.year.YearStoryScreen(api, coordinator, intent.getIntExtra("page", 0)) { finish() }
                         else Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { net.ssync.app.player.year.YearInvite(net.ssync.player.year.YearReady(true, 2026, year != "late"), api, coordinator) }
                         return@CompositionLocalProvider
                     }
+                    // a show you don't have: "get", "ask", or "old" for a server without the switch
+                    if (ask != null) {
+                        AskShowSheet("The Long Way Round", gets = ask == "get", mayFollow = ask != "old", onDismiss = { finish() }) { _, _ -> finish() }
+                        return@CompositionLocalProvider
+                    }
+                    val languages = intent.getStringExtra("languages")
+                    if (languages != null) {
+                        LanguageSandbox.Show(languages, api) { finish() }
+                        return@CompositionLocalProvider
+                    }
                     Box(Modifier.fillMaxSize()) {
-                        if (!tv) AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (nowPlaying && room != "list") AudioNowPlayingSheet(coordinator, api, castConnected = false, onOpenCast = {}, onDismiss = { finish() })
+                        if (speakers != null) SpeakerSandbox.Show(speakers, api, coordinator)
+                        if (room != null) RoomSandbox.Show(room, this@PhonePlayerSandboxActivity, coordinator, api)
                         if (equalizer != null) net.ssync.app.player.eq.EqualizerSheet(api, casting = equalizer == "casting", finding = equalizer == "find", onDismiss = { finish() })
                     }
                 }

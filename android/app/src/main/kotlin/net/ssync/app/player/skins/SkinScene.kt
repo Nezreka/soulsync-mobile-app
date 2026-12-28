@@ -35,6 +35,8 @@ internal class SkinScene(
     val onPlay: (Boolean) -> Unit = {},
     /** a tap on a stage that has nothing of its own to touch */
     val onTap: () -> Unit = {},
+    /** false on a tv's page: it plays along, but the remote has its own keys and never stands on it */
+    val touch: Boolean = live,
 )
 
 /**
@@ -133,6 +135,9 @@ internal fun SkinStage(scene: SkinScene, clock: SkinClock, modifier: Modifier = 
         "orbit" -> OrbitStage(scene, clock, modifier)
         "type" -> TypeStage(scene, modifier)
         "globe" -> GlobeStage(scene, clock, modifier)
+        "desktop" -> net.ssync.app.player.desktop.DesktopStage(scene, modifier)
+        "rack" -> net.ssync.app.player.rack.RackStage(scene, modifier)
+        "pocket" -> net.ssync.app.player.pocket.PocketStage(scene, modifier)
         else -> CoverStage(scene, modifier)
     }
 }

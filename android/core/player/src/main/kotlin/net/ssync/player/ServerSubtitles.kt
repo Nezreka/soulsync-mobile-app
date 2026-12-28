@@ -472,15 +472,26 @@ class SubtitleApiClient(
             ServerSubtitleParser.tracks(it)
         }
 
-    /** the same answer, subtitles and the file's audio tracks */
+    /** the same answer: subtitles, the file's audio tracks, and which ones to start with */
     suspend fun allTracks(
         itemType: String,
         itemId: String,
         part: String? = null,
-    ): MusicApiResult<Pair<List<ServerSubtitle>, List<ServerAudioTrack>>> =
+    ): MusicApiResult<Triple<List<ServerSubtitle>, List<ServerAudioTrack>, TrackPick?>> =
         call(Request.Builder().url(subUrl("tracks", itemType, itemId, part, null)).get().build()) {
-            ServerSubtitleParser.tracks(it) to ServerSubtitleParser.audio(it)
+            Triple(ServerSubtitleParser.tracks(it), ServerSubtitleParser.audio(it), TrackPick.parse(it))
         }
+
+    /**
+     * a track picked by hand, kept for this film or the whole show, on every
+     * device. [change] is TrackPick.audioBody or subtitleBody. answers what it
+     * starts with from now on
+     */
+    suspend fun keepPick(itemType: String, itemId: String, change: String, part: String? = null): MusicApiResult<TrackPick?> =
+        call(
+            Request.Builder().url(subUrl("track-pick", itemType, itemId, part, null))
+                .put(change.toRequestBody(JSON_TYPE)).build(),
+        ) { TrackPick.parse(it) }
 
     /** the subtitle as WebVTT; never a cached copy, a subtitle file can change */
     suspend fun webVtt(itemType: String, itemId: String, sub: String, part: String? = null): MusicApiResult<String> =

@@ -101,6 +101,66 @@ object SkinShelf {
         Skin("headline", "Headline", stage = "type", back = SkinBack("flat", listOf("\$main*0.42")), accent = "#FFFFFF", seek = "line", font = "condensed", corner = 6),
         Skin("terminal", "Terminal", stage = "type", back = SkinBack("flat", listOf("#020A05")), ink = "#4BFF8B", accent = "#4BFF8B", seek = "ticks", font = "mono", corner = 0),
 
+        Skin(
+            "desktop-95", "Desktop 95", stage = "desktop", back = SkinBack("flat", listOf("#0E7C7B")),
+            parts = mapOf("face" to "#C4C7CB", "title" to "#101A8A", "title2" to "#3D7BD9", "played" to "#1414C8", "ahead" to "#2CC9D2"),
+        ),
+        Skin(
+            "cover-desktop", "Cover Desktop", stage = "desktop", back = SkinBack("blur", listOf("#0A0B10"), dim = 0.25f),
+            parts = mapOf("face" to "#CFCBC6", "title" to "\$main*0.75", "title2" to "\$accent*0.8", "played" to "\$main*0.8", "ahead" to "\$accent+0.2"),
+        ),
+        Skin(
+            "night-shift", "Night Shift", stage = "desktop", back = SkinBack("flat", listOf("#0B0D12")),
+            parts = mapOf("face" to "#4B505B", "title" to "#0F3D2A", "title2" to "#1E8A54", "paper" to "#0A120D", "ink" to "#8DFFB0", "played" to "#28D86A", "ahead" to "#1D5C38", "lamp" to "#3DFF7C"),
+        ),
+        Skin(
+            "ketchup-mustard", "Ketchup & Mustard", stage = "desktop", back = SkinBack("flat", listOf("#F5D90A")),
+            parts = mapOf("face" to "#E8402A", "title" to "#111111", "paper" to "#FFF6C2", "ink" to "#1A0A06", "played" to "#C4160A", "ahead" to "#F2A71B", "lamp" to "#FFD91A"),
+        ),
+        Skin(
+            "bubblegum-95", "Bubblegum 95", stage = "desktop", back = SkinBack("glow", listOf("#5B2A86", "#FF9BD2", "#8FD8FF")),
+            parts = mapOf("face" to "#EFC7DE", "title" to "#A2327E", "title2" to "#F07AB8", "played" to "#C2338C", "ahead" to "#8FB9F2", "lamp" to "#FF8AD8"),
+        ),
+
+        Skin(
+            "pocket-chalk", "Pocket Chalk", stage = "pocket", back = SkinBack("blur", listOf("#101114"), dim = 0.45f),
+            parts = mapOf("body" to "#F3F4F1", "body2" to "#CFD2CE", "wheel" to "#DEE0DD", "key" to "#F3F4F1"),
+        ),
+        Skin(
+            "pocket-coal", "Pocket Coal", stage = "pocket", back = SkinBack("glow", listOf("#08090B", "\$main*0.6", "\$accent*0.5")),
+            parts = mapOf("body" to "#2A2C31", "body2" to "#131417", "wheel" to "#1C1E22", "key" to "#2F3238", "signs" to "#B9BEC8", "paper" to "#0C0D10", "ink" to "#F2F4F8", "bar" to "\$main*0.85", "frame" to "#000000"),
+        ),
+        Skin(
+            "pocket-cover", "Pocket Cover", stage = "pocket", back = SkinBack("flat", listOf("#0A0B0E")),
+            parts = mapOf("body" to "\$main*0.9", "body2" to "\$main*0.55", "wheel" to "#F4F4F4", "key" to "\$main*0.8", "signs" to "#6B6E76", "bar" to "\$accent*0.8"),
+        ),
+        Skin(
+            "pocket-2001", "Pocket 2001", stage = "pocket", font = "mono", back = SkinBack("fade", listOf("#8C98A4", "#3A424C")),
+            parts = mapOf("body" to "#F7F7F4", "body2" to "#DADCDD", "wheel" to "#ECECEA", "key" to "#F7F7F4", "paper" to "#C3D3E6", "ink" to "#16233A", "frame" to "#A9B0B8"),
+        ),
+        Skin(
+            "pocket-lime", "Pocket Lime", stage = "pocket", font = "mono", back = SkinBack("flat", listOf("#24301A")),
+            parts = mapOf("body" to "#B6D957", "body2" to "#7FA62E", "wheel" to "#F0F2E6", "key" to "#C8E472", "signs" to "#5E6B3A", "paper" to "#A9BE86", "ink" to "#1C2A12", "frame" to "#5F7A24"),
+        ),
+
+        Skin("silver-stack", "Silver Stack", stage = "rack", back = SkinBack("flat", listOf("#0C0B0A"))),
+        Skin(
+            "black-stack", "Black Stack", stage = "rack", back = SkinBack("flat", listOf("#08080A")),
+            parts = mapOf("metal" to "#26282C", "key" to "#3B3E44", "print" to "#D8DBE0", "wood" to "#17181A", "glow" to "#FFB347", "warn" to "#FF5A3C", "face" to "#F0DFB2"),
+        ),
+        Skin(
+            "champagne-stack", "Champagne Stack", stage = "rack", back = SkinBack("flat", listOf("#120E0A")),
+            parts = mapOf("metal" to "#D6C49C", "key" to "#E5D8B8", "print" to "#3B2E1A", "wood" to "#6B3F22", "glow" to "#7FE7FF", "face" to "#FFF1CC"),
+        ),
+        Skin(
+            "blue-needles", "Blue Needles", stage = "rack", back = SkinBack("flat", listOf("#050608")),
+            parts = mapOf("metal" to "#15171B", "key" to "#C8CDD4", "print" to "#8FD0FF", "wood" to "#0B0C0E", "glow" to "#46E08A", "face" to "#0E4C8A", "mark" to "#CFE9FF", "needle" to "#FF4A3A"),
+        ),
+        Skin(
+            "cover-stack", "Cover Stack", stage = "rack", back = SkinBack("flat", listOf("#08080A")),
+            parts = mapOf("metal" to "\$main*0.7", "key" to "\$main*0.95", "wood" to "\$main*0.35", "glow" to "\$accent+0.3", "face" to "#F6EEDD", "needle" to "\$accent*0.7"),
+        ),
+
         Skin("snow-globe", "Snow Globe", stage = "globe", back = SkinBack("glow", listOf("#0A1526", "#4F7FB8", "#C9DDF2@0.6")), accent = "#CFE6FF", seek = "dots", font = "script", parts = mapOf("base" to "#4A2F1C", "snow" to "#FFFFFF")),
     )
 

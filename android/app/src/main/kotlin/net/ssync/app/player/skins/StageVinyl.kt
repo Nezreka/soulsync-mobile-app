@@ -78,7 +78,7 @@ internal fun VinylStage(scene: SkinScene, clock: SkinClock, modifier: Modifier) 
         Box(
             Modifier
                 .aspectRatio(1f)
-                .tap(scene.live, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
+                .tap(scene.touch, if (scene.playing) "Pause" else "Play") { scene.onPlay(!scene.playing) }
                 .tonearm(scene, held, angle),
         ) {
             Record(scene)

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- how fast the wi-fi is linked, so a PC isn't asked for more picture than it carries (games/StreamScreen.kt) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- a speaker on the network is fed by the phone, also with its screen off (core/player speakers/) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- offline downloads keep going with the app closed, with a progress notification -->
@@ -21,6 +23,9 @@
     <!-- a game's rumble on the phone itself when no controller has motors
          (games/GameStream.kt): without it android refuses and nothing buzzes -->
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- a usb dac gets a song as it is: android's mixer is asked to stay out of it -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- fire tv: alexa's play, pause, skip and seek reach the media session.
          every other device ignores a permission it doesn't know -->
@@ -118,6 +123,17 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- play on headphones or in the car after the app was closed: the last
+             queue goes on (core/player LastQueue). phones only -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:enabled="@bool/ss_keeps_last_queue"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- the 15 minute check for new player notifications (phones only) -->
         <service

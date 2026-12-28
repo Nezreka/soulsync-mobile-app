@@ -48,11 +48,12 @@ internal object ServerSidesHub {
 internal fun hiddenWithSides(profileHidden: Set<String>, off: Set<String>): Set<String> =
     if (off.isEmpty()) profileHidden else profileHidden + ServerSides.hiddenPlaces(off)
 
-/** the side a player page belongs to, null for music and shared pages */
+/** the side a player page belongs to, null for shared pages */
 internal fun sideOf(dest: PlayerDestination): String? = when (dest) {
     PlayerDestination.Movies, PlayerDestination.Tv, PlayerDestination.YouTube,
     PlayerDestination.Watchlist, PlayerDestination.Calendar, PlayerDestination.VideoPlaylists,
     -> ServerSides.VIDEO
+    PlayerDestination.Music, PlayerDestination.Playlists -> ServerSides.MUSIC
     PlayerDestination.Podcasts -> ServerSides.PODCASTS
     PlayerDestination.Audiobooks -> ServerSides.AUDIOBOOKS
     PlayerDestination.Games -> ServerSides.GAMES
@@ -61,7 +62,11 @@ internal fun sideOf(dest: PlayerDestination): String? = when (dest) {
 
 /** a page's way in (a chip, a browse tile) shows while its side is on */
 internal fun shownWithSides(dest: PlayerDestination, off: Set<String>): Boolean =
-    sideOf(dest)?.let { it !in off } ?: true
+    if (dest == PlayerDestination.Guide) "/player/guide" !in ServerSides.hiddenPlaces(off)
+    else sideOf(dest)?.let { it !in off } ?: true
+
+/** music is on for this server. false only once the server said it's off (#3051) */
+internal fun musicIsOn(): Boolean = !ServerSidesHub.isOff(ServerSides.MUSIC)
 
 /** reads the off sides now and on every return to the front */
 @Composable
