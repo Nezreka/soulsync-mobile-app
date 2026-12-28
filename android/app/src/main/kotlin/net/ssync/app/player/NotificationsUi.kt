@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -99,22 +100,15 @@ internal fun NotificationBellButton(
     size: androidx.compose.ui.unit.Dp = 36.dp,
 ) {
     val isTv = LocalIsTv.current
-    var focused by remember { mutableStateOf(false) }
     val label = if (count > 0) "Notifications, $count unread" else "Notifications"
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(
-                    when {
-                        isTv && focused -> Color.White
-                        isTv -> Color.Black.copy(alpha = 0.34f)
-                        else -> SoulSyncColors.PanelGlass
-                    },
-                )
-                .border(1.dp, if (isTv && focused) Color.White else Color.White.copy(alpha = 0.12f), CircleShape)
-                .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                .background(if (isTv) Color.Black.copy(alpha = 0.34f) else SoulSyncColors.PanelGlass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                // it paints the remote's white itself. painted here too, the bell came out pale
                 .dpadFocusable(CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
@@ -122,13 +116,15 @@ internal fun NotificationBellButton(
             Icon(
                 imageVector = if (count > 0) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
                 contentDescription = label,
-                tint = if (isTv && focused) SoulSyncColors.Ink else Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.5f),
             )
         }
         if (count > 0) {
             Box(
                 modifier = Modifier
+                    // over the bell: with the remote on it the bell comes to the front
+                    .zIndex(5f)
                     .align(Alignment.TopEnd)
                     .offset(x = 4.dp, y = (-3).dp)
                     .height(17.dp)
