@@ -74,7 +74,7 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             path.startsWith("/api/video/detail/movie/") -> lib.film(last)?.let(::page) ?: DemoAnswer.No
             path.startsWith("/api/video/poster/movie/") -> picture(lib.film(last)?.art)
             // no wide picture is a 404: the app knows best what to show then
-            path.startsWith("/api/video/backdrop/movie/") -> picture(lib.film(last)?.wide)
+            path.startsWith("/api/video/backdrop/movie/") -> picture(lib.film(last)?.let { it.wide.ifEmpty { it.art } })
             path.startsWith("/api/player/playable/movie/") -> lib.film(last)?.let { playable("movie", it.id, it.seconds) } ?: DemoAnswer.No
             path.startsWith("/api/player/playable/track/") -> lib.song(last)?.let { playable("track", it.id, it.seconds) } ?: DemoAnswer.No
             path.startsWith("/api/player/stream/movie/") -> lib.film(last)?.let { DemoAnswer.Media(it.stream) } ?: DemoAnswer.No
@@ -266,7 +266,7 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
         what == "devices" -> yes("devices" to a())
         what == "settings" -> yes("allow_downloads" to JsonPrimitive(true), "can_convert" to JsonPrimitive(false))
         what.endsWith("/wanted") -> yes("add" to a(), "remove" to a())
-        what == "plan" -> plan(query["type"], query["id"]?.toIntOrNull())
+        what == "plan" -> plan(query["type"], query["id"]?.removePrefix("user:")?.toIntOrNull()) // a playlist is "user:1"
         what.startsWith("prepare/") -> ready(what.substringAfter('/'))
         what.startsWith("file/") -> named(what.substringAfter('/'))?.let { DemoAnswer.Media(it.url) } ?: DemoAnswer.No
         else -> DemoAnswer.No

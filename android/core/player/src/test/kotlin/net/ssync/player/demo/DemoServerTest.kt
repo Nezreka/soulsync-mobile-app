@@ -129,7 +129,7 @@ class DemoServerTest {
         repeat(2) { assertEquals(200 to "a picture", ask("/api/video/poster/movie/1?w=342")) }
         assertEquals(1, web.requestCount)
         assertEquals("a picture that isn't there", 404, ask("/api/video/poster/movie/2").first)
-        assertEquals("no wide one", 404, ask("/api/video/backdrop/movie/1").first)
+        assertEquals("no wide one, so its poster", 200 to "a picture", ask("/api/video/backdrop/movie/1"))
     }
 
     @Test
@@ -197,7 +197,7 @@ class DemoServerTest {
         assertEquals(92_438_766L, plan.items.single().sizeBytes)
         assertEquals("original", plan.qualities.single().id)
         assertEquals(2, offline.plan("album", "101", null).got().items.size)
-        assertEquals("track", offline.plan("playlist", "1", null).got().items.first().itemType)
+        assertEquals("track", offline.plan("playlist", "user:1", null).got().items.first().itemType)
         for ((kind, id) in listOf("movie" to "1", "track" to "10101")) {
             val ready = offline.prepare(kind, id, "original").got()
             assertEquals("ready", ready.status)

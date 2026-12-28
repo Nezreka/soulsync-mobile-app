@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -2583,6 +2584,8 @@ fun GuideScreen(
     ) {
         Part {
             // Header + Grid / On now switcher + Desktop-parity filter pills
+            val narrow = !isTv && LocalConfiguration.current.screenWidthDp < 600
+            val mayMake = !net.ssync.player.demo.DemoPlace.on // nothing would come of it in the demo
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2624,58 +2627,16 @@ fun GuideScreen(
                                 )
                             }
                         }
+                        if (!narrow && mayMake) YourChannelsPill { showYourChannels = true }
+                        if (!narrow && mayMake) MakeChannelPill { showMakeChannelDialog = true }
+                        GuideViewSwitch(viewMode) { viewMode = it }
+                    }
+                }
+                // four things in one line squeezed the switch to a letter a line on a phone
+                if (narrow && mayMake) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         YourChannelsPill { showYourChannels = true }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-                                .border(1.dp, SoulSyncColors.AccentLight.copy(alpha = 0.65f), CircleShape)
-                                .dpadFocusable(CircleShape)
-                                .clickable { showMakeChannelDialog = true }
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = "+ Make Channel",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.4f))
-                                .border(1.dp, SoulSyncColors.Line, CircleShape)
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            GuideViewMode.entries.forEach { mode ->
-                                val on = viewMode == mode
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.Transparent)
-                                        .dpadFocusable(CircleShape)
-                                        .clickable { viewMode = mode }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (mode == GuideViewMode.GRID) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                                        contentDescription = mode.label,
-                                        tint = if (on) Color.White else SoulSyncColors.TextSecondary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = mode.label,
-                                        color = if (on) Color.White else SoulSyncColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
+                        MakeChannelPill { showMakeChannelDialog = true }
                     }
                 }
 
@@ -3459,6 +3420,66 @@ private fun ChannelMosaicLogo(urls: List<String>, isMusic: Boolean) {
                 tint = SoulSyncColors.AccentLight,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun MakeChannelPill(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
+            .border(1.dp, SoulSyncColors.AccentLight.copy(alpha = 0.65f), CircleShape)
+            .dpadFocusable(CircleShape)
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = "+ Make Channel",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+/** the grid, or what's on now */
+@Composable
+private fun GuideViewSwitch(picked: GuideViewMode, onPick: (GuideViewMode) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.4f))
+            .border(1.dp, SoulSyncColors.Line, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        GuideViewMode.entries.forEach { mode ->
+            val on = picked == mode
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.Transparent)
+                    .dpadFocusable(CircleShape)
+                    .clickable { onPick(mode) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = if (mode == GuideViewMode.GRID) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    contentDescription = mode.label,
+                    tint = if (on) Color.White else SoulSyncColors.TextSecondary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = mode.label,
+                    color = if (on) Color.White else SoulSyncColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
