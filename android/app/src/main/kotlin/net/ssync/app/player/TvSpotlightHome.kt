@@ -411,7 +411,7 @@ internal fun TvSpotlightHome(
             "youtube" -> {
                 val yt = look.youtubeById[item.itemId]
                 val channelName = yt?.channelTitle ?: item.meta?.subtitle
-                val videoThumb = api.artwork.resolve(yt?.thumbnailUrl ?: item.meta?.backdrop ?: item.meta?.artwork)
+                val videoThumb = api.artwork.resolve(videoPicture(yt?.thumbnailUrl, item.meta?.backdrop, item.meta?.artwork))
                     ?: api.artwork.forItem("youtube", item.itemId, preferBackdrop = true)
                 // the channel's own picture, as a show's poster stands for its episode.
                 // the season poster is the year drawn big ("2026"): it said nothing

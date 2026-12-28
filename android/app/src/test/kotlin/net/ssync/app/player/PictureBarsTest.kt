@@ -19,4 +19,13 @@ class PictureBarsTest {
         assertEquals(Alignment.Center, bigPictureAt("https://i.ytimg.com/vi/abc123/hqdefault.jpg"))
         assertEquals(Alignment.TopCenter, bigPictureAt("https://home/api/video/backdrop/show/7"))
     }
+
+    @Test
+    fun aVideosPictureIsNeverItsChannelsLogo() {
+        val still = "https://i.ytimg.com/vi/abc123/hqdefault.jpg"
+        assertEquals(still, videoPicture(null, "https://yt3.googleusercontent.com/x=s512", still))
+        assertEquals(still, videoPicture("", "https://yt3.ggpht.com/x", still))
+        assertEquals("/api/video/youtube/thumb/7", videoPicture("/api/video/youtube/thumb/7", still))
+        assertEquals(null, videoPicture("https://home/api/image-proxy?url=x", "file:///x.jpg", null))
+    }
 }
