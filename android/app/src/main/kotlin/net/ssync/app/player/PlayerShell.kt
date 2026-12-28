@@ -1339,6 +1339,8 @@ fun PlayerShell(
                     coordinator = coordinator,
                     api = coordinator.activeItem?.let { coordinator.apiFor(it) } ?: api,
                     castConnected = castController.isConnected,
+                    onTop = transition.targetState == androidx.compose.animation.EnterExitState.Visible &&
+                        !coordinator.showVideoOverlay && net.ssync.app.games.GameHost.request == null,
                     onOpenCast = { showCastSheet = true },
                     onOpenPage = {
                         coordinator.showAudioSheet = false

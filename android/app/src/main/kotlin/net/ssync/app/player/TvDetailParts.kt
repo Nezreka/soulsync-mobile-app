@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -256,6 +257,8 @@ internal fun TvFocusableSynopsis(
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
+            // the room the light needs round it, or the words stand further in than all the rest
+            .offset(x = (-6).dp)
             .focusProperties { if (downTo != null) down = downTo }
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) Color.White.copy(alpha = 0.12f) else Color.Transparent)

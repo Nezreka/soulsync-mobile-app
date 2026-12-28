@@ -73,6 +73,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
 import net.ssync.app.player.skins.TvSkinned
+import net.ssync.app.player.skins.neverLost
 import net.ssync.app.player.skins.staysIn
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
@@ -111,6 +112,7 @@ fun AudioNowPlayingSheet(
     coordinator: PlaybackCoordinator,
     api: PlayerApiClient,
     castConnected: Boolean = false,
+    onTop: Boolean = true,
     onOpenCast: (() -> Unit)? = null,
     onOpenPage: (PlayerDestination) -> Unit = {},
     onDismiss: () -> Unit,
@@ -282,6 +284,7 @@ fun AudioNowPlayingSheet(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF08090F))
+            .neverLost(playPauseFocus, onTop)
             .staysIn()
             .onPreviewKeyEvent { ev ->
                 if (net.ssync.player.MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) {
