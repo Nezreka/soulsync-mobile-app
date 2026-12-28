@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -276,11 +277,25 @@ internal fun LyricsToolsRow(
     trackId: String?,
     api: PlayerApiClient?,
     extras: LyricsTrackExtras,
-    synced: Boolean,
-    fileTranslation: (@Composable () -> Unit)?,
+    firstFocus: FocusRequester? = null,
+) = Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    LyricsPills(lines, trackId, api, extras, Modifier.fillMaxWidth(), firstFocus)
+    LyricsTiming(extras)
+}
+
+/** the buttons alone: the tv's player has them beside its tabs */
+@Composable
+internal fun LyricsPills(
+    lines: List<SyncedLyricLine>,
+    trackId: String?,
+    api: PlayerApiClient?,
+    extras: LyricsTrackExtras,
+    modifier: Modifier,
     /** the first pill: Up from the top lyric line on screen lands here (tv) */
     firstFocus: FocusRequester? = null,
 ) {
+    val synced = remember(lines) { lines.any { it.timeMs != null } }
+    val fileTranslation = fileTranslation(lines)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var aiReady by remember(api?.baseUrl, trackId) { mutableStateOf(false) }
     LaunchedEffect(api?.baseUrl, trackId) {
@@ -315,85 +330,98 @@ internal fun LyricsToolsRow(
         }
     }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        // the pills, in order: the first one is the tv's way in
-        val pills = buildList<Triple<String, Boolean, () -> Unit>> {
-            if (aiReady && trackId != null) {
-                add(
-                    Triple(
-                        when {
-                            extras.busy == "translate" -> "Translating..."
-                            extras.translations.isEmpty() -> "Translate"
-                            extras.showTranslation -> "Hide translation"
-                            else -> "Show translation"
-                        },
-                        extras.showTranslation,
-                    ) { if (extras.translations.isEmpty()) ask("translate") else extras.showTranslation = !extras.showTranslation },
-                )
-            }
-            if (romanisable && trackId != null) {
-                add(
-                    Triple(
-                        when {
-                            extras.busy == "romanise" -> "Romanising..."
-                            extras.romanisations.isEmpty() -> "Romanise"
-                            extras.showRomanisation -> "Hide romanisation"
-                            else -> "Show romanisation"
-                        },
-                        extras.showRomanisation,
-                    ) { if (extras.romanisations.isEmpty()) ask("romanise") else extras.showRomanisation = !extras.showRomanisation },
-                )
-            }
-            if (synced) {
-                add(
-                    Triple(
-                        if (extras.offsetMs == 0) "Timing" else LyricsRules.offsetLabel(extras.offsetMs),
-                        extras.showTiming,
-                    ) { extras.showTiming = !extras.showTiming },
-                )
-            }
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(pills.size) { i ->
-                val (label, on, run) = pills[i]
-                Box(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
-                    LyricsPill(label = label, on = on, onClick = run)
-                }
-            }
-            if (fileTranslation != null) {
-                item("file") {
-                    Box(if (pills.isEmpty() && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
-                        fileTranslation()
-                    }
-                }
-            }
-        }
-        if (extras.showTiming && synced) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                items(LyricsRules.NUDGES.size) { i ->
-                    val step = LyricsRules.NUDGES[i]
-                    LyricsPill(label = LyricsRules.stepLabel(step), on = false) {
-                        extras.offsetMs = LyricsRules.nudge(extras.offsetMs, step)
-                    }
-                }
-                item("reset") { LyricsPill(label = "Reset", on = false) { extras.offsetMs = 0 } }
-            }
-        }
-        extras.note?.let {
-            Text(
-                it,
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp,
-                textAlign = TextAlign.End,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    // the pills, in order: the first one is the tv's way in
+    val pills = buildList<Triple<String, Boolean, () -> Unit>> {
+        if (aiReady && trackId != null) {
+            add(
+                Triple(
+                    when {
+                        extras.busy == "translate" -> "Translating..."
+                        extras.translations.isEmpty() -> "Translate"
+                        extras.showTranslation -> "Hide translation"
+                        else -> "Show translation"
+                    },
+                    extras.showTranslation,
+                ) { if (extras.translations.isEmpty()) ask("translate") else extras.showTranslation = !extras.showTranslation },
             )
         }
+        if (romanisable && trackId != null) {
+            add(
+                Triple(
+                    when {
+                        extras.busy == "romanise" -> "Romanising..."
+                        extras.romanisations.isEmpty() -> "Romanise"
+                        extras.showRomanisation -> "Hide romanisation"
+                        else -> "Show romanisation"
+                    },
+                    extras.showRomanisation,
+                ) { if (extras.romanisations.isEmpty()) ask("romanise") else extras.showRomanisation = !extras.showRomanisation },
+            )
+        }
+        if (synced) {
+            add(
+                Triple(
+                    if (extras.offsetMs == 0) "Timing" else LyricsRules.offsetLabel(extras.offsetMs),
+                    extras.showTiming,
+                ) { extras.showTiming = !extras.showTiming },
+            )
+        }
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = modifier) {
+        items(pills.size) { i ->
+            val (label, on, run) = pills[i]
+            Box(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
+                LyricsPill(label = label, on = on, onClick = run)
+            }
+        }
+        if (fileTranslation != null) {
+            item("file") {
+                Box(if (pills.isEmpty() && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier) {
+                    fileTranslation()
+                }
+            }
+        }
+    }
+}
+
+/** what the Timing button opens, and what came of the last ask */
+@Composable
+internal fun LyricsTiming(extras: LyricsTrackExtras) {
+    if (extras.showTiming) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            items(LyricsRules.NUDGES.size) { i ->
+                val step = LyricsRules.NUDGES[i]
+                LyricsPill(label = LyricsRules.stepLabel(step), on = false) {
+                    extras.offsetMs = LyricsRules.nudge(extras.offsetMs, step)
+                }
+            }
+            item("reset") { LyricsPill(label = "Reset", on = false) { extras.offsetMs = 0 } }
+        }
+    }
+    extras.note?.let {
+        Text(
+            it,
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+}
+
+/** a file with both languages in it: its translation on or off, on this device */
+@Composable
+private fun fileTranslation(lines: List<SyncedLyricLine>): (@Composable () -> Unit)? {
+    if (!remember(lines) { LyricsLrc.hasSubLines(lines) }) return null
+    val prefs by PlayerDevicePrefs.state.collectAsState()
+    return {
+        LyricTranslationSwitch(
+            hidden = prefs.hideLyricTranslation,
+            onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
+        )
     }
 }
 

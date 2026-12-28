@@ -211,7 +211,7 @@ class LyricsReviewFixesTest {
 
     @Test
     fun lineSyncedLyricsKeepTheBoldCurrentLine() {
-        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("private fun LyricTranslationSwitch(")
+        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("internal fun LyricTranslationSwitch(")
         assertTrue(v.contains("weight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,"))
         assertTrue(src("LyricsExtras.kt").contains("fontWeight = weight,"))
     }
@@ -225,10 +225,14 @@ class LyricsReviewFixesTest {
 
     @Test
     fun tvReachesThePillsFromTheTopLine() {
-        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("private fun LyricTranslationSwitch(")
+        val v = src("AudioNowPlayingSheet.kt").substringAfter("internal fun SyncedLyricsView(").substringBefore("internal fun LyricTranslationSwitch(")
         // the pills come before the list, and Up from the top visible line goes to them
         assertTrue(v.indexOf("LyricsToolsRow(") in 0 until v.indexOf("LazyColumn("))
         assertTrue(v.contains("up && idx <= listState.firstVisibleItemIndex"))
-        assertTrue(v.contains("firstFocus = toolsFocus,"))
+        assertTrue(v.contains("runCatching { toolsFocus.requestFocus() }"))
+        // the tv's player has them beside its tabs, above the words, and tells the way there
+        val tv = src("TvMusicNowPlaying.kt")
+        assertTrue(tv.contains("toolsElsewhere = tools,"))
+        assertTrue(tv.indexOf("LyricsPills(lyrics, inLibrary, api, words, Modifier.weight(1f), tools)") in 0 until tv.indexOf("SyncedLyricsView("))
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -255,6 +256,9 @@ internal fun TvMusicNowPlaying(
 
                 // the middle: lyrics, what's next, or the song's facts
                 Column(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 14.dp)) {
+                    val inLibrary = item.itemId.takeIf { isTrack && item.inLibrary }
+                    val words = remember(inLibrary, lyrics) { LyricsTrackExtras() }
+                    val tools = remember { FocusRequester() }
                     MiddleHeader(
                         middle = middle,
                         hasLyrics = lyrics.isNotEmpty(),
@@ -265,7 +269,10 @@ internal fun TvMusicNowPlaying(
                             coordinator.queueEditable -> "Hold OK on a song for its options"
                             else -> null
                         },
+                        // in a row of their own they took the words' place: one line was left
+                        end = { LyricsPills(lyrics, inLibrary, api, words, Modifier.weight(1f), tools) },
                     ) { showQueue = it }
+                    if (middle == Middle.LYRICS) LyricsTiming(words)
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
@@ -279,9 +286,11 @@ internal fun TvMusicNowPlaying(
                                     positionMs = positionMs,
                                     isTv = true,
                                     onSeek = { coordinator.seekTo(it) },
-                                    trackId = item.itemId.takeIf { isTrack && item.inLibrary },
+                                    trackId = inLibrary,
                                     api = api,
                                     playing = coordinator.isPlaying,
+                                    extras = words,
+                                    toolsElsewhere = tools,
                                 )
                                 Middle.QUEUE -> TvQueueList(
                                     state = queueState,
@@ -398,6 +407,8 @@ private fun MiddleHeader(
     isTrack: Boolean,
     upcoming: List<ActivePlayable>,
     hint: String?,
+    /** the lyrics' own buttons, while they show */
+    end: @Composable RowScope.() -> Unit,
     onQueue: (Boolean) -> Unit,
 ) {
     var onLyrics by remember { mutableStateOf(false) }
@@ -414,6 +425,7 @@ private fun MiddleHeader(
         }
         val note = if (middle == Middle.QUEUE && hint != null) hint else "No lyrics for this song".takeIf { !hasLyrics && isTrack }
         if (note != null) Text(note, color = Color.White.copy(alpha = 0.38f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (middle == Middle.LYRICS) end()
     }
 }
 
