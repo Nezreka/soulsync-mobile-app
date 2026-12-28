@@ -35,6 +35,19 @@ class TvLeftEdgeTest {
     }
 
     @Test
+    fun theClosedSidebarIsNoPlaceForUpAndDown() {
+        assertFalse(TvLeftEdge.upOrDown)
+        assertTrue(TvLeftEdge.upOrDown { TvLeftEdge.upOrDown })
+        assertFalse(TvLeftEdge.upOrDown)
+        // a search that throws doesn't leave the sidebar shut for good
+        runCatching { TvLeftEdge.upOrDown { error("no") } }
+        assertFalse(TvLeftEdge.upOrDown)
+        val shell = File("src/main/kotlin/net/ssync/app/player/PlayerShell.kt").readText()
+        assertTrue(shell.contains("Modifier.upAndDownStayOnPage(focusManager)"))
+        assertTrue(shell.contains(".focusProperties { canFocus = !TvLeftEdge.upOrDown }"))
+    }
+
+    @Test
     fun theSidebarEntryAndTheHeroDoorBothAsk() {
         val shell = File("src/main/kotlin/net/ssync/app/player/PlayerShell.kt").readText()
         assertTrue(shell.contains("enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }"))

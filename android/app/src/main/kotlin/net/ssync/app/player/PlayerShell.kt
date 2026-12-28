@@ -893,7 +893,8 @@ fun PlayerShell(
                                             if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
                                         }
                                         false
-                                    },
+                                    }
+                                    .then(if (isTv) Modifier.upAndDownStayOnPage(focusManager) else Modifier),
                             ) {
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
@@ -2415,6 +2416,7 @@ private fun PlayerSidebar(
                     }
                     .then(firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .then(pillFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                    .focusProperties { canFocus = !TvLeftEdge.upOrDown }
                     .clickable { onFocusStateChanged?.invoke(true) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
