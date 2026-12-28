@@ -106,6 +106,26 @@ internal fun Modifier.staysIn(): Modifier =
     // Enter: somebody asked for the focus by name, that goes through
     else focusProperties { exit = { if (it == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
 
+/**
+ * the remote is never on nothing. what it stood on can go away under it (a line of the
+ * last song's words), and then no key did anything any more: it goes back to [home].
+ * not while it isn't [mine]: the page is closing, or something else lies over it
+ */
+@Composable
+internal fun Modifier.neverLost(home: FocusRequester, mine: Boolean): Modifier {
+    if (!LocalIsTv.current) return this
+    var here by remember { mutableStateOf(true) }
+    LaunchedEffect(here, mine, home) {
+        if (here || !mine) return@LaunchedEffect
+        // what opens takes the remote itself, a few frames later
+        repeat(10) {
+            repeat(20) { withFrameNanos { } }
+            runCatching { home.requestFocus() }
+        }
+    }
+    return onFocusChanged { here = it.hasFocus }
+}
+
 /** left and right stay in a line of choices: past its end they'd jump to a button somewhere above it */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable

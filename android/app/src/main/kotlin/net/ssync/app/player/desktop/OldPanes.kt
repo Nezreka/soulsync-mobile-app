@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
@@ -226,8 +227,10 @@ internal fun LyricsPane(lines: List<SyncedLyricLine>, positionMs: Long, onSeek: 
         }
         val now = lines.indexOfLast { it.timeMs != null && it.timeMs <= positionMs + 250L }
         val list = rememberLazyListState((now - 3).coerceAtLeast(0))
-        LaunchedEffect(now) { if (now >= 0 && !list.isScrollInProgress) list.animateScrollToItem((now - 3).coerceAtLeast(0)) }
-        LazyColumn(Modifier.fillMaxSize(), list) {
+        // with the remote on a line the words stand still, or that line scrolls off with it
+        var picking by remember { mutableStateOf(false) }
+        LaunchedEffect(now, picking) { if (now >= 0 && !picking && !list.isScrollInProgress) list.animateScrollToItem((now - 3).coerceAtLeast(0)) }
+        LazyColumn(Modifier.fillMaxSize().onFocusChanged { picking = it.hasFocus }, list) {
             itemsIndexed(lines) { i, line ->
                 val on = i == now
                 val at = line.timeMs
