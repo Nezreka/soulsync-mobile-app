@@ -414,14 +414,19 @@ private fun Modifier.holdsTop(state: androidx.compose.foundation.lazy.LazyListSt
     return this.onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
 }
 
-/** asks once and holds the page's start: a tv lands on play, a key press stops the asking */
+/**
+ * asks once and holds the page's start: a tv lands on play, a key press stops
+ * the asking. [there]: play is on the page. where it comes later it's asked for
+ * again then, or the remote stays on a card that's pushed off the screen by it.
+ */
 @Composable
-private fun rememberOpenOnPlay(key: Any): Triple<FocusRequester, (Boolean) -> Unit, Modifier> {
+private fun rememberOpenOnPlay(key: Any, there: Boolean = true): Triple<FocusRequester, (Boolean) -> Unit, Modifier> {
     val isTv = LocalIsTv.current
     val focus = remember { FocusRequester() }
     var holds by remember(key) { mutableStateOf(false) }
     var acted by remember(key) { mutableStateOf(false) }
-    if (isTv) FocusOnOpen(key, focus, holds = { holds }, userActed = { acted })
+    val cards = LocalCardReturn.current
+    if (isTv) FocusOnOpen(key to there, focus, holds = { holds }, userActed = { acted || cards?.acted == true })
     val watcher = Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) acted = true; false }
     return Triple(focus, { f: Boolean -> holds = f }, watcher)
 }
@@ -947,7 +952,7 @@ fun PodcastsScreen(
             sub.id to show.episodes.count { PodcastShelf.state(it, played, emptySet(), now) == PodcastShelf.State.NEW }
         }
     }
-    val (playFocus, onPlayFocus, keyWatch) = rememberOpenOnPlay("podcasts")
+    val (playFocus, onPlayFocus, keyWatch) = rememberOpenOnPlay("podcasts", there = heroEp != null)
     val cardW = if (isTv) 158.dp else 124.dp
 
     ListenBackdrop(api.artwork.resolve(heroEp?.let { it.second.artworkUrl ?: it.first.artworkUrl })) {
@@ -957,6 +962,16 @@ fun PodcastsScreen(
             val columns = ((room + gap) / (cardW + gap)).toInt().coerceAtLeast(2)
             val gridW = (room - gap * (columns - 1)) / columns
             val hubState = keptList("hub")
+            val moreProgress = inProgress.mapNotNull { r -> byKey[r.itemId]?.let { Triple(r, it.first, it.second) } }.drop(1)
+            // the episodes come after the shows and go above them: a show the
+            // remote went to meanwhile stays where you see it
+            val onRow = remember { intArrayOf(-1) }
+            val above = 2 + (if (moreProgress.isNotEmpty()) 1 else 0) + (if (latest.isNotEmpty()) 1 else 0)
+            val headRoom = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.roundToPx() }
+            val cards = LocalCardReturn.current
+            LaunchedEffect(above, heroEp != null) {
+                if (isTv && onRow[0] >= 0 && cards?.acted == true) hubState.scrollToItem(above + onRow[0], -headRoom)
+            }
             LazyColumn(state = hubState, contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.fillMaxSize()) {
                 val podTitle: @Composable () -> Unit = { HubTitle("Podcasts", "${subs.size} ${if (subs.size == 1) "show" else "shows"}") }
                 if (heroEp == null) item(key = "title") { podTitle() }
@@ -987,7 +1002,6 @@ fun PodcastsScreen(
                     }
                     }
                 }
-                val moreProgress = inProgress.mapNotNull { r -> byKey[r.itemId]?.let { Triple(r, it.first, it.second) } }.drop(1)
                 if (moreProgress.isNotEmpty()) item(key = "listening") {
                     Shelf("Continue listening") {
                         items(moreProgress, key = { "p-" + it.first.itemId }) { (row, sub, ep) ->
@@ -1020,7 +1034,11 @@ fun PodcastsScreen(
                 }
                 subs.chunked(columns).forEachIndexed { i, row ->
                     item(key = "shows-$i") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp), modifier = Modifier.padding(start = edge(), end = 16.dp, bottom = 16.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp),
+                            modifier = Modifier.padding(start = edge(), end = 16.dp, bottom = 16.dp)
+                                .onFocusChanged { if (it.hasFocus) onRow[0] = i else if (onRow[0] == i) onRow[0] = -1 },
+                        ) {
                             row.forEach { sub ->
                                 val n = newCount[sub.id] ?: 0
                                 ListenCard(
