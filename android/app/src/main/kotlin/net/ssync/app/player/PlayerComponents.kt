@@ -1054,8 +1054,9 @@ fun AdaptiveTvSheet(
                                 RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
                             )
                             .padding(vertical = 22.dp, horizontal = 8.dp),
-                        content = content,
-                    )
+                    ) {
+                        TvPanelScrolls { content() }
+                    }
                 }
             }
         }
