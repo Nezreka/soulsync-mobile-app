@@ -108,7 +108,7 @@ internal fun ListenTogetherMenuRow(item: MediaContextItem, api: PlayerApiClient,
     )
 }
 
-/** what the shell keeps for it: the server, the lines it says, and its two sheets */
+/** what the shell keeps for it: the server and the lines it says */
 @Composable
 internal fun ListenTogetherHost(coordinator: PlaybackCoordinator, homeApi: PlayerApiClient, casting: Boolean) {
     val context = LocalContext.current
@@ -119,6 +119,11 @@ internal fun ListenTogetherHost(coordinator: PlaybackCoordinator, homeApi: Playe
     }
     // a cast device plays by its own clock
     LaunchedEffect(casting) { if (casting) coordinator.leaveRoom() }
+}
+
+/** its sheets. they show people and covers, so they go where the shell's picture loader is */
+@Composable
+internal fun ListenTogetherSheets(homeApi: PlayerApiClient, casting: Boolean) {
     val room by ListeningRooms.room.collectAsState()
     ListenTogether.asking?.let { ask ->
         StartRoomSheet(ask, homeApi, casting) { ListenTogether.asking = null }

@@ -502,8 +502,6 @@ fun PlayerShell(
 
     // notifications: the bell's count while open, the 15 minute job, and taps from the tray
     NotificationsWhileOpen(homeApi, currentRecord, isTv)
-    // a music link shared to the app: what it is and what to do with it
-    SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
     val notifyUnread by NotificationCenter.unread.collectAsState()
     val notifyTap by NotificationCenter.pendingTap.collectAsState()
     LaunchedEffect(notifyTap, api) {
@@ -1478,6 +1476,10 @@ fun PlayerShell(
             FourKDialogHost(api)
 
             CopyHomeHost(copyHome)
+
+            // a music link shared to the app: what it is and what to do with it
+            SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
+            net.ssync.app.player.together.ListenTogetherSheets(homeApi, castController.isConnected)
             contextMenuItem?.let { item ->
                 MediaContextMenuSheet(
                     item = item,
