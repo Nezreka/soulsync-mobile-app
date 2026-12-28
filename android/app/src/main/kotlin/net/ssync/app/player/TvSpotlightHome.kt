@@ -1161,6 +1161,8 @@ internal fun TvSpotlightHome(
     val topCardFocus = remember { FocusRequester() }
     val topStart = remember { tvRowStart(TvHomeKept.rows[shelves.firstOrNull()?.id], targetCardIdx.takeIf { targetShelfIdx == 0 }) }
     val topRowState = rememberLazyListState(topStart.first, topStart.second)
+    val rest = remember { RowRest() }
+    FirstRowTurns(topRowState, shelves.firstOrNull()?.id, remember(shelves) { shelves.firstOrNull()?.items.orEmpty().map { it.key } }, rest, fresh = savedAnchor == null)
     val topAsks by HomeTop.asks
     LaunchedEffect(topAsks, shelves.isNotEmpty()) {
         if (shelves.isEmpty() || !HomeTop.take(topAsks)) return@LaunchedEffect
@@ -1545,6 +1547,7 @@ internal fun TvSpotlightHome(
                                             onFocused = {
                                                 if (shelfIdx == targetShelfIdx && cardIdx == targetCardIdx) landed[0] = true
                                                 TvFocusMemory.save("home", shelfIdx, cardIdx, card.key)
+                                                rest.on(card.key)
                                                 heroPreview.onFocus(card, shelf.id)
                                                 settleFocus(card)
                                             },
