@@ -81,20 +81,22 @@ private fun DelegatableNode.paintsOwnFocus(): Boolean {
 }
 
 fun Context.isAndroidTv(): Boolean {
+    if (debugForced("phone")) return false
     val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return isTvMode || hasLeanback || isFireTv() || debugForcedTv()
+    return isTvMode || hasLeanback || isFireTv() || debugForced("tv")
 }
 
 /** debug builds only: `adb shell setprop debug.ssync.force_tv 1` lays a phone
- *  emulator out as the tv, so tv screens can be checked off the shared shields */
-private fun Context.debugForcedTv(): Boolean {
+ *  emulator out as the tv, so tv screens can be checked off the shared shields.
+ *  force_phone is the other way round: a shield plays films an emulator can't */
+private fun Context.debugForced(what: String): Boolean {
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
     return runCatching {
         Class.forName("android.os.SystemProperties")
             .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, "debug.ssync.force_tv", "") == "1"
+            .invoke(null, "debug.ssync.force_$what", "") == "1"
     }.getOrDefault(false)
 }
 

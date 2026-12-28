@@ -220,6 +220,8 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     LaunchedEffect(vault) {
         val kept = vault.load()
         pairedRecord = if (kept == null || !DemoPlace.isDemo(kept)) kept else {
+            // it has one profile: nothing to ask
+            net.ssync.app.player.ProfileGate.pickedThisLaunch = true
             withContext(Dispatchers.IO) { DemoPlace.back(context, kept) }.also { if (it != kept) vault.save(it) }
         }
         loaded = true
@@ -228,7 +230,10 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     suspend fun leaveDemo(was: PairedServerRecord?) {
         if (!DemoPlace.isDemo(was)) return
         net.ssync.player.MusicQueue.forget(context)
-        withContext(Dispatchers.IO) { DemoPlace.leave(context) }
+        withContext(Dispatchers.IO) {
+            net.ssync.app.player.OfflineDownloads.forgetSince(context, DemoPlace.since(context))
+            DemoPlace.leave(context)
+        }
     }
     // a link shared before this device is paired has nowhere to go: drop it,
     // rather than pop it up once pairing is done

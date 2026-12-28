@@ -1946,7 +1946,8 @@ fun HomeScreen(
     }
 }
 
-private data class QuickChip(val label: String, val icon: ImageVector, val dest: PlayerDestination)
+/** [place]: the id a profile hides it by, the web player's */
+private data class QuickChip(val label: String, val icon: ImageVector, val dest: PlayerDestination, val place: String)
 
 /** stands in for the page on a cold start */
 @Composable
@@ -1992,19 +1993,20 @@ private fun HomeSkeleton() {
 private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
     val guest = LocalIsGuest.current
     val sidesOff = ServerSidesHub.off.value
-    val chips = remember(guest, sidesOff) {
+    val hidden = PlayerNavPrefs.hidden.value
+    val chips = remember(guest, sidesOff, hidden) {
         listOfNotNull(
-            QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies),
-            QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv),
-            QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music),
-            QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide),
-            if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist),
-            if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings),
-            QuickChip("Watching Now", Icons.Default.Group, PlayerDestination.WatchingNow),
-            QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube),
-            QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts),
-            QuickChip("Audiobooks", Icons.Default.Headphones, PlayerDestination.Audiobooks),
-        ).filter { shownWithSides(it.dest, sidesOff) }
+            QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies, "/player/movies"),
+            QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv, "/player/tv"),
+            QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music, "/player/music"),
+            QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide, "/player/guide"),
+            if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist, "/player/watchlist"),
+            if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings, "/player/ratings"),
+            QuickChip("Watching Now", Icons.Default.Group, PlayerDestination.WatchingNow, "/player/watching"),
+            QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube, "/player/youtube"),
+            QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts, "/player/podcasts"),
+            QuickChip("Audiobooks", Icons.Default.Headphones, PlayerDestination.Audiobooks, "/player/audiobooks"),
+        ).filter { it.place !in hidden && shownWithSides(it.dest, sidesOff) }
     }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),

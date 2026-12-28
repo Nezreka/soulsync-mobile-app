@@ -3,10 +3,16 @@ package net.ssync.player.demo
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
+import net.ssync.player.FolderClient
+import net.ssync.player.GenreShelf
 import net.ssync.player.MusicApiResult
+import net.ssync.player.OfflineApiClient
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.Reply
+import net.ssync.player.SongRefPayload
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -92,6 +98,7 @@ class DemoServerTest {
         assertEquals(listOf(1, 2), api.fetchCollections().got().single().members)
         assertEquals("Demo", api.fetchActiveDeviceProfile().got()?.name)
         assertEquals(1, api.fetchSwitchProfiles().got().size)
+        assertEquals("Demo", api.switchDeviceProfile(1).got().name)
         assertNotNull(api.fetchSettings().got())
         assertNotNull(api.fetchHomeLayout().got())
     }
@@ -122,7 +129,7 @@ class DemoServerTest {
         repeat(2) { assertEquals(200 to "a picture", ask("/api/video/poster/movie/1?w=342")) }
         assertEquals(1, web.requestCount)
         assertEquals("a picture that isn't there", 404, ask("/api/video/poster/movie/2").first)
-        assertEquals("no wide one", 404, ask("/api/video/backdrop/movie/1").first)
+        assertEquals("no wide one, so its poster", 200 to "a picture", ask("/api/video/backdrop/movie/1"))
     }
 
     @Test
@@ -153,6 +160,79 @@ class DemoServerTest {
         val found = api.quickSearchMusic("no. 2").got()
         assertEquals(listOf("Nocturne No. 2"), found.songs.map { it.title })
         assertEquals(0, found.albums.size)
+    }
+
+    @Test
+    fun `genres, folders and playlists have something in them`() = runTest {
+        val station = api.fetchMusicChannels().got().first()
+        assertEquals("Classical", station.name)
+        assertEquals(listOf(10101, 10102), station.trackItems.map { it.id })
+        assertEquals("Classical", GenreShelf.genres(api.fetchMusicChannels().got()).single().name)
+        assertEquals(1, api.fetchAlbums(genre = "classical").got().size)
+        assertEquals(0, api.fetchAlbums(genre = "Jazz").got().size)
+
+        val folders = FolderClient(demo.base, OkHttpClient())
+        suspend fun at(path: String) = (folders.level(path) as Reply.Ok).data
+        assertEquals(listOf("Chopin"), at("").folders.map { it.name })
+        assertEquals(2, at("").folders.single().songs)
+        val album = at(at("Chopin").folders.single().path)
+        assertEquals("Nocturnes", album.name)
+        assertEquals(listOf("Music", "Chopin"), album.up.map { it.name })
+        assertEquals(2, album.songs.size)
+        assertEquals(2, (folders.songs("Chopin") as Reply.Ok).data.songs.size)
+
+        val mine = api.fetchPlaylists().got().single()
+        assertEquals(2, mine.trackCount)
+        val open = api.fetchPlaylistDetail(1).got()
+        assertEquals(mine.name, open.name)
+        assertEquals(listOf(10101, 10102), open.tracks.map { it.trackId })
+        assertEquals(false, open.may?.songs)
+    }
+
+    @Test
+    fun `a film and an album can be kept on the phone`() = runTest {
+        val offline = OfflineApiClient(demo.base, OkHttpClient())
+        val plan = offline.plan("movie", "1", null).got()
+        assertEquals("Sintel", plan.title)
+        assertEquals(92_438_766L, plan.items.single().sizeBytes)
+        assertEquals("original", plan.qualities.single().id)
+        assertEquals(2, offline.plan("album", "101", null).got().items.size)
+        assertEquals("track", offline.plan("playlist", "user:1", null).got().items.first().itemType)
+        for ((kind, id) in listOf("movie" to "1", "track" to "10101")) {
+            val ready = offline.prepare(kind, id, "original").got()
+            assertEquals("ready", ready.status)
+            OkHttpClient().newCall(Request.Builder().url(offline.absolute(ready.url!!)).build()).execute().use { assertArrayEquals(film, it.body!!.bytes()) }
+        }
+        assertEquals("failed", offline.prepare("movie", "77", "original").got().status)
+        assertEquals(0, offline.devices().got().size)
+        assertEquals(0, offline.wanted("me").got().add.size)
+        assertEquals(true, offline.settings().got().allowDownloads)
+    }
+
+    @Test
+    fun `what it can't do it says`() = runTest {
+        OkHttpClient().newCall(Request.Builder().url("${demo.base}/api/player/guide/channels").post("{}".toRequestBody()).build()).execute().use {
+            assertEquals(404, it.code)
+            assertTrue("server of your own" in it.body!!.string())
+        }
+        assertTrue(api.saveGuideFavorites(listOf("all")) is MusicApiResult.Success)
+        api.likeTrack(SongRefPayload("Nocturne No. 1", "Chopin")).got()
+    }
+
+    @Test
+    fun `rows somebody arranged stay that way`() = runTest {
+        val was = api.fetchHomeLayout().got().layout!!
+        api.saveHomeLayout(was.copy(rows = was.rows.reversed())).got()
+        assertEquals(was.rows.reversed().map { it.id }, api.fetchHomeLayout().got().layout!!.rows.map { it.id })
+        api.resetHomeLayout(null).got()
+        assertEquals(was.rows.map { it.id }, api.fetchHomeLayout().got().layout!!.rows.map { it.id })
+        assertTrue(api.fetchPageLayout("music", "tv") !is MusicApiResult.Success)
+    }
+
+    @Test
+    fun `a favourite channel stays one`() = runTest {
+        api.saveGuideFavorites(listOf("music")).got()
+        assertEquals(setOf("music"), api.fetchGuideFavorites().got())
     }
 
     @Test

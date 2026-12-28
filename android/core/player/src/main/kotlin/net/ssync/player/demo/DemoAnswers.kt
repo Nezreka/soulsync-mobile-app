@@ -20,7 +20,7 @@ internal sealed interface DemoAnswer {
 /**
  * what the server inside "Try the demo" answers. pure: DemoServer has the
  * sockets. what it doesn't know is a 404, as from an older SoulSync, and the
- * app copes. what somebody changes while looking round (a place in a film, the
+ * app copes or says that it takes a server of your own. what somebody changes while looking round (a place in a film, the
  * watchlist) is kept until the app closes.
  */
 internal class DemoAnswers(private val lib: DemoLibrary) {
@@ -29,6 +29,8 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
     private val list = LinkedHashMap<String, JsonObject>()
     private var favorites: List<String> = emptyList()
     private var settings = JsonObject(emptyMap())
+    /** the rows of Home and of the pages somebody arranged, by their address */
+    private val rows = HashMap<String, JsonObject>()
 
     @Synchronized
     fun answer(method: String, path: String, query: Map<String, String>, body: String = ""): DemoAnswer {
@@ -47,7 +49,7 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             "/api/sides" -> return yes("sides" to o(
                 "music" to on(lib.albums.isNotEmpty()), "video" to on(true), "audiobooks" to on(false), "podcasts" to on(false), "games" to on(false),
             ))
-            "/api/player/home-layout" -> return yes(
+            "/api/player/home-layout" -> return arranged(path) ?: yes(
                 "scope" to JsonNull,
                 "catalog" to o("version" to n(1), "rows" to a()),
                 "layout" to o("version" to n(1), "billboard" to JsonPrimitive(true), "rows" to JsonArray(
@@ -59,8 +61,10 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             "/api/player/watchlist" -> return yes("items" to JsonArray(list.values.reversed()))
             "/api/player/collections" -> return shelves()
             "/api/player/guide/schedule" -> return guide(query, query["ids"]?.split(','))
-            "/api/player/guide/favorites" -> return yes("favorites" to JsonArray(favorites.map(::s)))
+            "/api/player/guide/favorites" -> return yes("channels" to JsonArray(favorites.map(::s)))
             "/api/player/guide/favorites/now" -> return guide(query, favorites)
+            "/api/player/music-channels" -> return stations()
+            "/api/player/playlists" -> return yes("yours" to JsonArray(lib.playlists.map(::playlistRow)), "mirrored" to a(), "may_create" to JsonPrimitive(false))
             "/api/live/channels" -> return yes("channels" to a())
             "/api/live/programs" -> return yes("programs" to a())
             "/api/player/progress" -> return yes("progress" to (places["${query["item_type"]}/${query["item_id"]}"] ?: JsonNull))
@@ -70,13 +74,16 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             path.startsWith("/api/video/detail/movie/") -> lib.film(last)?.let(::page) ?: DemoAnswer.No
             path.startsWith("/api/video/poster/movie/") -> picture(lib.film(last)?.art)
             // no wide picture is a 404: the app knows best what to show then
-            path.startsWith("/api/video/backdrop/movie/") -> picture(lib.film(last)?.wide)
+            path.startsWith("/api/video/backdrop/movie/") -> picture(lib.film(last)?.let { it.wide.ifEmpty { it.art } })
             path.startsWith("/api/player/playable/movie/") -> lib.film(last)?.let { playable("movie", it.id, it.seconds) } ?: DemoAnswer.No
             path.startsWith("/api/player/playable/track/") -> lib.song(last)?.let { playable("track", it.id, it.seconds) } ?: DemoAnswer.No
             path.startsWith("/api/player/stream/movie/") -> lib.film(last)?.let { DemoAnswer.Media(it.stream) } ?: DemoAnswer.No
             path.startsWith("/api/player/stream/track/") -> lib.song(last)?.let { DemoAnswer.Media(it.stream) } ?: DemoAnswer.No
             path.startsWith("/api/player/collections/") ->
                 picture(lib.shelves.firstOrNull { "/${it.id}/" in "$path/" }?.let { lib.film(it.members.first())?.art })
+            path.startsWith("/api/player/page-layout/") -> arranged(path) ?: DemoAnswer.No
+            path.startsWith("/api/player/offline/") -> kept(path.removePrefix("/api/player/offline/"), query)
+            path.startsWith("/api/player/playlists/") -> lib.playlists.firstOrNull { it.id == last }?.let(::playlist) ?: DemoAnswer.No
             path.startsWith("/api/library/v2/") -> music(path.removePrefix("/api/library/v2/"), query)
             else -> DemoAnswer.No
         }
@@ -193,6 +200,9 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
         },
     ))
 
+    private fun arranged(path: String): DemoAnswer? =
+        rows[path]?.let { yes("scope" to s("all"), "catalog" to o("version" to n(1), "rows" to a()), "layout" to it) }
+
     private fun told(method: String, path: String, query: Map<String, String>, body: String): DemoAnswer {
         val said = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
         fun word(k: String) = (said?.get(k) as? JsonPrimitive)?.contentOrNull ?: query[k]
@@ -213,14 +223,87 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
                 places.remove(key)
             }
             "/api/player/guide/favorites" ->
-                (said?.get("favorites") as? JsonArray)?.let { f -> favorites = f.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } }
+                (said?.get("channels") as? JsonArray)?.let { f -> favorites = f.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } }
             "/api/player/settings" -> {
                 // the app sends what changed, and reads back all of it
                 settings = JsonObject(settings + (said?.get("settings") as? JsonObject ?: said ?: JsonObject(emptyMap())))
                 return answer("GET", path, query)
             }
+            "/api/user-playlists/liked", "/api/user-playlists/liked/remove" -> Unit
+            "/api/devices/me/switch-profile" -> return yes("profile" to me())
+            "/api/player/offline/prepare" -> return ready("${word("item_type")}-${word("item_id")}")
+            else -> when {
+                path == "/api/player/home-layout" || path.startsWith("/api/player/page-layout/") -> {
+                    val layout = said?.get("layout") as? JsonObject
+                    if (method == "DELETE") rows.remove(path) else if (layout != null) rows[path] = layout
+                    return answer("GET", path, query).takeIf { it is DemoAnswer.Said } ?: yes()
+                }
+                path.startsWith("/api/player/offline/") -> Unit
+                // making a channel, asking for a film, rating: nothing would come of it here
+                else -> return DemoAnswer.No
+            }
         }
         return yes()
+    }
+
+    // ------------------------------------------------------------ kept on the phone
+
+    private class File(val kind: String, val id: Int, val title: String, val under: String, val art: String, val seconds: Int, val bytes: Long, val url: String)
+
+    private fun DemoFilm.file() = File("movie", id, title, "$year", "/api/video/poster/movie/$id", seconds, bytes, stream)
+    private fun DemoSong.file(al: DemoAlbum) = File("track", id, title, al.artist, "/api/library/v2/artwork/album/${al.id}", seconds, 0, stream)
+
+    private fun files(kind: String?, id: Int?): List<File> = when (kind) {
+        "movie" -> listOfNotNull(lib.film(id)?.file())
+        "track" -> lib.albums.flatMap { al -> al.songs.filter { it.id == id }.map { it.file(al) } }
+        "album" -> lib.albums.filter { it.id == id }.flatMap { al -> al.songs.map { it.file(al) } }
+        "playlist" -> lib.playlists.filter { it.id == id }.flatMap { p -> p.songs.map { (al, song) -> song.file(al) } }
+        else -> emptyList()
+    }
+
+    /** what the phone keeps is the phone's own business: it has no list here, and nothing to fetch by itself */
+    private fun kept(what: String, query: Map<String, String>): DemoAnswer = when {
+        what == "devices" -> yes("devices" to a())
+        what == "settings" -> yes("allow_downloads" to JsonPrimitive(true), "can_convert" to JsonPrimitive(false))
+        what.endsWith("/wanted") -> yes("add" to a(), "remove" to a())
+        what == "plan" -> plan(query["type"], query["id"]?.removePrefix("user:")?.toIntOrNull()) // a playlist is "user:1"
+        what.startsWith("prepare/") -> ready(what.substringAfter('/'))
+        what.startsWith("file/") -> named(what.substringAfter('/'))?.let { DemoAnswer.Media(it.url) } ?: DemoAnswer.No
+        else -> DemoAnswer.No
+    }
+
+    private fun named(name: String): File? = files(name.substringBefore('-'), name.substringAfter('-').toIntOrNull()).singleOrNull()
+
+    private fun plan(kind: String?, id: Int?): DemoAnswer {
+        val all = files(kind, id).ifEmpty { return DemoAnswer.No }
+        // a song's size is a guess: about 170 kbit a second
+        fun size(f: File) = if (f.bytes > 0) f.bytes else f.seconds * 21_000L
+        val name = when (kind) {
+            "album" -> lib.albums.first { it.id == id }.title
+            "playlist" -> lib.playlists.first { it.id == id }.name
+            else -> all.first().title
+        }
+        return yes(
+            "kind" to s(if (kind == "movie") "video" else "audio"), "title" to s(name), "subtitle" to s(all.first().under), "artwork" to s(all.first().art),
+            "conversion_off" to JsonPrimitive(true),
+            "items" to JsonArray(all.map { f ->
+                o(
+                    "item_type" to s(f.kind), "item_id" to s("${f.id}"), "title" to s(f.title), "subtitle" to s(f.under), "artwork" to s(f.art),
+                    "duration_s" to n(f.seconds), "size_bytes" to JsonPrimitive(size(f)),
+                )
+            }),
+            "qualities" to a(o("id" to s("original"), "label" to s("Original"), "sub" to s("The file as it is"), "total_bytes" to JsonPrimitive(all.sumOf(::size)))),
+        )
+    }
+
+    /** the files are there as they are: nothing to wait for */
+    private fun ready(name: String): DemoAnswer {
+        val f = named(name) ?: return DemoAnswer.No
+        val end = if (f.kind == "movie") "mp4" else "mp3"
+        return yes(
+            "id" to s(name), "status" to s("ready"), "progress" to n(1), "url" to s("/api/player/offline/file/$name"),
+            "size_bytes" to JsonPrimitive(f.bytes), "filename" to s("${f.title}.$end"),
+        )
     }
 
     // ------------------------------------------------------------ music
@@ -231,7 +314,7 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
         fun rows(kind: String): Pair<String, JsonArray> = kind to JsonArray(
             when (kind) {
                 "artists" -> lib.artists.filter { fits(it.name) }.map(::artistRow)
-                "albums" -> lib.albums.filter { fits(it.title, it.artist) }.map(::albumRow)
+                "albums" -> lib.albums.filter { fits(it.title, it.artist) && (query["genre"] ?: it.genre).equals(it.genre, ignoreCase = true) }.map(::albumRow)
                 else -> lib.albums.flatMap { al -> al.songs.filter { fits(it.title, al.artist) }.map { songRow(al, it) } }
             },
         )
@@ -240,6 +323,11 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
         return when {
             path == "recent-albums" -> yes(rows("albums"), one)
             path == "albums" || path == "artists" || path == "songs" -> if ((query["page"]?.toIntOrNull() ?: 1) > 1) yes(path to a(), one) else yes(rows(path), one)
+            path == "folders" -> folder(query["path"].orEmpty(), word)
+            path == "folders/songs" -> yes(
+                "songs" to JsonArray(under(query["path"].orEmpty()).let { if (query["shuffle"] == "1") it.shuffled() else it }.map { (al, song) -> songRow(al, song) }),
+                "next" to JsonNull,
+            )
             path == "quick-search" -> yes(rows("artists"), rows("albums"), rows("songs"))
             path.startsWith("artwork/album/") -> picture(lib.albums.firstOrNull { it.id == id }?.art)
             path.startsWith("artwork/artist/") -> picture(lib.artists.firstOrNull { it.id == id }?.art)
@@ -259,6 +347,63 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             } ?: DemoAnswer.No
             else -> DemoAnswer.No
         }
+    }
+
+    /** the genres with enough songs for a station of their own, and a mood */
+    private fun stations(): DemoAnswer {
+        fun station(id: String, name: String, kind: String, of: List<DemoAlbum>) = o(
+            "id" to s(id), "name" to s(name), "kind" to s(kind), "count" to n(of.sumOf { it.songs.size }),
+            "tracks" to JsonArray(of.flatMap { al -> al.songs.map { a(n(it.id), s(it.title), s(al.artist), n(it.seconds), n(al.id)) } }),
+        )
+        return yes("channels" to JsonArray(
+            lib.albums.groupBy { it.genre }.map { (genre, of) -> station("genre-" + genre.lowercase(), genre, "genre", of) } +
+                lib.albums.filter { it.genre == "Classical" }.let { if (it.isEmpty()) emptyList() else listOf(station("vibe-quiet", "Quiet", "vibe", it)) },
+        ))
+    }
+
+    private fun playlistRow(p: DemoPlaylist) = o(
+        "id" to n(p.id), "name" to s(p.name), "track_count" to n(p.songs.size),
+        "cover_tiles" to JsonArray(p.songs.map { (al, _) -> al.id }.distinct().map { s("/api/library/v2/artwork/album/$it") }),
+    )
+
+    private fun playlist(p: DemoPlaylist) = yes("playlist" to o(
+        "id" to n(p.id), "name" to s(p.name), "description" to s(p.about),
+        "songs" to JsonArray(p.songs.mapIndexed { i, (al, song) ->
+            o(
+                "title" to s(song.title), "artist" to s(al.artist), "album" to s(al.title), "track_id" to n(song.id), "album_id" to n(al.id),
+                "duration_ms" to n(song.seconds * 1000), "position" to n(i + 1),
+            )
+        }),
+        "may" to o("songs" to JsonPrimitive(false), "playlist" to JsonPrimitive(false)),
+    ))
+
+    /** the files as they'd lie on a disk: a folder for each artist, one for each album in it */
+    private fun DemoAlbum.at(path: String) = path.isEmpty() || artist == path || "$artist/$title" == path
+
+    private fun under(path: String) = lib.albums.filter { it.at(path) }.flatMap { al -> al.songs.map { al to it } }
+
+    private fun folder(path: String, word: String): DemoAnswer {
+        val here = lib.albums.filter { it.at(path) }
+        if (here.isEmpty()) return DemoAnswer.No
+        val deep = if (path.isEmpty()) 0 else path.count { it == '/' } + 1
+        fun named(name: String, path: String) = o("name" to s(name), "path" to s(path), "songs" to n(under(path).size))
+        val top = named("Music", "")
+        val folders = when (deep) {
+            0 -> here.map { it.artist }.distinct().map { it to it }
+            1 -> here.map { it.title to "${it.artist}/${it.title}" }
+            else -> emptyList()
+        }.filter { word.isEmpty() || it.first.contains(word, ignoreCase = true) }
+        val songs = if (deep < 2) emptyList() else under(path)
+        return yes(
+            "name" to s(if (deep == 0) "Music" else path.substringAfterLast('/')), "path" to s(path),
+            "up" to when (deep) {
+                0 -> a()
+                1 -> a(top)
+                else -> a(top, named(here.first().artist, here.first().artist))
+            },
+            "folders" to JsonArray(folders.map { (name, at) -> named(name, at) }), "folder_count" to n(folders.size),
+            "songs" to JsonArray(songs.map { (al, song) -> songRow(al, song) }), "song_count" to n(songs.size),
+        )
     }
 
     private fun albumRow(al: DemoAlbum) = o(

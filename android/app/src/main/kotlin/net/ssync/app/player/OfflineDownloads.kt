@@ -342,6 +342,17 @@ object OfflineDownloads {
         if (gone.isNotEmpty()) OfflineSync.requestReport()
     }
 
+    /**
+     * the demo is left: its downloads and plays go with it. a server of your
+     * own numbers its songs too, and would have played the demo's for one of them
+     */
+    fun forgetSince(context: Context, atMs: Long) {
+        if (atMs <= 0) return
+        init(context)
+        remove(_tasks.value.filter { it.addedAtMs >= atMs }.map { it.key }, tellServer = false)
+        eventsSent(pendingEvents().filter { e -> runCatching { java.time.Instant.parse(e.at).toEpochMilli() >= atMs }.getOrDefault(false) })
+    }
+
     fun partFile(t: DownloadTask): File? = dir?.let { File(it, safeName(t) + ".part") }
 
     fun safeName(t: DownloadTask): String =

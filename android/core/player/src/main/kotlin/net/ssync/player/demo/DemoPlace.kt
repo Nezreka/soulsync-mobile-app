@@ -16,7 +16,10 @@ import okhttp3.Request
 object DemoPlace {
     private const val LOOKUP = "demo"
     private const val KEPT = "demo_on"
-    private var server: DemoServer? = null
+    @Volatile private var server: DemoServer? = null
+
+    /** the app is in the demo right now */
+    val on: Boolean get() = server != null
 
     fun isDemo(record: PairedServerRecord?): Boolean = record?.lookupId == LOOKUP
 
@@ -31,6 +34,9 @@ object DemoPlace {
         val base = start(context)
         return if (kept.lastWorkingBaseUrl == base) kept else record(base)
     }
+
+    /** when it began, 0 while it's off: what the phone kept since then is the demo's */
+    fun since(context: Context): Long = File(context.filesDir, KEPT).lastModified()
 
     fun leave(context: Context) {
         File(context.filesDir, KEPT).delete()

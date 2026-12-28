@@ -125,7 +125,7 @@ internal class DemoServer(
     }
 
     private fun OutputStream.nothing(ask: Ask) =
-        whole(404, "application/json", """{"success":false,"error":"not in the demo"}""".encodeToByteArray(), ask)
+        whole(404, "application/json", """{"success":false,"error":"The demo doesn't have this. It takes a SoulSync server of your own."}""".encodeToByteArray(), ask)
 
     /** kept once it's here */
     private fun picture(url: String): ByteArray? {
