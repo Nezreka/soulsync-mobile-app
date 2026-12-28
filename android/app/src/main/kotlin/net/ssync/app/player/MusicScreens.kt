@@ -1190,6 +1190,7 @@ fun MusicScreen(
                 )
                 val list = keptList("for-you")
                 val year by rememberYearReady(api, list)
+                OpensAtTheTop(list, lateRows.filterValues { it }.keys, settledRows.isSettled)
                 LazyColumn(
                     state = list,
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
