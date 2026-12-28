@@ -844,6 +844,19 @@ private fun ChapterSheet(title: String, chapters: List<VideoChapter>, current: I
 /** feeds already read this session: a show opens at once from the hub */
 internal object PodcastFeeds {
     val shows = mutableMapOf<String, PodcastShow>()
+
+    /** the hub's: only the newest episodes of each show, and those you're in the middle of */
+    val newest = mutableMapOf<String, PodcastShow>()
+
+    /** how many episodes of a show the hub asks for */
+    const val NEWEST = 40
+
+    /** what there is of a show already, and whether that's all of it */
+    fun have(feedUrl: String): Pair<PodcastShow?, Boolean> {
+        shows[feedUrl]?.let { return it to true }
+        val some = newest[feedUrl]
+        return some to (some != null && some.episodes.size < NEWEST)
+    }
 }
 
 private fun episodePlayable(api: PlayerApiClient, sub: PodcastSub, ep: PodcastEpisode, resumeMs: Long = 0L) = ActivePlayable(
@@ -894,8 +907,8 @@ fun PodcastsScreen(
             subs.take(24).map { sub ->
                 async {
                     gate.withPermit {
-                        val show = PodcastFeeds.shows[sub.feedUrl]
-                            ?: (api.fetchPodcastShow(sub.feedUrl) as? MusicApiResult.Success)?.data?.also { PodcastFeeds.shows[sub.feedUrl] = it }
+                        val show = PodcastFeeds.have(sub.feedUrl).first
+                            ?: (api.fetchPodcastShow(sub.feedUrl, newest = PodcastFeeds.NEWEST) as? MusicApiResult.Success)?.data?.also { PodcastFeeds.newest[sub.feedUrl] = it }
                         show?.let { sub to it }
                     }
                 }
@@ -1032,7 +1045,9 @@ fun PodcastDetailScreen(
 ) {
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
-    var show by remember(sub.feedUrl) { mutableStateOf(PodcastFeeds.shows[sub.feedUrl]) }
+    var show by remember(sub.feedUrl) { mutableStateOf(PodcastFeeds.have(sub.feedUrl).first) }
+    // the hub's newest episodes open the page; counting and marking wait for all of them
+    var whole by remember(sub.feedUrl) { mutableStateOf(PodcastFeeds.have(sub.feedUrl).second) }
     var isLoading by remember(sub.feedUrl) { mutableStateOf(show == null) }
     var failed by remember(sub.feedUrl) { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -1046,6 +1061,7 @@ fun PodcastDetailScreen(
         when (val r = api.fetchPodcastShow(sub.feedUrl)) {
             is MusicApiResult.Success -> {
                 show = r.data
+                whole = true
                 PodcastFeeds.shows[sub.feedUrl] = r.data
             }
             MusicApiResult.DeviceRevoked -> onDeviceRevoked()
@@ -1104,8 +1120,8 @@ fun PodcastDetailScreen(
                     lines = listOfNotNull(
                         sub.author ?: s.author,
                         listOfNotNull(
-                            "${episodes.size} ${if (episodes.size == 1) "episode" else "episodes"}",
-                            unplayedCount.takeIf { it in 1 until episodes.size }?.let { "$it unplayed" },
+                            "${episodes.size} ${if (episodes.size == 1) "episode" else "episodes"}".takeIf { whole },
+                            unplayedCount.takeIf { whole && it in 1 until episodes.size }?.let { "$it unplayed" },
                             PodcastShelf.age(PodcastShelf.pubEpoch(episodes.firstOrNull()?.pubDate), now)?.let { "newest $it" },
                         ).joinToString("  ·  "),
                     ),
@@ -1124,7 +1140,7 @@ fun PodcastDetailScreen(
                                 coordinator.playAudio(episodePlayable(api, sub, nextEp, ((nextPos?.positionSeconds ?: 0.0) * 1000).toLong()))
                             }
                         }
-                        if (keys.isNotEmpty()) TvHeroButton(
+                        if (keys.isNotEmpty() && whole) TvHeroButton(
                             label = if (allPlayed) "All played" else "Mark all played",
                             icon = if (allPlayed) Icons.Default.CheckCircle else Icons.Default.Check,
                             active = allPlayed,
@@ -1152,8 +1168,8 @@ fun PodcastDetailScreen(
                     modifier = Modifier.padding(start = edge(), end = 24.dp, top = 24.dp, bottom = 8.dp),
                 ) {
                     Text("Episodes", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
-                    SortPill("All ${episodes.size}", filter == "all") { filter = "all" }
-                    if (unplayedCount in 1 until episodes.size) SortPill("Unplayed $unplayedCount", filter == "unplayed") { filter = "unplayed" }
+                    SortPill(if (whole) "All ${episodes.size}" else "All", filter == "all") { filter = "all" }
+                    if (unplayedCount in 1 until episodes.size) SortPill(if (whole) "Unplayed $unplayedCount" else "Unplayed", filter == "unplayed") { filter = "unplayed" }
                 }
             }
             if (shown.isEmpty()) item(key = "none") {

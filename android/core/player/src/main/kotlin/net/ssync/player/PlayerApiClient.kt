@@ -794,13 +794,23 @@ class PlayerApiClient(
             json.decodeFromString<PodcastsWatchlistEnvelope>(body).podcasts
         }
 
-    suspend fun fetchPodcastShow(feedUrl: String): MusicApiResult<PodcastShow> {
+    /**
+     * a show and its episodes, the notes left out (a whole feed is up to 6 MB, and
+     * nothing here shows them). [newest] asks for that many episodes and the ones
+     * you're in the middle of. an older server sends everything
+     */
+    suspend fun fetchPodcastShow(feedUrl: String, newest: Int? = null): MusicApiResult<PodcastShow> {
         val url = "$base/api/podcasts/show".toHttpUrl().newBuilder()
             .addQueryParameter("url", feedUrl)
+            .addQueryParameter("brief", "1")
+            .apply { if (newest != null) addQueryParameter("limit", newest.toString()) }
             .build()
         return getJson(url.toString()) { body ->
             val env = json.decodeFromString<PodcastShowEnvelope>(body)
-            env.show ?: throw IllegalStateException(env.error ?: "That podcast couldn't be loaded")
+            val show = env.show ?: throw IllegalStateException(env.error ?: "That podcast couldn't be loaded")
+            // the short answer says the show's own picture once
+            if (show.artworkUrl == null || show.episodes.none { it.artworkUrl == null }) show
+            else show.copy(episodes = show.episodes.map { if (it.artworkUrl == null) it.copy(artworkUrl = show.artworkUrl) else it })
         }
     }
 

@@ -31,9 +31,24 @@ class ServerSidesTest {
     }
 
     @Test
-    fun musicAndUnknownSidesNeverHide() {
-        val body = """{"success":true,"sides":{"music":{"on":false},"comics":{"on":false},"games":{"on":false}}}"""
+    fun anUnknownSideNeverHides() {
+        val body = """{"success":true,"sides":{"music":{"on":true},"comics":{"on":false},"games":{"on":false}}}"""
         assertEquals(setOf("games"), ServerSides.parseOff(body))
+    }
+
+    /** soulsync #3051: music can be off as well */
+    @Test
+    fun musicOffTakesMusicAndPlaylists() {
+        val body = """{"success":true,"sides":{"music":{"on":false},"video":{"on":true}}}"""
+        assertEquals(setOf("music"), ServerSides.parseOff(body))
+        assertEquals(setOf("/player/music", "/player/music/playlists"), ServerSides.hiddenPlaces(setOf("music")))
+    }
+
+    @Test
+    fun theGuideStaysWhileThereIsVideoOrMusic() {
+        assertFalse("/player/guide" in ServerSides.hiddenPlaces(setOf("music", "podcasts")))
+        assertFalse("/player/guide" in ServerSides.hiddenPlaces(setOf("video")))
+        assertTrue("/player/guide" in ServerSides.hiddenPlaces(setOf("video", "music")))
     }
 
     @Test

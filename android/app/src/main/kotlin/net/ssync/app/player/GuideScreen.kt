@@ -1911,13 +1911,15 @@ internal object GuidePreload {
             // below hands it out instead of scheduling each channel here
             val serverEarly = async { ServerGuide.load(api) }
             // the slowest reads start now, beside the quick ones, not after them
+            // music off for the server: nothing of it is asked for (soulsync #3051)
+            val music = musicIsOn()
             val musicEarly = async {
-                (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
+                if (!music) emptyList() else (api.fetchMusicChannels() as? MusicApiResult.Success)?.data
                     ?: run { delay(1_500L); (api.fetchMusicChannels() as? MusicApiResult.Success)?.data }
             }
-            val songsEarly = async { (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
+            val songsEarly = async { if (!music) emptyList() else (api.fetchSongs(limit = 150, page = 1) as? MusicApiResult.Success)?.data }
             val plsEarly = async {
-                val candidatePlaylists = (api.fetchPlaylists() as? MusicApiResult.Success)?.data
+                val candidatePlaylists = (if (music) api.fetchPlaylists() as? MusicApiResult.Success else null)?.data
                     ?.filter { it.kind == "yours" && it.trackCount > 2 }
                     ?.take(8)
                     .orEmpty()

@@ -344,8 +344,8 @@ fun SearchScreen(
             val colDef = async { api.fetchCollections() }
             val chDef = async { api.fetchSavedGuideChannels() }
             val linDef = async { api.fetchGuideLineup() }
-            val mcDef = async { api.fetchMusicChannels() }
-            val mplDef = async { api.fetchPlaylists() }
+            val mcDef = async { if (musicIsOn()) api.fetchMusicChannels() else null }
+            val mplDef = async { if (musicIsOn()) api.fetchPlaylists() else null }
             val vplDef = async { api.fetchVideoPlaylists() }
             val v = vDef.await()
             if (v is MusicApiResult.DeviceRevoked) {
@@ -398,7 +398,7 @@ fun SearchScreen(
                 val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     LocalSearch.run(typed, latestSources.value)
                 }
-                val wantsMusic = local.query.length >= 2
+                val wantsMusic = local.query.length >= 2 && musicIsOn()
                 val wantsMissing = local.query.length >= net.ssync.player.UnownedSearch.MIN_QUERY
                 emit(local.copy(musicPending = wantsMusic, missingPending = wantsMissing))
                 // what the library doesn't have asks tmdb alongside the music read;
@@ -678,7 +678,7 @@ fun SearchScreen(
                     },
                     browse = browseTargets(
                         hasVideo = catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty() || catalog.youtube.isNotEmpty(),
-                        hasMusic = true,
+                        hasMusic = musicIsOn(),
                         hasPodcasts = podcasts.isNotEmpty(),
                         hasBooks = books.isNotEmpty(),
                     ),

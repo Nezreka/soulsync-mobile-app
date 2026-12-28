@@ -410,7 +410,7 @@ fun HomeScreen(
                             }
                         },
                         launch {
-                            (api.fetchRecentAlbums(limit = 50) as? MusicApiResult.Success)?.data?.let { alb ->
+                            if (musicIsOn()) (api.fetchRecentAlbums(limit = 50) as? MusicApiResult.Success)?.data?.let { alb ->
                                 albums = alb; HomeWarmCache.albums = alb
                             }
                         },
@@ -434,7 +434,7 @@ fun HomeScreen(
                     HomeWarmCache.secondaryFetchedAtMs = System.currentTimeMillis()
                 }
                 launch {
-                    (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
+                    if (musicIsOn()) (api.fetchDiscoverPlaylists() as? MusicApiResult.Success)?.let {
                         discoverPlaylists = it.data
                         HomeWarmCache.discoverPlaylists = it.data
                     }
@@ -609,8 +609,8 @@ fun HomeScreen(
             catalog = catalog,
             watchlist = watchlist,
             studioCollections = studioCollections,
-            discoverPlaylists = discoverPlaylists,
-            albums = albums,
+            discoverPlaylists = if (musicIsOn()) discoverPlaylists else emptyList(),
+            albums = if (musicIsOn()) albums else emptyList(),
             podcasts = podcasts,
             books = books,
             homeLayout = homeLayout,
@@ -1447,7 +1447,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                row.id == "discovery-playlists" && discoverPlaylists.isNotEmpty() -> {
+                row.id == "discovery-playlists" && discoverPlaylists.isNotEmpty() && musicIsOn() -> {
                     item(key = "row-discovery-playlists") {
                         MediaRail(
                             title = "SoulSync Discovery Playlists",
@@ -1680,7 +1680,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                row.id == "recent-music" && albums.isNotEmpty() -> {
+                row.id == "recent-music" && albums.isNotEmpty() && musicIsOn() -> {
                     item(key = "row-music") {
                         MediaRail("Recently Added Music", actionLabel = "Library", onAction = { onNavigate(PlayerDestination.Music) }) {
                             items(albums.take(20), key = { it.id }) { album ->

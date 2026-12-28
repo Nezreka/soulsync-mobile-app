@@ -18,8 +18,8 @@ sealed interface SidesRead {
 }
 
 /**
- * the sides of soulsync a server can turn off for everyone (soulsync #2783).
- * music is always on. unknown always means on: a side is only hidden when
+ * the sides of soulsync a server can turn off for everyone (soulsync #2783),
+ * music too since #3051. unknown always means on: a side is only hidden when
  * the server said so.
  */
 object ServerSides {
@@ -27,7 +27,8 @@ object ServerSides {
     const val AUDIOBOOKS = "audiobooks"
     const val PODCASTS = "podcasts"
     const val GAMES = "games"
-    val ALL = setOf(VIDEO, AUDIOBOOKS, PODCASTS, GAMES)
+    const val MUSIC = "music"
+    val ALL = setOf(MUSIC, VIDEO, AUDIOBOOKS, PODCASTS, GAMES)
 
     private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -62,6 +63,12 @@ object ServerSides {
                 ),
             )
         }
+        if (MUSIC in off) {
+            add("/player/music")
+            add("/player/music/playlists")
+        }
+        // a channel is made of videos or of music
+        if (MUSIC in off && VIDEO in off) add("/player/guide")
         if (PODCASTS in off) add("/player/podcasts")
         if (AUDIOBOOKS in off) add("/player/audiobooks")
         if (GAMES in off) add("/player/games")
