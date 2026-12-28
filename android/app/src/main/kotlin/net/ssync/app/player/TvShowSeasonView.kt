@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -477,6 +478,10 @@ internal fun TvSeasonStrip(
     val state = rememberLazyListState()
     val startFocus = remember(season.seasonNumber) { FocusRequester() }
     val startIndex = eps.indexOfFirst { it.id == startEpisodeId }.coerceAtLeast(0)
+    // back in from the buttons or the tabs: the episode the page is about. the nearest card was E1
+    // for the Resume under E2, and the page turned to that one
+    val lastFocus = remember(season.seasonNumber) { FocusRequester() }
+    var last by remember(season.seasonNumber, startEpisodeId) { mutableStateOf(eps.getOrNull(startIndex)?.id) }
     LaunchedEffect(season.seasonNumber, startEpisodeId) {
         state.scrollToItem((startIndex - 1).coerceAtLeast(0))
         if (focusOnOpen) {
@@ -487,6 +492,14 @@ internal fun TvSeasonStrip(
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
             state = state,
+            modifier = Modifier
+                .focusProperties {
+                    enter = { from ->
+                        val shown = state.layoutInfo.visibleItemsInfo.any { it.key == last }
+                        if (shown && from != FocusDirection.Enter) lastFocus else FocusRequester.Default
+                    }
+                }
+                .focusGroup(),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -497,10 +510,11 @@ internal fun TvSeasonStrip(
                         ?: if (ep.hasStill) api.artwork.episodeStill(ep.id, width = 520) else fallbackStill,
                     watched = isWatched(ep),
                     badges = badges,
-                    onFocused = { onFocusEpisode(ep) },
+                    onFocused = { last = ep.id; onFocusEpisode(ep) },
                     onClick = { onActivate(ep) },
                     onLongClick = { onLongPress(ep) },
-                    modifier = if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier,
+                    modifier = (if (ep.id == eps.getOrNull(startIndex)?.id) Modifier.focusRequester(startFocus) else Modifier)
+                        .then(if (ep.id == last) Modifier.focusRequester(lastFocus) else Modifier),
                     cornerTag = if (cornerTagOf != null) cornerTagOf(ep) else "E${ep.episodeNumber}",
                     undatedIsMissing = undatedIsMissing,
                 )
