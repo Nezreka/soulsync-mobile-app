@@ -1,0 +1,50 @@
+name: Demo shots
+on:
+  push:
+    branches: [ phone-player-shots ]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: phone-swangle, gpu: swangle_indirect, profile: pixel_6 }
+          - { part: tablet-swangle, gpu: swangle_indirect, profile: pixel_tablet }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: The app the build made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD~1)
+          for i in $(seq 110); do
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$sha" --workflow "Android CI" --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n soulsync-android-staging-debug-apk -D apk && exit 0
+            sleep 20
+          done
+          exit 1
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: ${{ matrix.profile }}
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: python3 .github/shots/shots36.py ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-${{ matrix.part }}
+          path: shots
