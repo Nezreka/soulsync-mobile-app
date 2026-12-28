@@ -49,6 +49,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.Alignment
@@ -733,7 +735,8 @@ internal fun <T> BrowseHeaderAndTabs(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 78.dp, end = 32.dp, top = 18.dp, bottom = 8.dp),
+                // the music player in the corner lay over the last tab
+                .padding(start = 78.dp, end = if (TvMiniPlayerState.shown) TvMiniReserve else 32.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -756,7 +759,16 @@ internal fun <T> BrowseHeaderAndTabs(
                 // a rail's "All" opened this tab and went away with its page: the remote is on the new tab
                 if (!onTabs) runCatching { selectedTab.requestFocus() }
             }
+            val row = rememberLazyListState()
+            LaunchedEffect(TvMiniPlayerState.shown) {
+                // music starts and the row gets shorter: the tab you're on stays in it
+                val at = tabs.indexOfFirst { it.first == selected }
+                withFrameNanos { }
+                val seen = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+                if (at >= 0 && (seen == null || seen.offset + seen.size > row.layoutInfo.viewportEndOffset)) row.scrollToItem(at)
+            }
             LazyRow(
+                state = row,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .onFocusChanged { onTabs = it.hasFocus }

@@ -261,15 +261,16 @@ private fun LazyListScope.tracksItems(
     // a converted film carries no subtitles: the pictures are drawn into it by the server
     if (usingTranscode) {
         items(serverSubs.pictureSubtitles, key = { "sp-" + it.id }) { sub ->
-            ServerSubtitleRow(sub = sub, selected = net.ssync.player.FileTracks.numberOf(sub.id) == serverSubs.tracks.burn) {
+            ServerSubtitleRow(
+                sub = sub,
+                selected = net.ssync.player.FileTracks.numberOf(sub.id) == serverSubs.tracks.burn,
+                note = serverSubs.pictureNote?.takeIf { it.first == sub.id }?.second,
+            ) {
                 serverSubs.pickDrawn(sub) {
                     actions.reloadStream()
                     actions.dismiss()
                 }
             }
-        }
-        serverSubs.pictureNote?.let { note ->
-            item(key = "sp-note") { Text(note, color = SoulSyncColors.AccentLight, fontSize = 12.sp) }
         }
     }
     // the player's own ones: all of them, or only picture ones the server can't send as text

@@ -112,7 +112,7 @@ class ServerSubtitleState(
     val pictureSubtitles: List<ServerSubtitle> get() = subtitles.filter(net.ssync.player.FileTracks::isPicture)
 
     /** why the picked one isn't on */
-    var pictureNote by mutableStateOf<String?>(null)
+    var pictureNote by mutableStateOf<Pair<String, String>?>(null)
         private set
 
     /** what the server says to start with, once its list is here */
@@ -186,7 +186,7 @@ class ServerSubtitleState(
         scope.launch {
             val answer = client.keepPick(itemType, file.itemId, net.ssync.player.TrackPick.subtitleBody(sub.id), part = file.part)
             if (answer is MusicApiResult.Success && answer.data != null && answer.data?.burn == null) {
-                pictureNote = "This server doesn't convert 4K films, so it can't draw these in."
+                pictureNote = sub.id to "This server doesn't convert 4K films, so it can't draw these in."
                 return@launch
             }
             select(null)
@@ -421,7 +421,7 @@ private fun DelayPill(label: String, modifier: Modifier, onClick: () -> Unit) {
 
 /** a server subtitle in the tracks list: "English (AI)" and its small line */
 @Composable
-fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, onClick: () -> Unit) {
+fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, /** why a tap on it did nothing */ note: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -452,6 +452,7 @@ fun ServerSubtitleRow(sub: ServerSubtitle, selected: Boolean, onClick: () -> Uni
                     fontSize = 11.sp,
                 )
             }
+            if (note != null) Text(note, color = SoulSyncColors.AccentLight, fontSize = 12.sp)
         }
     }
 }

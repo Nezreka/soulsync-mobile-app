@@ -3421,3 +3421,6 @@ private fun MiniTransportBar(
  *  music player beside it (TvTopRightMiniPlayer's resting width) */
 internal val TvHudReserve = 150.dp
 internal val TvHudReserveWithMusic = 450.dp
+
+/** the same corner on a page with no clock: the player at rest and its margin */
+internal val TvMiniReserve = 316.dp
