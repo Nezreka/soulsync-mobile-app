@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // the server key learned from its pinned certificate survives a renewal (KeyPinStore)
         net.ssync.network.KeyPinStore.file = java.io.File(applicationContext.filesDir, "key_pins.txt")
+        if (!net.ssync.app.player.HomeWarmCache.hasLoadedOnce) net.ssync.player.HomeDiskSnapshot.readAhead(applicationContext.cacheDir)
         // a recreated activity already handled the link it started with
         if (savedInstanceState == null) takeLink(intent)
         watchPip()

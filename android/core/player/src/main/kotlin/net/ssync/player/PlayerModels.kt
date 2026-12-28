@@ -434,19 +434,32 @@ data class HomeDiskSnapshot(
             coerceInputValues = true
         }
 
-        fun read(cacheDir: java.io.File, baseUrl: String): HomeDiskSnapshot? = runCatching {
+        private val ahead = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.FutureTask<HomeDiskSnapshot?>?>()
+
+        private fun decode(cacheDir: java.io.File): HomeDiskSnapshot? = runCatching {
             val file = java.io.File(cacheDir, "home_snapshot_v1.json")
-            if (!file.exists()) return null
-            val snap = codec.decodeFromString(serializer(), file.readText())
+            if (file.exists()) codec.decodeFromString(serializer(), file.readText()) else null
+        }.getOrNull()
+
+        /** start reading while the logo is up: a big library's took long enough to leave an empty page after it */
+        fun readAhead(cacheDir: java.io.File) {
+            val job = java.util.concurrent.FutureTask { decode(cacheDir) }
+            if (ahead.compareAndSet(null, job)) kotlin.concurrent.thread(name = "home-ahead", isDaemon = true) { job.run() }
+        }
+
+        fun read(cacheDir: java.io.File, baseUrl: String): HomeDiskSnapshot? = runCatching {
+            val snap = ahead.getAndSet(null)?.get() ?: decode(cacheDir) ?: return null
             if (snap.baseUrl == baseUrl && (snap.catalog.movies.isNotEmpty() || snap.catalog.shows.isNotEmpty())) snap else null
         }.getOrNull()
 
         /** another profile: its home isn't this one's */
         fun clear(cacheDir: java.io.File) {
+            ahead.set(null)
             runCatching { java.io.File(cacheDir, "home_snapshot_v1.json").delete() }
         }
 
         fun write(cacheDir: java.io.File, snap: HomeDiskSnapshot) {
+            ahead.set(null)
             runCatching {
                 val tmp = java.io.File(cacheDir, "home_snapshot_v1.json.tmp")
                 val target = java.io.File(cacheDir, "home_snapshot_v1.json")
