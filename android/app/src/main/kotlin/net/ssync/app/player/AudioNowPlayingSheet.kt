@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
 import net.ssync.app.player.skins.TvSkinned
+import net.ssync.app.player.skins.staysIn
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
 import net.ssync.app.player.together.roomHere
@@ -276,6 +277,7 @@ fun AudioNowPlayingSheet(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF08090F))
+            .staysIn()
             .onPreviewKeyEvent { ev ->
                 if (net.ssync.player.MediaKeys.isPlayPauseKey(ev.nativeKeyEvent.keyCode)) {
                     return@onPreviewKeyEvent musicMediaKey(coordinator, ev.nativeKeyEvent)

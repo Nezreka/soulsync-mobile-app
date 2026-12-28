@@ -81,7 +81,6 @@ internal fun Modifier.remote(grabs: Boolean, onHeld: (Boolean) -> Unit = {}, onS
 }
 
 /** a menu or a window that opens takes the remote, and keeps it until it closes */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun Modifier.takesRemote(): Modifier {
     if (!LocalIsTv.current) return this
@@ -93,9 +92,19 @@ internal fun Modifier.takesRemote(): Modifier {
             if (!here) runCatching { me.requestFocus() }
         }
     }
-    // Enter: somebody asked for the focus by name, that goes through
-    return onFocusChanged { here = it.hasFocus }.focusRequester(me).focusProperties { exit = { if (it == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
+    return onFocusChanged { here = it.hasFocus }.focusRequester(me).staysIn()
 }
+
+/**
+ * the arrows look for the next button in here only. without it they find ones on
+ * the page behind, and nobody sees where the remote is
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.staysIn(): Modifier =
+    if (!LocalIsTv.current) this
+    // Enter: somebody asked for the focus by name, that goes through
+    else focusProperties { exit = { if (it == FocusDirection.Enter) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup()
 
 /** left and right stay in a line of choices: past its end they'd jump to a button somewhere above it */
 @OptIn(ExperimentalComposeUiApi::class)
