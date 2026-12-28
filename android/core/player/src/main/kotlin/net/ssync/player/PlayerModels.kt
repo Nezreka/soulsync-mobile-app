@@ -448,7 +448,12 @@ data class HomeDiskSnapshot(
         }
 
         fun read(cacheDir: java.io.File, baseUrl: String): HomeDiskSnapshot? = runCatching {
-            val snap = ahead.getAndSet(null)?.get() ?: decode(cacheDir) ?: return null
+            val kept = ahead.getAndSet(null)?.get() ?: decode(cacheDir) ?: return null
+            // this test build only, never on the release branch: the newest ones came in since
+            val older = runCatching {
+                Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java).invoke(null, "debug.ssync.old_home", "") == "1"
+            }.getOrDefault(false)
+            val snap = if (older) kept.copy(continueItems = kept.continueItems.drop(1), albums = kept.albums.drop(1)) else kept
             if (snap.baseUrl == baseUrl && (snap.catalog.movies.isNotEmpty() || snap.catalog.shows.isNotEmpty())) snap else null
         }.getOrNull()
 
