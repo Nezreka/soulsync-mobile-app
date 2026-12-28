@@ -329,8 +329,8 @@ private fun Playing(hands: PocketHands, c: PlaybackCoordinator, scene: SkinScene
                     PocketCover(scene, Modifier.size(side))
                     Names(c, p, scene, Modifier.fillMaxWidth().padding(top = if (look.dots) 3.dp else 10.dp), TextAlign.Center)
                 } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (look.dots) 5.dp else 14.dp)) {
-                    BoxWithConstraints(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
-                    Names(c, p, scene, Modifier.weight(0.56f), TextAlign.Start)
+                    BoxWithConstraints(Modifier.weight(0.5f).fillMaxHeight(), contentAlignment = Alignment.Center) { PocketCover(scene, Modifier.size(minOf(maxWidth, maxHeight))) }
+                    Names(c, p, scene, Modifier.weight(0.5f), TextAlign.Start)
                 }
             }
         }

@@ -375,6 +375,9 @@ fun PlayerShell(
     val contentFocusRequester = remember { FocusRequester() }
     // the page has the focus already: it put it on the card it wants
     val contentFocusNow = remember { booleanArrayOf(false) }
+    val pageLanding = remember {
+        TvPageLanding(scope, contentFocusRequester) { contentFocusNow[0] || sidebarHasFocus || tvSidebarForcedOpen }
+    }
     var headerScrolled by remember { mutableStateOf(false) }
     var homeHasHero by remember { mutableStateOf(false) }
     var watchingOthersCount by remember { mutableIntStateOf(0) }
@@ -1129,15 +1132,10 @@ fun PlayerShell(
                                             // calling focusManager.clearFocus() synchronously (which recurses
                                             // via View.rootViewRequestFocus() on Android TV and crashes).
                                             sidebarHasFocus = false
-                                            scope.launch {
-                                                delay(120L)
-                                                // the new page may have the focus by now: asking
-                                                // again moved it off the card it chose, to the
-                                                // page's first button (Games: Surprise me)
-                                                if (!tvSidebarForcedOpen && !contentFocusNow[0]) {
-                                                    runCatching { contentFocusRequester.requestFocus() }
-                                                }
-                                            }
+                                            // the new page may have the focus by then: asking
+                                            // again moved it off the card it chose, to the
+                                            // page's first button (Games: Surprise me)
+                                            pageLanding.start(120L)
                                         } else if (hasFocus) {
                                             sidebarHasFocus = true
                                         } else {
@@ -1161,14 +1159,7 @@ fun PlayerShell(
                                         sidebarHasFocus = false
                                         focusManager.clearFocus(force = true)
                                         navigateTo(dest, clearToRoot = true)
-                                        scope.launch {
-                                            delay(90L)
-                                            if (!contentFocusNow[0]) runCatching { contentFocusRequester.requestFocus() }
-                                            delay(200L)
-                                            if (!sidebarHasFocus && !contentFocusNow[0]) {
-                                                runCatching { contentFocusRequester.requestFocus() }
-                                            }
-                                        }
+                                        pageLanding.start(90L)
                                     },
                                     onToggleCollapse = {
                                         tvSidebarHidden = !tvSidebarHidden
@@ -3163,12 +3154,6 @@ private fun PlayerContent(
     }
 }
 
-/** "3:07" */
-private fun clock(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(total / 60, total % 60)
-}
-
 /**
  * What is playing, in the corner of a TV page: the cover, the title and
  * artist, how far in it is, and play / next / stop. One card of a fixed
@@ -3213,6 +3198,7 @@ internal fun TvTopRightMiniPlayer(
         modifier = Modifier
             .width(width)
             .height(52.dp)
+            .focusProperties { canFocus = !TvPageLanding.waiting }
             .onFocusChanged { focusedWithin = it.hasFocus },
     ) {
         Box(
@@ -3262,7 +3248,7 @@ internal fun TvTopRightMiniPlayer(
                                 video = false,
                                 listOfNotNull(
                                     item.subtitle.takeIf { it.isNotBlank() },
-                                    if (duration > 0L) "${clock(position)} / ${clock(duration)}" else null,
+                                    if (duration > 0L) "${formatTimeMs(position)} / ${formatTimeMs(duration)}" else null,
                                 ).joinToString("  ·  "),
                             ),
                             color = SoulSyncColors.TextSecondary,

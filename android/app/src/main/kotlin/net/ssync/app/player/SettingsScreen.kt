@@ -381,7 +381,8 @@ fun SettingsScreen(
         contentPadding = PaddingValues(
             start = if (isTv) 8.dp else 16.dp,
             end = if (isTv) 32.dp else 16.dp,
-            top = if (isTv) 24.dp else 16.dp,
+            // under the small player, it hid the end of the first card's head
+            top = if (isTv && TvMiniPlayerState.shown) 76.dp else if (isTv) 24.dp else 16.dp,
             bottom = 48.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
