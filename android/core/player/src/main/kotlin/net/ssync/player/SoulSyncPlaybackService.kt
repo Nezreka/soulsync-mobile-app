@@ -206,6 +206,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory))
+            .setLoadControl(SongLoad())
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             // with the screen off the phone slept between two songs, or while one was still loading
