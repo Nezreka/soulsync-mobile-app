@@ -42,8 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -216,26 +214,8 @@ fun WatchlistScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = !sortByTitle,
-                    onClick = { sortByTitle = false },
-                    label = { Text("Recently added") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
-                    ),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                )
-                FilterChip(
-                    selected = sortByTitle,
-                    onClick = { sortByTitle = true },
-                    label = { Text("A to Z") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SoulSyncColors.Accent,
-                        selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
-                    ),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                )
+                ChoicePill("Recently added", !sortByTitle) { sortByTitle = false }
+                ChoicePill("A to Z", sortByTitle) { sortByTitle = true }
             }
             TvAwareTextButton(onClick = { gridView = !gridView }, modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),) {
                 Text(if (gridView) "List" else "Grid", color = SoulSyncColors.AccentLight)

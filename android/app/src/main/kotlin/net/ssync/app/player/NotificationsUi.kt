@@ -215,7 +215,10 @@ fun NotificationsScreen(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // the small player sat on "Mark all read" and "Settings"
+                    .padding(end = if (isTv && TvMiniPlayerState.shown) TvMiniReserve - sidePad else 0.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

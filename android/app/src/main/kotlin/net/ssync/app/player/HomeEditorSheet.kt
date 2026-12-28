@@ -280,27 +280,11 @@ fun HomeEditorSheet(
                                 ?: if (row.id.startsWith("genre:") || defs.isEmpty()) ROW_STYLES else listOf(row.style)
                             if (rowStyles.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 rowStyles.forEach { st ->
-                                    FilterChip(
-                                        selected = row.style == st,
-                                        onClick = {
-                                            val list = draft.rows.toMutableList()
-                                            list[idx] = row.copy(style = st)
-                                            draft = draft.copy(rows = list)
-                                        },
-                                        label = {
-                                            Text(
-                                                text = styleLabel(st),
-                                                fontSize = 11.sp,
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = SoulSyncColors.Accent,
-                                            selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) androidx.compose.ui.graphics.Color.White else SoulSyncColors.OnAccent,
-                                            containerColor = SoulSyncColors.PanelSolid,
-                                            labelColor = SoulSyncColors.TextSoft,
-                                        ),
-    modifier = Modifier.dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)),
-                                    )
+                                    ChoicePill(styleLabel(st), row.style == st) {
+                                        val list = draft.rows.toMutableList()
+                                        list[idx] = row.copy(style = st)
+                                        draft = draft.copy(rows = list)
+                                    }
                                 }
                             }
                         }

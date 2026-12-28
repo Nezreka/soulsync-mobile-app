@@ -172,7 +172,10 @@ private fun TvStageBackdrop(url: String?) {
 @Composable
 private fun TvStageHeader(title: String, summary: String?, actions: @Composable RowScope.() -> Unit, downTo: FocusRequester?) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = TV_PAGE_START, end = 28.dp, top = 20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            // "Start a watch party" lay behind the small player, and still took the remote
+            .padding(start = TV_PAGE_START, end = if (TvMiniPlayerState.shown) TvMiniReserve else 28.dp, top = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

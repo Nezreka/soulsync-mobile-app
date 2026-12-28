@@ -32,8 +32,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -504,18 +502,7 @@ private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T, onPick: (T)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options.size, key = { options[it].second }) { i ->
             val (value, label) = options[i]
-            FilterChip(
-                selected = selected == value,
-                onClick = { onPick(value) },
-                label = { Text(label) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = SoulSyncColors.Accent,
-                    selectedLabelColor = if (net.ssync.pairing.ui.LocalIsTv.current) Color.White else SoulSyncColors.OnAccent,
-                    containerColor = SoulSyncColors.Card,
-                    labelColor = SoulSyncColors.TextSoft,
-                ),
-                modifier = Modifier.dpadFocusable(),
-            )
+            ChoicePill(label, selected == value) { onPick(value) }
         }
     }
 }

@@ -790,12 +790,8 @@ private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
     }
 }
 
-internal fun formatTimeMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val m = totalSec / 60L
-    val s = totalSec % 60L
-    return "%d:%02d".format(m, s)
-}
+/** a nine hour book is 9:08:25, not 548:25 */
+internal fun formatTimeMs(ms: Long): String = net.ssync.player.ResumeRules.clock(ms)
 
 /** play/pause keys on the music sheet: toggle, play, pause, and the tv remote's cec pause
  * that means play again. eats the key up and held repeats so the session doesn't act too */
