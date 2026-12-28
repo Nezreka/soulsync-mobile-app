@@ -138,4 +138,17 @@ class ListeningShelfTest {
         assertEquals("The Gun Show", BookShelf.chapterName("The Gun Show", 0))
         assertEquals("Chapter 12: Floor Three", BookShelf.chapterName("Chapter 12: Floor Three", 11))
     }
+
+    @Test
+    fun `the last play is a day on this phone's clock`() {
+        val ny = java.time.ZoneId.of("America/New_York")
+        val now = java.time.OffsetDateTime.parse("2026-12-27T20:00:00Z").toEpochSecond()
+        assertEquals("Today", lastPlayedOn("2026-12-27 19:12:33", now, ny))
+        // three in the morning utc is still the evening before over there
+        assertEquals("Yesterday", lastPlayedOn("2026-12-27 03:10:00", now, ny))
+        assertEquals("Nov 2", lastPlayedOn("2026-11-02T18:00:00+00:00", now, ny))
+        assertEquals("Mar 9, 2024", lastPlayedOn("2024-03-09", now, ny))
+        assertEquals(null, lastPlayedOn("", now, ny))
+        assertEquals(null, lastPlayedOn(null, now, ny))
+    }
 }

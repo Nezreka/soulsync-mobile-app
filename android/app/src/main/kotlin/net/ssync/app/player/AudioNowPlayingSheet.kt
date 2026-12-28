@@ -110,6 +110,7 @@ fun AudioNowPlayingSheet(
     api: PlayerApiClient,
     castConnected: Boolean = false,
     onOpenCast: (() -> Unit)? = null,
+    onOpenPage: (PlayerDestination) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val item = coordinator.activeItem ?: return
@@ -171,6 +172,7 @@ fun AudioNowPlayingSheet(
         )
     }
     val cycleTheme: () -> Unit = { PlayerDevicePrefs.update(MusicVisual::stepped) }
+    val ways = rememberSongWays(item, api, onOpenPage)
 
     val playPauseFocus = remember { FocusRequester() }
     LaunchedEffect(isTv) {
@@ -225,6 +227,7 @@ fun AudioNowPlayingSheet(
             onRadio = startRadioHere.takeIf { inLibrary && room == null },
             onAdventure = if (adventureFrom != null && room == null) ({ showAdventure = true }) else null,
             together = anyRoom?.let { RoomText.who(it.party) },
+            ways = ways,
             onTogether = if (anyRoom != null) ({ ListenTogether.open = true }) else ListenTogether.ofNow(coordinator)?.let { ask -> { ListenTogether.asking = ask } },
             onVolume = onVolume,
             onEq = { showEq = true },
@@ -264,6 +267,7 @@ fun AudioNowPlayingSheet(
             casting = castConnected,
             onCast = onOpenCast.takeUnless { isTv },
             more = more,
+            ways = ways,
             onDismiss = onDismiss,
         )
     }

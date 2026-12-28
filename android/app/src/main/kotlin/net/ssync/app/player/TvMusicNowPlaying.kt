@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Explore
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -429,6 +432,7 @@ internal fun tvMusicMoreActions(
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
+    ways: SongWays,
     /** who's in the listening party you're in */
     together: String?,
     onTogether: (() -> Unit)?,
@@ -452,6 +456,9 @@ internal fun tvMusicMoreActions(
         onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
     }
+    ways.album?.let { add(TvPlayerAction(Icons.Default.Album, "Go to album", onClick = it)) }
+    ways.artist?.let { add(TvPlayerAction(Icons.Default.Person, "Go to artist", onClick = it)) }
+    ways.rate?.let { add(TvPlayerAction(Icons.Default.StarBorder, "Rate\u2026", onClick = it)) }
     onTogether?.let {
         add(TvPlayerAction(Icons.Default.Groups, if (together == null) "Listen together" else "Listening party", together ?: "Everyone hears the same song at once", onClick = it))
     }

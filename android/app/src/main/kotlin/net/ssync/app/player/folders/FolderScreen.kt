@@ -61,6 +61,7 @@ import net.ssync.app.player.EmptyBox
 import net.ssync.app.player.FocusOnOpen
 import net.ssync.app.player.LibSongRow
 import net.ssync.app.player.ListEnd
+import net.ssync.app.player.PageTop
 import net.ssync.app.player.LoadingBox
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.PlayerDestination
@@ -105,7 +106,7 @@ internal fun FolderScreen(to: PlayerDestination.MusicFolder, api: PlayerApiClien
         if (it.type == KeyEventType.KeyDown) userActed = true
         false
     }
-    FolderBody(page, "folder", to, PaddingValues(top = 88.dp, bottom = 32.dp), api, coordinator, onNavigate, keys) {
+    FolderBody(page, "folder", to, PaddingValues(top = PageTop + 10.dp, bottom = 32.dp), api, coordinator, onNavigate, keys) {
         FolderTop(page, to, onNavigate)
         FolderButtons(page, api, coordinator, Modifier.focusRequester(play).onFocusChanged { focused = it.hasFocus })
     }

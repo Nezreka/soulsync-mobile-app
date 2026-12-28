@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SendToMobile
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -189,6 +190,46 @@ internal val SHAREABLE_KINDS = setOf("movie", "show", "episode", "track", "album
 
 val LocalMediaContextMenu = staticCompositionLocalOf<(MediaContextItem) -> Unit> { {} }
 
+/** a song's album and its artist, or an album's artist */
+@Composable
+private fun GoToMusicRows(
+    item: MediaContextItem,
+    api: PlayerApiClient,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onAlbum: Int?,
+    onNavigate: (PlayerDestination) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val song = item.itemType == "track"
+    // a song carries its album's id
+    val album = when {
+        song -> item.parentId?.toIntOrNull()
+        item.itemType == "album" -> item.itemId.toIntOrNull()
+        else -> null
+    } ?: return
+    if (song && album != onAlbum) {
+        ContextMenuRow(
+            icon = Icons.Default.Album,
+            label = "Go to album",
+            onClick = {
+                onDismiss()
+                onNavigate(PlayerDestination.AlbumDetail(album, highlightTrackId = item.itemId.toIntOrNull()))
+            },
+        )
+    }
+    ContextMenuRow(
+        icon = Icons.Default.Person,
+        label = "Go to artist",
+        onClick = {
+            scope.launch {
+                val page = api.artistOfAlbum(album)
+                onDismiss()
+                page?.let(onNavigate)
+            }
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaContextMenuSheet(
@@ -196,6 +237,8 @@ fun MediaContextMenuSheet(
     api: PlayerApiClient,
     coordinator: PlaybackCoordinator,
     onNavigate: (PlayerDestination) -> Unit,
+    /** the album whose page this was opened on: it isn't offered again */
+    onAlbum: Int? = null,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -610,25 +653,7 @@ fun MediaContextMenuSheet(
                 )
             }
 
-            // an album or song: its artist, read off the album (a song carries its album id)
-            val artistAlbumId = when (item.itemType) {
-                "album" -> item.itemId.toIntOrNull()
-                "track" -> item.parentId?.toIntOrNull()
-                else -> null
-            }
-            if (artistAlbumId != null) {
-                ContextMenuRow(
-                    icon = Icons.Default.Person,
-                    label = "Go to artist",
-                    onClick = {
-                        scope.launch {
-                            val al = (api.fetchAlbumDetail(artistAlbumId) as? MusicApiResult.Success)?.data
-                            onDismiss()
-                            al?.primaryArtist?.id?.let { onNavigate(PlayerDestination.ArtistDetail(it)) }
-                        }
-                    },
-                )
-            }
+            GoToMusicRows(item, api, scope, onAlbum, onNavigate, onDismiss)
 
             screens.take(2).forEach { tv ->
                 val name = tv.name.ifBlank { "TV" }
@@ -933,14 +958,18 @@ internal fun ContextMenuRow(
             tint = tint,
             modifier = Modifier.size(21.dp),
         )
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-        )
-        if (!detail.isNullOrBlank()) {
+        // a sentence beside it leaves the label no room: it goes below
+        val under = detail != null && detail.length > 20
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            if (under) Text(detail.orEmpty(), color = Color.White.copy(alpha = 0.55f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!detail.isNullOrBlank() && !under) {
             Text(
                 text = detail,
                 color = Color.White.copy(alpha = 0.55f),

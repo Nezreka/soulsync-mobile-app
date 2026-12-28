@@ -65,6 +65,7 @@ import net.ssync.app.player.FocusOnOpen
 import net.ssync.app.player.LoadingBox
 import net.ssync.app.player.MosaicArtwork
 import net.ssync.app.player.MusicSorts
+import net.ssync.app.player.PageTop
 import net.ssync.app.player.PlaybackCoordinator
 import net.ssync.app.player.PlayerDestination
 import net.ssync.app.player.QueuePill
@@ -207,7 +208,7 @@ internal fun ShelfScreen(
     LazyVerticalGrid(
         state = keptGrid("shelf"),
         columns = GridCells.Adaptive(minSize = if (tv) 176.dp else 152.dp),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 88.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = PageTop + 10.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.onPreviewKeyEvent {

@@ -54,6 +54,16 @@ class LibraryPagingTest {
     }
 
     @Test
+    fun `artists and songs say how many there are, unless the server stopped counting`() = runTest {
+        reply("""{"artists":[{"id":1,"name":"A"}],"pagination":{"has_next":true,"total_count":31208}}""")
+        assertEquals(31208, (client.fetchArtistsPage(limit = 1) as MusicApiResult.Success).data.total)
+        reply("""{"songs":[{"id":1,"title":"a"}],"pagination":{"has_next":true,"total_count":312639,"total_capped":false}}""")
+        assertEquals(312639, (client.fetchSongsPage(limit = 1) as MusicApiResult.Success).data.total)
+        reply("""{"songs":[{"id":1,"title":"a"}],"pagination":{"has_next":true,"total_count":1000,"total_capped":true}}""")
+        assertEquals(null, (client.fetchSongsPage(limit = 1) as MusicApiResult.Success).data.total)
+    }
+
+    @Test
     fun `an album with no title gets one, list and detail`() = runTest {
         reply("""{"albums":[{"id":1,"title":""},{"id":2,"title":"Kept"}],"pagination":{"has_next":false}}""")
         val titles = (client.fetchAlbums() as MusicApiResult.Success).data.map { it.title }

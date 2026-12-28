@@ -248,7 +248,7 @@ internal fun PlaylistBody(
     val fits = if (mine?.may?.songs == true) rememberKept("fits") { Fits(mine.id, api) } else null
     Box {
     LazyColumn(
-        contentPadding = PaddingValues(top = 78.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = PageTop, bottom = 32.dp),
         modifier = Modifier.onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown) userActed = true
             false

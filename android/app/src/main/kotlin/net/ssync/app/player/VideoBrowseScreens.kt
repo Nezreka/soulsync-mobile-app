@@ -804,7 +804,7 @@ internal fun <T> BrowseHeaderAndTabs(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
@@ -812,8 +812,10 @@ internal fun <T> BrowseHeaderAndTabs(
             style = MaterialTheme.typography.headlineMedium,
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // more tabs than fit run off the edge of the screen, not off a line before it
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tabs, key = { it.second }) { (value, label) ->
                 val on = value == selected
                 Box(
