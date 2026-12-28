@@ -640,6 +640,7 @@ internal fun SyncedLyricsView(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .fadesUpAndDown(listState, on = { tvFocus.mode == LyricsTvFocus.Mode.CLOSED })
             .onSizeChanged { viewportPx = it.height },
         contentPadding = PaddingValues(vertical = edgePad),
         verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
