@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.delay
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.ListenTogetherHost
+import net.ssync.app.player.together.ListenTogetherSheets
 import net.ssync.app.player.together.OpenRoom
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.SoulSyncPlaybackService
@@ -56,6 +57,7 @@ internal object RoomSandbox {
     fun Show(kind: String, activity: ComponentActivity, coordinator: PlaybackCoordinator, api: PlayerApiClient) {
         val rooms = remember { mutableStateOf(emptyList<ListeningParty>()) }
         ListenTogetherHost(coordinator, api, casting = false)
+        ListenTogetherSheets(api, casting = false)
         LaunchedEffect(kind) {
             if (kind == "start") {
                 ListenTogether.asking = ListenTogether.ofNow(coordinator)

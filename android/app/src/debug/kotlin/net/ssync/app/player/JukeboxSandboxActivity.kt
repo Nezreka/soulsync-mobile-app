@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import net.ssync.app.player.together.JukeboxBar
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.ListenTogetherHost
+import net.ssync.app.player.together.ListenTogetherSheets
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
@@ -114,6 +115,7 @@ class JukeboxSandboxActivity : ComponentActivity() {
     private fun Page(coordinator: PlaybackCoordinator, api: PlayerApiClient, tv: Boolean) = Box(Modifier.fillMaxSize().background(Color(0xFF0B0D16))) {
         Text("SoulSync", color = Color.White.copy(alpha = 0.4f), fontSize = 20.sp, modifier = Modifier.padding(24.dp).padding(top = 40.dp))
         ListenTogetherHost(coordinator, api, casting = false)
+        ListenTogetherSheets(api, casting = false)
         if (!tv) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
             JukeboxBar(api)
             coordinator.activeItem?.let { MiniTransportBarHost(coordinator, it) }

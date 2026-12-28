@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import net.ssync.app.player.skins.SkinLook
+import net.ssync.app.player.skins.ownLine
 import net.ssync.pairing.ui.LocalIsTv
 
 /** the colours of a desktop: what the skin says, and the light and the dark edges that follow from them */
@@ -366,7 +367,7 @@ internal fun OldTitle(text: String, icon: OldIcon?, modifier: Modifier = Modifie
     ) {
         if (icon != null) OldImage(icon)
         Words(text, Modifier.weight(1f), bold = true, color = o.titleWords)
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), content = end)
+        Row(Modifier.ownLine(), horizontalArrangement = Arrangement.spacedBy(2.dp), content = end)
     }
 }
 
