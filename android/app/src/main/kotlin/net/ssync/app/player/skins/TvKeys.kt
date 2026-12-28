@@ -173,12 +173,14 @@ internal fun Modifier.marked(mark: DrawScope.(Rect) -> Unit): Modifier {
     if (!LocalIsTv.current) return this
     var whole by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     var at by remember { mutableStateOf<Rect?>(null) }
-    // a menu that closes takes what the remote stood on with it, and no new bounds are told:
-    // its mark stayed, over the small picture on the skins page too
-    return onFocusChanged { if (!it.hasFocus) at = null }
+    // a menu that closes takes what the remote stood on with it. no new bounds are told then, or
+    // the old ones once more after it's gone (a menu that scrolls): its mark stayed, over the
+    // small picture on the skins page too
+    var here by remember { mutableStateOf(false) }
+    return onFocusChanged { here = it.hasFocus; if (!here) at = null }
         .onGloballyPositioned { whole = it }
         .onFocusedBoundsChanged { on -> at = whole?.takeIf { it.isAttached && on != null && on.isAttached }?.localBoundingBoxOf(on!!) }
-        .drawWithContent { drawContent(); at?.takeIf { it.width > 0f && it.height > 0f }?.let { mark(it) } }
+        .drawWithContent { drawContent(); at?.takeIf { here && it.width > 0f && it.height > 0f }?.let { mark(it) } }
 }
 
 /**
