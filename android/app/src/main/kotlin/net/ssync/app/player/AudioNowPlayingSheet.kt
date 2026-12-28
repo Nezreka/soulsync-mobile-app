@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -502,6 +503,9 @@ internal fun SyncedLyricsView(
     trackId: String? = null,
     api: PlayerApiClient? = null,
     playing: Boolean = true,
+    extras: LyricsTrackExtras = remember(trackId, lines) { LyricsTrackExtras() },
+    /** the way to the lyrics' buttons when they're drawn somewhere else (the tv's player) */
+    toolsElsewhere: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     if (lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -521,7 +525,6 @@ internal fun SyncedLyricsView(
         return
     }
 
-    val extras = remember(trackId, lines) { LyricsTrackExtras() }
     val hasTimestamps = remember(lines) { lines.any { it.timeMs != null } }
     val activeIdx = remember(lines, positionMs, hasTimestamps, extras.offsetMs) {
         if (!hasTimestamps) -1
@@ -574,26 +577,10 @@ internal fun SyncedLyricsView(
 
     // the pills sit above the lyrics: on a tv every synced line is a stop, so
     // under them they were 60 presses away. Up from the top line on screen reaches them
-    val toolsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val ownTools = remember { androidx.compose.ui.focus.FocusRequester() }
+    val toolsFocus = toolsElsewhere ?: ownTools
     Column(modifier = Modifier.fillMaxSize()) {
-    LyricsToolsRow(
-        lines = lines,
-        trackId = trackId,
-        api = api,
-        extras = extras,
-        synced = hasTimestamps,
-        firstFocus = toolsFocus,
-        fileTranslation = if (hasSubs) {
-            {
-                LyricTranslationSwitch(
-                    hidden = prefs.hideLyricTranslation,
-                    onToggle = { PlayerDevicePrefs.update { it.copy(hideLyricTranslation = !it.hideLyricTranslation) } },
-                )
-            }
-        } else {
-            null
-        },
-    )
+    if (toolsElsewhere == null) LyricsToolsRow(lines, trackId, api, extras, firstFocus = ownTools)
     var boxFocused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -602,11 +589,19 @@ internal fun SyncedLyricsView(
             .then(
                 if (isTv) {
                     Modifier
-                        .border(
-                            2.dp,
-                            if (boxFocused) SoulSyncColors.AccentLight else Color.Transparent,
-                            RoundedCornerShape(12.dp),
-                        )
+                        // under what's in it: a border went through the words of the hint that sits on it
+                        .drawBehind {
+                            val line = 2.dp.toPx()
+                            if (boxFocused) {
+                                drawRoundRect(
+                                    SoulSyncColors.AccentLight,
+                                    androidx.compose.ui.geometry.Offset(line / 2, line / 2),
+                                    androidx.compose.ui.geometry.Size(size.width - line, size.height - line),
+                                    androidx.compose.ui.geometry.CornerRadius(12.dp.toPx() - line / 2),
+                                    androidx.compose.ui.graphics.drawscope.Stroke(line),
+                                )
+                            }
+                        }
                         .onFocusChanged { f ->
                             boxFocused = f.isFocused
                             // stepped out past the first or last line: one stop again
@@ -781,7 +776,7 @@ internal class LyricsTvFocus {
 
 /** "Hide translation" / "Show translation": one pill that only changes its words, so the tv focus stays on it */
 @Composable
-private fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
+internal fun LyricTranslationSwitch(hidden: Boolean, onToggle: () -> Unit) {
     val lit = net.ssync.app.player.skins.LocalLit.current ?: SoulSyncColors.Accent
     val rest = if (hidden) Color.White.copy(alpha = 0.06f) else lit.copy(alpha = 0.18f)
     Surface(
