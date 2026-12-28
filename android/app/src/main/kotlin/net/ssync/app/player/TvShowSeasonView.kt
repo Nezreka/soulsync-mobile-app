@@ -55,17 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -108,12 +103,16 @@ internal fun TvShowTabs(
     val selectedTab = remember { FocusRequester() }
     var selectedTabShown by remember { mutableStateOf(false) }
     val row = rememberLazyListState()
-    LaunchedEffect(selected, seasons.size) {
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, seasons.size, here) {
+        // while the remote is on the tabs the row is where it takes it. when it's off them
+        // again the season you're in is back in view (a page that opens passes over them too)
+        if (here) return@LaunchedEffect
         // season 14 of 17 is past the end of the row: bring it in, or there's nothing to land on
         val at = if (selected == null) 0 else seasons.indexOfFirst { it.seasonNumber == selected } + 1
         withFrameNanos { }
         val seen = row.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
-        if (seen == null || seen.offset + seen.size > row.layoutInfo.viewportEndOffset) row.scrollToItem((at - 1).coerceAtLeast(0))
+        if (seen == null || seen.offset < 0 || seen.offset + seen.size > row.layoutInfo.viewportEndOffset) row.scrollToItem((at - 1).coerceAtLeast(0))
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoView) {
         LazyRow(
@@ -125,6 +124,7 @@ internal fun TvShowTabs(
                 .padding(end = endReserve)
                 .widthIn(max = 520.dp)
                 .fadesWhileMore { row.canScrollForward }
+                .onFocusChanged { here = it.hasFocus }
                 .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
                 .focusGroup(),
             contentPadding = PaddingValues(start = TvDetailGutter, end = 36.dp),
@@ -138,22 +138,6 @@ internal fun TvShowTabs(
         }
     }
 }
-
-/** the end of a row fades while there's more to come. cut off clean between two tabs it
- *  looked like the last season */
-private fun Modifier.fadesWhileMore(more: () -> Boolean): Modifier = this
-    .graphicsLayer { compositingStrategy = if (more()) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-    .drawWithContent {
-        drawContent()
-        if (more()) {
-            val from = size.width - 56.dp.toPx()
-            drawRect(
-                Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = from, endX = size.width),
-                topLeft = Offset(from, 0f),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
 
 @Composable
 private fun TvTab(label: String, selected: Boolean, whenSelected: FocusRequester, onSelectedShown: (Boolean) -> Unit, onClick: () -> Unit) {
