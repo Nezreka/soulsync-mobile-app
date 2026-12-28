@@ -294,10 +294,11 @@ private fun TvSkinCards(scene: SkinScene, on: Skin, own: List<Skin>, gallery: Sk
         delay(160)
         onLook(skin, others.firstOrNull { it.skin.id == skin.id })
     }
+    // the row gives its first card the remote by itself, two before the one you wear
     LaunchedEffect(Unit) {
         repeat(8) {
             withFrameNanos { }
-            if (at == null) runCatching { start.requestFocus() }
+            if (at?.id != first) runCatching { start.requestFocus() }
         }
     }
     LazyRow(state = list, contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
