@@ -82,6 +82,11 @@ private fun DelegatableNode.paintsOwnFocus(): Boolean {
 
 fun Context.isAndroidTv(): Boolean {
     val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    // this test build only, never on the release branch
+    val phone = runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java).invoke(null, "debug.ssync.force_phone", "") == "1"
+    }.getOrDefault(false)
+    if (phone) return false
     val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     return isTvMode || hasLeanback || isFireTv() || debugForcedTv()
