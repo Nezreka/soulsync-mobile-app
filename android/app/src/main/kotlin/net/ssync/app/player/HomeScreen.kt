@@ -340,7 +340,14 @@ fun HomeScreen(
         coroutineScope {
             // 1. Prioritize above-the-fold primary endpoints so Billboard + Continue Watching paint ASAP
             //    without contending with 6 below-the-fold secondary requests on cold start.
-            val cDef = async { api.fetchContinue(friends = true) }
+            // shown the moment it's there: it waited for the library, and a film taken off was back until then
+            val continued = launch {
+                (api.fetchContinue(friends = true) as? MusicApiResult.Success)?.let {
+                    continueItems = it.data
+                    HomeWarmCache.continueItems = it.data
+                    ContinueWatchingWidget.refresh(layoutContext)
+                }
+            }
             val vDef = async { api.fetchVideoCatalog(forceRefresh = forceRefresh, revalidate = revalidate) }
             val lDef = async { layoutForThisScreen() }
 
@@ -358,11 +365,7 @@ fun HomeScreen(
                 }
                 is MusicApiResult.Error -> Unit
             }
-            (cDef.await() as? MusicApiResult.Success)?.let {
-                continueItems = it.data
-                HomeWarmCache.continueItems = it.data
-                ContinueWatchingWidget.refresh(layoutContext)
-            }
+            continued.join()
             (lDef.await() as? MusicApiResult.Success)?.let { resp ->
                 if (resp.data.catalog.rows.isNotEmpty()) layoutCatalog = resp.data.catalog
                 if (resp.data.layout.rows.isNotEmpty()) {
