@@ -229,7 +229,11 @@ fun AudioNowPlayingSheet(
             onAdventure = if (adventureFrom != null && room == null) ({ showAdventure = true }) else null,
             together = anyRoom?.let { RoomText.who(it.party) },
             ways = ways,
-            onTogether = if (anyRoom != null) ({ ListenTogether.open = true }) else ListenTogether.ofNow(coordinator)?.let { ask -> { ListenTogether.asking = ask } },
+            onTogether = when {
+                anyRoom != null -> ({ ListenTogether.open = true })
+                ListenTogether.fits(coordinator.activeItem) -> ({ ListenTogether.asking = ListenTogether.ofNow(coordinator) })
+                else -> null
+            },
             onVolume = onVolume,
             onEq = { showEq = true },
             onToggleVisualizer = toggleVisualizer,

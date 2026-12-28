@@ -51,7 +51,6 @@ import net.ssync.player.together.RoomWhere
 @Composable
 internal fun PickSongs(room: ListeningRoom, api: PlayerApiClient, onDismiss: () -> Unit) {
     val tv = LocalIsTv.current
-    val focus = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<LibSong>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -69,6 +68,8 @@ internal fun PickSongs(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
         found = (answer as? MusicApiResult.Success)?.data?.songs
     }
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
+        // the panel is a window of its own: asked out there, the arrows moved on the page behind
+        val focus = LocalFocusManager.current
         // as high as it gets from the start: it doesn't jump with every letter
         Column(Modifier.weight(1f).fillMaxHeight().imePadding()) {
             Column(Modifier.sheetPage()) {
@@ -96,8 +97,9 @@ internal fun PickSongs(room: ListeningRoom, api: PlayerApiClient, onDismiss: () 
                         listOfNotNull(song.artistName, song.albumTitle).filter { it.isNotBlank() }.joinToString(" · "),
                         api.artwork.albumArtwork(song.albumId),
                         46.dp,
-                        Modifier.tvRowArtFocus(shape).clip(shape).clickable(enabled = !on) {
-                            ListeningRooms.tell { if (add(listOf(song.id), RoomWhere.END, song.title)) picked = picked + song.id }
+                        Modifier.tvRowArtFocus(shape).clip(shape).clickable {
+                            // still a button once it's picked: a remote on it fell back into the field, and the keyboard came up
+                            if (!on) ListeningRooms.tell { if (add(listOf(song.id), RoomWhere.END, song.title)) picked = picked + song.id }
                         }.padding(horizontal = 8.dp, vertical = 7.dp),
                     ) {
                         Icon(
