@@ -2839,7 +2839,12 @@ internal data class ArtistsEnvelope(
 internal data class LibPagination(
     @SerialName("has_next") val hasNext: Boolean? = null,
     @SerialName("total_count") val total: Int? = null,
-)
+    /** it stopped counting there: more than that, not that many */
+    @SerialName("total_capped") val capped: Boolean = false,
+    @SerialName("total_pages") val totalPages: Int = 0,
+) {
+    val known: Int? get() = total.takeIf { !capped }
+}
 
 /** one page of a library list, and whether the server has another */
 data class LibPage<T>(val items: List<T>, val hasNext: Boolean, val total: Int? = null)
@@ -2859,13 +2864,7 @@ internal data class AlbumDetailEnvelope(val album: LibAlbumDetail? = null)
 @Serializable
 internal data class SongsEnvelope(
     val songs: List<LibSong> = emptyList(),
-    val pagination: SongsPagination? = null,
-)
-
-@Serializable
-internal data class SongsPagination(
-    @SerialName("total_pages") val totalPages: Int = 0,
-    @SerialName("has_next") val hasNext: Boolean? = null,
+    val pagination: LibPagination? = null,
 )
 
 @Serializable

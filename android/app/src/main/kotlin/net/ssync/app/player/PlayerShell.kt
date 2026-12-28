@@ -1345,6 +1345,10 @@ fun PlayerShell(
                     api = coordinator.activeItem?.let { coordinator.apiFor(it) } ?: api,
                     castConnected = castController.isConnected,
                     onOpenCast = { showCastSheet = true },
+                    onOpenPage = {
+                        coordinator.showAudioSheet = false
+                        navigateTo(it)
+                    },
                     onDismiss = { coordinator.showAudioSheet = false },
                 )
             }
@@ -1484,6 +1488,7 @@ fun PlayerShell(
                     api = api,
                     coordinator = coordinator,
                     onNavigate = { navigateTo(it) },
+                    onAlbum = (backStack.last() as? PlayerDestination.AlbumDetail)?.albumId,
                     onDismiss = { contextMenuItem = null },
                 )
             }
@@ -3421,6 +3426,9 @@ private fun MiniTransportBar(
  *  music player beside it (TvTopRightMiniPlayer's resting width) */
 internal val TvHudReserve = 150.dp
 internal val TvHudReserveWithMusic = 450.dp
+
+/** the room above a page's title. it was the height of the bar once, when pages went under it: now an empty strip */
+internal val PageTop = 14.dp
 
 /** the same corner on a page with no clock: the player at rest and its margin */
 internal val TvMiniReserve = 316.dp

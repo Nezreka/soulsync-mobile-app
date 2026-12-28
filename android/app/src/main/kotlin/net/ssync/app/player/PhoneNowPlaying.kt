@@ -152,6 +152,7 @@ internal class PhonePlayer(
     val casting: Boolean,
     val onCast: (() -> Unit)?,
     val more: List<TvPlayerAction>,
+    val ways: SongWays,
     val onDismiss: () -> Unit,
 )
 
@@ -561,15 +562,19 @@ private fun Sample(s: PhoneScreen, modifier: Modifier) = Column(modifier.fillMax
 }
 
 @Composable
-private fun SongName(s: PhoneScreen, size: TextUnit) = Text(
+private fun SongName(s: PhoneScreen, size: TextUnit, modifier: Modifier = Modifier) = Text(
     s.p.item.title,
     color = s.look.ink,
     fontFamily = s.look.font,
     fontSize = size,
     fontWeight = s.look.weight,
     maxLines = 1,
-    modifier = Modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
+    modifier = modifier.basicMarquee(iterations = 3, initialDelayMillis = 2_500),
 )
+
+/** the name leads to the album, the artist to theirs. no ripple: they're words */
+private fun Modifier.leadsTo(label: String, go: (() -> Unit)?): Modifier =
+    if (go == null) this else clickable(interactionSource = null, indication = null, onClickLabel = label, onClick = go)
 
 @Composable
 private fun TitleRow(s: PhoneScreen) {
@@ -577,9 +582,9 @@ private fun TitleRow(s: PhoneScreen) {
     val quiet = s.look.skin.stage == "type" && s.pages.currentPage == STAGE && s.p.visual == null
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            SongName(s, if (quiet) 16.sp else 23.sp)
+            SongName(s, if (quiet) 16.sp else 23.sp, Modifier.leadsTo("Go to album", s.p.ways.album))
             if (s.p.item.subtitle.isNotBlank()) {
-                Text(MissingPlays.line(s.p.item), color = s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(MissingPlays.line(s.p.item), color = s.look.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.leadsTo("Go to artist", s.p.ways.artist))
             }
         }
         if (s.p.onLike != null) {

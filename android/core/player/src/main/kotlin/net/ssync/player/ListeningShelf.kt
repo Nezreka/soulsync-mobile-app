@@ -99,6 +99,15 @@ object BookShelf {
     }
 }
 
+/** the server's "2026-12-27 19:12:33" (utc) as "Today", "Nov 27" on this phone's clock */
+fun lastPlayedOn(raw: String?, nowSec: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    val s = raw?.trim()?.replace(' ', 'T')?.takeIf { it.isNotEmpty() } ?: return null
+    val at = runCatching { OffsetDateTime.parse(s).toEpochSecond() }.getOrNull()
+        ?: runCatching { java.time.LocalDateTime.parse(s).toEpochSecond(ZoneOffset.UTC) }.getOrNull()
+        ?: return PodcastShelf.age(PodcastShelf.pubEpoch(raw), nowSec, ZoneOffset.UTC)
+    return PodcastShelf.age(at, nowSec, zone)
+}
+
 object PodcastShelf {
 
     /** an episode from one of your shows, for the pages that mix shows */

@@ -446,7 +446,7 @@ class PlayerApiClient(
             }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit)) }
+            json.decodeFromString<ArtistsEnvelope>(body).let { LibPage(it.artists, it.pagination?.hasNext ?: (it.artists.size >= limit), it.pagination?.known) }
         }
     }
 
@@ -509,7 +509,7 @@ class PlayerApiClient(
             json.decodeFromString<AlbumsEnvelope>(body).let { env ->
                 // a release the library has no title for still needs words on its tile
                 val albums = env.albums.map { if (it.title.isBlank()) it.copy(title = UNTITLED_ALBUM) else it }
-                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit), env.pagination?.total)
+                LibPage(albums, env.pagination?.hasNext ?: (env.albums.size >= limit), env.pagination?.known)
             }
         }
     }
@@ -626,7 +626,7 @@ class PlayerApiClient(
             .apply { if (search.isNotBlank()) addQueryParameter("search", search.trim()) }
             .build()
         return getJson(url.toString()) { body ->
-            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit)) }
+            json.decodeFromString<SongsEnvelope>(body).let { LibPage(it.songs, it.pagination?.hasNext ?: (it.songs.size >= limit), it.pagination?.known) }
         }
     }
 

@@ -579,6 +579,8 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = if (isTv) pick.badge else pick.badge.substringAfter(" · "),
             color = SoulSyncColors.AccentLight,
             fontSize = 10.5.sp,
+            // the usual line is 24 high: three of them pushed the last one out of the card
+            lineHeight = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.9.sp,
             maxLines = 1,
@@ -587,6 +589,7 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = pick.title,
             color = Color.White,
             fontSize = if (isTv) 21.sp else 18.sp,
+            lineHeight = if (isTv) 26.sp else 23.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -595,6 +598,7 @@ private fun PlaylistHeroWords(pick: PlaylistHeroPick, isTv: Boolean, modifier: M
             text = pick.about,
             color = Color.White.copy(alpha = 0.72f),
             fontSize = 12.5.sp,
+            lineHeight = 17.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

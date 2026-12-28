@@ -98,6 +98,7 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtistDetail
 import net.ssync.player.LibTrack
+import net.ssync.player.lastPlayedOn
 import net.ssync.player.MissingSongs
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
@@ -757,12 +758,15 @@ fun CinemaArtistDetailScreen(
                                     color = Color.White,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                stats.lastPlayed?.take(10)?.let { lp ->
+                                lastPlayedOn(stats.lastPlayed, System.currentTimeMillis() / 1000)?.let { on ->
                                     Text(
-                                        text = "Last played $lp",
+                                        text = "Last played $on",
                                         color = Color.White.copy(alpha = 0.56f),
                                         fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(start = 12.dp),
                                     )
                                 }
                             }
@@ -783,7 +787,8 @@ fun CinemaArtistDetailScreen(
                                 stats.rank?.let { rk ->
                                     ArtistStatTile(
                                         label = "YOUR RANK",
-                                        value = "#$rk${stats.artistsPlayed?.let { " / $it" }.orEmpty()}",
+                                        // a phone's tile has no room for "of how many"
+                                        value = "#$rk" + stats.artistsPlayed?.takeIf { isTv }?.let { " / $it" }.orEmpty(),
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -1336,6 +1341,9 @@ fun CinemaAlbumDetailScreen(
     val showDiscHeaders = distinctDiscs.size > 1
     val totalDuration = fmtAlbumTotalRuntime(al.tracks)
 
+    // the album says what it is at the top. a row says it again only when its songs differ, or a tv has the room
+    val showsFormat = remember(al.tracks, isTv) { isTv || al.tracks.mapNotNull { it.file?.format?.uppercase()?.ifBlank { null } }.distinct().size > 1 }
+
     // Audio quality rollup from owned track files (Plexamp-grade Lossless / Hi-Res / Bitrate badge!)
     val audioBadge = remember(al.tracks) {
         val files = al.tracks.mapNotNull { it.file }
@@ -1877,7 +1885,7 @@ fun CinemaAlbumDetailScreen(
                                             )
                                         }
                                     }
-                                    tr.file?.format?.uppercase()?.takeIf { it.isNotBlank() }?.let { fmt ->
+                                    tr.file?.format?.uppercase()?.takeIf { showsFormat && it.isNotBlank() }?.let { fmt ->
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
