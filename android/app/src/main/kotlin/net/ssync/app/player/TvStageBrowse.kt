@@ -150,6 +150,7 @@ private fun TvStageBackdrop(url: String?) {
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
                     0.0f to SoulSyncColors.Ink,
+                    0.28f to SoulSyncColors.Ink,
                     0.34f to SoulSyncColors.Ink.copy(alpha = 0.95f),
                     0.56f to SoulSyncColors.Ink.copy(alpha = 0.5f),
                     0.8f to Color.Transparent,

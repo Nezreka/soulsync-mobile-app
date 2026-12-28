@@ -264,7 +264,7 @@ private fun ListenBackdropInner(artUrl: String?, content: @Composable () -> Unit
                 },
             )
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ambient, 0.42f to ambient.copy(alpha = 0.88f), 0.8f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ambient, (if (isTv) 0.38f else 0f) to ambient, (if (isTv) 0.52f else 0.42f) to ambient.copy(alpha = 0.88f), 0.8f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 0.45f to ambient.copy(alpha = 0.86f), 0.75f to SoulSyncColors.Ink, 1f to SoulSyncColors.Ink)))
         content()
     }
