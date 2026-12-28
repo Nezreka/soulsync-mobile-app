@@ -1,11 +1,13 @@
 package net.ssync.app.player
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.FocusRequester
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,6 +84,24 @@ class PageMemoryTest {
         assertFalse(after.acted)
         CardReturn.keys++
         assertTrue(after.acted)
+    }
+
+    /** left opens the sidebar, right comes back: to the card, it landed on a tab or a card two rows up */
+    @Test
+    fun rightOutOfTheSidebarGoesToTheCardYouLeft() {
+        val one = FocusRequester()
+        val two = FocusRequester()
+        TvReturnFocus.lastKey = "a card on Home"
+        TvReturnFocus.cardFocus(one, true)
+        CardReturn.keys++
+        TvReturnFocus.cardFocus(one, false)
+        TvReturnFocus.cardFocus(two, true)
+        assertNull("still on it", TvReturnFocus.cardLeft())
+        CardReturn.keys++
+        TvReturnFocus.cardFocus(two, false)
+        assertSame(two, TvReturnFocus.cardLeft())
+        CardReturn.keys++
+        assertNull("up to a tab first: the sidebar wasn't opened from the card", TvReturnFocus.cardLeft())
     }
 
     /** the ask stayed open, so every Back to Home went to the top (since 1.0.24) */

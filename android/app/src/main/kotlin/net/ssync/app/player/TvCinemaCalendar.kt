@@ -362,6 +362,7 @@ internal fun TvCinemaCalendar(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to animatedAmbient,
+                        0.26f to animatedAmbient,
                         0.34f to animatedAmbient.copy(alpha = 0.96f),
                         0.56f to animatedAmbient.copy(alpha = 0.50f),
                         0.78f to Color.Transparent,

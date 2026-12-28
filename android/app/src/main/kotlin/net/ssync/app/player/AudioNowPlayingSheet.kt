@@ -74,6 +74,7 @@ import net.ssync.app.player.eq.EqualizerSheet
 import net.ssync.app.player.eq.equalizerNow
 import net.ssync.app.player.skins.TvSkinned
 import net.ssync.app.player.skins.neverLost
+import net.ssync.app.player.skins.pages
 import net.ssync.app.player.skins.staysIn
 import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
@@ -614,7 +615,8 @@ internal fun SyncedLyricsView(
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when {
-                                boxFocused && (ev.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
+                                // words without times have no line to go to
+                                hasTimestamps && boxFocused && (ev.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
                                     ev.key == androidx.compose.ui.input.key.Key.Enter ||
                                     ev.key == androidx.compose.ui.input.key.Key.NumPadEnter) -> {
                                     pickIdx = if (activeIdx >= 0) activeIdx else listState.firstVisibleItemIndex
@@ -628,6 +630,7 @@ internal fun SyncedLyricsView(
                                 else -> false
                             }
                         }
+                        .then(if (hasTimestamps) Modifier else Modifier.pages(listState))
                         .focusRequester(boxFocus)
                         .focusProperties { canFocus = tvFocus.boxFocusable }
                         .focusable()
@@ -732,7 +735,7 @@ internal fun SyncedLyricsView(
             }
         }
     }
-    if (isTv && boxFocused) {
+    if (isTv && boxFocused && hasTimestamps) {
         Text(
             text = "OK to pick a line",
             color = Color.White,

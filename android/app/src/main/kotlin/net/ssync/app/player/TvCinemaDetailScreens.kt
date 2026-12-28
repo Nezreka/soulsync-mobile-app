@@ -297,6 +297,7 @@ internal fun TvCinemaMovieDetail(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to animatedAmbient,
+                        0.22f to animatedAmbient,
                         0.34f to animatedAmbient.copy(alpha = 0.92f),
                         0.58f to animatedAmbient.copy(alpha = 0.40f),
                         0.82f to Color.Transparent,
@@ -896,6 +897,7 @@ internal fun TvCinemaShowDetail(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to animatedAmbient,
+                        0.22f to animatedAmbient,
                         0.38f to animatedAmbient.copy(alpha = 0.94f),
                         0.60f to animatedAmbient.copy(alpha = 0.45f),
                         0.82f to Color.Transparent,

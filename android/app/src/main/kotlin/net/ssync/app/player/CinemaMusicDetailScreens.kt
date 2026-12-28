@@ -498,6 +498,7 @@ fun CinemaArtistDetailScreen(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to ambient,
+                        (if (isTv) 0.28f else 0f) to ambient,
                         0.38f to ambient.copy(alpha = 0.88f),
                         0.72f to Color.Transparent,
                         1.0f to Color.Transparent,
@@ -1499,6 +1500,7 @@ fun CinemaAlbumDetailScreen(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to ambient,
+                        (if (isTv) 0.28f else 0f) to ambient,
                         0.40f to ambient.copy(alpha = 0.88f),
                         0.76f to Color.Transparent,
                         1.0f to Color.Transparent,

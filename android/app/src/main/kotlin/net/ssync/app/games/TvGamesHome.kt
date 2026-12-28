@@ -263,7 +263,7 @@ private fun BoxScope.GamesBackdrop(heroOf: () -> GamesHero?, picture: Boolean = 
     Box(
         Modifier.fillMaxSize().background(
             Brush.horizontalGradient(
-                0f to ambient, 0.32f to ambient.copy(alpha = 0.96f), 0.54f to ambient.copy(alpha = 0.5f), 0.76f to Color.Transparent, 1f to Color.Transparent,
+                0f to ambient, (if (tall) 0.16f else 0.24f) to ambient, 0.32f to ambient.copy(alpha = 0.96f), 0.54f to ambient.copy(alpha = 0.5f), 0.76f to Color.Transparent, 1f to Color.Transparent,
             ),
         ),
     )
