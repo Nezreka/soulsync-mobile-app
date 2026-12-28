@@ -1,7 +1,9 @@
 package net.ssync.app.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Dec 28: watched on another tv, the newest card sat half under the sidebar and the remote was on the second */
@@ -37,6 +39,24 @@ class RowTurnTest {
     @Test
     fun theOneYouWatchedComesFirstAndIsInView() {
         assertEquals(RowTurn(true, null), turn(listOf("hocus pocus", "florida", "big brother"), "hocus pocus", atStart = false))
+    }
+
+    @Test
+    fun aPhonesRowGoesBackToItsStartOnlyWhenNobodyMovedIt() {
+        val row = RowStart(true)
+        assertFalse(row.slipped(0, 0, false))
+        assertTrue("two newer ones came in", row.slipped(2, 0, false))
+        assertFalse(row.slipped(0, 0, false))
+        // a finger
+        assertFalse(row.slipped(0, 40, true))
+        assertFalse(row.slipped(3, 12, true))
+        assertFalse(row.slipped(3, 0, false))
+        assertFalse("one more in front: you're looking at others", row.slipped(4, 0, false))
+        // and back
+        assertFalse(row.slipped(0, 0, true))
+        assertTrue(row.slipped(1, 0, false))
+        // opened where it was left
+        assertFalse(RowStart(false).slipped(5, 0, false))
     }
 
     @Test
