@@ -30,7 +30,9 @@ import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Build
 import androidx.lifecycle.lifecycleScope
 import net.ssync.app.player.PlayerShell
@@ -48,6 +50,7 @@ import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.TvFocusIndication
 import net.ssync.pairing.ui.isAndroidTv
 import net.ssync.player.SoulSyncPlaybackService
+import net.ssync.player.demo.DemoPlace
 import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
 
@@ -215,8 +218,17 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     var repairing by remember { mutableStateOf(false) }
 
     LaunchedEffect(vault) {
-        pairedRecord = vault.load()
+        val kept = vault.load()
+        pairedRecord = if (kept == null || !DemoPlace.isDemo(kept)) kept else {
+            withContext(Dispatchers.IO) { DemoPlace.back(context, kept) }.also { if (it != kept) vault.save(it) }
+        }
         loaded = true
+    }
+    // whatever comes after the demo: its server stops, and its songs leave the queue
+    suspend fun leaveDemo(was: PairedServerRecord?) {
+        if (!DemoPlace.isDemo(was)) return
+        net.ssync.player.MusicQueue.forget(context)
+        withContext(Dispatchers.IO) { DemoPlace.leave(context) }
     }
     // a link shared before this device is paired has nowhere to go: drop it,
     // rather than pop it up once pairing is done
@@ -231,8 +243,11 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
         onLinkTaken()
         val parsed = PairingLink.parse(raw)
         val record = pairedRecord
-        if (record == null || repairing) {
+        val demo = DemoPlace.isDemo(record)
+        if (record == null || repairing || demo) {
             linkToPair = parsed
+            // the demo is nothing to ask about before it's replaced
+            if (demo) repairing = true
             return@LaunchedEffect
         }
         parsed.fold(
@@ -301,7 +316,20 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         net.ssync.app.player.ProfileGate.pickedThisLaunch = true
                         revokedNotice = null
                         repairing = false
+                        val before = pairedRecord
                         pairedRecord = saved
+                        scope.launch { leaveDemo(before) }
+                    },
+                    onTryDemo = if (activeRecord != null) null else {
+                        {
+                            scope.launch {
+                                val demo = withContext(Dispatchers.IO) { runCatching { DemoPlace.enter(context) }.getOrNull() } ?: return@launch
+                                vault.save(demo)
+                                net.ssync.app.player.ProfileGate.pickedThisLaunch = true
+                                revokedNotice = null
+                                pairedRecord = demo
+                            }
+                        }
                     },
                 )
             } else {
@@ -323,6 +351,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                                 net.ssync.player.MusicQueue.forget(context)
                                 revokedNotice = null
                                 pairedRecord = null
+                                leaveDemo(activeRecord)
                             }
                         },
                     )

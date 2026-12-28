@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.SportsEsports
@@ -1887,7 +1888,8 @@ private fun ProfileMenuSheet(
                         }
                     }
                     Text(
-                        text = "${record.serverName ?: "SoulSync"} · ${record.formattedFingerprint}",
+                        text = if (net.ssync.player.demo.DemoPlace.isDemo(record)) "Films and music anybody may play"
+                        else "${record.serverName ?: "SoulSync"} · ${record.formattedFingerprint}",
                         color = Color.White.copy(alpha = 0.58f),
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -2098,6 +2100,13 @@ private fun ProfileMenuSheet(
                 label = "Player Settings",
                 onClick = onOpenSettings,
             )
+            if (net.ssync.player.demo.DemoPlace.isDemo(record)) {
+                ProfileSheetAction(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    label = "Leave the demo",
+                    onClick = onUnpair,
+                )
+            }
         }
     }
 }

@@ -27,7 +27,11 @@ import okhttp3.Request
  */
 class ArtworkProvider : ContentProvider() {
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // android makes this before anything else in the app's process
+        context?.let(net.ssync.player.demo.DemoPlace::wake)
+        return true
+    }
 
     override fun getType(uri: Uri): String = "image/jpeg"
 
