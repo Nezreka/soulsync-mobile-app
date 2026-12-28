@@ -49,6 +49,12 @@ class MediaKeysTest {
     }
 
     @Test
+    fun `pause and the volume are about the sound, the arrows are not`() {
+        for (key in listOf(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_VOLUME_DOWN)) assertTrue(MediaKeys.isSoundKey(key))
+        for (key in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK)) assertFalse(MediaKeys.isSoundKey(key))
+    }
+
+    @Test
     fun `the session only steps in for the cec pause while paused, on the key down`() {
         assertTrue(MediaKeys.sessionShouldResume(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_DOWN, cec, playing = false))
         assertFalse(MediaKeys.sessionShouldResume(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_UP, cec, playing = false))

@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     // are the game's, never the app's focus (net.ssync.app.games.GameInputHook)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // a key while the screensaver is up only wakes the app
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey()) return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && net.ssync.app.player.Screensaver.consumeKey(event.keyCode)) return true
         net.ssync.app.player.Screensaver.noteActivity()
         return net.ssync.app.games.GameInputHook.dispatchKey(event) { super.dispatchKeyEvent(it) } ||
             (tv && HeldOk.handle(event, window.decorView)) || super.dispatchKeyEvent(event) ||

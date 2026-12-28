@@ -55,12 +55,12 @@ object Screensaver {
 
     fun idleMs(): Long = SystemClock.elapsedRealtime() - lastInput
 
-    /** any key while it's up wakes the app (the key does nothing else) */
-    fun consumeKey(): Boolean {
+    /** any key while it's up wakes the app and does nothing else. only pause still pauses the music, and so on */
+    fun consumeKey(keyCode: Int): Boolean {
         if (!open) return false
         open = false
         noteActivity()
-        return true
+        return !net.ssync.player.MediaKeys.isSoundKey(keyCode)
     }
 
     private const val PREFS = "soulsync_screensaver"

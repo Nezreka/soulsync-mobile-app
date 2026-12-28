@@ -24,6 +24,15 @@ object MediaKeys {
             keyCode == KeyEvent.KEYCODE_MEDIA_PLAY ||
             keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
 
+    /** play, pause, next, the volume: they are about the sound, whatever the screen shows */
+    fun isSoundKey(keyCode: Int): Boolean = isPlayPauseKey(keyCode) || keyCode in SOUND
+
+    private val SOUND = setOf(
+        KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
+        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_MUTE,
+    )
+
     fun isFromHdmi(source: Int): Boolean = (source and SOURCE_HDMI) == SOURCE_HDMI
 
     /**
