@@ -1899,6 +1899,7 @@ internal object TvReturnFocus {
         if (has) {
             card = own
             lastKey = null
+            leftAt = -1
         } else if (card === own) {
             leftAt = CardReturn.keys
         }
