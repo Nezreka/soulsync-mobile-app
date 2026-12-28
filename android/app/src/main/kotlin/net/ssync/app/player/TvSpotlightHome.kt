@@ -1289,6 +1289,7 @@ internal fun TvSpotlightHome(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to animatedAmbient,
+                        0.24f to animatedAmbient,
                         0.32f to animatedAmbient.copy(alpha = 0.96f),
                         0.54f to animatedAmbient.copy(alpha = 0.52f),
                         0.76f to Color.Transparent,
@@ -1890,9 +1891,25 @@ internal object TvReturnFocus {
         return runCatching { requester.requestFocus() }.isSuccess
     }
 
+    // on every other page (Modifier.keptCard), and how many keys the page had when it was left
+    private var card: FocusRequester? = null
+    private var leftAt = -1
+
+    fun cardFocus(own: FocusRequester, has: Boolean) {
+        if (has) {
+            card = own
+            lastKey = null
+        } else if (card === own) {
+            leftAt = CardReturn.keys
+        }
+    }
+
+    /** the card, when the sidebar was opened from it. a key since then: you went to a tab or a button */
+    internal fun cardLeft(): FocusRequester? = card.takeIf { lastKey == null && leftAt == CardReturn.keys }
+
     /** true when the card you left took the focus back */
     fun restore(): Boolean {
-        val requester = lastKey?.let { targets[it] } ?: return false
+        val requester = lastKey?.let { targets[it] } ?: cardLeft() ?: return false
         return runCatching { requester.requestFocus() }.isSuccess
     }
 }

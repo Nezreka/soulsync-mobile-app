@@ -143,10 +143,14 @@ internal fun rememberCardReturn(): CardReturn? {
     return cards
 }
 
-/** a card Back can come to. [id] is its own on the page */
+/** a card Back can come to, and Right out of the sidebar. [id] is its own on the page */
 @Composable
 internal fun Modifier.keptCard(id: String): Modifier {
     val cards = LocalCardReturn.current ?: return this
-    val watched = onFocusChanged { cards.focusChanged(id, it.hasFocus) }
+    val own = remember(id) { FocusRequester() }
+    val watched = focusRequester(own).onFocusChanged {
+        cards.focusChanged(id, it.hasFocus)
+        TvReturnFocus.cardFocus(own, it.hasFocus)
+    }
     return if (cards.back == id) watched.focusRequester(cards.focus) else watched
 }
