@@ -1632,7 +1632,8 @@ internal fun TvDetailOwnedDiscoveryShelf(
                             }
                             .keptCard("rail-${rail.title}-${item.key}")
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clickable { onOpenItem(item) },
+                            // the ring shows focus; the default highlight greyed a box behind the title
+                            .clickable(interactionSource = null, indication = null) { onOpenItem(item) },
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(
@@ -1723,7 +1724,7 @@ internal fun TvDetailExtraTitlesShelf(
                             }
                             .keptCard("titles-$title-${item.tmdbId}")
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clickable {
+                            .clickable(interactionSource = null, indication = null) {
                                 if (ownedId != null) {
                                     onOpenOwned(ownedId)
                                 } else {
