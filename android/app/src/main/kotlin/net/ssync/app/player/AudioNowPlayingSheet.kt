@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -597,7 +598,6 @@ internal fun SyncedLyricsView(
             .then(
                 if (isTv) {
                     Modifier
-                        .clip(RoundedCornerShape(12.dp))
                         .border(
                             2.dp,
                             if (boxFocused) SoulSyncColors.AccentLight else Color.Transparent,
@@ -736,11 +736,13 @@ internal fun SyncedLyricsView(
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
+                // sits on the frame: with room for one line only it lay over the words
                 .align(Alignment.BottomEnd)
-                .padding(10.dp)
+                .offset(x = (-14).dp, y = 13.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .background(Color(0xFF14121C))
+                .border(1.dp, SoulSyncColors.AccentLight, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
     }
