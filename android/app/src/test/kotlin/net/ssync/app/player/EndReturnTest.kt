@@ -65,6 +65,15 @@ class EndReturnTest {
         assertEquals(PlayerDestination.EpisodeDetail(3, 41), ep.parentPage())
     }
 
+    /** Back on Music closed the app on a phone. offline there's no Home, so there it still does */
+    @Test
+    fun aPageFromTheMenuBacksOutToHomeFirst() {
+        val back = src("PlayerShell.kt").substringAfter("    BackHandler(\n").substringBefore("lastLeftKeyAt")
+        assertTrue(back.contains("(!isTv && serverOnline && current != PlayerDestination.Home),"))
+        assertTrue(back.contains("\n            current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)"))
+        assertTrue(back.indexOf("backStack.size > 1 -> popBack()") < back.indexOf("current != PlayerDestination.Home -> navigateTo"))
+    }
+
     @Test
     fun theOverlaySaysWhenItEndedAndTheShellWaits() {
         val overlay = src("VideoPlayerOverlay.kt")

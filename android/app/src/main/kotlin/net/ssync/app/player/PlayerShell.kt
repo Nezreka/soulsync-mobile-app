@@ -125,6 +125,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -161,6 +162,9 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
+
+/** a phone on its side is about 360 high, the lowest tablet 600 */
+private const val LOW_SCREEN_DP = 480
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -357,7 +361,9 @@ fun PlayerShell(
     var showProfileSheet by remember { mutableStateOf(false) }
     var openHomeEditor by remember { mutableStateOf(false) }
     // On TV start with a sleek collapsed icon rail (auto-expands on D-pad focus) and allow hiding it completely
-    var sidebarCollapsed by remember(isTv) { mutableStateOf(isTv) }
+    // so does a phone held sideways: opened, it took a third of a screen that's low already
+    val lowScreen = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
+    var sidebarCollapsed by remember(isTv, lowScreen) { mutableStateOf(isTv || lowScreen) }
     var tvSidebarHidden by remember(isTv) { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
     // the drawer's focus as last reported, read a frame later (a loss and a
@@ -567,7 +573,9 @@ fun PlayerShell(
             coordinator.showAudioSheet ||
             (isTv && (sidebarHasFocus || tvSidebarForcedOpen)) ||
             backStack.size > 1 ||
-            (isTv && !coordinator.showVideoOverlay),
+            (isTv && !coordinator.showVideoOverlay) ||
+            // offline there is no Home to go to
+            (!isTv && serverOnline && current != PlayerDestination.Home),
     ) {
         when {
             showExitConfirm -> showExitConfirm = false
@@ -579,9 +587,10 @@ fun PlayerShell(
                 showExitConfirm = true
             }
             backStack.size > 1 -> popBack()
-            // a top-level page (Movies, TV, Music...) backs out to Home first, like
-            // plex: only Home's Back opens the sidebar, and the sidebar's asks to leave
-            isTv && current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)
+            // a top-level page (Movies, TV, Music...) backs out to Home first: on a tv
+            // only Home's Back opens the sidebar, and the sidebar's asks to leave. on a
+            // phone Back from Music closed the app
+            current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)
             isTv -> {
                 // Home's Back opens the sidebar the way Left does: focus goes to the
                 // collapsed pill and the sidebar opens around it. asking for a drawer
