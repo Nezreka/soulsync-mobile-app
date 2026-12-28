@@ -2,8 +2,10 @@ package net.ssync.app.player.desktop
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,12 +23,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +68,11 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import net.ssync.app.player.TvPanelScrolls
 import net.ssync.app.player.skins.SkinLook
 import net.ssync.app.player.skins.ownLine
+import net.ssync.app.player.skins.tapOnly
 import net.ssync.pairing.ui.LocalIsTv
 
 /** the colours of a desktop: what the skin says, and the light and the dark edges that follow from them */
@@ -334,26 +342,52 @@ internal class OldChoice(val label: String, val detail: String? = null, val on: 
 @Composable
 internal fun OldMenu(choices: List<OldChoice>, modifier: Modifier, onDone: () -> Unit) {
     val o = LocalOld.current
+    val at = rememberScrollState()
+    // too long for the window: an arrow at both ends, grey when there's nothing more that way
+    val long = at.maxValue in 1 until Int.MAX_VALUE
     Column(modifier.raised().padding(3.dp)) {
-        for (c in choices) {
-            if (c.line) Groove(Modifier.padding(vertical = 3.dp))
-            val touch = remember(c.label) { MutableInteractionSource() }
-            val pressed by touch.collectIsPressedAsState()
-            val stood by touch.collectIsFocusedAsState()
-            val held = pressed || stood && LocalIsTv.current
-            Row(
-                Modifier.fillMaxWidth().height(27.dp).background(if (held) o.title else Color.Transparent)
-                    .clickable(touch, null, role = Role.Button) { if (!c.keepOpen) onDone(); c.onClick() }.padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Canvas(Modifier.size(20.dp, 13.dp)) {
-                    val d = 1.dp.toPx()
-                    if (c.on) for ((x, y) in TICK) drawRect(if (held) o.titleWords else o.ink, Offset((x + 2) * d, y * d), Size(d, 3 * d))
+        if (long) OldMore(at, up = true)
+        TvPanelScrolls {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(at)) {
+                for (c in choices) {
+                    if (c.line) Groove(Modifier.padding(vertical = 3.dp))
+                    val touch = remember(c.label) { MutableInteractionSource() }
+                    val pressed by touch.collectIsPressedAsState()
+                    val stood by touch.collectIsFocusedAsState()
+                    val held = pressed || stood && LocalIsTv.current
+                    Row(
+                        Modifier.fillMaxWidth().height(27.dp).background(if (held) o.title else Color.Transparent)
+                            .clickable(touch, null, role = Role.Button) { if (!c.keepOpen) onDone(); c.onClick() }.padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Canvas(Modifier.size(20.dp, 13.dp)) {
+                            val d = 1.dp.toPx()
+                            if (c.on) for ((x, y) in TICK) drawRect(if (held) o.titleWords else o.ink, Offset((x + 2) * d, y * d), Size(d, 3 * d))
+                        }
+                        Words(c.label, Modifier.weight(1f, fill = c.detail != null), color = if (held) o.titleWords else o.ink)
+                        if (c.detail != null) Words(c.detail, Modifier.padding(start = 14.dp), color = if (held) o.titleWords else o.soft)
+                    }
                 }
-                Words(c.label, Modifier.weight(1f, fill = c.detail != null), color = if (held) o.titleWords else o.ink)
-                if (c.detail != null) Words(c.detail, Modifier.padding(start = 14.dp), color = if (held) o.titleWords else o.soft)
             }
         }
+        if (long) OldMore(at, up = false)
+    }
+}
+
+/** the little arrow at the end of a long menu. a remote walks past it, a finger can press it */
+@Composable
+private fun OldMore(at: ScrollState, up: Boolean) {
+    val o = LocalOld.current
+    val scope = rememberCoroutineScope()
+    Canvas(
+        Modifier.fillMaxWidth().height(12.dp).tapOnly(if (up) "Up" else "Down") {
+            scope.launch { at.animateScrollBy(at.viewportSize * if (up) -0.8f else 0.8f) }
+        },
+    ) {
+        val d = 1.dp.toPx()
+        val ink = if (if (up) at.canScrollBackward else at.canScrollForward) o.ink else o.shade
+        val x = (size.width / 2 / d).toInt() - 4
+        for (i in 0 until 4) drawRect(ink, Offset((x + i) * d, (if (up) 7 - i else 4 + i) * d), Size((7 - 2 * i) * d, d))
     }
 }
 
