@@ -3576,7 +3576,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                         if (isPaused) Color(0x3834D399) else Color.White.copy(alpha = 0.10f),
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                    .dpadFocusable(CircleShape).clickable(enabled = !pauseDisabled) {
+                    .dpadFocusable(CircleShape).clickableWhile(!pauseDisabled) {
                         onInteract()
                         onTogglePause()
                     }
@@ -3600,7 +3600,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                         if (peeCooldownSec > 0) Color.White.copy(alpha = 0.05f) else Color(0x33F59E0B),
                     )
                     .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.38f), CircleShape)
-                    .dpadFocusable(CircleShape).clickable(enabled = !peeDisabled) {
+                    .dpadFocusable(CircleShape).clickableWhile(!peeDisabled) {
                         onInteract()
                         onPee()
                     }
@@ -3619,7 +3619,7 @@ private fun BoxScope.PartyDock(hudVisible: Boolean, isTv: Boolean, party: net.ss
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .dpadFocusable(CircleShape).clickable(enabled = !isRateLimited) {
+                        .dpadFocusable(CircleShape).clickableWhile(!isRateLimited) {
                             onInteract()
                             onReact(emoji)
                         },

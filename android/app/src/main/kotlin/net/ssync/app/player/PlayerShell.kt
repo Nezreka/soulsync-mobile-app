@@ -1953,7 +1953,7 @@ private fun ProfileMenuSheet(
                                 RoundedCornerShape(14.dp),
                             )
                             .onFocusChanged { pFocused = it.isFocused || it.hasFocus }
-                            .clickable(enabled = !switching) {
+                            .clickableWhile(!switching) {
                                 switchError = null
                                 if (p.needs != null) {
                                     pendingAuthProfile = p

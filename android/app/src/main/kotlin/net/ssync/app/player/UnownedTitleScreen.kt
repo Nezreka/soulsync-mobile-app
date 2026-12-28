@@ -805,7 +805,7 @@ private fun PhoneUnownedTitle(
                                 tint = if (done) SoulSyncColors.AccentLight else Color.White,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .dpadFocusable(CircleShape).clickable(enabled = !done) { requester.requestEpisode(t, n, e.episodeNumber) }
+                                    .dpadFocusable(CircleShape).clickableWhile(!done) { requester.requestEpisode(t, n, e.episodeNumber) }
                                     .padding(10.dp)
                                     .size(20.dp),
                             )

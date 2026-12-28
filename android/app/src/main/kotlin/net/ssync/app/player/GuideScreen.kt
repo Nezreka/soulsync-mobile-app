@@ -2893,7 +2893,7 @@ fun GuideScreen(
                             .background(Color.White.copy(alpha = 0.06f))
                             .border(1.dp, SoulSyncColors.Line, CircleShape)
                             .dpadFocusable(CircleShape)
-                            .clickable(enabled = offsetHours > -24) { offsetHours = (offsetHours - 2).coerceAtLeast(-24) }
+                            .clickableWhile(offsetHours > -24) { offsetHours = (offsetHours - 2).coerceAtLeast(-24) }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text("‹ Earlier", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -2915,7 +2915,7 @@ fun GuideScreen(
                             .background(Color.White.copy(alpha = 0.06f))
                             .border(1.dp, SoulSyncColors.Line, CircleShape)
                             .dpadFocusable(CircleShape)
-                            .clickable(enabled = offsetHours < 24) { offsetHours = (offsetHours + 2).coerceAtMost(24) }
+                            .clickableWhile(offsetHours < 24) { offsetHours = (offsetHours + 2).coerceAtMost(24) }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text("Later ›", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)

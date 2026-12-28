@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.clickableWhile
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
@@ -167,7 +168,7 @@ private fun Offered(s: Speaker, p: SpeakerPanel) {
     val free = p.testing == null && p.on?.ready != false
     Row(
         Modifier.fillMaxWidth().tvArtFocus(CARD).clip(CARD).background(Color.White.copy(alpha = 0.06f)).border(1.dp, Color.White.copy(alpha = 0.10f), CARD)
-            .clickable(enabled = !asking, onClickLabel = "Play on ${s.title}", role = Role.Button) { p.connect(s) }
+            .clickableWhile(!asking, "Play on ${s.title}", Role.Button) { p.connect(s) }
             .heightIn(min = 60.dp).padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,7 +179,7 @@ private fun Offered(s: Speaker, p: SpeakerPanel) {
             CircularProgressIndicator(Modifier.size(18.dp), color = SoulSyncColors.AccentLight, strokeWidth = 2.dp)
         } else Box(
             Modifier.heightIn(min = 48.dp).clip(CircleShape).dpadFocusable(CircleShape)
-                .clickable(enabled = free, onClickLabel = "Play three notes on ${s.title}", role = Role.Button) { p.test(s) }.padding(horizontal = 14.dp),
+                .clickableWhile(free, "Play three notes on ${s.title}", Role.Button) { p.test(s) }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Test", color = if (free) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
     }

@@ -339,7 +339,7 @@ private fun FollowButton(
             .clip(shape)
             .background(if (following) SoulSyncColors.Card else SoulSyncColors.Accent)
             .border(1.dp, if (following) SoulSyncColors.LineStrong else Color.Transparent, shape)
-            .dpadFocusable(shape).clickable(enabled = !busy) {
+            .dpadFocusable(shape).clickableWhile(!busy) {
                 busy = true
                 scope.launch {
                     when (val r = api.followPerson(tmdbId, !following, name, photo)) {

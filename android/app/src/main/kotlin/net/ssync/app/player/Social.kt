@@ -1046,7 +1046,7 @@ private fun SendButton(label: String, enabled: Boolean, sending: Boolean, done: 
             )
             .graphicsLayer { alpha = glow }
             .dpadFocusable(RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickableWhile(enabled, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {

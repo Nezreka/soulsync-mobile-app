@@ -624,7 +624,8 @@ fun SettingsScreen(
                     label = "Include retro commercials in Live Guide",
                     help = statusHint,
                     checked = commConfig?.enabled == true,
-                    enabled = isAdminUser && !savingComm,
+                    // not off while it saves: the remote would lose its place (the save itself waits its turn)
+                    enabled = isAdminUser,
                     onCheckedChange = { enabled -> updateServerComm(enabled = enabled) },
                 )
                 if (commConfig?.enabled == true) {
@@ -658,7 +659,7 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
                                         .dpadFocusable(RoundedCornerShape(999.dp))
-                                        .clickable(enabled = isAdminUser && !savingComm) {
+                                        .clickable(enabled = isAdminUser) {
                                             updateServerComm(era = key)
                                         }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -690,7 +691,7 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(if (active) SoulSyncColors.Accent else Color.White.copy(alpha = 0.08f))
                                         .dpadFocusable(RoundedCornerShape(999.dp))
-                                        .clickable(enabled = isAdminUser && !savingComm) {
+                                        .clickable(enabled = isAdminUser) {
                                             updateServerComm(mode = key)
                                         }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),

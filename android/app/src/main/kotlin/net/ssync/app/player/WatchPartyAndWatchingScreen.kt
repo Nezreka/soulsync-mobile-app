@@ -2232,7 +2232,7 @@ private fun WatchPartyRoomDialog(
                                     border = BorderStroke(1.dp, SoulSyncColors.Line),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable(enabled = !isRateLimited) {
+                                        .dpadFocusable(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickableWhile(!isRateLimited) {
                                             sendRoomReaction(p, em)
                                         },
                                 ) {
