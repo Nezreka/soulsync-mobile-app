@@ -99,6 +99,10 @@ object BookShelf {
     }
 }
 
+/** "album" as "Album", but an ep is an EP */
+fun albumKind(type: String?): String? =
+    type?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.equals("ep", ignoreCase = true)) "EP" else it.replaceFirstChar(Char::uppercase) }
+
 /** the server's "2026-12-27 19:12:33" (utc) as "Today", "Nov 27" on this phone's clock */
 fun lastPlayedOn(raw: String?, nowSec: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
     val s = raw?.trim()?.replace(' ', 'T')?.takeIf { it.isNotEmpty() } ?: return null

@@ -98,6 +98,7 @@ import net.ssync.player.LibAlbum
 import net.ssync.player.LibAlbumDetail
 import net.ssync.player.LibArtistDetail
 import net.ssync.player.LibTrack
+import net.ssync.player.albumKind
 import net.ssync.player.lastPlayedOn
 import net.ssync.player.MissingSongs
 import net.ssync.player.MusicApiResult
@@ -1467,7 +1468,7 @@ fun CinemaAlbumDetailScreen(
                 // 1. Hero Stage (TV split vs Mobile centered Plexamp hero)
                 item(key = "album-hero") {
                     val metaParts = buildList {
-                        al.albumType?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }?.let { add(it) }
+                        albumKind(al.albumType)?.let { add(it) }
                         al.year?.let { add(it.toString()) }
                         if (ownedCount == al.tracks.size) {
                             add(tracks(al.tracks.size))
