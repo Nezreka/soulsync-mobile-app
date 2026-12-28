@@ -190,7 +190,7 @@ private fun ListenArt(
                     .align(Alignment.TopStart)
                     .padding(7.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.62f))
+                    .background(Color.Black.copy(alpha = 0.84f))
                     .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
