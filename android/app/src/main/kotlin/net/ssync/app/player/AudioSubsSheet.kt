@@ -45,9 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.launch
@@ -63,7 +61,6 @@ import net.ssync.player.SubtitleCandidate
 import kotlin.math.roundToInt
 
 private val SUB_LANGS = listOf("en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "nl", "pl", "ru")
-private val IMAGE_SUB_MIMES = setOf(MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB, MimeTypes.APPLICATION_DVBSUBS)
 
 /** what the player does for the panel. made once, outside the hud's big lambda */
 class AudioSubsActions(
@@ -247,12 +244,9 @@ private fun LazyListScope.tracksItems(
 
     item(key = "s-head") { SectionLabel("SUBTITLES") }
     item(key = "s-off") {
-        TrackOptionRow("Off", textGroups.none { it.isSelected } && serverSubs.selected == null) {
-            serverSubs.select(null)
-            player.trackSelectionParameters = player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
+        TrackOptionRow("Off", textGroups.none { it.isSelected } && serverSubs.selected == null && (!usingTranscode || serverSubs.tracks.burn == null)) {
+            if (serverSubs.pick(null) && usingTranscode) actions.reloadStream()
+            serverSubs.tracks.hideText(player)
             actions.dismiss()
         }
     }
@@ -260,21 +254,31 @@ private fun LazyListScope.tracksItems(
     val serverText = serverSubs.textSubtitles
     items(serverText, key = { "ss-" + it.id }) { sub ->
         ServerSubtitleRow(sub = sub, selected = serverSubs.selected?.id == sub.id) {
-            serverSubs.select(sub)
+            if (serverSubs.pick(sub) && usingTranscode) actions.reloadStream()
             actions.dismiss()
         }
     }
+    // a converted film carries no subtitles: the pictures are drawn into it by the server
+    if (usingTranscode) {
+        items(serverSubs.pictureSubtitles, key = { "sp-" + it.id }) { sub ->
+            ServerSubtitleRow(sub = sub, selected = net.ssync.player.FileTracks.numberOf(sub.id) == serverSubs.tracks.burn) {
+                serverSubs.pickDrawn(sub) {
+                    actions.reloadStream()
+                    actions.dismiss()
+                }
+            }
+        }
+        serverSubs.pictureNote?.let { note ->
+            item(key = "sp-note") { Text(note, color = SoulSyncColors.AccentLight, fontSize = 12.sp) }
+        }
+    }
     // the player's own ones: all of them, or only picture ones the server can't send as text
-    val ownGroups = if (serverText.isEmpty()) textGroups else textGroups.filter { it.getTrackFormat(0).sampleMimeType in IMAGE_SUB_MIMES }
+    val ownGroups = if (serverText.isEmpty()) textGroups else textGroups.filter { FilmTracks.found(it).picture }
     ownGroups.forEachIndexed { gIdx, group ->
         item(key = "t-$gIdx") {
             TrackOptionRow(trackLabel(group, "Subtitle ${gIdx + 1}"), group.isSelected && serverSubs.selected == null) {
-                serverSubs.select(null)
-                player.trackSelectionParameters = player.trackSelectionParameters
-                    .buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-                    .build()
+                serverSubs.pickOwn(serverSubs.tracks.idOf(player, group))
+                serverSubs.tracks.show(player, group)
                 actions.dismiss()
             }
         }
@@ -423,7 +427,7 @@ private fun SubtitleSearch(
                         }
                         if (saved != null) {
                             subStatus = "Subtitle saved."
-                            serverSubs.select(saved)
+                            if (serverSubs.pick(saved) && usingTranscode) actions.reloadStream()
                             actions.dismiss()
                             return@launch
                         }
@@ -456,7 +460,7 @@ private fun SubtitleSearch(
         }
         if (serverSubs.canAi) {
             AiSubtitleRow(state = serverSubs, lang = subLang) { made ->
-                serverSubs.select(made)
+                if (serverSubs.pick(made) && usingTranscode) actions.reloadStream()
                 actions.dismiss()
             }
         }

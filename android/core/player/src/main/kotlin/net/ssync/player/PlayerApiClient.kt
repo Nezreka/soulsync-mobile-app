@@ -93,9 +93,11 @@ class PlayerApiClient(
         part: String? = null,
         delayMs: Int = 0,
         caps: DeviceCaps? = null,
+        /** for one that starts now: with the tracks to start with */
+        pick: Boolean = false,
     ): MusicApiResult<PlayableDecision> = getJson(
         "$base/api/player/playable/$itemType/$itemId?q=$quality" + (part?.let { "&part=$it" } ?: "") +
-            AudioDelay.param(delayMs) + (caps?.declaration() ?: ""),
+            AudioDelay.param(delayMs) + (caps?.declaration() ?: "") + if (pick) "&pick=1" else "",
     ) { body ->
         val root = json.parseToJsonElement(body).jsonObject
         val url = (root["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
@@ -109,6 +111,7 @@ class PlayerApiClient(
             fileId = (root["file_id"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
             quality = parsePlayQuality(root),
             converterUrl = converterUrl(root),
+            pick = TrackPick.from(root),
         )
     }
 
@@ -127,7 +130,7 @@ class PlayerApiClient(
     ): MusicApiResult<PlayableDecision> {
         val kbps = SpeedProbe.remembered() ?: measureSpeed()
         val q = buildString {
-            append("q=auto&").append(caps.query())
+            append("q=auto&pick=1&").append(caps.query())
             if (kbps != null) append("&kbps=").append(kbps)
             if (!part.isNullOrBlank()) append("&part=").append(part)
             if (!cap.isNullOrBlank()) append("&cap=").append(cap)
@@ -167,6 +170,7 @@ class PlayerApiClient(
                 needsChoice = question,
                 quality = parsePlayQuality(root),
                 converterUrl = converterUrl(root),
+                pick = TrackPick.from(root),
             )
         }
     }
@@ -212,10 +216,13 @@ class PlayerApiClient(
         delayMs: Int = 0,
         audioIndex: Int = 0,
         caps: DeviceCaps? = null,
+        /** a picture subtitle's number in the file, drawn into the film */
+        burn: Int? = null,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
         append(AudioDelay.audioParam(audioIndex))
+        if (burn != null) append("&burn=$burn")
         append(AudioDelay.param(delayMs))
         // what this device plays, as playable heard it: without it the converter
         // planned by browser rules and copied a 4k av1 picture to a shield with
@@ -246,10 +253,11 @@ class PlayerApiClient(
         delayMs: Int = 0,
         audioIndex: Int = 0,
         caps: DeviceCaps? = null,
+        burn: Int? = null,
     ): TranscodeStart? {
         val t = String.format(java.util.Locale.US, "%.3f", atSec)
-        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) + AudioDelay.param(delayMs) +
-            (caps?.declaration() ?: "")
+        val p = (part?.let { "&part=$it" } ?: "") + AudioDelay.audioParam(audioIndex) +
+            (burn?.let { "&burn=$it" } ?: "") + AudioDelay.param(delayMs) + (caps?.declaration() ?: "")
         val res = getJson("$base/api/player/transcode/$itemType/$itemId/start?q=$quality&t=$t$p") { body ->
             val root = json.parseToJsonElement(body).jsonObject
             val start = (root["start"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
@@ -1287,7 +1295,9 @@ class PlayerApiClient(
 
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
-            json.decodeFromString<PlayerSettingsEnvelope>(body).let { it.settings.copy(server = it.server.copy(songKbps = it.songKbps)) }
+            json.decodeFromString<PlayerSettingsEnvelope>(body).let {
+                it.settings.copy(server = it.server.copy(songKbps = it.songKbps, languages = it.languages))
+            }
         }
 
     /** which sides the server turned off (soulsync #2783); an older server can't say */
@@ -1304,15 +1314,22 @@ class PlayerApiClient(
         }
     }
 
-    suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> =
+    suspend fun saveSettings(settings: PlayerSettings): MusicApiResult<PlayerSettings> {
+        val all = json.encodeToJsonElement(PlayerSettings.serializer(), settings).jsonObject
+        return putSettings(JsonObject(all - LANGUAGE_KEYS), settings.server)
+    }
+
+    /** one of the language settings, alone: [key] is "audio_language", "subtitle_language" or "subtitles" */
+    suspend fun saveLanguage(key: String, value: String, server: ServerPrefs): MusicApiResult<PlayerSettings> =
+        putSettings(JsonObject(mapOf(key to kotlinx.serialization.json.JsonPrimitive(value))), server)
+
+    private suspend fun putSettings(changes: JsonObject, server: ServerPrefs): MusicApiResult<PlayerSettings> =
         withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$base/api/player/settings")
-                .put(json.encodeToString(PlayerSettings.serializer(), settings).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            val req = Request.Builder().url("$base/api/player/settings")
+                .put(changes.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
             execute(req) { body ->
                 // a save answers with the settings alone: what the server is stays as it was
-                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = settings.server)
+                json.decodeFromString<PlayerSettingsEnvelope>(body).settings.copy(server = server)
             }
         }
 
@@ -3016,6 +3033,9 @@ class PlayerApiClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** saved one by one (saveLanguage), never along with the rest */
+        private val LANGUAGE_KEYS = setOf("audio_language", "subtitle_language", "subtitles")
     }
 }
 

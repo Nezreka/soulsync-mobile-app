@@ -40,6 +40,8 @@ class PlayedFile(context: Context, item: ActivePlayable, remote: Boolean) {
 
     val converted = ConvertedStream()
 
+    val tracks = FilmTracks(context.applicationContext)
+
     private companion object {
         val ASKED = setOf("movie", "episode", "youtube", "home")
     }

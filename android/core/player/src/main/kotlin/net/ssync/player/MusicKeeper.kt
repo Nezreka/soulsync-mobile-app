@@ -26,6 +26,7 @@ object MusicPrefs {
         prefs.edit().putBoolean(KEEP_GOING, settings.keepMusicGoing == true)
             .putString(SongSize.PREF_MADE, settings.server.songKbps.joinToString(","))
             .also { LevelRules.write(it, settings) }
+            .also { MyLanguages.write(it, settings) }
             .apply()
     }
 }

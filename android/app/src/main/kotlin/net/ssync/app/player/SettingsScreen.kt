@@ -94,7 +94,7 @@ internal enum class SettingsCategory(
 ) {
     PLAYBACK("Playback & Profile", "Colors, autoplay, video quality", Icons.Default.PlayArrow),
     DISPLAY("Music & Home", "Audio, visualizers, home page", Icons.Default.MusicNote),
-    SUBTITLES("Subtitles", "Size, style, live preview", Icons.Default.Subtitles),
+    SUBTITLES("Languages & Subtitles", "Your language, size, style", Icons.Default.Subtitles),
     LIVETV("Live TV & Issues", "Commercials, issue reports", Icons.Default.Tv),
     NOTIFICATIONS("Notifications", "What reaches you, quiet hours", Icons.Default.Notifications),
     SERVER("Server & Device", "Pairing and security", Icons.Default.Lock),
@@ -264,6 +264,20 @@ fun SettingsScreen(
                 else -> {
                     saveError = "Couldn't save that change. Try again in a moment."
                 }
+            }
+        }
+    }
+
+    fun saveLanguage(key: String, value: String) {
+        saveError = null
+        scope.launch {
+            val res = api.saveLanguage(key, value, profileSettings.server)
+            if (res is MusicApiResult.Success) {
+                profileSettings = res.data
+                onSettingsChanged(res.data)
+                flashSaved()
+            } else {
+                saveError = "Couldn't save that change. Try again in a moment."
             }
         }
     }
@@ -1118,6 +1132,7 @@ fun SettingsScreen(
         // 2. Subtitles (This screen) with live cinema preview
         }
         if (activeCategory == SettingsCategory.SUBTITLES) {
+        item(key = "languages") { LanguageSettingsCard(profileSettings, loadedProfile, saveError, ::saveLanguage) }
         item {
             SettingsCard(
                 icon = Icons.Default.Subtitles,

@@ -110,6 +110,8 @@ data class PlayableDecision(
     val quality: PlayQuality? = null,
     /** the converter's signed address, for the quality menu (null: a server without it) */
     val converterUrl: String? = null,
+    /** the tracks to start with (null: an older server, or the file's only language is yours) */
+    val pick: TrackPick? = null,
 )
 
 /**
@@ -125,11 +127,12 @@ object ConverterHls {
         return if (u.startsWith("/")) base.trimEnd('/') + u else u
     }
 
-    fun playlist(converterUrl: String, quality: String, audioIndex: Int): String {
+    fun playlist(converterUrl: String, quality: String, audioIndex: Int, burn: Int? = null): String {
         val path = converterUrl.substringBefore('?').removeSuffix("/start")
         val kept = converterUrl.substringAfter('?', "").split('&')
-            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio") }
-        val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList())
+            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio", "burn") }
+        val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList()) +
+            listOfNotNull(burn?.let { "burn=$it" })
         return "$path/index.m3u8?" + (picks + kept).joinToString("&")
     }
 }
@@ -1925,6 +1928,15 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("loudness_prevent_clipping") val loudnessPreventClipping: Boolean? = null,
+    /**
+     * the languages films and shows start in. null: an older server without them.
+     * the server fills in the ones you never chose, so they're saved on their own
+     * (saveLanguage): sent back with the rest, its guess would become your choice
+     */
+    @SerialName("audio_language") val audioLanguage: String? = null,
+    @SerialName("subtitle_language") val subtitleLanguage: String? = null,
+    /** "auto", "always" or "off" */
+    val subtitles: String? = null,
     @SerialName("still_watching_after")
     val stillWatchingAfter: Int = 3,
     @SerialName("show_movie_ratings")
@@ -1992,7 +2004,13 @@ data class ServerPrefs(
     /** the smaller sizes a song can be streamed in (SongSizes.kt). none: an older server, or it can't */
     @kotlinx.serialization.Transient
     val songKbps: List<Int> = emptyList(),
+    /** the languages to choose from. none: an older server */
+    @kotlinx.serialization.Transient
+    val languages: List<LanguageChoice> = emptyList(),
 )
+
+@Serializable
+data class LanguageChoice(val code: String, val name: String)
 
 @Serializable
 data class CommercialClip(
@@ -2880,6 +2898,7 @@ internal data class PlayerSettingsEnvelope(
     val server: ServerPrefs = ServerPrefs(),
     val settings: PlayerSettings = PlayerSettings(),
     @SerialName("song_kbps") val songKbps: List<Int> = emptyList(),
+    val languages: List<LanguageChoice> = emptyList(),
 )
 
 /**
