@@ -900,9 +900,11 @@ fun PlayerShell(
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown) CardReturn.keys++
                                         if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
-                                            // a held left stops at the row's start; a fresh one may open the sidebar
-                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount)
+                                            // held or clicked fast, left stops at the row's start; one after a rest may open the sidebar
+                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount, ev.nativeKeyEvent.eventTime)
                                             if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
+                                        } else if (ev.type == KeyEventType.KeyDown) {
+                                            TvLeftEdge.onOtherKey()
                                         }
                                         false
                                     }
@@ -2585,7 +2587,7 @@ private fun PlayerSidebar(
                 if (isTv) {
                     Modifier
                         .focusProperties {
-                            // a held left runs to the row's start and stops: only a fresh press comes in
+                            // a held left or fast clicks stop at the row's start: only a rested press comes in
                             enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }
                         }
                         .focusGroup()
