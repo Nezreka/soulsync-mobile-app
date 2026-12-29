@@ -328,6 +328,9 @@ fun HomeScreen(
         }
     }
 
+    // played from a card here: continue watching has its new place at once, not within the minute
+    AfterPlayback(coordinator, api.baseUrl) { refreshContinue() }
+
     suspend fun loadHomeData(forceRefresh: Boolean, revalidate: Boolean = false) {
         HomeWarmCache.baseUrl = api.baseUrl
         // Fast path when returning to Home within 2 minutes: only refresh lightweight Continue Watching
