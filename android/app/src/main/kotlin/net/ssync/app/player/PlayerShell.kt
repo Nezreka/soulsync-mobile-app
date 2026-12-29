@@ -985,7 +985,8 @@ fun PlayerShell(
                                             if (!serverOnline && !isTv && targetDest != PlayerDestination.Settings) {
                                                 DownloadsScreen(homeApi, coordinator, offlineMode = true)
                                             } else if (friendPlace != null && Visiting.problem != null && VisitNav.hasPage(targetDest) &&
-                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications
+                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications &&
+                                                targetDest != PlayerDestination.Hear
                                             ) {
                                                 VisitProblem(
                                                     name = friendPlace.name,
@@ -1004,6 +1005,7 @@ fun PlayerShell(
                                                 current = targetDest,
                                                 record = currentRecord,
                                                 api = api,
+                                                homeApi = homeApi,
                                                 pinnedHttpClient = pinnedClient,
                                                 coordinator = coordinator,
                                                 openHomeEditor = openHomeEditor,
@@ -3052,6 +3054,8 @@ private fun PlayerContent(
     current: PlayerDestination,
     record: PairedServerRecord,
     api: PlayerApiClient,
+    /** your own server's client, for the pages that are never a friend's (hear) */
+    homeApi: PlayerApiClient = api,
     pinnedHttpClient: okhttp3.OkHttpClient,
     coordinator: PlaybackCoordinator,
     openHomeEditor: Boolean,
@@ -3198,7 +3202,10 @@ private fun PlayerContent(
         )
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.SearchQuery -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked, initialQuery = current.query)
-        PlayerDestination.Hear -> HearScreen(api, coordinator, onNavigate, onDeviceRevoked)
+        // hear always runs on your own server, even while visiting a friend:
+        // the mic's audio is yours alone (design §7). the coordinator's home
+        // client is the same one, so a hear result plays from home too
+        PlayerDestination.Hear -> HearScreen(homeApi, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
             val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
