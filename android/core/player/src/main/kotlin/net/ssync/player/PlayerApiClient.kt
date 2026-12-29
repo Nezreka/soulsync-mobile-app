@@ -69,6 +69,9 @@ class PlayerApiClient(
     /** looks for Now Playing that people here share */
     val skins: net.ssync.player.skins.SkinClient by lazy { net.ssync.player.skins.SkinClient(base, pinnedAuthenticatedClient) }
 
+    /** hear: identify a song playing nearby, against this server and its network */
+    val hear: HearApiClient by lazy { HearApiClient(base, pinnedAuthenticatedClient) }
+
     @Volatile private var cachedVideoCatalog: Pair<Long, VideoCatalog>? = null
     /** the last catalog answer's fingerprint: the same answer hands back the same object */
     @Volatile private var cachedVideoCatalogPrint: Long = 0L

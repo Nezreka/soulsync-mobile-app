@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -1997,6 +1998,7 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
             QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies),
             QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv),
             QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music),
+            QuickChip("Hear", Icons.Default.Mic, PlayerDestination.Hear),
             QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide),
             if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist),
             if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings),

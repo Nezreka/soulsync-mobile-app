@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -940,6 +941,11 @@ fun PlayerShell(
                                         } else {
                                             { navigateTo(PlayerDestination.Search) }
                                         },
+                                        onHear = if (current is PlayerDestination.Hear) {
+                                            null
+                                        } else {
+                                            { navigateTo(PlayerDestination.Hear) }
+                                        },
                                         onProfileClick = { showProfileSheet = true },
                                         notifyCount = notifyUnread,
                                         onNotifications = { navigateTo(PlayerDestination.Notifications) },
@@ -1552,6 +1558,7 @@ private fun FloatingTopHeader(
     onExpandMinimizedVideo: () -> Unit = {},
     onCastClick: () -> Unit,
     onSearch: (() -> Unit)?,
+    onHear: (() -> Unit)? = null,
     onProfileClick: () -> Unit,
     notifyCount: Int = 0,
     onNotifications: (() -> Unit)? = null,
@@ -1659,6 +1666,28 @@ private fun FloatingTopHeader(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
+            }
+
+            // hear's mic, right beside search: one tap to name a song that's
+            // playing (phone only, like the pill; the tv's sidebar has hear)
+            if (!isTv && onHear != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onHear,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SoulSyncColors.PanelGlass)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .dpadFocusable(CircleShape),
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = "Hear: identify a song",
+                        tint = SoulSyncColors.TextSoft,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -2492,6 +2521,7 @@ private fun PlayerSidebar(
     val anySidebarSelected = isHomeSel || isSearchSel || isGuideSel || isCalendarSel || isWatchlistSel ||
         isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
         isPlaylistsSel || isPodcastsSel || isAudiobooksSel || isAdminOrDownloadsSel || isSettingsSel ||
+        current is PlayerDestination.Hear ||
         current is PlayerDestination.Library || current is PlayerDestination.HomeVideos || current is PlayerDestination.HomeVideoAlbum
 
     fun activeMod(selected: Boolean, extra: Modifier = Modifier): Modifier =
@@ -2701,6 +2731,16 @@ private fun PlayerSidebar(
                     extra = firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 ),
             ) { onNavigate(PlayerDestination.Home) }
+            // hear: name a song that's playing (the tv's way in; a phone
+            // also has the mic beside the search pill in the header)
+            val isHearSel = current is PlayerDestination.Hear
+            SidebarItem(
+                icon = Icons.Default.Mic,
+                label = "Hear",
+                selected = isHearSel,
+                collapsed = collapsed,
+                itemModifier = activeMod(isHearSel),
+            ) { onNavigate(PlayerDestination.Hear) }
             // an off side's places go too (soulsync #2783)
             val sidesOff = ServerSidesHub.off.value
             val visiting = LocalVisiting.current
@@ -3138,6 +3178,7 @@ private fun PlayerContent(
         )
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.SearchQuery -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked, initialQuery = current.query)
+        PlayerDestination.Hear -> HearScreen(api, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
             val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
