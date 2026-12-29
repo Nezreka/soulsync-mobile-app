@@ -104,6 +104,7 @@ internal fun HearScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val visitingNow = LocalVisiting.current
     var ui by remember { mutableStateOf<HearUi>(HearUi.Idle) }
     var level by remember { mutableFloatStateOf(0f) }
     var elapsed by remember { mutableIntStateOf(0) }
@@ -364,6 +365,12 @@ internal fun HearScreen(
         recorder = null
         sessionJob?.cancel()
         sessionJob = null
+        // the slot is freed here, in the same breath: cancellation lands
+        // whenever the coroutine gets to it, and by then sessionJob is
+        // already null, so the job's invokeOnCompletion guard
+        // (sessionJob === job) would skip its reset and leave captureActive
+        // set for the life of this screen, with "try again" silently dead
+        captureActive = false
         if (ui is HearUi.Listening) {
             ui = HearUi.Failed("Listening stopped because the app went to the background. Hear never listens back there.")
         }
@@ -381,6 +388,11 @@ internal fun HearScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
             recorder?.stop()
             sessionJob?.cancel()
+            // same rule as settleBackgrounded: whoever drops the job frees
+            // the listen slot in the same breath, never via the completion
+            // handler alone
+            sessionJob = null
+            captureActive = false
         }
     }
 
@@ -495,10 +507,14 @@ internal fun HearScreen(
                         fontSize = 14.sp,
                     )
                     HearPills(
-                        listOf(
-                            "Try again" to { onListenTap() },
-                            "Type to search" to { onNavigate(PlayerDestination.Search) },
-                        ),
+                        buildList {
+                            add("Try again" to { onListenTap() })
+                            // search at a friend's place searches their
+                            // catalogue, not the one this answer came from
+                            if (!visitingNow) {
+                                add("Type to search" to { onNavigate(PlayerDestination.Search) })
+                            }
+                        },
                     )
                 }
             }
@@ -599,6 +615,7 @@ private fun HearResultCard(
     onAgain: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val visiting = LocalVisiting.current
     // the screen only builds this card for a result with a real title and
     // artist (HearResult.hasRealIdentity); there is no "Untitled" here
     val recording = result.recording
@@ -657,8 +674,14 @@ private fun HearResultCard(
                         ),
                     )
                 })
-                result.openAlbumId?.let { albumId -> add("Open album" to { onNavigate(PlayerDestination.AlbumDetail(albumId)) }) }
-                result.openArtistId?.let { artistId -> add("Open artist" to { onNavigate(PlayerDestination.ArtistDetail(artistId)) }) }
+                // while visiting a friend, those pages would render the
+                // friend's catalogue under your own server's numbers: the
+                // wrong album, the wrong artist. play is home-routed and
+                // stays; the opens wait until you're home again
+                if (!visiting) {
+                    result.openAlbumId?.let { albumId -> add("Open album" to { onNavigate(PlayerDestination.AlbumDetail(albumId)) }) }
+                    result.openArtistId?.let { artistId -> add("Open artist" to { onNavigate(PlayerDestination.ArtistDetail(artistId)) }) }
+                }
             } else if (!result.inLibrary) {
                 // one request, honestly named: wishlist-or-download is the
                 // server profile's mode, not a choice this card can offer
