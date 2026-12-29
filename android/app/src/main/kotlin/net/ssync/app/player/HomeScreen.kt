@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -1994,11 +1995,13 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
     val guest = LocalIsGuest.current
     val sidesOff = ServerSidesHub.off.value
     val hidden = PlayerNavPrefs.hidden.value
-    val chips = remember(guest, sidesOff, hidden) {
+    val hears = rememberHears()
+    val chips = remember(guest, sidesOff, hidden, hears) {
         listOfNotNull(
             QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies, "/player/movies"),
             QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv, "/player/tv"),
             QuickChip("Music", Icons.Default.MusicNote, PlayerDestination.Music, "/player/music"),
+            if (hears) QuickChip("Hear", Icons.Default.Mic, PlayerDestination.Hear, "/player/hear") else null,
             QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide, "/player/guide"),
             if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist, "/player/watchlist"),
             if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings, "/player/ratings"),
