@@ -15,11 +15,18 @@ import net.ssync.player.HearWav
  * and [stop] (or the 12 second cap, whichever comes first), on its own
  * thread, in the foreground of the hear page. nothing in this class can
  * start itself, and there is no background or remote path into it.
+ *
+ * a capture that cannot happen says so through [onError], with a
+ * microphone-specific reason: a device with no usable mic, a recorder
+ * another app is holding, a read that dies mid-listen. silence was the
+ * old answer and it read as a dead feature; [onFinished] is only for a
+ * capture that ran its course.
  */
 internal class HearRecorder(
     private val onLevel: (Float) -> Unit,
     private val onSegment: (ByteArray) -> Unit,
     private val onFinished: () -> Unit,
+    private val onError: (String) -> Unit,
 ) {
     @Volatile private var running = false
     private var thread: Thread? = null
@@ -39,11 +46,24 @@ internal class HearRecorder(
     }
 
     private fun run() {
+        var failed = false
+        fun fail(why: String) {
+            if (!failed) {
+                failed = true
+                onError(why)
+            }
+        }
         val minBuffer = AudioRecord.getMinBufferSize(
             HearWav.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
+        if (minBuffer <= 0) {
+            // ERROR_BAD_VALUE / ERROR: this device offers no mic at these settings
+            running = false
+            fail("This device has no microphone Hear can use.")
+            return
+        }
         val readSamples = HearWav.SAMPLE_RATE / 4 // a level reading four times a second
         val record = try {
             AudioRecord(
@@ -55,7 +75,13 @@ internal class HearRecorder(
             )
         } catch (e: Exception) {
             running = false
-            onFinished()
+            fail("Hear couldn't open the microphone. Another app may be using it; close it and try again.")
+            return
+        }
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            running = false
+            fail("Hear couldn't open the microphone. Another app may be using it; close it and try again.")
             return
         }
         val segment = ByteArray(HearWav.SEGMENT_SAMPLES * 2)
@@ -65,10 +91,19 @@ internal class HearRecorder(
         val buffer = ShortArray(readSamples)
         try {
             record.startRecording()
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                fail("The microphone didn't start recording. Try again.")
+                return
+            }
             while (running && totalSamples < maxSamples) {
                 val want = minOf(readSamples, maxSamples - totalSamples)
                 val read = record.read(buffer, 0, want)
-                if (read <= 0) break
+                if (read < 0) {
+                    // ERROR_INVALID_OPERATION / ERROR_BAD_VALUE / ERROR_DEAD_OBJECT
+                    fail("The microphone stopped mid-listen. Try again.")
+                    break
+                }
+                if (read == 0) continue
                 val bytes = shortsToBytes(buffer, read)
                 onLevel(HearWav.peakLevel(bytes))
                 var offset = 0
@@ -86,13 +121,13 @@ internal class HearRecorder(
                 totalSamples += read
             }
         } catch (e: Exception) {
-            // a dead mic mid-capture: what was gathered still counts
+            fail("The microphone stopped mid-listen. Try again.")
         } finally {
             if (segmentFilled > 0) onSegment(segment.copyOf(segmentFilled * 2))
             runCatching { record.stop() }
             record.release()
             running = false
-            onFinished()
+            if (!failed) onFinished()
         }
     }
 

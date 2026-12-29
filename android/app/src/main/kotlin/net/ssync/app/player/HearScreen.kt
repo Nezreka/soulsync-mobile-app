@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -57,12 +59,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.HearApiClient
 import net.ssync.player.HearResult
 import net.ssync.player.HearSessionStatus
 import net.ssync.player.HearWav
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * hear (design §5-§8): tap, the phone listens for up to 12 seconds, the
@@ -107,6 +112,9 @@ internal fun HearScreen(
     var likelyConfirmed by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<HearRecorder?>(null) }
     var sessionJob by remember { mutableStateOf<Job?>(null) }
+    // a listen is starting or running: a second tap must not start a second
+    // recorder and session alongside it
+    var captureActive by remember { mutableStateOf(false) }
 
     fun honestyShown(): Boolean =
         context.getSharedPreferences(HEAR_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HONESTY_SHOWN, false)
@@ -115,6 +123,8 @@ internal fun HearScreen(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun startCapture() {
+        if (captureActive) return
+        captureActive = true
         sessionJob?.cancel()
         recorder?.stop()
         ui = HearUi.Listening(searching = false)
@@ -123,7 +133,7 @@ internal fun HearScreen(
         note = null
         busy = null
         likelyConfirmed = false
-        sessionJob = scope.launch {
+        val job = scope.launch {
             val sid = when (val r = api.hear.createSession()) {
                 is MusicApiResult.Success -> r.data
                 is MusicApiResult.Error -> {
@@ -139,30 +149,76 @@ internal fun HearScreen(
                 ui = HearUi.Failed("The server didn't start a hear session.")
                 return@launch
             }
+            // shared with the recorder thread and the upload loop, which do
+            // not live on this coroutine: the first failure anywhere settles
+            // the whole listen, and a settled session takes no more chunks
+            val captureError = AtomicReference<String?>(null)
+            val uploadError = AtomicReference<String?>(null)
+            val uploadRevoked = AtomicBoolean(false)
+            val sessionSettled = AtomicBoolean(false)
             val segments = Channel<ByteArray>(Channel.UNLIMITED)
             val rec = HearRecorder(
                 onLevel = { level = it },
                 onSegment = { segments.trySend(it) },
                 onFinished = { segments.close() },
+                onError = { why ->
+                    // the mic itself failed: say so at once, with its own
+                    // message, and end the listen (design §5's honesty)
+                    if (captureError.compareAndSet(null, why)) {
+                        segments.close()
+                        scope.launch {
+                            if (ui is HearUi.Listening) {
+                                recorder?.stop()
+                                sessionJob?.cancel()
+                                ui = HearUi.Failed(why)
+                            }
+                        }
+                    }
+                },
             )
             recorder = rec
             rec.start()
             val startedAt = System.currentTimeMillis()
             // one segment is always held back: the one in hand when the
-            // channel closes is the last, and it goes out marked final
+            // channel closes is the last, and it goes out marked final.
+            // every send's answer is read: a refused chunk (an old server,
+            // a revoked device, any error) stops the capture and fails the
+            // listen out loud, never a silent gap in the sequence
             val uploadJob = launch {
                 var held: ByteArray? = null
                 var seq = 0
+                var failed = false
+                suspend fun send(bytes: ByteArray, isFinal: Boolean): Boolean =
+                    when (val r = api.hear.uploadChunk(sid, seq, isFinal, HearWav.encode(bytes))) {
+                        is MusicApiResult.Success -> {
+                            seq++
+                            true
+                        }
+                        is MusicApiResult.Error -> {
+                            uploadError.compareAndSet(null, r.message)
+                            false
+                        }
+                        MusicApiResult.DeviceRevoked -> {
+                            uploadRevoked.set(true)
+                            false
+                        }
+                    }
                 for (seg in segments) {
-                    held?.let { api.hear.uploadChunk(sid, seq++, false, HearWav.encode(it)) }
+                    val prev = held
+                    if (prev != null && !sessionSettled.get() && captureError.get() == null) {
+                        if (!send(prev, false)) {
+                            failed = true
+                            break
+                        }
+                    }
                     held = seg
                 }
-                val last = held
-                if (last != null) {
-                    api.hear.uploadChunk(sid, seq, true, HearWav.encode(last))
-                } else {
-                    api.hear.uploadChunk(sid, 0, true, HearWav.encode(ByteArray(0)))
+                // a session that already settled, or a capture the mic gave
+                // up on, takes no final chunk
+                if (!failed && !sessionSettled.get() && captureError.get() == null && uploadError.get() == null && !uploadRevoked.get()) {
+                    send(held ?: ByteArray(0), true)
                 }
+                if (uploadError.get() != null || uploadRevoked.get()) rec.stop()
             }
             val ticker = launch {
                 while (true) {
@@ -171,23 +227,66 @@ internal fun HearScreen(
                 }
             }
             var settled: HearSessionStatus? = null
+            var failure: String? = null
+            var pollErrors = 0
             val deadline = startedAt + 75_000
             while (isActive && System.currentTimeMillis() < deadline) {
                 delay(1_200)
+                val micErr = captureError.get()
+                if (micErr != null) {
+                    failure = micErr
+                    break
+                }
+                if (uploadRevoked.get()) {
+                    rec.stop()
+                    ticker.cancel()
+                    uploadJob.cancel()
+                    onDeviceRevoked()
+                    return@launch
+                }
+                val upErr = uploadError.get()
+                if (upErr != null) {
+                    failure = upErr
+                    break
+                }
                 when (val r = api.hear.pollSession(sid)) {
                     is MusicApiResult.Success -> {
+                        pollErrors = 0
                         val st = r.data
-                        if (st.state == "searching_wider" && ui is HearUi.Listening) {
-                            ui = HearUi.Listening(searching = true)
+                        var stopLoop = false
+                        when (st.state) {
+                            "listening" -> Unit
+                            "searching_wider" -> if (ui is HearUi.Listening) {
+                                ui = HearUi.Listening(searching = true)
+                            }
+                            "matched", "no_match", "couldnt_hear" -> {
+                                // a terminal state ends the capture the moment it lands (design §5)
+                                sessionSettled.set(true)
+                                rec.stop()
+                                settled = st
+                                stopLoop = true
+                            }
+                            else -> {
+                                failure = "The server answered with a state Hear doesn't know: '${st.state}'."
+                                stopLoop = true
+                            }
                         }
-                        // a matched state ends the capture the moment it lands (design §5)
-                        if (st.state == "matched") rec.stop()
-                        if (st.isTerminal) {
-                            settled = st
+                        if (stopLoop) break
+                    }
+                    is MusicApiResult.Error -> {
+                        // one dropped poll is weather; the same failure three
+                        // polls running is the answer, and a plain refusal
+                        // (no hear on the server, a refused token) is never
+                        // worth waiting out
+                        pollErrors++
+                        if (r.message == HearApiClient.NOT_ON_SERVER ||
+                            r.message == HearApiClient.NOT_SIGNED_IN ||
+                            pollErrors >= 3
+                        ) {
+                            failure = r.message
                             break
                         }
                     }
-                    is MusicApiResult.Error -> Unit // a dropped poll is not the end; the deadline is
                     MusicApiResult.DeviceRevoked -> {
                         rec.stop()
                         ticker.cancel()
@@ -200,18 +299,31 @@ internal fun HearScreen(
             rec.stop()
             ticker.cancel()
             uploadJob.join()
+            if (failure == null && uploadRevoked.get()) {
+                onDeviceRevoked()
+                return@launch
+            }
+            val uploadFailure = failure ?: uploadError.get()
+            val micFailure = captureError.get()
             val st = settled
             val found = st?.result
             ui = when {
+                micFailure != null -> HearUi.Failed(micFailure)
+                uploadFailure != null -> HearUi.Failed(uploadFailure)
+                failure != null -> HearUi.Failed(failure)
                 st == null -> HearUi.Failed("The search took too long. Try again.")
                 st.state == "couldnt_hear" -> HearUi.CouldntHear
                 st.state == "no_match" -> HearUi.NoMatch
-                st.state == "matched" && found != null && !found.tier.equals("none", ignoreCase = true) ->
+                st.state == "matched" && found != null && !found.tier.equals("none", ignoreCase = true) && found.hasRealIdentity ->
                     HearUi.Found(found)
+                // a "match" with no real title and artist is not an answer:
+                // nothing to show, and nothing a request could be sent for
                 st.state == "matched" -> HearUi.NoMatch
                 else -> HearUi.Failed("Something went wrong.")
             }
         }
+        sessionJob = job
+        job.invokeOnCompletion { if (sessionJob === job) captureActive = false }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -243,8 +355,30 @@ internal fun HearScreen(
         if (ui is HearUi.Listening) ui = HearUi.Listening(searching = true)
     }
 
-    DisposableEffect(Unit) {
+    // the app leaves the foreground (home, lock, a call): the microphone
+    // stops that moment and the session is cancelled, never carried into
+    // the background (design §7). leaving the page does the same through
+    // the dispose below
+    fun settleBackgrounded() {
+        recorder?.stop()
+        recorder = null
+        sessionJob?.cancel()
+        sessionJob = null
+        if (ui is HearUi.Listening) {
+            ui = HearUi.Failed("Listening stopped because the app went to the background. Hear never listens back there.")
+        }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                settleBackgrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             recorder?.stop()
             sessionJob?.cancel()
         }
@@ -465,8 +599,10 @@ private fun HearResultCard(
     onAgain: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // the screen only builds this card for a result with a real title and
+    // artist (HearResult.hasRealIdentity); there is no "Untitled" here
     val recording = result.recording
-    val title = recording?.title?.ifBlank { "Untitled" } ?: "Untitled"
+    val title = recording?.title.orEmpty()
     val artist = recording?.artist.orEmpty()
     val art = result.openAlbumId?.let { api.artwork.albumArtwork(it) } ?: api.artwork.resolve(recording?.imageUrl)
     HearCard {
@@ -514,7 +650,7 @@ private fun HearResultCard(
                             itemType = "track",
                             itemId = trackId.toString(),
                             title = title,
-                            subtitle = artist.ifBlank { "Unknown Artist" },
+                            subtitle = artist,
                             artworkUrl = art,
                             streamUrl = api.streamUrl("track", trackId.toString()),
                             parentId = result.openAlbumId?.toString(),
@@ -524,36 +660,43 @@ private fun HearResultCard(
                 result.openAlbumId?.let { albumId -> add("Open album" to { onNavigate(PlayerDestination.AlbumDetail(albumId)) }) }
                 result.openArtistId?.let { artistId -> add("Open artist" to { onNavigate(PlayerDestination.ArtistDetail(artistId)) }) }
             } else if (!result.inLibrary) {
-                fun request(action: String) {
-                    if (busy != null) return
-                    onBusy(action)
-                    scope.launch {
-                        val res = api.requestMusicTrack(
-                            title = title,
-                            artist = artist.ifBlank { "Unknown Artist" },
-                            album = recording?.album,
-                            imageUrl = recording?.imageUrl,
-                        )
-                        onBusy(null)
-                        onNote(
-                            when (res) {
-                                is MusicApiResult.Success -> when (res.data) {
-                                    MusicTrackRequestResult.Wishlist -> "Added to your wishlist"
-                                    MusicTrackRequestResult.Requested -> "Requested: your server will fetch it"
-                                    MusicTrackRequestResult.Owned -> "Already in your library"
-                                    is MusicTrackRequestResult.Error -> (res.data as MusicTrackRequestResult.Error).message
-                                }
-                                is MusicApiResult.Error -> res.message
-                                MusicApiResult.DeviceRevoked -> {
-                                    onDeviceRevoked()
-                                    "Signed out"
-                                }
-                            },
-                        )
+                // one request, honestly named: wishlist-or-download is the
+                // server profile's mode, not a choice this card can offer
+                // twice under two names. the note under the card says which
+                // of the two the server actually did. the identity hear
+                // matched (album and artist ids) rides along, the way the
+                // library pages send it
+                add((if (busy == "request") "Requesting..." else "Request") to {
+                    if (busy == null) {
+                        onBusy("request")
+                        scope.launch {
+                            val res = api.requestMusicTrack(
+                                title = title,
+                                artist = artist,
+                                album = recording?.album,
+                                albumId = result.openAlbumId,
+                                artistId = result.openArtistId,
+                                imageUrl = recording?.imageUrl,
+                            )
+                            onBusy(null)
+                            onNote(
+                                when (res) {
+                                    is MusicApiResult.Success -> when (res.data) {
+                                        MusicTrackRequestResult.Wishlist -> "Added to your wishlist"
+                                        MusicTrackRequestResult.Requested -> "Requested: your server will fetch it"
+                                        MusicTrackRequestResult.Owned -> "Already in your library"
+                                        is MusicTrackRequestResult.Error -> (res.data as MusicTrackRequestResult.Error).message
+                                    }
+                                    is MusicApiResult.Error -> res.message
+                                    MusicApiResult.DeviceRevoked -> {
+                                        onDeviceRevoked()
+                                        "Signed out"
+                                    }
+                                },
+                            )
+                        }
                     }
-                }
-                add((if (busy == "wishlist") "Adding..." else "Add to wishlist") to { request("wishlist") })
-                add((if (busy == "download") "Starting..." else "Download") to { request("download") })
+                })
             }
             add("Listen again" to { onAgain() })
         }

@@ -122,6 +122,82 @@ class HearApiClientTest {
         assertEquals(HearApiClient.NOT_ON_SERVER, (res as MusicApiResult.Error).message)
     }
 
+    @Test fun `a refused chunk maps to the same plain answer, not silence`() = runTest {
+        // the screen fails a listen on this answer the moment it lands; a
+        // chunk must never just vanish into the sequence
+        server.enqueue(MockResponse().setResponseCode(404).setBody("<html>not found</html>"))
+        val res = hear.uploadChunk("hs-123", 1, false, HearWav.encode(ByteArray(16)))
+        assertTrue(res is MusicApiResult.Error)
+        assertEquals(HearApiClient.NOT_ON_SERVER, (res as MusicApiResult.Error).message)
+    }
+
+    @Test fun `a chunk refused by the server carries its message`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(410).setBody("""{"message":"that session is over"}"""))
+        val res = hear.uploadChunk("hs-123", 3, true, HearWav.encode(ByteArray(16)))
+        assertTrue(res is MusicApiResult.Error)
+        assertEquals("that session is over", (res as MusicApiResult.Error).message)
+    }
+
+    @Test fun `a revoked device on a chunk is a revocation, not an error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"device_token_invalid"}"""))
+        assertTrue(hear.uploadChunk("hs-123", 0, false, HearWav.encode(ByteArray(16))) is MusicApiResult.DeviceRevoked)
+    }
+
+    @Test fun `a plain 401 on a poll says sign in again`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"nope"}"""))
+        val res = hear.pollSession("hs-123")
+        assertTrue(res is MusicApiResult.Error)
+        assertEquals(HearApiClient.NOT_SIGNED_IN, (res as MusicApiResult.Error).message)
+    }
+
+    @Test fun `a revoked device on a poll is a revocation, not an error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"device_token_invalid"}"""))
+        assertTrue(hear.pollSession("hs-123") is MusicApiResult.DeviceRevoked)
+    }
+
+    @Test fun `a server error on a poll carries its message`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"the node is asleep"}"""))
+        val res = hear.pollSession("hs-123")
+        assertTrue(res is MusicApiResult.Error)
+        assertEquals("the node is asleep", (res as MusicApiResult.Error).message)
+    }
+
+    @Test fun `an unknown state parses but is not terminal`() = runTest {
+        // the screen names it and fails, rather than calling it listening
+        // until the deadline runs out
+        server.enqueue(MockResponse().setBody("""{"state":"melted"}"""))
+        val status = (hear.pollSession("hs-123") as MusicApiResult.Success).data
+        assertEquals("melted", status.state)
+        assertFalse(status.isTerminal)
+    }
+
+    @Test fun `a match with no real name is not an identity`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"state":"matched","result":{"tier":"match","source":"network",
+                "recording":{"title":"","artist":""},"in_library":false,"witnesses":2}}""",
+            ),
+        )
+        val blank = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!
+        assertFalse(blank.hasRealIdentity)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"state":"matched","result":{"tier":"match","source":"network",
+                "recording":null,"in_library":false,"witnesses":2}}""",
+            ),
+        )
+        val missing = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!
+        assertFalse(missing.hasRealIdentity)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"state":"matched","result":{"tier":"match","source":"network",
+                "recording":{"title":"Some Song","artist":" "},"in_library":false}}""",
+            ),
+        )
+        val halfNamed = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!
+        assertFalse(halfNamed.hasRealIdentity)
+    }
+
     @Test fun `the wav wrap is a real wav header around the pcm`() {
         val pcm = ByteArray(1600) { (it * 7 % 251).toByte() }
         val wav = HearWav.encode(pcm)

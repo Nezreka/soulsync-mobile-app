@@ -76,6 +76,15 @@ data class HearResult(
     val isMatch: Boolean get() = tier.equals("match", ignoreCase = true)
     val isLikely: Boolean get() = tier.equals("likely", ignoreCase = true)
 
+    /**
+     * a real name for the song: a recording with no title or no artist is
+     * not an answer anyone can act on, however strong the tier claims to
+     * be. the screen treats a match without this as no match at all, and
+     * never sends a request for it.
+     */
+    val hasRealIdentity: Boolean
+        get() = recording?.title?.isNotBlank() == true && recording?.artist?.isNotBlank() == true
+
     /** the library ids the Open actions need: the result's own, else the recording's */
     val openAlbumId: Int? get() = albumId ?: recording?.albumId
     val openArtistId: Int? get() = artistId ?: recording?.artistId
@@ -202,7 +211,7 @@ class HearApiClient(
                     when {
                         r.isSuccessful -> MusicApiResult.Success(parse(body))
                         r.code == 401 && net.ssync.network.isRevocation(body) -> MusicApiResult.DeviceRevoked
-                        r.code == 401 -> MusicApiResult.Error("Not signed in to SoulSync. Pick your profile again.")
+                        r.code == 401 -> MusicApiResult.Error(NOT_SIGNED_IN)
                         r.code == 404 && refusal(body) == null -> MusicApiResult.Error(NOT_ON_SERVER)
                         else -> MusicApiResult.Error(refusal(body) ?: "Server returned HTTP ${r.code}")
                     }
@@ -224,5 +233,8 @@ class HearApiClient(
 
         /** the server has no hear routes (it's older than them) */
         const val NOT_ON_SERVER = "Hear needs a newer SoulSync on the server."
+
+        /** a plain 401: the device token was refused without a revocation */
+        const val NOT_SIGNED_IN = "Not signed in to SoulSync. Pick your profile again."
     }
 }
