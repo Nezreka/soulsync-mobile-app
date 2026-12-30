@@ -26,7 +26,11 @@ object NotificationRoutes {
             "home" -> PlayerDestination.Home
             "guide" -> PlayerDestination.Guide
             "hear" -> PlayerDestination.Hear
-            "social" -> second?.let { PlayerDestination.SocialProfile(it) } ?: PlayerDestination.Social
+            "social" -> when {
+                second == null -> PlayerDestination.Social
+                second == "messages" && seg.size > 2 -> PlayerDestination.SocialTalk(seg[2])
+                else -> PlayerDestination.SocialProfile(second)
+            }
             "calendar" -> PlayerDestination.Calendar
             "downloads" -> PlayerDestination.Downloads
             "admin-users" -> PlayerDestination.AdminUsers

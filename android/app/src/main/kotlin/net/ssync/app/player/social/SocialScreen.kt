@@ -1,6 +1,7 @@
 package net.ssync.app.player.social
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,7 +74,7 @@ internal const val SOCIAL_PLACE = "/player/social"
 @Composable
 internal fun showsSocial(): Boolean = PlayerNavPrefs.social.value && musicIsOn() && !LocalIsGuest.current && !LocalVisiting.current
 
-internal enum class SocialTab(val label: String) { FRIENDS("Friends"), CATALOG("Catalog"), FOLLOWING("Following") }
+internal enum class SocialTab(val label: String) { FRIENDS("Friends"), MESSAGES("Messages"), CATALOG("Catalog"), FOLLOWING("Following") }
 
 /** the room beside a page's things: a phone's 18, a tv's own edge is on the page already */
 internal val SocialSide: Dp = 18.dp
@@ -95,12 +97,17 @@ internal fun SocialScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) 
         },
     ) {
         SocialHead(people.data, tv, onYou = { onNavigate(PlayerDestination.SocialProfile(it)) }, onAdd = { adding = true }.takeIf { !tv && people.data?.on == true && people.data?.configured == true })
-        Row(Modifier.padding(horizontal = SocialSide).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // four of them are wider than a small phone
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = SocialSide).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SocialTab.entries.forEach { t ->
                 val on = t == tab
-                val asks = people.data?.incoming?.size?.takeIf { t == SocialTab.FRIENDS && it > 0 }
+                val new = when (t) {
+                    SocialTab.FRIENDS -> people.data?.incoming?.size ?: 0
+                    SocialTab.MESSAGES -> Talks.unread.intValue
+                    else -> 0
+                }
                 ChoicePill(
-                    if (asks == null) t.label else "${t.label} · $asks new", on,
+                    if (new == 0) t.label else "${t.label} · $new new", on,
                     if (on) Modifier.focusRequester(first).onFocusChanged { held = it.hasFocus } else Modifier,
                 ) { tab = t }
             }
@@ -108,6 +115,7 @@ internal fun SocialScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) 
         Box(Modifier.weight(1f)) {
             when (tab) {
                 SocialTab.FRIENDS -> FriendsTab(people, onAdd = { adding = true }, onNavigate = onNavigate)
+                SocialTab.MESSAGES -> MessagesTab(api, onNavigate)
                 SocialTab.CATALOG -> CatalogTab(api, onNavigate)
                 SocialTab.FOLLOWING -> FollowingTab(api, onNavigate) { tab = SocialTab.CATALOG }
             }
@@ -154,6 +162,7 @@ private fun FriendsTab(people: SocialPeople, onAdd: () -> Unit, onNavigate: (Pla
     }
     val now = rememberNow()
     val open: (Person) -> Unit = { onNavigate(PlayerDestination.SocialProfile(it)) }
+    val write: (Person) -> Unit = { onNavigate(PlayerDestination.SocialTalk(it.handle, it)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val across = columns(maxWidth)
         val tv = LocalIsTv.current
@@ -167,7 +176,7 @@ private fun FriendsTab(people: SocialPeople, onAdd: () -> Unit, onNavigate: (Pla
             val listening = data.listening(now)
             if (listening.isNotEmpty()) item(key = "listening") { ListeningNow(listening, now, open) }
             when {
-                data.friends.isNotEmpty() -> cards("Friends", "f", data.friends, across, now, open)
+                data.friends.isNotEmpty() -> cards("Friends", "f", data.friends, across, now, open, write)
                 !data.on -> item(key = "no page") {
                     SocialNote(
                         if (data.profile == null) "Make a page to have friends here" else "Your page is switched off",
@@ -201,11 +210,13 @@ internal fun Heading(text: String) = Text(
     modifier = Modifier.padding(horizontal = SocialSide).padding(top = 8.dp),
 )
 
-private fun LazyListScope.cards(title: String, row: String, list: List<Person>, across: Int, now: Long, open: (Person) -> Unit) {
+private fun LazyListScope.cards(title: String, row: String, list: List<Person>, across: Int, now: Long, open: (Person) -> Unit, write: ((Person) -> Unit)? = null) {
     item(key = "$row head") { Heading(title) }
     items(list.chunked(across), key = { "$row ${it.first().handle}" }) { line ->
         Row(Modifier.padding(horizontal = SocialSide), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            line.forEach { PersonCard(it, now, Modifier.weight(1f).keptCard("$row ${it.handle}")) { open(it) } }
+            line.forEach { p ->
+                PersonCard(p, now, Modifier.weight(1f).keptCard("$row ${p.handle}"), onWrite = write?.takeIf { canWriteTo(p) }?.let { w -> { w(p) } }) { open(p) }
+            }
             repeat(across - line.size) { Spacer(Modifier.weight(1f)) }
         }
     }

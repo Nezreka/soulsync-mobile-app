@@ -68,6 +68,8 @@ data class Person(
     /** 0 to 100 */
     @SerialName("taste_match") val match: Double? = null,
     @SerialName("stats_snapshot") val stats: PlayedMost? = null,
+    /** friends with messages on have one. what they're sent is sealed for it, on the server */
+    @SerialName("enc_public_key") val messageKey: String? = null,
 ) {
     val name: String get() = displayName.ifBlank { "@$handle" }
 }

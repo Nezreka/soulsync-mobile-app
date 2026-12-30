@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.PersonAdd
@@ -299,6 +300,8 @@ private fun ProfileButtons(
                     }
                 }
             }
+            val friend = people.data?.friends?.firstOrNull { it.handle == handle }
+            if (friend != null && canWriteTo(friend)) SocialButton("Message", icon = Icons.AutoMirrored.Filled.Chat, dress = dress) { onNavigate(PlayerDestination.SocialTalk(handle, friend)) }
             if (page.own == null) FriendButton(handle, people) else OwnCode(people.data?.profile?.code.orEmpty())
         }
         if (done != null) Text(

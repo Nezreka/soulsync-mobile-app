@@ -44,6 +44,36 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     suspend fun blend(handle: String): Reply<Blend> =
         post("social/blend", "target_handle" to JsonPrimitive(handle)) { lenient.decodeFromString(it) }
 
+    // ── messages. the server asks metasync for them, a page only asks the server ──
+
+    suspend fun conversations(): Reply<Conversations> = get("social/messages") { lenient.decodeFromString(it) }
+    suspend fun unread(): Reply<Unread> = get("social/messages/unread") { lenient.decodeFromString(it) }
+
+    /** the newest ones, or the ones before place [before] */
+    suspend fun conversation(handle: String, before: Long? = null): Reply<Conversation> =
+        get("social/messages/with/${seg(handle)}${before?.let { "?before=$it" }.orEmpty()}") { lenient.decodeFromString(it) }
+
+    /** the same [id] again is the same message, so asking twice never sends two */
+    suspend fun write(handle: String, text: String, id: String): Reply<ChatMessage> =
+        post("social/messages/send", "handle" to JsonPrimitive(handle), "text" to JsonPrimitive(text), "id" to JsonPrimitive(id)) { lenient.decodeFromString<Written>(it).message }
+
+    suspend fun writeAgain(id: String): Reply<ChatMessage> =
+        post("social/messages/again", "id" to JsonPrimitive(id)) { lenient.decodeFromString<Written>(it).message }
+
+    suspend fun readUpTo(handle: String, n: Long): Reply<Unit> =
+        post("social/messages/read", "handle" to JsonPrimitive(handle), "n" to JsonPrimitive(n)) { }
+
+    /** your server's copy. theirs stays theirs */
+    suspend fun clearMessages(handle: String): Reply<Unit> = send("social/messages/clear", "handle" to handle)
+
+    suspend fun messageSettings(on: Boolean? = null, receipts: Boolean? = null, newKey: Boolean = false): Reply<Standing> =
+        post(
+            "social/messages/settings",
+            *listOfNotNull(
+                on?.let { "on" to JsonPrimitive(it) }, receipts?.let { "read_receipts" to JsonPrimitive(it) }, ("new_key" to JsonPrimitive(true)).takeIf { newKey },
+            ).toTypedArray(),
+        ) { lenient.decodeFromString(it) }
+
     /** no words are the newest ones */
     suspend fun catalog(words: String = "", filter: CatalogFilter? = null, offset: Int = 0): Reply<CatalogPage> {
         val chosen = filter?.let { "&${if (it.tag) "tag" else "genre"}=${seg(it.value)}" }.orEmpty()
@@ -112,6 +142,7 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     @Serializable private class Follows(val follows: List<Followed> = emptyList())
     @Serializable private class Looked(val preview: LinkedList = LinkedList())
     @Serializable private class Made(val follow: Followed = Followed())
+    @Serializable private class Written(val message: ChatMessage = ChatMessage())
     @Serializable private class Copied(val playlist: CopiedPlaylist = CopiedPlaylist())
 
     companion object {

@@ -122,6 +122,8 @@ class SocialPagesTest {
         assertFalse(VisitNav.hasPage(PlayerDestination.Social))
         assertEquals(PlayerDestination.Social, NotificationRoutes.destinationFor("/player/social"))
         assertEquals(PlayerDestination.SocialProfile("mara"), NotificationRoutes.destinationFor("/player/social/mara"))
+        assertEquals(PlayerDestination.SocialTalk("mara"), NotificationRoutes.destinationFor("/player/social/messages/mara"))
+        assertEquals(PlayerDestination.Social, NotificationRoutes.destinationFor("/player/social?tab=messages"))
     }
 
     @Test
