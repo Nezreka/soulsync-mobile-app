@@ -64,16 +64,18 @@ class TvLeftEdgeTest {
     }
 
     @Test
-    fun theClosedSidebarIsNoPlaceForUpAndDown() {
-        assertFalse(TvLeftEdge.upOrDown)
-        assertTrue(TvLeftEdge.upOrDown { TvLeftEdge.upOrDown })
-        assertFalse(TvLeftEdge.upOrDown)
+    fun theClosedSidebarIsNoPlaceForUpDownAndFastLefts() {
+        assertFalse(TvLeftEdge.onPageOnly)
+        assertTrue(TvLeftEdge.onPageOnly { TvLeftEdge.onPageOnly })
+        assertFalse(TvLeftEdge.onPageOnly)
         // a search that throws doesn't leave the sidebar shut for good
-        runCatching { TvLeftEdge.upOrDown { error("no") } }
-        assertFalse(TvLeftEdge.upOrDown)
+        runCatching { TvLeftEdge.onPageOnly { error("no") } }
+        assertFalse(TvLeftEdge.onPageOnly)
         val shell = File("src/main/kotlin/net/ssync/app/player/PlayerShell.kt").readText()
-        assertTrue(shell.contains("Modifier.upAndDownStayOnPage(focusManager)"))
-        assertTrue(shell.contains(".focusProperties { canFocus = !TvLeftEdge.upOrDown }"))
+        assertTrue(shell.contains("Modifier.movesStayOnPage(focusManager)"))
+        assertTrue(shell.contains(".focusProperties { canFocus = !TvLeftEdge.onPageOnly }"))
+        val edge = File("src/main/kotlin/net/ssync/app/player/TvLeftEdge.kt").readText()
+        assertTrue(edge.contains("Key.DirectionLeft -> FocusDirection.Left.takeIf { TvLeftEdge.blocksEntry() }"))
     }
 
     @Test
@@ -81,6 +83,7 @@ class TvLeftEdgeTest {
         val shell = File("src/main/kotlin/net/ssync/app/player/PlayerShell.kt").readText()
         assertTrue(shell.contains("enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }"))
         assertTrue(shell.contains("TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount, ev.nativeKeyEvent.eventTime)"))
+        assertTrue(shell.contains(".leftStaysInSidebar(LocalFocusManager.current)"))
         val music = File("src/main/kotlin/net/ssync/app/player/CinemaMusicDetailScreens.kt").readText()
         assertTrue(music.contains("!TvLeftEdge.blocksEntry()) open()"))
     }

@@ -908,7 +908,7 @@ fun PlayerShell(
                                         }
                                         false
                                     }
-                                    .then(if (isTv) Modifier.upAndDownStayOnPage(focusManager) else Modifier),
+                                    .then(if (isTv) Modifier.movesStayOnPage(focusManager) else Modifier),
                             ) {
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
@@ -2471,7 +2471,7 @@ private fun PlayerSidebar(
                     }
                     .then(firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .then(pillFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .focusProperties { canFocus = !TvLeftEdge.upOrDown }
+                    .focusProperties { canFocus = !TvLeftEdge.onPageOnly }
                     .clickable { onFocusStateChanged?.invoke(true) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2586,6 +2586,7 @@ private fun PlayerSidebar(
             .then(
                 if (isTv) {
                     Modifier
+                        .leftStaysInSidebar(LocalFocusManager.current)
                         .focusProperties {
                             // a held left or fast clicks stop at the row's start: only a rested press comes in
                             enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }
