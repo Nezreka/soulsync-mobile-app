@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -229,14 +230,18 @@ internal fun ReviewTextField(
     val isTv = LocalIsTv.current
     val focusManager = LocalFocusManager.current
     val requester = remember { FocusRequester() }
+    var held by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { requester.requestFocus() } }
     Row(verticalAlignment = Alignment.Top) {
+        // the whole box says it's held. the field alone was a white box inside
+        // a box, with the words in its corner
         Box(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                .clip(shape)
+                .background(Color.White.copy(alpha = if (isTv && held) 0.12f else 0.06f))
+                .border(if (isTv && held) 2.dp else 1.dp, Color.White.copy(alpha = if (isTv && held) 1f else 0.10f), shape)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             if (value.isEmpty()) Text(placeholder, color = SoulSyncColors.TextSecondary, fontSize = 15.sp)
@@ -260,7 +265,7 @@ internal fun ReviewTextField(
                             else -> false
                         }
                     }
-                    .dpadFocusable(RoundedCornerShape(12.dp)),
+                    .onFocusChanged { held = it.isFocused },
             )
         }
         if (isTv) {
