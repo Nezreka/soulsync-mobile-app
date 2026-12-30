@@ -898,6 +898,7 @@ fun PlayerShell(
                     current is PlayerDestination.SocialProfile ||
                     current is PlayerDestination.SocialTalk ||
                     current is PlayerDestination.CatalogPlaylist ||
+                    current is PlayerDestination.CatalogBy ||
                     current is PlayerDestination.FollowedPlaylist ||
                     current is PlayerDestination.Settings ||
                     current is PlayerDestination.Downloads ||
@@ -2569,7 +2570,7 @@ private fun PlayerSidebar(
     val isYourRatingsSel = current is PlayerDestination.YourRatings
     val isWatchingNowSel = current is PlayerDestination.WatchingNow
     val isSocialSel = current is PlayerDestination.Social || current is PlayerDestination.SocialProfile || current is PlayerDestination.SocialTalk ||
-        current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.FollowedPlaylist
+        current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.CatalogBy || current is PlayerDestination.FollowedPlaylist
     val isMoviesSel = current is PlayerDestination.Movies ||
         current is PlayerDestination.MovieDetail ||
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType == "movie")
@@ -3272,6 +3273,7 @@ private fun PlayerContent(
         is PlayerDestination.SocialProfile -> ProfileScreen(current.handle, current.seed, homeApi, coordinator, onNavigate, onScrolledChanged)
         is PlayerDestination.SocialTalk -> net.ssync.app.player.social.TalkScreen(current.handle, current.seed, homeApi, onNavigate) { coordinator.showVideoOverlay || coordinator.showAudioSheet }
         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(current.entry, homeApi, onNavigate)
+        is PlayerDestination.CatalogBy -> net.ssync.app.player.social.CatalogByScreen(current.owner, homeApi, onNavigate)
         is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(current.followId, current.name, current.cover, homeApi, coordinator)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {

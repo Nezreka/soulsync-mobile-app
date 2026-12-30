@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -32,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -58,6 +62,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Date
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.ssync.app.player.AdaptiveTvSheet
 import net.ssync.app.player.AudioQueueEdit
 import net.ssync.app.player.ChoicePill
 import net.ssync.app.player.FocusOnOpen
@@ -194,21 +200,48 @@ internal fun CatalogTab(api: PlayerApiClient, onNavigate: (PlayerDestination) ->
     }
 }
 
-private fun LazyGridScope.whole(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+internal fun LazyGridScope.whole(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 @Composable
-private fun Busy() = Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SoulSyncColors.Accent) }
+internal fun Busy() = Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SoulSyncColors.Accent) }
 
 @Composable
 private fun CatalogFinder(shelf: CatalogShelf, tv: Boolean) = Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    // a tv has nothing to type with: it has the genres
     if (!tv) Field(shelf.words, "Search playlists, people, artists", 80, Modifier.fillMaxWidth().padding(horizontal = 6.dp)) { shelf.words = it }
     val chips = remember(shelf.found, shelf.filter) { CatalogFilter.row(shelf.found, shelf.filter) }
-    if (chips.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "best") { ChoicePill("Fits your library", shelf.bestFirst) { shelf.bestFirst = !shelf.bestFirst } }
+    if (chips.isNotEmpty() || tv) LazyRow(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tv) item(key = "search") { TvSearch(shelf) }
+        if (chips.isNotEmpty()) item(key = "best") { ChoicePill("Fits your library", shelf.bestFirst) { shelf.bestFirst = !shelf.bestFirst } }
         itemsIndexed(chips) { _, c ->
             val on = c.same(shelf.filter)
             ChoicePill(if (c.tag) "#${c.value}" else c.value, on) { shelf.filter = if (on) null else c }
+        }
+    }
+}
+
+/** a remote types in a panel of its own: moving over a box in the page would bring the keyboard up every time */
+@Composable
+private fun TvSearch(shelf: CatalogShelf) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var typing by remember { mutableStateOf(false) }
+    val button = remember { FocusRequester() }
+    SocialButton(shelf.words.ifBlank { "Search" }, Modifier.focusRequester(button).widthIn(max = 260.dp), icon = Icons.Default.Search, main = shelf.words.isNotBlank()) { typing = true }
+    if (shelf.words.isNotBlank()) SocialButton("Clear", icon = Icons.Default.Close) {
+        // this one is about to go, and the remote shouldn't go with it
+        runCatching { button.requestFocus() }
+        shelf.words = ""
+    }
+    if (typing) AdaptiveTvSheet(onDismissRequest = { typing = false }) {
+        var words by remember { mutableStateOf(shelf.words) }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val go = {
+            keyboard?.hide()
+            shelf.words = words.trim()
+            typing = false
+        }
+        Column(Modifier.padding(horizontal = SocialSide), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Search the catalog", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Field(words, "A playlist, a person or an artist", 80, Modifier.fillMaxWidth(), send = go, typing = true) { words = it }
+            SocialButton("Search", icon = Icons.Default.Search, main = true, onClick = go)
         }
     }
 }
@@ -228,10 +261,10 @@ internal fun ListCover(name: String, cover: String?, api: PlayerApiClient, modif
 }
 
 @Composable
-private fun CatalogCard(e: CatalogEntry, api: PlayerApiClient, onOpen: () -> Unit) {
+internal fun CatalogCard(e: CatalogEntry, api: PlayerApiClient, first: Modifier = Modifier, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.keptCard("cat ${e.key}").tvArtFocus(shape).clip(shape).clickable(role = Role.Button, onClick = onOpen).padding(6.dp),
+        first.keptCard("cat ${e.key}").tvArtFocus(shape).clip(shape).clickable(role = Role.Button, onClick = onOpen).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(bottom = 6.dp)) {
@@ -415,6 +448,7 @@ private fun CatalogActions(open: CatalogOpen, api: PlayerApiClient, onNavigate: 
             val made = open.copy
             if (made != null) SocialButton("Open your copy", icon = Icons.AutoMirrored.Filled.QueueMusic) { onNavigate(PlayerDestination.PlaylistDetail(made)) }
             else if (e.playlistId == null) SocialButton(if (open.busy == "copy") "Copying…" else "Copy it", icon = Icons.Default.ContentCopy, enabled = idle) { scope.launch { says(open.copy(api)) } }
+            if (e.owner.isNotBlank() && e.playlistId == null) SocialButton("More by ${e.owner}", Modifier.widthIn(max = 280.dp), icon = Icons.Default.Person) { onNavigate(PlayerDestination.CatalogBy(e.owner)) }
         }
         Text(what(e), color = SoulSyncColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import java.io.ByteArrayOutputStream
 import net.ssync.app.player.social.AddFriendSheet
+import net.ssync.app.player.social.CatalogByScreen
 import net.ssync.app.player.social.CatalogPlaylistScreen
 import net.ssync.app.player.social.FollowedPlaylistScreen
 import net.ssync.app.player.social.MessagesWaiting
@@ -51,7 +52,7 @@ import org.json.JSONObject
 /**
  * debug only: the Social pages with made-up people, answered in here.
  * `adb shell am start -n <package>/net.ssync.app.player.FriendsSandboxActivity
- * --es page social|messages|talk|catalog|following|profile|playlist|followed|add
+ * --es page social|messages|talk|catalog|following|profile|playlist|by|followed|add
  * [--es who mara] [--es state nopage|alone|trouble|away|off|ended|failed|empty] [--ez tv true]`
  */
 class FriendsSandboxActivity : ComponentActivity() {
@@ -175,6 +176,12 @@ class FriendsSandboxActivity : ComponentActivity() {
         return JSONObject().put("ok", true).put("message", one)
     }
 
+    /** what was typed is in one of these, or nothing was */
+    private fun asked(query: String, vararg of: String): Boolean {
+        val words = android.net.Uri.parse("?$query").getQueryParameter("q").orEmpty().trim()
+        return words.isEmpty() || of.any { it.contains(words, ignoreCase = true) }
+    }
+
     private fun answer(path: String, query: String, body: String = ""): JSONObject? = when {
         state == "away" -> null
         path.endsWith("/social/messages/unread") -> JSONObject().put("on", state !in listOf("off", "nopage")).put("unread", 3)
@@ -184,10 +191,11 @@ class FriendsSandboxActivity : ComponentActivity() {
         "/social/messages/" in path -> standing().put("ok", true)
         path.endsWith("/social/overview") -> overview()
         "/social/view/" in path -> page(path.substringAfterLast('/'))
-        path.endsWith("/social/search") -> JSONObject().put("results", list(people[0], people[5], Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)))
+        path.endsWith("/social/search") -> JSONObject().put("results", JSONArray((people + Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)).filter { asked(query, it.name, it.handle) }.map(::card)))
         path.endsWith("/social/blend") -> JSONObject("""{"playlist_id":5,"name":"You & Mara","track_count":40,"owned_count":31}""")
         "/social/friends/" in path -> JSONObject("""{"success":true}""")
-        path.endsWith("/playlist-catalog/search") -> JSONObject().put("configured", true).put("results", if ("offset=0" in query) JSONArray(entries()) else JSONArray()).put("more", false)
+        path.endsWith("/playlist-catalog/search") -> JSONObject().put("configured", true)
+            .put("results", if ("offset=0" in query) JSONArray(entries().filter { asked(query, it.getString("name"), it.getString("owner_name")) }) else JSONArray()).put("more", false)
         "/playlist-catalog/entries/" in path -> JSONObject().put("entry", entries()[path.substringAfterLast("/k").toIntOrNull() ?: 0]).put("have", JSONArray(songs.indices.map { it != 3 && it != 6 }))
         path.endsWith("/songs") -> JSONObject().put("follow", follows()[1]).put("description", "Heavy ones only.").put("songs", JSONArray(songs.mapIndexed { n, s -> JSONObject().put("id", if (n == 6) JSONObject.NULL else "$n").put("title", s).put("artist", artists[n % artists.size]).put("album", "Low Tide").put("duration_ms", 214_000 + n * 9_000) }))
         path.endsWith("/playlist-follows") -> JSONObject().put("follows", JSONArray(if (state == "alone") emptyList<JSONObject>() else follows()))
@@ -222,6 +230,7 @@ class FriendsSandboxActivity : ComponentActivity() {
             "profile" -> PlayerDestination.SocialProfile(who)
             "talk" -> PlayerDestination.SocialTalk(who)
             "playlist" -> PlayerDestination.CatalogPlaylist(entry)
+            "by" -> PlayerDestination.CatalogBy("Juno Vale")
             "followed" -> PlayerDestination.FollowedPlaylist(5, "Dub plates", "/art/36.png")
             else -> PlayerDestination.Social
         }
@@ -244,6 +253,7 @@ class FriendsSandboxActivity : ComponentActivity() {
                                         is PlayerDestination.SocialProfile -> ProfileScreen(now.handle, now.seed, api, coordinator, go) { }
                                         is PlayerDestination.SocialTalk -> TalkScreen(now.handle, now.seed, api, go)
                                         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(now.entry, api, go)
+                                        is PlayerDestination.CatalogBy -> CatalogByScreen(now.owner, api, go)
                                         is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(now.followId, now.name, now.cover, api, coordinator)
                                         else -> SocialScreen(api, go, start = what)
                                     }

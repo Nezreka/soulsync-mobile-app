@@ -13,6 +13,7 @@ import net.ssync.player.social.CatalogFollow
 import net.ssync.player.social.CatalogPage
 import net.ssync.player.social.Followed
 import net.ssync.player.social.FollowedSong
+import net.ssync.player.social.Person
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,6 +108,15 @@ class SocialPagesTest {
         assertEquals(listOf("a", "b", "c"), shelf.shown.map { it.key })
         shelf.bestFirst = true
         assertEquals(listOf("c", "a", "b"), shelf.shown.map { it.key })
+    }
+
+    @Test
+    fun `more by somebody is only theirs, and their page has their name`() {
+        val found = listOf(CatalogEntry(key = "a", owner = "Juno Vale"), CatalogEntry(key = "b", name = "Juno Vale live", owner = "Theo"), CatalogEntry(key = "c", owner = " juno vale "))
+        assertEquals(listOf("a", "c"), found.by("Juno Vale").map { it.key })
+        val people = listOf(Person(handle = "junovale", displayName = "Juno Vale"), Person(handle = "juno", displayName = "Juno"), Person(handle = "jv2", displayName = "juno vale"))
+        assertEquals(listOf("junovale", "jv2"), people.named("Juno Vale").map { it.handle })
+        assertFalse(VisitNav.hasPage(PlayerDestination.CatalogBy("Juno Vale")))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package net.ssync.app.player.social
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import net.ssync.app.player.musicIsOn
 import net.ssync.app.player.rememberKept
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.social.Pending
@@ -96,7 +98,9 @@ internal fun SocialScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) 
             false
         },
     ) {
-        SocialHead(people.data, tv, onYou = { onNavigate(PlayerDestination.SocialProfile(it)) }, onAdd = { adding = true }.takeIf { !tv && people.data?.on == true && people.data?.configured == true })
+        // a tv has the small player up there: you and the button stand on the page instead
+        if (tv) Text("Social", color = Color.White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, modifier = Modifier.padding(horizontal = SocialSide).padding(top = 30.dp, bottom = 12.dp))
+        else SocialHead(people.data, onYou = { onNavigate(PlayerDestination.SocialProfile(it)) }, onAdd = { adding = true }.takeIf { people.data?.mayAsk == true })
         // four of them are wider than a small phone
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = SocialSide).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SocialTab.entries.forEach { t ->
@@ -128,25 +132,50 @@ internal fun SocialScreen(api: PlayerApiClient, onNavigate: (PlayerDestination) 
     }
 }
 
+/** you have a page, and there's a MetaSync to ask */
+private val SocialOverview.mayAsk: Boolean get() = on && configured
+
 @Composable
-private fun SocialHead(data: SocialOverview?, tv: Boolean, onYou: (Person) -> Unit, onAdd: (() -> Unit)?) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = SocialSide).padding(top = if (tv) 30.dp else 12.dp, bottom = 12.dp, end = if (tv) 30.dp else 0.dp),
+private fun SocialHead(data: SocialOverview?, onYou: (Person) -> Unit, onAdd: (() -> Unit)?) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = SocialSide, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Column(Modifier.weight(1f)) {
-        Text("Social", color = Color.White, fontSize = if (tv) 30.sp else 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
-        if (tv) data?.profile?.takeIf { it.enabled && it.code.isNotBlank() }?.let {
-            Text("Your friend code: ${it.code}", color = SoulSyncColors.TextSecondary, fontSize = 13.sp)
-        }
-    }
+    Text("Social", color = Color.White, fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, modifier = Modifier.weight(1f))
     if (onAdd != null) SocialButton("Add friend", icon = Icons.Default.PersonAdd, onClick = onAdd)
     data?.profile?.takeIf { it.enabled }?.person?.let { you ->
         val dress = remember(you.template, you.accent) { ProfileDress.of(you.template, you.accent) }
         RingedFace(
             you, 44.dp, dress,
-            Modifier.keptCard("you").tvArtFocus(CircleShape).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Your page") { onYou(you) }, gap = 2.dp,
+            Modifier.keptCard("you").clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Your page") { onYou(you) }, gap = 2.dp,
         )
     }
+}
+
+/** first on a tv: your own page, the code you give away, and the way to somebody new */
+@Composable
+private fun YouRow(data: SocialOverview, open: (Person) -> Unit, onAdd: () -> Unit) = Row(
+    Modifier.padding(horizontal = SocialSide), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    data.profile?.takeIf { it.enabled }?.let { page ->
+        val you = page.person
+        val dress = remember(you.template, you.accent) { ProfileDress.of(you.template, you.accent) }
+        val shape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier.width(330.dp).keptCard("you").tvArtFocus(shape).clip(shape).background(SoulSyncColors.CardRaised)
+                .clickable(role = Role.Button, onClickLabel = "Your page") { open(you) }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RingedFace(you, 52.dp, dress, gap = 2.dp, behind = SoulSyncColors.CardRaised)
+            Column(Modifier.weight(1f)) {
+                Text("Your page", color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (page.code.isBlank()) "@${you.handle}" else "Friend code ${page.code}",
+                    color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (data.mayAsk) SocialButton("Find people", icon = Icons.Default.PersonAdd, main = true, onClick = onAdd)
 }
 
 /** how many cards stand beside each other */
@@ -172,6 +201,7 @@ private fun FriendsTab(people: SocialPeople, onAdd: () -> Unit, onNavigate: (Pla
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (tv && data.on) item(key = "you") { YouRow(data, open, onAdd) }
             requests("Friend requests", data.incoming) { AnswerRow(it, people, open) }
             val listening = data.listening(now)
             if (listening.isNotEmpty()) item(key = "listening") { ListeningNow(listening, now, open) }
@@ -190,8 +220,7 @@ private fun FriendsTab(people: SocialPeople, onAdd: () -> Unit, onNavigate: (Pla
                 else -> item(key = "nobody") {
                     SocialNote(
                         "No friends yet",
-                        if (tv) "Add somebody on your phone or in the web player: search for them, or swap friend codes. You see what they're playing when they share it."
-                        else "Search for somebody, or swap friend codes. You see what they're playing when they share it.",
+                        "Search for somebody, or swap friend codes. You see what they're playing when they share it.",
                         Modifier.padding(horizontal = SocialSide),
                         if (tv) null else ({ SocialButton("Add friend", icon = Icons.Default.PersonAdd, main = true, onClick = onAdd) }),
                     )
@@ -255,14 +284,17 @@ private fun ListeningNow(list: List<Person>, now: Long, open: (Person) -> Unit) 
     }
 }
 
+private val NAME = RoundedCornerShape(8.dp)
+
+/** somebody in a line. [words]: for the name, which opens their page */
 @Composable
-internal fun PersonRow(person: Person, onOpen: (() -> Unit)?, modifier: Modifier = Modifier, under: String? = null, buttons: @Composable () -> Unit) = Row(
+internal fun PersonRow(person: Person, onOpen: (() -> Unit)?, modifier: Modifier = Modifier, under: String? = null, words: Modifier = Modifier, buttons: @Composable () -> Unit) = Row(
     modifier.fillMaxWidth().padding(horizontal = SocialSide),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     Face(person, 44.dp)
     Column(
-        Modifier.weight(1f).then(if (onOpen != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOpen) else Modifier),
+        words.weight(1f).then(if (onOpen != null) Modifier.dpadFocusable(NAME).clip(NAME).clickable(role = Role.Button, onClickLabel = "Open their page", onClick = onOpen) else Modifier),
     ) {
         Text(person.name, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(under ?: "@${person.handle}", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

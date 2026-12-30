@@ -110,6 +110,8 @@ sealed interface PlayerDestination {
     data class SocialTalk(val handle: String, val seed: net.ssync.player.social.Person? = null) : PlayerDestination
     /** a playlist somebody published */
     data class CatalogPlaylist(val entry: net.ssync.player.social.CatalogEntry) : PlayerDestination
+    /** everything somebody published, and their page when they have one */
+    data class CatalogBy(val owner: String) : PlayerDestination
     /** a followed playlist that plays from the server it's on */
     data class FollowedPlaylist(val followId: Int, val name: String = "", val cover: String? = null) : PlayerDestination
     /** something someone sent this profile (or it sent), as a card */
