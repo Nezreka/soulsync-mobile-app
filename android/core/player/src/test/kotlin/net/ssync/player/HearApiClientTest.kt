@@ -103,6 +103,12 @@ class HearApiClientTest {
         assertEquals("SoulSync isn't sure", (hear.wish(mine) as MusicApiResult.Error).message)
     }
 
+    @Test fun `a song that left the library isn't in it any more`() {
+        val gone = HearResult(tier = "match", source = "local", recording = HearRecording(title = "T", artist = "A"), wanted = false)
+        assertEquals("Not in your library", gone.provenance())
+        assertEquals("In your library", gone.copy(inLibrary = true, trackId = 1).provenance())
+    }
+
     @Test fun `a server that doesn't say liked or wanted has no buttons for it`() = runTest {
         server.enqueue(MockResponse().setBody("""{"state":"matched","result":{"tier":"match","recording":{"title":"T","artist":"A"},"in_library":true,"track_id":1}}"""))
         val old = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!

@@ -97,7 +97,8 @@ data class HearResult(
 
     /** how the answer was known, in the user's words (design §8) */
     fun provenance(): String = when {
-        inLibrary || source.equals("local", ignoreCase = true) -> "In your library"
+        // your own MetaSync can still know a song that has left the library since
+        inLibrary -> "In your library"
         (witnesses ?: 0) > 1 -> "Matched by $witnesses libraries"
         witnesses == 1 -> "Matched by 1 library"
         source.equals("network", ignoreCase = true) -> "Matched by another library"
