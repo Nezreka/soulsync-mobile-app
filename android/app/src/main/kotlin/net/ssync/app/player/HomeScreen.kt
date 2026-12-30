@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Diversity3
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
@@ -1999,7 +2000,8 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
     val sidesOff = ServerSidesHub.off.value
     val hidden = PlayerNavPrefs.hidden.value
     val hears = rememberHears()
-    val chips = remember(guest, sidesOff, hidden, hears) {
+    val social = net.ssync.app.player.social.showsSocial()
+    val chips = remember(guest, sidesOff, hidden, hears, social) {
         listOfNotNull(
             QuickChip("Movies", Icons.Default.Movie, PlayerDestination.Movies, "/player/movies"),
             QuickChip("TV Shows", Icons.Default.Tv, PlayerDestination.Tv, "/player/tv"),
@@ -2008,6 +2010,7 @@ private fun QuickJumpStrip(onNavigate: (PlayerDestination) -> Unit) {
             QuickChip("Live Guide", Icons.Default.LiveTv, PlayerDestination.Guide, "/player/guide"),
             if (guest) null else QuickChip("Watchlist", Icons.Default.Bookmark, PlayerDestination.Watchlist, "/player/watchlist"),
             if (guest) null else QuickChip("Your ratings", Icons.Default.StarBorder, PlayerDestination.YourRatings, "/player/ratings"),
+            if (social) QuickChip("Social", Icons.Default.Diversity3, PlayerDestination.Social, net.ssync.app.player.social.SOCIAL_PLACE) else null,
             QuickChip("Watching Now", Icons.Default.Group, PlayerDestination.WatchingNow, "/player/watching"),
             QuickChip("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube, "/player/youtube"),
             QuickChip("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts, "/player/podcasts"),

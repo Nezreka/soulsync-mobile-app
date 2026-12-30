@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Diversity3
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
@@ -153,6 +154,13 @@ import kotlinx.coroutines.launch
 import net.ssync.app.R
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
+import net.ssync.app.player.social.CatalogPlaylistScreen
+import net.ssync.app.player.social.FollowedPlaylistScreen
+import net.ssync.app.player.social.ProfileScreen
+import net.ssync.app.player.social.SOCIAL_PLACE
+import net.ssync.app.player.social.SocialPeople
+import net.ssync.app.player.social.SocialScreen
+import net.ssync.app.player.social.showsSocial
 import net.ssync.app.player.speakers.LocalSpeaker
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
@@ -708,6 +716,9 @@ fun PlayerShell(
 
     LaunchedEffect(homeApi) {
         val api = homeApi
+        // another server or profile: not until it says so itself
+        PlayerNavPrefs.social.value = false
+        SocialPeople.asks.intValue = 0
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
             watchingOthersCount = p.data.sessions.count { !it.you }
         }
@@ -722,6 +733,12 @@ fun PlayerShell(
                 MissingPlays.learn(api, s.data)
                 PlayerNavPrefs.order.value = s.data.effectiveSidebarOrder
                 PlayerNavPrefs.hidden.value = s.data.effectiveSidebarHidden
+                PlayerNavPrefs.social.value = s.data.server.social
+                // who asked to be your friend: the sidebar says how many
+                if (s.data.server.social) launch {
+                    delay(5_000L)
+                    SocialPeople.of(api).load()
+                }
                 if (s.data.server.name.isNotBlank()) PlayerNavPrefs.serverName.value = s.data.server.name
                 break
             }
@@ -735,7 +752,8 @@ fun PlayerShell(
             current is PlayerDestination.ShowDetail ||
             current is PlayerDestination.EpisodeDetail ||
             // a channel is a show: its hero runs under the header the same way
-            current is PlayerDestination.YouTubeChannel
+            current is PlayerDestination.YouTubeChannel ||
+            current is PlayerDestination.SocialProfile
         )
 
     // the device now acts as this profile: what the menu's switch and
@@ -872,6 +890,10 @@ fun PlayerShell(
                     current is PlayerDestination.Watchlist ||
                     current is PlayerDestination.WatchingNow ||
                     current is PlayerDestination.YourRatings ||
+                    current is PlayerDestination.Social ||
+                    current is PlayerDestination.SocialProfile ||
+                    current is PlayerDestination.CatalogPlaylist ||
+                    current is PlayerDestination.FollowedPlaylist ||
                     current is PlayerDestination.Settings ||
                     current is PlayerDestination.Downloads ||
                     current is PlayerDestination.AdminUsers
@@ -2395,6 +2417,9 @@ internal object PlayerNavPrefs {
     val order = mutableStateOf<List<String>>(emptyList())
     val hidden = mutableStateOf<Set<String>>(emptySet())
 
+    /** the server is connected to MetaSync, and this profile may have friends */
+    val social = mutableStateOf(false)
+
     /** what the admin named the server (player setup); "SoulSync" until one is set */
     val serverName = mutableStateOf("SoulSync")
 }
@@ -2536,6 +2561,8 @@ private fun PlayerSidebar(
     val isWatchlistSel = current is PlayerDestination.Watchlist
     val isYourRatingsSel = current is PlayerDestination.YourRatings
     val isWatchingNowSel = current is PlayerDestination.WatchingNow
+    val isSocialSel = current is PlayerDestination.Social || current is PlayerDestination.SocialProfile ||
+        current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.FollowedPlaylist
     val isMoviesSel = current is PlayerDestination.Movies ||
         current is PlayerDestination.MovieDetail ||
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType == "movie")
@@ -2559,7 +2586,7 @@ private fun PlayerSidebar(
     }
     val isSettingsSel = current is PlayerDestination.Settings
     val anySidebarSelected = isHomeSel || isSearchSel || isGuideSel || isCalendarSel || isWatchlistSel ||
-        isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
+        isWatchingNowSel || isSocialSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
         isPlaylistsSel || isPodcastsSel || isAudiobooksSel || isAdminOrDownloadsSel || isSettingsSel ||
         current is PlayerDestination.Hear ||
         current is PlayerDestination.Library || current is PlayerDestination.HomeVideos || current is PlayerDestination.HomeVideoAlbum
@@ -2801,6 +2828,14 @@ private fun PlayerSidebar(
                 badgeCount = watchingCount,
                 itemModifier = activeMod(isWatchingNowSel),
             ) { onNavigate(PlayerDestination.WatchingNow) }
+            if (SOCIAL_PLACE !in leftOut && showsSocial()) SidebarItem(
+                icon = Icons.Default.Diversity3,
+                label = "Social",
+                selected = isSocialSel,
+                collapsed = collapsed,
+                badgeCount = SocialPeople.asks.intValue,
+                itemModifier = activeMod(isSocialSel),
+            ) { onNavigate(PlayerDestination.Social) }
 
             // the two sections below are drawn in the profile's own order, with the places it
             // left out gone (player settings, the same ones the web player's sidebar follows)
@@ -3225,6 +3260,11 @@ private fun PlayerContent(
         // the mic's audio is yours alone (design §7). the coordinator's home
         // client is the same one, so a hear result plays from home too
         PlayerDestination.Hear -> HearScreen(homeApi, coordinator, onNavigate, onDeviceRevoked)
+        // friends are your own server's, wherever you're visiting
+        PlayerDestination.Social -> SocialScreen(homeApi, onNavigate)
+        is PlayerDestination.SocialProfile -> ProfileScreen(current.handle, current.seed, homeApi, coordinator, onNavigate, onScrolledChanged)
+        is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(current.entry, homeApi, onNavigate)
+        is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(current.followId, current.name, current.cover, homeApi, coordinator)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
             val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current

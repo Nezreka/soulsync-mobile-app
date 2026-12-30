@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -287,7 +288,8 @@ class HearLockActivity : ComponentActivity() {
             onStop = listening::stop,
             onOpen = { tries = 0; open(kept?.now ?: song) },
             onClose = ::finishAndRemoveTask,
-            sung = if (song?.inLibrary == true && on != null) ({ HearSung(song, on.api) }) else null,
+            // a very small screen keeps the room for its buttons
+            sung = if (song?.inLibrary == true && on != null && LocalConfiguration.current.screenHeightDp >= 660) ({ HearSung(song, on.api) }) else null,
         ) { modifier ->
             if (art != null) SoulSyncArtwork(url = art, contentDescription = null, fallbackIcon = Icons.Default.MusicNote, modifier = modifier)
             else Box(modifier.background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {

@@ -1,0 +1,227 @@
+package net.ssync.app.player
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Bundle
+import android.util.Base64
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import java.io.ByteArrayOutputStream
+import net.ssync.app.player.social.AddFriendSheet
+import net.ssync.app.player.social.CatalogPlaylistScreen
+import net.ssync.app.player.social.FollowedPlaylistScreen
+import net.ssync.app.player.social.ProfileScreen
+import net.ssync.app.player.social.SocialScreen
+import net.ssync.app.player.social.rememberSocialPeople
+import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.player.PlayerApiClient
+import net.ssync.player.social.CatalogEntry
+import net.ssync.player.social.OwnPage
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * debug only: the Social pages with made-up people, answered in here.
+ * `adb shell am start -n <package>/net.ssync.app.player.FriendsSandboxActivity
+ * --es page social|catalog|following|profile|playlist|followed|add
+ * [--es who mara] [--es state nopage|alone|trouble|away] [--ez tv true]`
+ */
+class FriendsSandboxActivity : ComponentActivity() {
+    private class Who(val handle: String, val name: String, val bio: String, val look: String, val accent: String, val color: String, val match: Double?, val face: Int?, val song: Pair<String, String>? = null, val paused: Boolean = false)
+
+    private val people = listOf(
+        Who("mara", "Mara Lindqvist", "Records before breakfast. Mostly slow, mostly loud.", "midnight", "green", "#1d6f5a", 87.4, 1, "Paper Lanterns" to "The Quiet Harbour"),
+        Who("junovale", "Juno Vale", "Crate digger. Soul, dub and anything on 45.", "sunset_vinyl", "", "#b45309", 64.0, 2, "Everything We Said When the Lights Went Out" to "Marlow & the Long Way Home"),
+        Who("kitsune", "Kitsune", "Synths at 2 am", "neon_nights", "", "#7c3aed", 41.6, null, "Green Room" to "Ada Fields", paused = true),
+        Who("theo", "Theo Abara", "Liner notes and long walks.", "paper", "", "#92400e", 58.2, 4),
+        Who("ida", "Ida Brandt", "", "clean_light", "blue", "#2563eb", 22.9, 5),
+        Who("noor", "Noor", "black / white / drone", "mono", "", "#374151", null, 6),
+    )
+    private val home = Who("sam", "Sam", "The one who owns the good speakers.", "midnight", "purple", "#6d28d9", 91.0, 3)
+    private val you = Who("you", "Robin", "Whatever is playing in the kitchen.", "neon_nights", "pink", "#be185d", null, 7)
+
+    private val artists = listOf("The Quiet Harbour", "Ada Fields", "Marlow & the Long Way Home", "Nordlicht", "Город", "Blue Hour", "Tessellate", "The Paper Kites Club")
+    private val songs = listOf("Paper Lanterns", "Green Room", "Weiß", "Ночь", "Everything We Said When the Lights Went Out in September", "Low Tide", "Lamplighter", "Second Sleep", "Halfway Home", "Glasshouse")
+
+    private val state by lazy { intent.getStringExtra("state") ?: "" }
+
+    private fun card(w: Who) = JSONObject().put("handle", w.handle).put("display_name", w.name).put("bio", w.bio).put("avatar_color", w.color)
+        .put("template_id", w.look).put("accent", w.accent).put("taste_match", w.match ?: JSONObject.NULL)
+        .put("avatar_data_url", w.face?.let { "data:image/webp;base64," + Base64.encodeToString(picture(it, 160, webp = true), Base64.NO_WRAP) }.orEmpty())
+        .apply {
+            w.song?.let { (title, artist) ->
+                put("presence", JSONObject().put("track_title", title).put("artist_name", artist).put("album_name", "Low Tide").put("paused", w.paused)
+                    .put("duration_ms", 252_000).put("position_ms", 71_000).put("updated_at", System.currentTimeMillis() / 1000.0)
+                    .put("song", JSONObject().put("title", title).put("artist", artist).put("track_id", 3).put("album_id", 1)))
+            }
+        }
+
+    private fun list(vararg w: Who) = JSONArray(w.map(::card))
+    private fun pending(id: String, w: Who) = JSONObject().put("friendship_id", id).put("profile", card(w))
+
+    private fun overview() = JSONObject().put("configured", true)
+        .put("profile", if (state == "nopage") JSONObject.NULL else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD"))
+        .put("household", if (state == "") list(home) else JSONArray())
+        .put("friends", if (state == "") list(*people.take(5).toTypedArray()) else JSONArray())
+        .put("incoming", if (state == "") JSONArray().put(pending("a", people[5])) else JSONArray())
+        .put("outgoing", if (state == "") JSONArray().put(pending("b", Who("orla", "Orla Finch", "", "midnight", "", "#0f766e", null, null))) else JSONArray())
+        .put("trouble", if (state == "trouble") "MetaSync didn't answer" else JSONObject.NULL)
+
+    private fun played(some: Int) = JSONObject().put("minutes", 5423 / some).put("play_count", 1284 / some).put("unique_artists", 143 / some)
+        .put("top_artists", JSONArray(artists.mapIndexed { i, a -> JSONObject().put("name", a).put("play_count", 212 / some - i * 11 / some).put("artist_id", if (i % 3 == 2) JSONObject.NULL else i + 1).put("image_url", "/art/${i + 8}.png") }))
+        .put("top_tracks", JSONArray(songs.mapIndexed { i, s -> JSONObject().put("title", s).put("artist", artists[i % artists.size]).put("album", "Low Tide").put("play_count", 48 / some - i).put("track_id", if (i == 3) JSONObject.NULL else i + 1).put("album_id", i).put("duration_ms", 214_000 + i * 9_000).put("unplayable", if (i == 3) "missing" else JSONObject.NULL) }))
+        .put("top_genres", JSONArray(listOf("dream pop" to 0.31, "slowcore" to 0.22, "ambient" to 0.17, "synthpop" to 0.12, "soul" to 0.08).map { (g, s) -> JSONObject().put("name", g).put("share", s) }))
+
+    private fun page(handle: String): JSONObject {
+        val w = (people + home + you).firstOrNull { it.handle == handle } ?: people[0]
+        val own = w == you
+        val shows = w.handle != "noor"
+        return JSONObject().put("profile", card(w).put("stats_snapshot", if (!shows) JSONObject.NULL else JSONObject().put("period_30d", played(3)).put("period_6m", played(1))
+            .put("top_albums", JSONArray(listOf("Low Tide", "Letters, Vol. 2", "Weiß", "Green Room", "Окна").mapIndexed { i, a -> JSONObject().put("title", a).put("artist", artists[i]).put("play_count", 97 - i * 12).put("album_id", if (i == 4) JSONObject.NULL else i).put("image_url", "/art/$i.png") }))))
+            .put("taste_match", w.match ?: JSONObject.NULL)
+            .put("taste_breakdown", if (own || !shows) JSONObject.NULL else JSONObject("""{"score":87.4,"per_period":{"period_30d":{"artist_overlap":0.42,"genre_similarity":0.88},"period_6m":{"artist_overlap":0.61,"genre_similarity":0.93}}}"""))
+            .put("shared", if (own || !shows) JSONArray() else JSONArray(artists.mapIndexed { i, a -> JSONObject().put("name", a).put("mine", 140 - i * 13).put("theirs", 212 - i * 22).put("artist_id", i + 1).put("image_url", "/art/${i + 8}.png") }))
+            .put("shared_genres", if (own || !shows) JSONArray() else JSONArray(listOf("dream pop", "slowcore", "ambient")))
+            .put("in_their_rotation", if (own || !shows) JSONArray() else JSONArray(listOf("Glass Animals Society", "Velvet Static", "Moth & Lamp").mapIndexed { i, a -> JSONObject().put("name", a).put("image_url", "/art/${i + 20}.png") }))
+            .put("playlists", JSONArray(entries().take(3))).put("since", "2026-12")
+            .apply { if (own) put("own", JSONObject("""{"on_metasync":true,"look_waits":false,"visibility":"friends_only","show_top_plays":true}""")) }
+    }
+
+    private fun entries(): List<JSONObject> = listOf(
+        Triple("Lamplight", "Mara Lindqvist", "slowcore"), Triple("Sunday, late", "Juno Vale", "soul"), Triple("2 am on the ring road", "Kitsune", "synthpop"),
+        Triple("Rain on the skylight", "Theo Abara", "ambient"), Triple("Kitchen dancing with the lights off", "Orla Finch", "disco"), Triple("Long way round", "Marek", "indie folk"),
+        Triple("Dub plates", "Juno Vale", "dub"), Triple("First snow", "Ida Brandt", "ambient"),
+    ).mapIndexed { i, (name, owner, genre) ->
+        JSONObject().put("key", "k$i").put("name", name).put("owner_name", owner).put("server_name", "Harbour House").put("mode", if (i == 6) "stream" else "mirror")
+            .put("description", if (i % 2 == 0) "Songs for when the last bus has gone. Added to most weekends, never in a hurry." else "")
+            .put("genres", JSONArray(listOf(genre))).put("user_tags", JSONArray(if (i % 3 == 0) listOf("evening") else listOf<String>())).put("track_count", 24 + i * 7)
+            .put("cover", if (i == 3 || i == 5) JSONObject.NULL else "/art/${i + 30}.png").put("artists", 18).put("artists_here", listOf(14, 9, 3, 18, 0, 6, 2, 11)[i])
+            .put("share_url", "https://b.invalid/s/$i").put("updated_at", 1_766_900_000 + i * 90_000).put("from_here", false).put("already_followed", i == 1)
+            .apply { if (i == 1) put("follow", JSONObject("""{"id":4,"mode":"mirror","playlist_id":12}""")) }
+            .put("tracks", JSONArray(songs.mapIndexed { n, s -> JSONObject().put("title", s).put("artist", artists[n % artists.size]).put("album", "Low Tide").put("duration_ms", 214_000 + n * 9_000) }))
+    }
+
+    private fun answer(path: String, query: String): JSONObject? = when {
+        state == "away" -> null
+        path.endsWith("/social/overview") -> overview()
+        "/social/view/" in path -> page(path.substringAfterLast('/'))
+        path.endsWith("/social/search") -> JSONObject().put("results", list(people[0], people[5], Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)))
+        path.endsWith("/social/blend") -> JSONObject("""{"playlist_id":5,"name":"You & Mara","track_count":40,"owned_count":31}""")
+        "/social/friends/" in path -> JSONObject("""{"success":true}""")
+        path.endsWith("/playlist-catalog/search") -> JSONObject().put("configured", true).put("results", if ("offset=0" in query) JSONArray(entries()) else JSONArray()).put("more", false)
+        "/playlist-catalog/entries/" in path -> JSONObject().put("entry", entries()[path.substringAfterLast("/k").toIntOrNull() ?: 0]).put("have", JSONArray(songs.indices.map { it != 3 && it != 6 }))
+        path.endsWith("/songs") -> JSONObject().put("follow", follows()[1]).put("description", "Heavy ones only.").put("songs", JSONArray(songs.mapIndexed { n, s -> JSONObject().put("id", if (n == 6) JSONObject.NULL else "$n").put("title", s).put("artist", artists[n % artists.size]).put("album", "Low Tide").put("duration_ms", 214_000 + n * 9_000) }))
+        path.endsWith("/playlist-follows") -> JSONObject().put("follows", JSONArray(if (state == "alone") emptyList<JSONObject>() else follows()))
+        path.endsWith("/playlist-follows/copy") -> JSONObject("""{"success":true,"playlist":{"id":9,"name":"Lamplight","track_count":24}}""")
+        else -> null
+    }
+
+    private fun follows() = listOf(
+        JSONObject("""{"id":4,"name":"Sunday, late","mode":"mirror","origin":"https://harbour.invalid","playlist_id":12,"state":"ok","track_count":31,"cover":"/art/31.png"}"""),
+        JSONObject("""{"id":5,"name":"Dub plates","mode":"stream","origin":"https://junos-records.invalid","state":"ok","track_count":66,"cover":"/art/36.png"}"""),
+        JSONObject("""{"id":6,"name":"First snow","mode":"mirror","origin":"https://ida.invalid","playlist_id":13,"state":"unreachable","track_count":73}"""),
+    )
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            val made = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
+            val art = Regex("/art/(\\d+)").find(url.encodedPath)?.groupValues?.get(1) ?: Regex("/artwork/album/(\\d+)").find(url.encodedPath)?.groupValues?.get(1)
+            if (art != null) return@addInterceptor made.code(200).body(picture(art.toInt(), 500, webp = false).toResponseBody("image/png".toMediaType())).build()
+            val said = answer(url.encodedPath, url.query.orEmpty())
+            made.code(if (said == null) 404 else 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val api = PlayerApiClient("http://sandbox.invalid", http)
+        val coordinator = PlaybackCoordinator(api, lifecycleScope, { null })
+        val tv = intent.getBooleanExtra("tv", false)
+        val what = intent.getStringExtra("page") ?: "social"
+        val who = intent.getStringExtra("who") ?: "mara"
+        val entry = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(CatalogEntry.serializer(), entries()[intent.getIntExtra("n", 0)].toString())
+        val start: PlayerDestination = when (what) {
+            "profile" -> PlayerDestination.SocialProfile(who)
+            "playlist" -> PlayerDestination.CatalogPlaylist(entry)
+            "followed" -> PlayerDestination.FollowedPlaylist(5, "Dub plates", "/art/36.png")
+            else -> PlayerDestination.Social
+        }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
+                    var stack by remember { mutableStateOf(listOf(start)) }
+                    val memory = remember { PageMemory(null) }
+                    val go: (PlayerDestination) -> Unit = { stack = stack + it }
+                    BackHandler(stack.size > 1) { stack = stack.dropLast(1) }
+                    Box(Modifier.fillMaxSize().background(SoulSyncColors.BgPrimary)) {
+                        val now = stack.last()
+                        val bare = tv || now is PlayerDestination.SocialProfile
+                        Box(if (bare) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp)) {
+                            key(now) {
+                                memory.Page(now) {
+                                    when (now) {
+                                        is PlayerDestination.SocialProfile -> ProfileScreen(now.handle, now.seed, api, coordinator, go) { }
+                                        is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(now.entry, api, go)
+                                        is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(now.followId, now.name, now.cover, api, coordinator)
+                                        else -> SocialScreen(api, go, start = what)
+                                    }
+                                }
+                            }
+                        }
+                        if (what == "add") {
+                            val list = rememberSocialPeople(api, again = false)
+                            AddFriendSheet(api, list, OwnPage("you", "Robin", enabled = true, code = "SS-7KQ2-M9XD"), onDismiss = {}) { }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** a made-up cover or face: two colours, a shape or two */
+    private fun picture(n: Int, side: Int, webp: Boolean): ByteArray {
+        fun hue(h: Float, s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf((h % 360 + 360) % 360, s, v))
+        val base = n * 67f + 12f
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val f = side.toFloat()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, f * 0.7f, f, hue(base, 0.62f, 0.82f), hue(base + 70, 0.7f, 0.30f), Shader.TileMode.CLAMP) }
+        canvas.drawRect(0f, 0f, f, f, paint)
+        paint.shader = null
+        paint.color = hue(base + 160, 0.45f, 0.95f)
+        when (n % 4) {
+            0 -> canvas.drawCircle(f * 0.66f, f * 0.36f, f * 0.2f, paint)
+            1 -> for (i in 0 until 5) canvas.drawRect(0f, f * (0.52f + i * 0.09f), f, f * (0.545f + i * 0.095f), paint)
+            2 -> { canvas.drawCircle(f * 0.5f, f * 0.42f, f * 0.19f, paint); canvas.drawCircle(f * 0.5f, f * 1.02f, f * 0.36f, paint) }
+            else -> { canvas.rotate(35f, f / 2, f / 2); canvas.drawRect(f * 0.42f, -f, f * 0.58f, f * 2, paint) }
+        }
+        val out = ByteArrayOutputStream()
+        @Suppress("DEPRECATION")
+        bitmap.compress(if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.PNG, 85, out)
+        return out.toByteArray()
+    }
+}

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -139,6 +140,10 @@ fun SoulSyncArtwork(
     maxPx: Int = 720,
     /** every candidate failed to load: a caller with something better to draw takes over */
     onAllFailed: (() -> Unit)? = null,
+    /** what's there before the picture, and without one */
+    behind: Color = SoulSyncColors.CardRaised,
+    iconTint: Color = SoulSyncColors.TextSecondary,
+    colorFilter: ColorFilter? = null,
 ) {
     val loader = LocalSoulSyncImageLoader.current
     val context = LocalContext.current
@@ -150,13 +155,13 @@ fun SoulSyncArtwork(
     }
     if (candidates.isEmpty()) {
         Box(
-            modifier = modifier.background(SoulSyncColors.CardRaised),
+            modifier = modifier.background(behind),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = fallbackIcon,
                 contentDescription = contentDescription,
-                tint = SoulSyncColors.TextSecondary,
+                tint = iconTint,
             )
         }
     } else {
@@ -165,7 +170,7 @@ fun SoulSyncArtwork(
         var worthAnother by remember(candidates) { mutableStateOf(false) }
         val activeUrl = candidates.getOrNull(attemptIdx)
         Box(
-            modifier = modifier.background(SoulSyncColors.CardRaised),
+            modifier = modifier.background(behind),
             contentAlignment = Alignment.Center,
         ) {
             if (activeUrl == null) {
@@ -183,7 +188,7 @@ fun SoulSyncArtwork(
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = contentDescription,
-                    tint = SoulSyncColors.TextSecondary,
+                    tint = iconTint,
                 )
             } else {
                 // decoded at the size it's drawn (coil reads the box's constraints when
@@ -202,6 +207,7 @@ fun SoulSyncArtwork(
                     imageLoader = loader,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
+                    colorFilter = colorFilter,
                     onError = {
                         if (artworkWorthAnother(it.result.throwable)) worthAnother = true
                         attemptIdx += 1
