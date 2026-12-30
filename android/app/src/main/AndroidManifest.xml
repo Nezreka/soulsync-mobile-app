@@ -223,6 +223,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- the Hear tile on a locked phone: asks for the unlock, then opens Hear -->
+        <activity
+            android:name=".player.HearDoorActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- the Hear tile: opens Hear, already listening. on a locked phone after the unlock -->
         <service
             android:name=".player.HearTileService"

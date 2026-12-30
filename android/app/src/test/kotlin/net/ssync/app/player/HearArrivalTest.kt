@@ -51,13 +51,17 @@ class HearArrivalTest {
     @Test
     fun `the tile asks a locked phone to be unlocked now, not some time later`() {
         val tile = source("player/HearSurfaces").substringAfter("class HearTileService").substringBefore("class HearWidget")
-        assertTrue(tile.contains("if (isLocked) unlockAndRun(::open) else open()"))
-        assertEquals("the only way in", 1, Regex("(?<!fun )open\\(\\)(?! \\{)").findAll(tile).count())
+        assertTrue(tile.contains("if (isLocked) HearDoorActivity.intent(this) else HearArrival.intent(this)"))
+        val door = source("player/HearDoorActivity")
+        assertTrue("asked for before it opens", door.contains("override fun onDismissSucceeded() = through()"))
+        assertTrue("not wanted after all", door.contains("override fun onDismissCancelled() = finish()"))
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue("nobody else opens it", manifest.substringAfter("HearDoorActivity").substringBefore("/>").contains("android:exported=\"false\""))
     }
 
     @Test
     fun `nothing outside the page touches the microphone`() {
-        listOf("player/HearSurfaces", "player/HearArrival", "MainActivity").forEach { name ->
+        listOf("player/HearSurfaces", "player/HearArrival", "player/HearDoorActivity", "MainActivity").forEach { name ->
             val text = source(name)
             assertFalse(name, "HearRecorder" in text || "AudioRecord" in text || "startCapture" in text)
         }
