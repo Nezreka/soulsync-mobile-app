@@ -481,9 +481,9 @@ class CityLogicTest {
         assertNull(CityLogic.season(12, 4, 5))
         assertEquals("halloween", CityLogic.season(11, 7, 6))
         assertEquals("christmas", CityLogic.season(12, 28, 1))
-        assertEquals("fireworks", CityLogic.season(12, 29, 2))
-        assertEquals("fireworks", CityLogic.season(1, 4, 1))
-        assertNull(CityLogic.season(1, 5, 2))
+        assertNull(CityLogic.season(12, 31, 4))
+        assertNull(CityLogic.season(1, 1, 5))
+        assertEquals("fireworks", CityLogic.season(7, 4, 6))
         assertEquals("fireworks", CityLogic.season(6, 27, 6))
         assertNull(CityLogic.season(7, 12, 0))
     }
