@@ -1,6 +1,7 @@
 package net.ssync.app.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -22,5 +23,13 @@ class ShellPicturesGuardTest {
             .findAll(shell.substring(start, loader)).map { it.groupValues[1] }.toList()
         assertEquals(emptyList<String>(), early)
         for (panel in listOf("SharedLinkDialog(homeApi", "ListenTogetherSheets(homeApi")) assertTrue(panel, shell.indexOf(panel) > loader)
+    }
+
+    /** a page of its own has no shell above it: asking there closed Hear on the lock screen before it listened */
+    @Test
+    fun `a page of its own never asks above itself for the loader`() {
+        val pages = File("src/main/kotlin").walkTopDown().filter { it.name.endsWith("Activity.kt") }.toList()
+        assertTrue(pages.any { it.name == "HearLockActivity.kt" })
+        for (page in pages) assertFalse(page.name, page.readText().contains("LocalSoulSyncImageLoader.current"))
     }
 }

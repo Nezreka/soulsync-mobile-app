@@ -53,7 +53,7 @@ internal fun sideOf(dest: PlayerDestination): String? = when (dest) {
     PlayerDestination.Movies, PlayerDestination.Tv, PlayerDestination.YouTube,
     PlayerDestination.Watchlist, PlayerDestination.Calendar, PlayerDestination.VideoPlaylists,
     -> ServerSides.VIDEO
-    PlayerDestination.Music, PlayerDestination.Playlists, PlayerDestination.Hear -> ServerSides.MUSIC
+    PlayerDestination.Music, PlayerDestination.Playlists, PlayerDestination.Hear, PlayerDestination.Social -> ServerSides.MUSIC
     PlayerDestination.Podcasts -> ServerSides.PODCASTS
     PlayerDestination.Audiobooks -> ServerSides.AUDIOBOOKS
     PlayerDestination.Games -> ServerSides.GAMES

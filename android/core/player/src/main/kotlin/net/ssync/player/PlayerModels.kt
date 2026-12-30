@@ -2020,6 +2020,9 @@ data class ServerPrefs(
     /** the languages to choose from. none: an older server */
     @kotlinx.serialization.Transient
     val languages: List<LanguageChoice> = emptyList(),
+    /** MetaSync is connected and this profile may have friends: there's a Social page. false: an older server too */
+    @kotlinx.serialization.Transient
+    val social: Boolean = false,
 )
 
 @Serializable
@@ -2911,6 +2914,7 @@ internal data class PlayerSettingsEnvelope(
     val settings: PlayerSettings = PlayerSettings(),
     @SerialName("song_kbps") val songKbps: List<Int> = emptyList(),
     val languages: List<LanguageChoice> = emptyList(),
+    val social: Boolean = false,
 )
 
 /**

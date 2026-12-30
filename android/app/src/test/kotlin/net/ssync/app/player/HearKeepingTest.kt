@@ -93,7 +93,27 @@ class HearKeepingTest {
 
     @Test fun `a likely song is somebody's guess until you say so, on both pages`() {
         fun source(name: String) = File("src/main/kotlin/net/ssync/app/player/$name.kt").readText().replace("\r\n", "\n")
-        assertTrue(source("HearLockActivity").contains("if (sure && kept != null) HearKeepButtons(kept, centred = true)"))
-        assertTrue(source("HearScreen").contains("if (sure && !guest) HearKeepButtons(kept)"))
+        val locked = source("HearLockActivity")
+        assertTrue(locked.contains("val wish = if (sure && kept != null) kept.wishButton() else null"))
+        assertTrue(locked.contains("if (sure && kept != null) kept.heart() else null"))
+        val page = source("HearFoundPage")
+        assertTrue(page.contains("if (sure && !guest) kept.heart() else null"))
+        assertTrue("the first thing asked is whether it's the song", page.contains("!sure -> HearMain(Icons.Default.Check, \"That's the song\") { sure = true }"))
+        listOf(locked, page).forEach { assertTrue(it.contains("remember(result) { mutableStateOf(!result.isLikely) }")) }
+    }
+
+    @Test fun `the buttons say what they are`() {
+        val yours = kept(here)
+        assertEquals("Like", yours.heart()?.label)
+        assertNull("a song of yours has no wish", yours.wishButton())
+        val k = kept(elsewhere, wish = { MusicApiResult.Success(HearWish("wishlist")) })
+        assertEquals("Add to wishlist", k.wishButton()?.label)
+        assertFalse(k.wishButton()!!.rests)
+        k.wishButton()!!.run()
+        assertEquals("On your wishlist", k.wishButton()?.label)
+        assertTrue("nothing to tap any more", k.wishButton()!!.rests)
+        val old = kept(here.copy(liked = null, wanted = null))
+        assertNull(old.heart())
+        assertNull(old.wishButton())
     }
 }

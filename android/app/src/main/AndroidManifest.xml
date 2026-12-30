@@ -63,7 +63,8 @@
     </queries>
 
     <!-- enableOnBackInvokedCallback: with target 36 android 16 stops handing out
-         the back key, and the tv pages go back by that key (TvBack.kt) -->
+         the back key, and the tv pages go back by that key (TvBack.kt).
+         icon: fire tv takes this and not the banner, see mipmap-television-xhdpi -->
     <application
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"

@@ -266,17 +266,4 @@ class HearApiClientTest {
         assertEquals(pcm.size, u32(40))
         assertTrue(pcm.contentEquals(wav.copyOfRange(44, wav.size)))
     }
-
-    @Test fun `the level reads the loudest sample and silence reads zero`() {
-        assertEquals(0f, HearWav.peakLevel(ByteArray(3200)), 0.0001f)
-        // one sample at half scale (16384 = 0x4000, little endian)
-        val pcm = ByteArray(3200)
-        pcm[100] = 0x00
-        pcm[101] = 0x40
-        assertEquals(0.5f, HearWav.peakLevel(pcm), 0.0001f)
-        // a negative sample near full scale (-32767 = 0x8001)
-        pcm[101] = 0x80.toByte()
-        pcm[100] = 0x01
-        assertTrue(HearWav.peakLevel(pcm) > 0.99f)
-    }
 }

@@ -11,10 +11,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +36,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,10 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -59,9 +68,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil.ImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import net.ssync.app.player.skins.rememberCoverColors
 import net.ssync.network.CandidateAddressRacer
 import net.ssync.network.CertPinningOkHttp
 import net.ssync.pairing.theme.SoulSyncColors
@@ -89,6 +100,7 @@ import okhttp3.OkHttpClient
 class HearLockActivity : ComponentActivity() {
     private val tap = HearTap()
     private val hands = Handler(Looper.getMainLooper())
+    private val leave = Runnable { if (!isFinishing) finishAndRemoveTask() }
     private var server by mutableStateOf<Server?>(null)
     /** the phone is asking for its pin or finger */
     private var asking = false
@@ -136,12 +148,22 @@ class HearLockActivity : ComponentActivity() {
         hands.removeCallbacksAndMessages(null)
     }
 
+    override fun onResume() {
+        super.onResume()
+        hands.removeCallbacks(leave)
+    }
+
     /** the screen goes dark, a call, home: the microphone is off that moment */
     override fun onPause() {
         super.onPause()
-        if (!::listening.isInitialized || !listening.settle()) return
-        listening.ui = if (tap.interrupted(SystemClock.elapsedRealtime())) HearUi.Idle
-        else HearUi.Failed("Listening stopped because the screen went away.")
+        if (!::listening.isInitialized) return
+        if (listening.settle()) {
+            listening.ui = if (tap.interrupted(SystemClock.elapsedRealtime())) HearUi.Idle
+            else HearUi.Failed("Listening stopped because the screen went away.")
+        }
+        // a busy phone says onStop seconds later. whoever woke it before that
+        // found this still lying over the lock screen
+        if (!asking && getSystemService(PowerManager::class.java)?.isInteractive == false) gone(dark = true)
     }
 
     override fun onStop() {
@@ -149,9 +171,16 @@ class HearLockActivity : ComponentActivity() {
         if (::listening.isInitialized && !asking && !isFinishing) gone()
     }
 
-    private fun gone() {
-        // a song that was found can be looked at once more, the rest is over
-        hands.postDelayed(::finishAndRemoveTask, if (listening.ui is HearUi.Found) KEEPS_A_SONG_MS else GONE_MS)
+    private fun gone(dark: Boolean = false) {
+        hands.removeCallbacks(leave)
+        when {
+            // a song that was found can be looked at once more, the rest is over
+            listening.ui is HearUi.Found -> hands.postDelayed(leave, KEEPS_A_SONG_MS)
+            // nothing comes back from the dark: no waiting, or a quick second
+            // press on the power button still finds it here
+            dark -> leave.run()
+            else -> hands.postDelayed(leave, GONE_MS)
+        }
     }
 
     override fun onDestroy() {
@@ -256,27 +285,38 @@ class HearLockActivity : ComponentActivity() {
                 onHeart = { HearPlace.heartsMoved++ },
             )
         }
-        val art = song?.let { on?.api?.artwork }?.let { a ->
-            song.openAlbumId?.let { a.albumArtwork(it) } ?: a.resolve(song.recording?.imageUrl)
+        // the songs heard before are the app's to show. a guest's server has no hearts, and nothing is kept
+        LaunchedEffect(kept) { if (song != null && kept?.any == true) HearHeard.mine(this@HearLockActivity)?.add(song) }
+        LaunchedEffect(kept?.liked, kept?.wanted) { kept?.takeIf { it.any }?.let { HearHeard.mine(this@HearLockActivity)?.learned(it.now) } }
+        HearFeel(listening.ui)
+        val art = if (song != null && on != null) song.hearCover(on.api) else null
+        // nobody above us has one: until the server is found it's a plain one, and there's no cover yet either
+        val pictures = remember(on) {
+            on?.let { createPinnedImageLoader(applicationContext, it.api.baseUrl, it.http, onDisk = false) } ?: ImageLoader(applicationContext)
         }
+        CompositionLocalProvider(LocalSoulSyncImageLoader provides pictures) {
+            Locked(kept, song, on, art)
+        }
+    }
+
+    @Composable
+    private fun Locked(kept: HearKeeping?, song: HearResult?, on: Server?, art: String?) {
         HearLockPage(
             ui = listening.ui,
-            level = listening.level,
+            live = listening.live,
+            tooQuiet = listening.tooQuiet,
             kept = kept,
+            colors = rememberHearColors(rememberCoverColors(art)),
             onListen = ::listen,
             onStop = listening::stop,
             onOpen = { tries = 0; open(kept?.now ?: song) },
             onClose = ::finishAndRemoveTask,
+            // a very small screen keeps the room for its buttons
+            sung = if (song?.inLibrary == true && on != null && LocalConfiguration.current.screenHeightDp >= 660) ({ HearSung(song, on.api) }) else null,
         ) { modifier ->
-            if (on != null && art != null) {
-                val pictures = remember(on) { createPinnedImageLoader(applicationContext, on.api.baseUrl, on.http, onDisk = false) }
-                CompositionLocalProvider(LocalSoulSyncImageLoader provides pictures) {
-                    SoulSyncArtwork(url = art, contentDescription = null, fallbackIcon = Icons.Default.MusicNote, modifier = modifier)
-                }
-            } else {
-                Box(modifier.background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(56.dp))
-                }
+            if (art != null) SoulSyncArtwork(url = art, contentDescription = null, fallbackIcon = Icons.Default.MusicNote, modifier = modifier)
+            else Box(modifier.background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = SoulSyncColors.TextSecondary, modifier = Modifier.size(56.dp))
             }
         }
     }
@@ -344,16 +384,21 @@ internal class HearTap {
 @Composable
 internal fun HearLockPage(
     ui: HearUi,
-    level: Float,
+    live: HearLive,
+    tooQuiet: Boolean,
     kept: HearKeeping?,
+    colors: HearColors,
     onListen: () -> Unit,
     onStop: () -> Unit,
     onOpen: () -> Unit,
     onClose: () -> Unit,
+    /** the words sung right now, when they're known */
+    sung: (@Composable () -> Unit)? = null,
     cover: @Composable (Modifier) -> Unit,
-) {
+) = Box(Modifier.fillMaxSize().background(Color(0xFF08080B))) {
+    AnimatedVisibility(ui is HearUi.Found, enter = fadeIn(tween(700)), exit = fadeOut(tween(200))) { HearBackdrop(colors, cover = cover) }
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF0B0B0F)).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -362,72 +407,58 @@ internal fun HearLockPage(
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = SoulSyncColors.TextSoft)
             }
         }
-        Column(
-            modifier = Modifier.weight(1f).widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-        ) {
-            when (ui) {
-                HearUi.Idle, HearUi.FirstAsk -> {
-                    HearMicButton(listening = false, level = 0f, onClick = onListen)
-                    Words("Tap to listen", "Hold your phone up to the music.")
-                }
-                is HearUi.Listening -> {
-                    HearMicButton(listening = true, level = level, onClick = onStop)
-                    if (ui.searching) Words("Searching...", "Your server has the sound. You can put the phone down.")
-                    else Words("Listening...", "Hold your phone up to the music.")
-                }
-                is HearUi.Found -> {
-                    val song = ui.result.recording
-                    cover(Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (ui.result.isLikely) Text("LIKELY", color = Color(0xFFF5C15C), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            song?.title.orEmpty(), color = Color.White, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(song?.artist.orEmpty(), color = SoulSyncColors.TextSoft, fontSize = 17.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        song?.album?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(
-                            ui.result.provenance(),
-                            color = if (ui.result.inLibrary) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary, fontSize = 13.sp,
-                        )
-                    }
-                    // a likely one is somebody's guess: say it's right first
-                    var sure by remember(ui.result) { mutableStateOf(!ui.result.isLikely) }
-                    if (sure && kept != null) HearKeepButtons(kept, centred = true)
-                    HearPills(
-                        buildList {
-                            add((if (ui.result.inLibrary) "Play or open" else "Open in SoulSync") to onOpen)
-                            if (!sure && kept?.any == true) add("That's the song" to { sure = true })
-                            add("Listen again" to onListen)
-                        },
-                    )
-                }
-                is HearUi.NoMatch -> {
-                    Words("No match", "Nothing that answered knows that one. A quiet room or a short listen can do that too.")
-                    HearPills(listOf("Try again" to onListen))
-                }
-                HearUi.CouldntHear -> {
-                    Words("Couldn't hear it well enough", "Move closer to the music and try again.")
-                    HearPills(listOf("Try again" to onListen))
-                }
-                is HearUi.Failed -> {
-                    Words(null, ui.why)
-                    HearPills(listOf("Try again" to onListen, "Open SoulSync" to onOpen))
+        AnimatedContent(
+            targetState = ui,
+            contentKey = { (it as? HearUi.Found)?.result?.recording },
+            transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(260)) },
+            label = "hearLock",
+            modifier = Modifier.weight(1f).widthIn(max = 480.dp).fillMaxWidth(),
+        ) { now ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+            ) {
+                if (now is HearUi.Found) LockedSong(now.result, colors, kept, onListen, onOpen, sung, cover)
+                else {
+                    HearButton(now, live, tooQuiet, onTap = if (now is HearUi.Listening) onStop else onListen)
+                    if (now is HearUi.Failed) HearPills(listOf("Try again" to onListen, "Open SoulSync" to onOpen))
+                    else if (now is HearUi.NoMatch || now == HearUi.CouldntHear) HearPills(listOf("Try again" to onListen))
                 }
             }
         }
-        Text("While your phone is locked, only the song shows here.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("Your phone stays locked.", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
+/** a song over the lock screen. it opens in the app, after the pin or finger */
 @Composable
-private fun Words(title: String?, text: String) = Column(
-    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+private fun LockedSong(
+    result: HearResult,
+    colors: HearColors,
+    kept: HearKeeping?,
+    onListen: () -> Unit,
+    onOpen: () -> Unit,
+    sung: (@Composable () -> Unit)?,
+    cover: @Composable (Modifier) -> Unit,
 ) {
-    if (title != null) Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-    Text(text, color = SoulSyncColors.TextSoft, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+    // a likely one is somebody's guess: say it's right first
+    var sure by remember(result) { mutableStateOf(!result.isLikely) }
+    val open = HearMain(if (result.inLibrary) Icons.Default.PlayArrow else Icons.AutoMirrored.Filled.OpenInNew, if (result.inLibrary) "Play or open" else "Open in SoulSync", run = onOpen)
+    val wish = if (sure && kept != null) kept.wishButton() else null
+    val main = when {
+        !sure && kept?.any == true -> HearMain(Icons.Default.Check, "That's the song") { sure = true }
+        else -> wish ?: open
+    }
+    HearFoundView(
+        result, colors, main,
+        deeds = listOfNotNull(
+            if (sure && kept != null) kept.heart() else null,
+            if (main !== open) HearDeed(open.icon, open.label, run = open.run) else null,
+        ),
+        note = if (!sure) LIKELY_MEANS else kept?.note,
+        onAgain = onListen,
+        sung = if (sure) sung else null,
+        cover = cover,
+    )
 }

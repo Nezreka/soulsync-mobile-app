@@ -100,6 +100,16 @@ sealed interface PlayerDestination {
     data object Settings : PlayerDestination
     /** the bell's list: this profile's notifications */
     data object Notifications : PlayerDestination
+    /** friends, the playlists people published, and the ones you keep from other servers */
+    data object Social : PlayerDestination
+    /** somebody's page. [seed]: what the card that opened it knew */
+    data class SocialProfile(val handle: String, val seed: net.ssync.player.social.Person? = null) : PlayerDestination {
+        constructor(person: net.ssync.player.social.Person) : this(person.handle, person)
+    }
+    /** a playlist somebody published */
+    data class CatalogPlaylist(val entry: net.ssync.player.social.CatalogEntry) : PlayerDestination
+    /** a followed playlist that plays from the server it's on */
+    data class FollowedPlaylist(val followId: Int, val name: String = "", val cover: String? = null) : PlayerDestination
     /** something someone sent this profile (or it sent), as a card */
     data class ShareDetail(val shareId: Int) : PlayerDestination
 }

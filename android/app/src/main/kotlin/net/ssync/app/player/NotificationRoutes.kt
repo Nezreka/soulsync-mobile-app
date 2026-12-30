@@ -26,6 +26,7 @@ object NotificationRoutes {
             "home" -> PlayerDestination.Home
             "guide" -> PlayerDestination.Guide
             "hear" -> PlayerDestination.Hear
+            "social" -> second?.let { PlayerDestination.SocialProfile(it) } ?: PlayerDestination.Social
             "calendar" -> PlayerDestination.Calendar
             "downloads" -> PlayerDestination.Downloads
             "admin-users" -> PlayerDestination.AdminUsers

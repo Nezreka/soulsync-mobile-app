@@ -262,8 +262,8 @@ object CityLogic {
 
     /** Local calendar, Sunday = 0, matching the web holiday windows
      *  (holidays.ts): about two weeks with the day in the middle.
-     *  christmas dec 18-28, new year dec 29-jan 4, halloween oct 24-nov 7,
-     *  the fourth jun 27-jul 11, thanksgiving a week either side of the
+     *  christmas dec 18-28, halloween oct 24-nov 7, fireworks for the
+     *  fourth jun 27-jul 11 (not for new year), thanksgiving a week either side of the
      *  fourth thursday of november */
     fun season(month: Int, day: Int, weekday: Int): String? {
         if (month == 11 || month == 12) {
@@ -276,7 +276,6 @@ object CityLogic {
         return when {
             md in 1218..1228 -> "christmas"
             md in 1024..1107 -> "halloween"
-            md >= 1229 || md <= 104 -> "fireworks"
             md in 627..711 -> "fireworks"
             else -> null
         }

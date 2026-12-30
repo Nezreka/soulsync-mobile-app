@@ -57,6 +57,11 @@ class PlayerApiClient(
     val folders: FolderClient by lazy { FolderClient(base, pinnedAuthenticatedClient) }
     val shelves: PlaylistShelfClient by lazy { PlaylistShelfClient(base, pinnedAuthenticatedClient) }
 
+    /** friends, their pages and the playlist catalog. it reads other servers' lists: that can take a while */
+    val social: net.ssync.player.social.SocialClient by lazy {
+        net.ssync.player.social.SocialClient(base, pinnedAuthenticatedClient.newBuilder().readTimeout(95, java.util.concurrent.TimeUnit.SECONDS).build())
+    }
+
     /** what the recommendations aren't learned from */
     val taste: TasteClient by lazy { TasteClient(base, pinnedAuthenticatedClient) }
 
@@ -1309,7 +1314,7 @@ class PlayerApiClient(
     suspend fun fetchSettings(): MusicApiResult<PlayerSettings> =
         getJson("$base/api/player/settings") { body ->
             json.decodeFromString<PlayerSettingsEnvelope>(body).let {
-                it.settings.copy(server = it.server.copy(songKbps = it.songKbps, languages = it.languages))
+                it.settings.copy(server = it.server.copy(songKbps = it.songKbps, languages = it.languages, social = it.social))
             }
         }
 

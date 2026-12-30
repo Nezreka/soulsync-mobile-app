@@ -1,0 +1,122 @@
+package net.ssync.player.social
+
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import net.ssync.player.Reply
+import net.ssync.player.lenient
+import net.ssync.player.seg
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * friends, their pages and the playlist catalog. the server only answers as the
+ * profile this device picked. a [Reply.Refused] says why in words of its own
+ */
+class SocialClient(baseUrl: String, private val http: Call.Factory) {
+    private val base = baseUrl.trimEnd('/')
+
+    suspend fun overview(): Reply<SocialOverview> = get("social/overview") { lenient.decodeFromString(it) }
+
+    suspend fun page(handle: String): Reply<PersonPage> = get("social/view/${seg(handle)}") { lenient.decodeFromString(it) }
+
+    suspend fun search(words: String): Reply<List<Person>> =
+        get("social/search?q=${seg(words)}") { lenient.decodeFromString<Found>(it).results }
+
+    suspend fun ask(handle: String): Reply<Unit> = send("social/friends/request", "target_handle" to handle)
+    suspend fun askByCode(code: String): Reply<Unit> = send("social/friends/request", "target_code" to code)
+
+    /** [how]: accept, decline or block */
+    suspend fun answer(id: String, how: String): Reply<Unit> = send("social/friends/respond", "friendship_id" to id, "action" to how)
+
+    /** takes a request back, lifts a block */
+    suspend fun takeBack(id: String): Reply<Unit> = send("social/friends/remove", "friendship_id" to id)
+    suspend fun unfriend(handle: String): Reply<Unit> = send("social/friends/remove", "target_handle" to handle)
+
+    suspend fun blend(handle: String): Reply<Blend> =
+        post("social/blend", "target_handle" to JsonPrimitive(handle)) { lenient.decodeFromString(it) }
+
+    /** no words are the newest ones */
+    suspend fun catalog(words: String = "", filter: CatalogFilter? = null, offset: Int = 0): Reply<CatalogPage> {
+        val chosen = filter?.let { "&${if (it.tag) "tag" else "genre"}=${seg(it.value)}" }.orEmpty()
+        return get("playlist-catalog/search?q=${seg(words)}&limit=$PAGE&offset=$offset$chosen") { lenient.decodeFromString(it) }
+    }
+
+    suspend fun whole(key: String): Reply<CatalogWhole> = get("playlist-catalog/entries/${seg(key)}") { lenient.decodeFromString(it) }
+
+    suspend fun followed(): Reply<List<Followed>> = get("playlist-follows") { lenient.decodeFromString<Follows>(it).follows }
+
+    /** what a link somebody gave you leads to. nothing is kept by asking */
+    suspend fun look(link: String): Reply<LinkedList> =
+        post("playlist-follows/preview", "url" to JsonPrimitive(link)) { lenient.decodeFromString<Looked>(it).preview }
+
+    /** [stranger]: a link out of the catalog, so it never leads to a server at home */
+    suspend fun follow(link: String, stranger: Boolean = true): Reply<Followed> =
+        post("playlist-follows", *linked(link, stranger)) { lenient.decodeFromString<Made>(it).follow }
+
+    /** its songs as a playlist of your own, once */
+    suspend fun copy(link: String, stranger: Boolean = true): Reply<CopiedPlaylist> =
+        post("playlist-follows/copy", *linked(link, stranger)) { lenient.decodeFromString<Copied>(it).playlist }
+
+    private fun linked(link: String, stranger: Boolean): Array<Pair<String, JsonElement>> =
+        listOfNotNull("url" to JsonPrimitive(link), ("from_catalog" to JsonPrimitive(true)).takeIf { stranger }).toTypedArray()
+
+    /** reads it again now. the words: why it couldn't be */
+    suspend fun sync(id: Int): Reply<String?> =
+        post("playlist-follows/$id/sync") { (lenient.parseToJsonElement(it).jsonObject["problem"] as? JsonPrimitive)?.contentOrNull }
+
+    suspend fun stop(id: Int): Reply<Unit> = call(Request.Builder().url("$base/api/playlist-follows/$id").delete().build()) { }
+
+    suspend fun songs(id: Int): Reply<FollowedPage> = get("playlist-follows/$id/songs") { lenient.decodeFromString(it) }
+
+    /** where a song of it plays from: this server passes the other's on */
+    fun sound(id: Int, song: String): String = "$base/api/playlist-follows/$id/songs/${seg(song)}/sound"
+
+    private suspend fun <T> get(path: String, parse: (String) -> T): Reply<T> = call(Request.Builder().url("$base/api/$path").build(), parse)
+
+    private suspend fun send(path: String, vararg what: Pair<String, String>): Reply<Unit> =
+        post(path, *what.map { (k, v) -> k to JsonPrimitive(v) }.toTypedArray()) { }
+
+    private suspend fun <T> post(path: String, vararg what: Pair<String, JsonElement>, parse: (String) -> T): Reply<T> {
+        val body = buildJsonObject { what.forEach { (k, v) -> put(k, v) } }
+        return call(Request.Builder().url("$base/api/$path").post(body.toString().toRequestBody(JSON)).build(), parse)
+    }
+
+    /** other servers are asked behind this, one after another: longer than a call of our own */
+    private suspend fun <T> call(request: Request, parse: (String) -> T): Reply<T> = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request).apply { timeout().timeout(WAIT_S, TimeUnit.SECONDS) }.execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                if (r.isSuccessful) Reply.Ok(parse(body)) else Reply.Refused(r.code, words(body))
+            }
+        } catch (_: Exception) {
+            Reply.Unreachable
+        }
+    }
+
+    /** some of these routes put a name in "error" and the words in "message" */
+    private fun words(body: String): String = runCatching {
+        val said = lenient.parseToJsonElement(body).jsonObject
+        listOf("message", "error").firstNotNullOfOrNull { (said[it] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+    }.getOrNull().orEmpty()
+
+    @Serializable private class Found(val results: List<Person> = emptyList())
+    @Serializable private class Follows(val follows: List<Followed> = emptyList())
+    @Serializable private class Looked(val preview: LinkedList = LinkedList())
+    @Serializable private class Made(val follow: Followed = Followed())
+    @Serializable private class Copied(val playlist: CopiedPlaylist = CopiedPlaylist())
+
+    companion object {
+        const val PAGE = 48
+        private const val WAIT_S = 90L
+        private val JSON = "application/json".toMediaType()
+    }
+}

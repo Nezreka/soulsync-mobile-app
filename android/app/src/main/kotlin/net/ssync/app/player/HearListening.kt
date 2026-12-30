@@ -1,10 +1,9 @@
 package net.ssync.app.player
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -16,6 +15,7 @@ import kotlinx.coroutines.launch
 import net.ssync.player.HearApiClient
 import net.ssync.player.HearResult
 import net.ssync.player.HearSessionStatus
+import net.ssync.player.HearSound
 import net.ssync.player.HearWav
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
@@ -27,8 +27,8 @@ internal sealed interface HearUi {
     data object Idle : HearUi
     /** the one-time plain statement, shown before the first capture ever (design §7) */
     data object FirstAsk : HearUi
-    /** recording, or done recording and waiting on the answer */
-    data class Listening(val searching: Boolean) : HearUi
+    /** recording, or done recording and waiting on the answer. others: other people's servers are asked by now */
+    data class Listening(val searching: Boolean, val others: Boolean = false) : HearUi
     data class Found(val result: HearResult) : HearUi
     /** askedOthers: false when only your own library got the question */
     data class NoMatch(val askedOthers: Boolean) : HearUi
@@ -54,9 +54,11 @@ internal class HearListening(
     private val atOnce: Boolean = false,
 ) {
     var ui by mutableStateOf<HearUi>(HearUi.Idle)
-    var level by mutableFloatStateOf(0f)
-        private set
-    var elapsed by mutableIntStateOf(0)
+    /** what the microphone hears, for whoever draws it */
+    val live = HearLive()
+    /** pieces in a row with next to nothing to hear */
+    private var hush = 0
+    var tooQuiet by mutableStateOf(false)
         private set
     private var recorder: HearRecorder? = null
     private var sessionJob: Job? = null
@@ -94,8 +96,9 @@ internal class HearListening(
         sessionJob?.cancel()
         recorder?.stop()
         ui = HearUi.Listening(searching = false)
-        level = 0f
-        elapsed = 0
+        live.reset()
+        hush = 0
+        tooQuiet = false
         quiet()
         val job = scope.launch { listen() }
         sessionJob = job
@@ -115,11 +118,11 @@ internal class HearListening(
         val sessionSettled = AtomicBoolean(false)
         val segments = Channel<ByteArray>(Channel.UNLIMITED)
         val rec = HearRecorder(
-            onLevel = { level = it },
+            onSound = ::heard,
             onSegment = { segments.trySend(it) },
             onFinished = {
                 segments.close()
-                scope.launch { if (ui is HearUi.Listening) ui = HearUi.Listening(searching = true) }
+                scope.launch { (ui as? HearUi.Listening)?.let { ui = it.copy(searching = true) } }
             },
             onError = { why ->
                 // the mic itself failed: say so at once, with its own
@@ -183,16 +186,9 @@ internal class HearListening(
             }
             if (uploadError.get() != null || uploadRevoked.get()) rec.stop()
         }
-        val ticker = launch {
-            while (true) {
-                elapsed = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
-                delay(250)
-            }
-        }
         val open = opening.await()
         if (open == null) {
             rec.stop()
-            ticker.cancel()
             uploadJob.cancel()
             return@listen
         }
@@ -210,7 +206,6 @@ internal class HearListening(
             }
             if (uploadRevoked.get()) {
                 rec.stop()
-                ticker.cancel()
                 uploadJob.cancel()
                 onDeviceRevoked()
                 return@listen
@@ -227,9 +222,8 @@ internal class HearListening(
                     var stopLoop = false
                     when (st.state) {
                         "listening" -> Unit
-                        "searching_wider" -> if (ui is HearUi.Listening) {
-                            ui = HearUi.Listening(searching = true)
-                        }
+                        // the microphone may still be on, and the page says so
+                        "searching_wider" -> (ui as? HearUi.Listening)?.let { ui = it.copy(others = true) }
                         "matched", "no_match", "couldnt_hear", "node_unavailable" -> {
                             // a terminal state ends the capture the moment it lands (design §5)
                             sessionSettled.set(true)
@@ -260,7 +254,6 @@ internal class HearListening(
                 }
                 MusicApiResult.DeviceRevoked -> {
                     rec.stop()
-                    ticker.cancel()
                     uploadJob.cancel()
                     onDeviceRevoked()
                     return@listen
@@ -268,7 +261,6 @@ internal class HearListening(
             }
         }
         rec.stop()
-        ticker.cancel()
         // an answer that's here doesn't wait for a piece still on its way
         uploadJob.cancel()
         if (failure == null && uploadRevoked.get()) {
@@ -289,12 +281,21 @@ internal class HearListening(
             st.state == "node_unavailable" ->
                 HearUi.Failed("Your server can't reach its MetaSync right now. Try again in a while.")
             st.state == "matched" && found != null && !found.tier.equals("none", ignoreCase = true) && found.hasRealIdentity ->
-                HearUi.Found(found)
+                HearUi.Found(found.copy(micAt = live.since))
             // a "match" with no real title and artist is not an answer:
             // nothing to show, and nothing a request could be sent for
             st.state == "matched" -> HearUi.NoMatch(st.networkAsked)
             else -> HearUi.Failed("Something went wrong.")
         }
+    }
+
+    /** on the recorder's own thread, twenty times a second */
+    private fun heard(sound: HearSound) {
+        if (live.since == 0L) live.since = SystemClock.elapsedRealtime() - PIECE_MS
+        live.sound = sound
+        hush = if (sound.loud < BARELY) hush + 1 else 0
+        val quiet = hush >= HUSH_PIECES
+        if (quiet != tooQuiet) tooQuiet = quiet
     }
 
     /** the button while it listens: enough sound. and once more: never mind */
@@ -305,7 +306,7 @@ internal class HearListening(
             sessionJob?.cancel()
             ui = HearUi.Idle
         } else {
-            ui = HearUi.Listening(searching = true)
+            ui = now.copy(searching = true)
         }
     }
 
@@ -332,5 +333,11 @@ internal class HearListening(
         // (sessionJob === job) would skip its reset and leave captureActive
         // set for good, with "try again" silently dead
         captureActive = false
+    }
+
+    private companion object {
+        const val PIECE_MS = 50L
+        const val BARELY = 0.06f
+        const val HUSH_PIECES = 50
     }
 }

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import net.ssync.player.HearEar
+import net.ssync.player.HearSound
 import net.ssync.player.HearWav
 
 /**
@@ -23,7 +25,7 @@ import net.ssync.player.HearWav
  * capture that ran its course.
  */
 internal class HearRecorder(
-    private val onLevel: (Float) -> Unit,
+    private val onSound: (HearSound) -> Unit,
     private val onSegment: (ByteArray) -> Unit,
     private val onFinished: () -> Unit,
     private val onError: (String) -> Unit,
@@ -64,14 +66,17 @@ internal class HearRecorder(
             fail("This device has no microphone Hear can use.")
             return
         }
-        val readSamples = HearWav.SAMPLE_RATE / 4 // a level reading four times a second
+        // twenty times a second: the ring around the button moves with the music
+        val readSamples = HearWav.SAMPLE_RATE / 20
+        val ear = HearEar()
         val record = try {
             AudioRecord(
                 MediaRecorder.AudioSource.MIC,
                 HearWav.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer, readSamples * 4),
+                // half a second of room for a busy phone
+                maxOf(minBuffer, HearWav.SAMPLE_RATE),
             )
         } catch (e: Exception) {
             running = false
@@ -105,7 +110,7 @@ internal class HearRecorder(
                 }
                 if (read == 0) continue
                 val bytes = shortsToBytes(buffer, read)
-                onLevel(HearWav.peakLevel(bytes))
+                onSound(ear.hear(buffer, read))
                 var offset = 0
                 while (offset < read) {
                     val room = HearWav.SEGMENT_SAMPLES - segmentFilled
