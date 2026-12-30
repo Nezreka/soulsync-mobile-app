@@ -154,7 +154,7 @@ private fun NowPlaying(on: Presence, now: Long, own: Boolean, api: PlayerApiClie
     val queue = remember(song, missing) { song?.let { played(listOf(it), "Now playing").queue(api, missing) }.orEmpty().map { it.second } }
     Panel(if (on.paused) "Paused" else "Now playing", modifier, end = { PlayingBars(dress.accent, on.paused, Modifier.size(16.dp)) }) {
         Row(Modifier.padding(horizontal = panelSide()), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(song?.let { coverOf(it.albumId, it.imageUrl, api) }, 92.dp)
+            PageCover(song?.let { coverOf(it.albumId, it.imageUrl, api) }, 92.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(on.title, color = dress.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(on.artist, on.album).filter { it.isNotBlank() }.joinToString(" · "), color = dress.soft, fontSize = 13.5.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -264,7 +264,7 @@ private fun SharedArtists(shared: List<SharedArtist>, name: String, api: PlayerA
                     .clickable(role = Role.Button) { onNavigate(artistPage(a.artistId, a.name, a.imageUrl, api)) }.padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
-                Cover(api.artwork.resolve(a.imageUrl), 38.dp, round = true)
+                PageCover(api.artwork.resolve(a.imageUrl), 38.dp, round = true)
                 Text(a.name, color = dress.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("%,d / %,d".format(a.mine, a.theirs), color = dress.soft, fontSize = 13.sp)
             }
@@ -313,7 +313,7 @@ private fun coverOf(albumId: Int?, image: String?, api: PlayerApiClient): String
 
 /** a picture on their page: square by their look's corners, or round */
 @Composable
-internal fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, round: Boolean = false) {
+internal fun PageCover(url: String?, size: Dp, modifier: Modifier = Modifier, round: Boolean = false) {
     val dress = LocalDress.current
     val shape = if (round) CircleShape else RoundedCornerShape(minOf(dress.look.corner, 10.dp))
     SoulSyncArtwork(
@@ -338,7 +338,7 @@ private fun RailCard(title: String, under: String, url: String?, id: String, rou
         Modifier.width(side + 12.dp).then(if (onOpen != null) Modifier.keptCard(id).tvArtFocus(shape).clip(shape).clickable(role = Role.Button, onClick = onOpen) else Modifier).padding(6.dp),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Cover(url, side, Modifier.padding(bottom = 5.dp), round)
+        PageCover(url, side, Modifier.padding(bottom = 5.dp), round)
         val align = if (round) TextAlign.Center else TextAlign.Start
         Text(title, color = dress.ink, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (under.isNotBlank()) Text(under, color = dress.soft, fontSize = 12.sp, lineHeight = 15.sp, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -386,7 +386,7 @@ internal fun TopSongs(title: String, songs: List<PlayedSong>, api: PlayerApiClie
                     Modifier.fillMaxWidth().keptCard("song $i").tvArtFocus(shape).clip(shape).clickable(enabled = can, role = Role.Button, onClickLabel = "Play") { play(list.from(i, queue)) }.padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Cover(coverOf(s.albumId, s.imageUrl, api), 46.dp)
+                    PageCover(coverOf(s.albumId, s.imageUrl, api), 46.dp)
                     Column(Modifier.weight(1f)) {
                         Text(s.title, color = if (can) dress.ink else dress.faint, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(PlaylistText.line(s.row, clip = false), color = dress.soft, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
