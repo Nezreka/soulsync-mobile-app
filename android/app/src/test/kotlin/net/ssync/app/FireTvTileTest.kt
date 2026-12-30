@@ -11,7 +11,7 @@ import org.junit.Test
 class FireTvTileTest {
     /**
      * fire tv never reads the banner of an app that isn't from amazon's store. it squeezes the icon
-     * into a square on a grey card, so a tv gets one of its own: square, and see-through around the logo
+     * into a square on a grey card, so a tv gets one of its own: the middle of the banner, square, with round corners
      */
     @Test
     fun `a tv has an icon that sits on fire tv's grey card`() {
@@ -35,7 +35,7 @@ class FireTvTileTest {
                 corner = ByteArray(5).also { row.readFully(it) }[4].toInt() and 0xff
             }
         }
-        assertEquals("the corner would show as a box", 0, corner)
+        assertEquals("the corners are round", 0, corner)
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:icon=\"@mipmap/ic_launcher\""))
         assertTrue("the shield shows this one", manifest.contains("android:banner=\"@drawable/tv_banner\""))
