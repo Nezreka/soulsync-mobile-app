@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +66,7 @@ import net.ssync.player.HearResult
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicTrackRequestResult
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.SongRefPayload
 import net.ssync.player.together.ListeningRooms
 
 /**
@@ -85,6 +87,9 @@ internal object HearPlace {
 
     /** a song found over the lock screen, on its way to the Hear page */
     var found by mutableStateOf<HearResult?>(null)
+
+    /** hearts given over the lock screen so far: the open app reads its liked songs again */
+    var heartsMoved by mutableIntStateOf(0)
 
     /** whether it was said, once, what happens to the sound */
     fun explained(context: Context): Boolean =
@@ -463,12 +468,30 @@ private fun HearResultCard(
     val title = recording?.title.orEmpty()
     val artist = recording?.artist.orEmpty()
     val art = result.openAlbumId?.let { api.artwork.albumArtwork(it) } ?: api.artwork.resolve(recording?.imageUrl)
+    val hearts = LocalSharedLikedTracks.current
+    // a guest and a visitor have nothing of their own to keep it in
+    val guest = LocalIsGuest.current
+    val kept = remember(result, api) {
+        HearKeeping(scope, result, api, onDeviceRevoked) { on -> hearts?.learned(result.trackId, artist, title, on) }
+    }
+    val playable = result.trackId?.takeIf { result.inLibrary }?.let { id ->
+        ActivePlayable(
+            itemType = "track",
+            itemId = id.toString(),
+            title = title,
+            subtitle = artist,
+            artworkUrl = art,
+            streamUrl = api.streamUrl("track", id.toString()),
+            parentId = result.openAlbumId?.toString(),
+        )
+    }
+    val sure = !result.isLikely || likelyConfirmed
     HearCard {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))) {
                 SoulSyncArtwork(url = art, contentDescription = title, fallbackIcon = Icons.Default.MusicNote, modifier = Modifier.size(72.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.widthIn(max = 560.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.widthIn(max = 560.dp).weight(1f, fill = false)) {
                 Text(
                     if (result.isLikely) "LIKELY" else "MATCH",
                     color = if (result.isLikely) Color(0xFFF5C15C) else SoulSyncColors.AccentLight,
@@ -488,6 +511,13 @@ private fun HearResultCard(
                     fontSize = 12.sp,
                 )
             }
+            // radio, playlists, the queue: the menu every song of yours has
+            if (sure && playable != null) {
+                MoreActionsButton(
+                    playable.toContextItem(SongRefPayload(title, artist, recording?.album, lib2TrackId = result.trackId)),
+                    label = "More for $title", size = 44.dp, iconSize = 22.dp,
+                )
+            }
         }
         if (result.isLikely) {
             Text(
@@ -497,24 +527,12 @@ private fun HearResultCard(
                 fontSize = 13.sp,
             )
         }
-        val trackId = result.trackId
+        if (sure && !guest) HearKeepButtons(kept)
         val actions = buildList<Pair<String, () -> Unit>> {
-            if (result.isLikely && !likelyConfirmed) {
+            if (!sure) {
                 add("That's the song" to { onConfirmLikely() })
-            } else if (result.inLibrary && trackId != null) {
-                add("Play" to {
-                    coordinator.playAudio(
-                        ActivePlayable(
-                            itemType = "track",
-                            itemId = trackId.toString(),
-                            title = title,
-                            subtitle = artist,
-                            artworkUrl = art,
-                            streamUrl = api.streamUrl("track", trackId.toString()),
-                            parentId = result.openAlbumId?.toString(),
-                        ),
-                    )
-                })
+            } else if (playable != null) {
+                add("Play" to { coordinator.playAudio(playable) })
                 // while visiting a friend, those pages would render the
                 // friend's catalogue under your own server's numbers: the
                 // wrong album, the wrong artist. play is home-routed and
@@ -523,7 +541,8 @@ private fun HearResultCard(
                     result.openAlbumId?.let { albumId -> add("Open album" to { onNavigate(PlayerDestination.AlbumDetail(albumId)) }) }
                     result.openArtistId?.let { artistId -> add("Open artist" to { onNavigate(PlayerDestination.ArtistDetail(artistId)) }) }
                 }
-            } else if (!result.inLibrary) {
+            } else if (!result.inLibrary && kept.wanted == null) {
+                // a server from before the wishlist button.
                 // one request, honestly named: wishlist-or-download is the
                 // server profile's mode, not a choice this card can offer
                 // twice under two names. the note under the card says which

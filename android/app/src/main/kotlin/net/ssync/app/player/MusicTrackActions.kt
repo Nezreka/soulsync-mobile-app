@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.MusicApiResult
 import net.ssync.player.MusicPlaylist
@@ -102,11 +103,27 @@ internal class LikedTracksState(
         }
     }
 
-    suspend fun loadInitial() {
+    /** a heart given somewhere that already told the server */
+    fun learned(trackId: Int?, artist: String?, title: String, on: Boolean) {
+        trackId?.let { likedIds[it] = on }
+        likedKeys[keyFor(artist, title)] = on
+    }
+
+    /** hearts were given while nobody looked here: read them all again */
+    suspend fun again() {
+        if (!loaded) return
+        loadLock.withLock { loadInitial(over = true) }
+    }
+
+    suspend fun loadInitial(over: Boolean = false) {
         val pls = (api.fetchPlaylists() as? MusicApiResult.Success)?.data.orEmpty()
         val likedPl = pls.firstOrNull { it.name.equals("Liked Songs", ignoreCase = true) }
         val pid = likedPl?.idString?.toIntOrNull() ?: return
         val detail = (api.fetchPlaylistDetail(pid) as? MusicApiResult.Success)?.data ?: return
+        if (over) {
+            likedIds.clear()
+            likedKeys.clear()
+        }
         detail.tracks.forEach { t ->
             t.trackId?.let { likedIds[it] = true }
             likedKeys[keyFor(t.artist, t.title)] = true
@@ -125,6 +142,12 @@ internal class LikedTracksState(
             likedKeys[keyFor(song.artist, song.title)] = currentlyLiked
         }
     }
+}
+
+/** a heart given over the lock screen is in the open app's lists too */
+@Composable
+internal fun HeartsFollow(liked: LikedTracksState) {
+    LaunchedEffect(liked, HearPlace.heartsMoved) { if (HearPlace.heartsMoved > 0) liked.again() }
 }
 
 /** one liked-songs state for the whole app, per profile (PlayerShell provides it) */

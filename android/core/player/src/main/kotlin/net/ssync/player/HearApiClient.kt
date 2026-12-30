@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -73,6 +75,9 @@ data class HearResult(
     val witnesses: Int? = null,
     val score: Int? = null,
     val margin: Int? = null,
+    /** in your Liked Songs, on your wishlist. null: the server can't do that from here yet */
+    val liked: Boolean? = null,
+    val wanted: Boolean? = null,
 ) {
     val isMatch: Boolean get() = tier.equals("match", ignoreCase = true)
     val isLikely: Boolean get() = tier.equals("likely", ignoreCase = true)
@@ -122,6 +127,33 @@ private data class HearSessionCreated(
     @SerialName("session_id")
     val sessionId: String = "",
 )
+
+/** what became of a wish for a found song */
+@Serializable
+data class HearWish(
+    /** added | already | owned */
+    val state: String = "",
+    /** ask: an admin says yes first */
+    val mode: String = "download",
+    val song: Song? = null,
+) {
+    @Serializable
+    data class Song(val title: String = "", val artist: String = "", val album: String = "")
+
+    val owned: Boolean get() = state == "owned"
+
+    /** in words, for under the button */
+    fun says(): String = when {
+        owned -> "That one is in your library already."
+        state == "already" -> "That one is on your wishlist already."
+        mode == "ask" -> "Asked for. It comes once an admin says yes."
+        song?.album.isNullOrBlank() -> "On your wishlist."
+        else -> "On your wishlist, from ${song?.album}."
+    }
+}
+
+@Serializable
+private data class HearLiked(val liked: Boolean = false)
 
 /** wav wrapping and level maths for the capture: pure, so tests can pin them */
 object HearWav {
@@ -216,6 +248,28 @@ class HearApiClient(
     suspend fun pollSession(sessionId: String): MusicApiResult<HearSessionStatus> =
         call(Request.Builder().url("$base/api/hear/session/${seg(sessionId)}").get().build()) { body ->
             json.decodeFromString<HearSessionStatus>(body)
+        }
+
+    /** what the server needs to know which song: it looks up everything else itself */
+    private fun which(song: HearResult, on: Boolean? = null) = buildJsonObject {
+        put("title", song.recording?.title.orEmpty())
+        put("artist", song.recording?.artist.orEmpty())
+        song.recording?.album?.let { put("album", it) }
+        song.recording?.recordingMbid?.let { put("recording_mbid", it) }
+        if (song.inLibrary) song.trackId?.let { put("track_id", it) }
+        if (on != null) put("on", on)
+    }.toString().toRequestBody(JSON_TYPE)
+
+    /** the heart under a found song. the answer is whether it's liked now */
+    suspend fun like(song: HearResult, on: Boolean): MusicApiResult<Boolean> =
+        call(Request.Builder().url("$base/api/hear/like").post(which(song, on)).build()) { body ->
+            json.decodeFromString<HearLiked>(body).liked
+        }
+
+    /** a found song that isn't here, onto the wishlist. an error is the server's reason */
+    suspend fun wish(song: HearResult): MusicApiResult<HearWish> =
+        call(Request.Builder().url("$base/api/hear/wishlist").post(which(song)).build()) { body ->
+            json.decodeFromString<HearWish>(body)
         }
 
     private suspend fun <T> call(request: Request, parse: (String) -> T): MusicApiResult<T> =

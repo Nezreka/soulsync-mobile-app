@@ -247,15 +247,25 @@ class HearLockActivity : ComponentActivity() {
         }
         val on = server
         val song = (listening.ui as? HearUi.Found)?.result
+        val kept = remember(song, on) {
+            if (song == null || on == null) null
+            else HearKeeping(
+                lifecycleScope, song, on.api,
+                onDeviceRevoked = { listening.ui = HearUi.Failed(NOT_PAIRED) },
+                // the app behind the lock has its own hearts
+                onHeart = { HearPlace.heartsMoved++ },
+            )
+        }
         val art = song?.let { on?.api?.artwork }?.let { a ->
             song.openAlbumId?.let { a.albumArtwork(it) } ?: a.resolve(song.recording?.imageUrl)
         }
         HearLockPage(
             ui = listening.ui,
             level = listening.level,
+            kept = kept,
             onListen = ::listen,
             onStop = listening::stop,
-            onOpen = { tries = 0; open(song) },
+            onOpen = { tries = 0; open(kept?.now ?: song) },
             onClose = ::finishAndRemoveTask,
         ) { modifier ->
             if (on != null && art != null) {
@@ -335,6 +345,7 @@ internal class HearTap {
 internal fun HearLockPage(
     ui: HearUi,
     level: Float,
+    kept: HearKeeping?,
     onListen: () -> Unit,
     onStop: () -> Unit,
     onOpen: () -> Unit,
@@ -384,7 +395,16 @@ internal fun HearLockPage(
                             color = if (ui.result.inLibrary) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary, fontSize = 13.sp,
                         )
                     }
-                    HearPills(listOf((if (ui.result.inLibrary) "Play or open" else "Open in SoulSync") to onOpen, "Listen again" to onListen))
+                    // a likely one is somebody's guess: say it's right first
+                    var sure by remember(ui.result) { mutableStateOf(!ui.result.isLikely) }
+                    if (sure && kept != null) HearKeepButtons(kept, centred = true)
+                    HearPills(
+                        buildList {
+                            add((if (ui.result.inLibrary) "Play or open" else "Open in SoulSync") to onOpen)
+                            if (!sure && kept?.any == true) add("That's the song" to { sure = true })
+                            add("Listen again" to onListen)
+                        },
+                    )
                 }
                 is HearUi.NoMatch -> {
                     Words("No match", "Nothing that answered knows that one. A quiet room or a short listen can do that too.")
