@@ -55,6 +55,8 @@ fun createPinnedImageLoader(
     context: Context,
     serverBaseUrl: String,
     pinnedClient: OkHttpClient,
+    /** two of them can't share the folder: the lock screen's one cover does without */
+    onDisk: Boolean = true,
 ): ImageLoader {
     val serverHost = serverBaseUrl.toHttpUrlOrNull()?.host?.lowercase()
     val externalClient = OkHttpClient.Builder()
@@ -80,7 +82,7 @@ fun createPinnedImageLoader(
                 .build()
         }
         .diskCache {
-            DiskCache.Builder()
+            if (!onDisk) null else DiskCache.Builder()
                 .directory(freshImageCacheDir(context))
                 .maxSizeBytes(256L * 1024L * 1024L)
                 .build()

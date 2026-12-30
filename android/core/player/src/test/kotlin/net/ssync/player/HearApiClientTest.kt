@@ -86,6 +86,40 @@ class HearApiClientTest {
         assertEquals("/api/hear/session/hs-123", server.takeRequest().path)
     }
 
+    @Test fun `a like and a wish only say which song`() = runTest {
+        val mine = HearResult(recording = HearRecording("mb-1", "T", "A", "Al"), inLibrary = true, trackId = 42)
+        server.enqueue(MockResponse().setBody("""{"success":true,"liked":true,"song":{}}"""))
+        assertEquals(true, (hear.like(mine, true) as MusicApiResult.Success).data)
+        val like = server.takeRequest()
+        assertEquals("/api/hear/like", like.path)
+        assertEquals("""{"title":"T","artist":"A","album":"Al","recording_mbid":"mb-1","track_id":42,"on":true}""", like.body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"success":true,"state":"added","mode":"ask","song":{"title":"T","artist":"A","album":"Al","track_number":2}}"""))
+        val wish = (hear.wish(mine.copy(inLibrary = false, recording = HearRecording(title = "T", artist = "A"))) as MusicApiResult.Success).data
+        assertEquals("Asked for. It comes once an admin says yes.", wish.says())
+        val asked = server.takeRequest()
+        assertEquals("/api/hear/wishlist", asked.path)
+        assertEquals("""{"title":"T","artist":"A"}""", asked.body.readUtf8())
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"success":false,"error":"not_sure","message":"SoulSync isn't sure"}"""))
+        assertEquals("SoulSync isn't sure", (hear.wish(mine) as MusicApiResult.Error).message)
+    }
+
+    @Test fun `a song that left the library isn't in it any more`() {
+        val gone = HearResult(tier = "match", source = "local", recording = HearRecording(title = "T", artist = "A"), wanted = false)
+        assertEquals("Not in your library", gone.provenance())
+        assertEquals("In your library", gone.copy(inLibrary = true, trackId = 1).provenance())
+    }
+
+    @Test fun `a server that doesn't say liked or wanted has no buttons for it`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"state":"matched","result":{"tier":"match","recording":{"title":"T","artist":"A"},"in_library":true,"track_id":1}}"""))
+        val old = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!
+        assertEquals(null, old.liked)
+        assertEquals(null, old.wanted)
+        server.enqueue(MockResponse().setBody("""{"state":"matched","result":{"tier":"match","recording":{"title":"T","artist":"A"},"in_library":false,"liked":true,"wanted":false}}"""))
+        val new = (hear.pollSession("hs-123") as MusicApiResult.Success).data.result!!
+        assertEquals(true, new.liked)
+        assertEquals(false, new.wanted)
+    }
+
     @Test fun `a likely network answer stays likely and names its libraries`() = runTest {
         server.enqueue(
             MockResponse().setBody(
@@ -123,6 +157,10 @@ class HearApiClientTest {
         val noMatch = (hear.pollSession("hs-123") as MusicApiResult.Success).data
         assertTrue(noMatch.isTerminal)
         assertEquals("none", noMatch.result!!.tier)
+        // an older server doesn't say, and then nobody else was asked as far as we know
+        assertFalse(noMatch.networkAsked)
+        server.enqueue(MockResponse().setBody("""{"state":"no_match","network_asked":true}"""))
+        assertTrue((hear.pollSession("hs-123") as MusicApiResult.Success).data.networkAsked)
         server.enqueue(MockResponse().setBody("""{"state":"couldnt_hear"}"""))
         val deaf = (hear.pollSession("hs-123") as MusicApiResult.Success).data
         assertTrue(deaf.isTerminal)

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
@@ -288,6 +289,7 @@ fun SettingsScreen(
     }
 
     val isTv = net.ssync.pairing.ui.LocalIsTv.current
+    val hears = rememberHears()
     val rail = remember { FocusRequester() }
     // the bell's list opens settings straight on Notifications
     var activeCategory by remember {
@@ -1697,6 +1699,14 @@ fun SettingsScreen(
         if (activeCategory == SettingsCategory.NOTIFICATIONS) {
         item {
             NotificationsSettingsSection(record = record, api = api, onSaved = { flashSaved() })
+        }
+        if (!isTv && hears) item {
+            SettingsCard(
+                icon = Icons.Default.Mic,
+                title = "Hear without opening the app",
+                scopeBadge = "DEVICE",
+                subtitle = "Ways to ask what song is playing. Hear listens only when you tap one of them.",
+            ) { HearOutsideRows() }
         }
         item {
             SocialSettingsCard(api = api, onSaved = { flashSaved() })

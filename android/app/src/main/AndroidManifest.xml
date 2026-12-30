@@ -200,6 +200,54 @@
                 android:resource="@xml/widget_continue_watching_info" />
         </receiver>
 
+        <!-- one button for the home screen: opens Hear, already listening -->
+        <receiver
+            android:name=".player.HearWidget"
+            android:exported="false"
+            android:label="@string/widget_hear_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hear_info" />
+        </receiver>
+
+        <!-- a restart takes the lock screen button away. it only puts that back -->
+        <receiver
+            android:name=".player.HearBackReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Hear over the lock screen: listens and shows the song, nothing else. the
+             only page that may be there. showWhenLocked is why android opens it without
+             asking for the pin -->
+        <activity
+            android:name=".player.HearLockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SoulSync" />
+
+        <!-- the Hear tile: opens Hear, already listening -->
+        <service
+            android:name=".player.HearTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_hear"
+            android:label="@string/tile_hear_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- the SoulSync tile in Quick Settings: play/pause and what's playing -->
         <service
             android:name=".player.PlaybackTileService"

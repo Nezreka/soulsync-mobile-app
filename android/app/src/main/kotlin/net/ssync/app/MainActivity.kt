@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
         net.ssync.app.games.GameInputHook.dispatchMotion(ev) || super.dispatchTrackballEvent(ev)
 
     private fun takeLink(intent: Intent?) {
+        // identify, tapped outside the app: it listens once the phone is unlocked
+        net.ssync.app.player.HearArrival.take(this, intent)
         // a tapped notification: the shell opens its screen
         if (net.ssync.app.player.NotificationCenter.takeIntent(intent)) return
         // a music link shared to the app (spotify, apple music, the pixel's now playing...)
@@ -137,6 +139,11 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         net.ssync.app.player.PipState.inPip = isInPictureInPictureMode
+    }
+
+    override fun onResume() {
+        super.onResume()
+        net.ssync.app.player.HearArrival.unlock(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -240,6 +247,12 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
     val sharedLink by net.ssync.app.player.SharedLinkInbox.pending.collectAsState()
     LaunchedEffect(loaded, pairedRecord, sharedLink) {
         if (loaded && pairedRecord == null && sharedLink != null) net.ssync.app.player.SharedLinkInbox.clear()
+    }
+    // and nobody listens before that: the buttons outside the app go too
+    LaunchedEffect(loaded, pairedRecord == null) {
+        if (!loaded || pairedRecord != null || context.isAndroidTv()) return@LaunchedEffect
+        net.ssync.app.player.HearArrival.drop()
+        net.ssync.app.player.HearSurfaces.update(context, false)
     }
 
     LaunchedEffect(incomingLink, loaded) {

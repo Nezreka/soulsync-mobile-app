@@ -513,6 +513,10 @@ fun PlayerShell(
     NotificationsWhileOpen(homeApi, currentRecord, isTv)
     val notifyUnread by NotificationCenter.unread.collectAsState()
     val notifyTap by NotificationCenter.pendingTap.collectAsState()
+    // the ways to Hear from outside the app are there while Hear is
+    val hearsHere = rememberHears(visiting = false) && !isTv && !net.ssync.player.demo.DemoPlace.isDemo(record)
+    val hearsOutside = hearsHere && Visiting.place == null
+    if (!isTv) LaunchedEffect(hearsOutside) { HearSurfaces.update(context, hearsOutside) }
     LaunchedEffect(notifyTap, api) {
         if (notifyTap == null) return@LaunchedEffect
         val tap = NotificationCenter.consumeTap() ?: return@LaunchedEffect
@@ -526,6 +530,17 @@ fun PlayerShell(
             scope.launch {
                 androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
                 shuffleLibrary(homeApi, coordinator, context)
+            }
+            return@LaunchedEffect
+        }
+        if (tap.link == HearArrival.LINK) {
+            // a button that's still there from before has no Hear to open.
+            // and nobody listens underneath who's watching
+            if (!hearsHere) HearArrival.drop()
+            val to = if (hearsHere) PlayerDestination.Hear else PlayerDestination.Home
+            scope.launch {
+                androidx.compose.runtime.snapshotFlow { showWhoIsWatching }.first { !it }
+                navigateTo(to)
             }
             return@LaunchedEffect
         }
@@ -769,6 +784,7 @@ fun PlayerShell(
 
     // one liked-songs state for every page's hearts, fresh for each profile
     val sharedLiked = remember(api, currentRecord.profileId, profileEpoch) { LikedTracksState(api) }
+    HeartsFollow(sharedLiked)
     CompositionLocalProvider(
         LocalSharedLikedTracks provides sharedLiked,
         LocalSoulSyncImageLoader provides imageLoader,
