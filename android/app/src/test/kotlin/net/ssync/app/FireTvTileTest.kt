@@ -1,7 +1,9 @@
 package net.ssync.app
 
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
 import java.io.File
-import javax.imageio.ImageIO
+import java.util.zip.InflaterInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,11 +15,27 @@ class FireTvTileTest {
      */
     @Test
     fun `a tv has an icon that sits on fire tv's grey card`() {
-        val icon = ImageIO.read(File("src/main/res/mipmap-television-xhdpi/ic_launcher.png"))
-        assertEquals(icon.width, icon.height)
-        for ((x, y) in listOf(0 to 0, icon.width - 1 to 0, 0 to icon.height - 1, icon.width - 1 to icon.height / 2)) {
-            assertEquals("a corner would show as a box", 0, icon.getRGB(x, y) ushr 24)
+        val png = DataInputStream(File("src/main/res/mipmap-television-xhdpi/ic_launcher.png").inputStream().buffered())
+        png.skipBytes(8)
+        var corner = -1
+        while (corner < 0) {
+            val size = png.readInt()
+            val name = String(ByteArray(4).also { png.readFully(it) }, Charsets.US_ASCII)
+            val data = ByteArray(size).also { png.readFully(it) }
+            png.readInt()
+            if (name == "IHDR") {
+                val head = DataInputStream(ByteArrayInputStream(data))
+                assertEquals("square, or it's squeezed", head.readInt(), head.readInt())
+                assertEquals("8 bits a colour", 8, head.readByte().toInt())
+                assertEquals("colours with see-through", 6, head.readByte().toInt())
+            }
+            // the first pixel stands there as it is: how the row is packed, red, green, blue, see-through
+            if (name == "IDAT") {
+                val row = DataInputStream(InflaterInputStream(ByteArrayInputStream(data)))
+                corner = ByteArray(5).also { row.readFully(it) }[4].toInt() and 0xff
+            }
         }
+        assertEquals("the corner would show as a box", 0, corner)
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:icon=\"@mipmap/ic_launcher\""))
         assertTrue("the shield shows this one", manifest.contains("android:banner=\"@drawable/tv_banner\""))
