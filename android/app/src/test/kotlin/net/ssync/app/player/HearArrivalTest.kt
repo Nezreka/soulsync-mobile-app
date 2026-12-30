@@ -119,7 +119,8 @@ class HearArrivalTest {
         assertEquals("the app is only opened past the lock", 1, Regex("startActivity\\(").findAll(open).count())
         assertTrue(open.contains("if (guard == null || !guard.isKeyguardLocked) return through()"))
         assertTrue(open.contains("override fun onDismissSucceeded() = through()"))
-        assertEquals("and on a phone that isn't locked", 2, Regex("startActivity\\(").findAll(lock).count())
+        assertEquals("and on a phone that isn't locked", 3, Regex("startActivity\\(").findAll(lock).count())
+        assertEquals(2, Regex("if \\(!locked\\(\\)").findAll(lock).count())
     }
 
     @Test

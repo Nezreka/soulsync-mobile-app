@@ -123,6 +123,11 @@ class HearLockActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // a song from before was still up here, and the phone is unlocked by now
+        if (!locked() || !::listening.isInitialized) {
+            if (!isFinishing) startActivity(HearArrival.intent(this))
+            return finishAndRemoveTask()
+        }
         if (!listening.active) tap.tapped()
     }
 
@@ -395,7 +400,7 @@ internal fun HearLockPage(
                 }
             }
         }
-        Text("Your phone stays locked. Only the song shows here.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("While your phone is locked, only the song shows here.", color = SoulSyncColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
