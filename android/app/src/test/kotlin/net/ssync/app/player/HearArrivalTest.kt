@@ -95,24 +95,68 @@ class HearArrivalTest {
     }
 
     @Test
-    fun `the tile asks a locked phone to be unlocked now, not some time later`() {
-        val tile = source("player/HearSurfaces").substringAfter("class HearTileService").substringBefore("class HearWidget")
-        assertTrue(tile.contains("if (isLocked) HearDoorActivity.intent(this) else HearArrival.intent(this)"))
-        val door = source("player/HearDoorActivity")
-        assertTrue("asked for before it opens", door.contains("override fun onDismissSucceeded() = through()"))
-        assertTrue("not wanted after all", door.contains("< NOT_A_PERSON_MS) again() else finish()"))
-        val manifest = File("src/main/AndroidManifest.xml").readText()
-        assertTrue("nobody else opens it", manifest.substringAfter("HearDoorActivity").substringBefore("/>").contains("android:exported=\"false\""))
+    fun `on a locked phone the buttons open the page over the lock screen`() {
+        val surfaces = source("player/HearSurfaces")
+        val tile = surfaces.substringAfter("class HearTileService").substringBefore("class HearWidget")
+        assertTrue(tile.contains("if (isLocked) HearLockActivity.pending(this) else HearArrival.pending(this)"))
+        assertTrue(tile.contains("if (isLocked) HearLockActivity.intent(this) else HearArrival.intent(this)"))
+        val notice = surfaces.substringAfter("private fun showNotice").substringBefore("private fun shortcut")
+        assertTrue(notice.contains(".setContentIntent(HearLockActivity.pending(app))"))
+        assertFalse("android wants the unlock for a button in it", notice.contains("addAction"))
     }
 
     @Test
-    fun `nothing outside the page touches the microphone`() {
-        listOf("player/HearSurfaces", "player/HearArrival", "player/HearDoorActivity", "MainActivity").forEach { name ->
+    fun `that page is the only one up there, and only our own buttons open it`() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertEquals(1, Regex("android:showWhenLocked").findAll(manifest).count())
+        val page = manifest.substringAfter("android:name=\".player.HearLockActivity\"").substringBefore("/>")
+        assertTrue(page.contains("android:showWhenLocked=\"true\""))
+        assertTrue("nobody else opens it", page.contains("android:exported=\"false\""))
+        assertFalse("it brings nothing else up", page.contains("inheritShowWhenLocked"))
+        assertFalse("setShowWhenLocked" in source("MainActivity"))
+        val lock = source("player/HearLockActivity")
+        val open = lock.substringAfter("private fun open(").substringBefore("\n    }\n")
+        assertEquals("the app is only opened past the lock", 1, Regex("startActivity\\(").findAll(open).count())
+        assertTrue(open.contains("if (guard == null || !guard.isKeyguardLocked) return through()"))
+        assertTrue(open.contains("override fun onDismissSucceeded() = through()"))
+        assertEquals("and on a phone that isn't locked", 2, Regex("startActivity\\(").findAll(lock).count())
+    }
+
+    @Test
+    fun `the first time belongs into the app`() {
+        val listen = source("player/HearLockActivity").substringAfter("private fun listen() {").substringBefore("\n    }\n")
+        assertTrue(listen.indexOf("if (mayListen())") in 0 until listen.indexOf("listening.start()"))
+        assertTrue(source("player/HearLockActivity").contains("HearPlace.explained(this) &&"))
+    }
+
+    @Test
+    fun `one tap is one listen over the lock screen too`() {
+        val tap = HearTap()
+        assertFalse("nobody tapped", tap.take(1_000))
+        tap.tapped()
+        assertTrue(tap.take(2_000))
+        assertFalse(tap.take(2_100))
+        assertTrue("the panel closed over it", tap.interrupted(2_500))
+        assertTrue(tap.take(3_000))
+        assertFalse("somebody left", tap.interrupted(3_001 + HearArrival.SETTLES_IN_MS))
+        assertFalse(tap.take(9_000))
+        tap.tapped()
+        assertTrue(tap.take(10_000))
+        assertTrue(tap.interrupted(10_100))
+        assertFalse("back a while later", tap.take(60_000))
+        tap.tapped()
+        repeat(2) { assertTrue(tap.take(70_000L + it)); assertTrue(tap.interrupted(70_000L + it)) }
+        assertTrue(tap.take(70_010))
+        assertFalse("three starts are enough", tap.interrupted(70_020))
+    }
+
+    @Test
+    fun `only the two pages touch the microphone`() {
+        listOf("player/HearSurfaces", "player/HearArrival", "MainActivity").forEach { name ->
             val text = source(name)
-            assertFalse(name, "HearRecorder" in text || "AudioRecord" in text || "startCapture" in text)
+            assertFalse(name, "HearRecorder" in text || "HearListening(" in text || "AudioRecord" in text)
         }
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse("no service may hold the microphone", "foregroundServiceType=\"microphone\"" in manifest || "FOREGROUND_SERVICE_MICROPHONE" in manifest)
-        assertFalse("the app never draws over a locked phone", "showWhenLocked" in manifest || "setShowWhenLocked" in source("MainActivity"))
     }
 }

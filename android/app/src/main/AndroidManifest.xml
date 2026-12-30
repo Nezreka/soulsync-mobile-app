@@ -223,16 +223,20 @@
             </intent-filter>
         </receiver>
 
-        <!-- the Hear tile on a locked phone: asks for the unlock, then opens Hear -->
+        <!-- Hear over the lock screen: listens and shows the song, nothing else. the
+             only page that may be there. showWhenLocked is why android opens it without
+             asking for the pin -->
         <activity
-            android:name=".player.HearDoorActivity"
+            android:name=".player.HearLockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
+            android:showWhenLocked="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Theme.SoulSync" />
 
-        <!-- the Hear tile: opens Hear, already listening. on a locked phone after the unlock -->
+        <!-- the Hear tile: opens Hear, already listening -->
         <service
             android:name=".player.HearTileService"
             android:exported="true"

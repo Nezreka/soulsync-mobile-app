@@ -16,14 +16,14 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * a tap on Identify outside the app (the lock screen, quick settings, the
+ * a tap on Identify outside the app (a notification, quick settings, the
  * widget, a long press on the icon): Hear opens and listens without another
- * tap.
+ * tap. on a locked phone that's HearLockActivity's, which stays up there.
  *
  * that tap is what opens the microphone, so it has to be a real one. MainActivity
  * is open to every app, and an intent is easily copied: ours carry a key only
- * this install knows. without it the link just opens the page. and a locked
- * phone is unlocked first, the microphone waits for that.
+ * this install knows. without it the link just opens the page. and should the
+ * phone be locked after all, this page's microphone waits for the unlock.
  */
 internal object HearArrival {
     const val LINK = "/player/hear"
@@ -58,6 +58,9 @@ internal object HearArrival {
         putExtra(NotificationCenter.EXTRA_LINK, LINK)
         putExtra(EXTRA_KEY, key(context))
     }
+
+    /** only the page, nobody listens */
+    fun page(context: Context): Intent = intent(context).apply { removeExtra(EXTRA_KEY) }
 
     fun pending(context: Context): PendingIntent = PendingIntent.getActivity(
         context, REQUEST, intent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

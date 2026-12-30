@@ -51,8 +51,10 @@ import net.ssync.pairing.theme.SoulSyncColors
 /**
  * the ways to Hear from outside the app: a standing notification for the lock
  * screen, a quick settings tile, a widget and a long press on the app's icon.
- * none of them listens. each one opens the app (HearArrival), and they're only
- * there while Hear itself is: paired, not the demo, a microphone, music on.
+ * none of them listens. each one opens Hear, on a locked phone the small page
+ * over the lock screen (HearLockActivity), otherwise the app (HearArrival). and
+ * they're only there while Hear itself is: paired, not the demo, a microphone,
+ * music on.
  */
 internal object HearSurfaces {
     const val PREFS = "soulsync_hear_prefs"
@@ -109,13 +111,12 @@ internal object HearSurfaces {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
-        val tap = HearArrival.pending(app)
         val built = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile_hear)
             .setContentTitle("Identify a song")
             .setContentText("Tap and hold your phone up to the music")
-            .setContentIntent(tap)
-            .addAction(R.drawable.ic_tile_hear, "Identify", tap)
+            // no button in it: android wants the unlock for those, never for this
+            .setContentIntent(HearLockActivity.pending(app))
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
@@ -162,7 +163,7 @@ class HearBackReceiver : BroadcastReceiver() {
     }
 }
 
-/** the Hear tile. on a locked phone android asks for the unlock before the app opens */
+/** the Hear tile. android 14 alone asks for the unlock first, whatever we open */
 class HearTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
@@ -179,11 +180,10 @@ class HearTileService : TileService() {
         super.onClick()
         if (!HearSurfaces.isOpen(this)) return
         if (Build.VERSION.SDK_INT >= 34) {
-            // android asks a locked phone's owner itself, then opens it
-            startActivityAndCollapse(HearArrival.pending(this))
+            startActivityAndCollapse(if (isLocked) HearLockActivity.pending(this) else HearArrival.pending(this))
         } else {
             @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
-            startActivityAndCollapse(if (isLocked) HearDoorActivity.intent(this) else HearArrival.intent(this))
+            startActivityAndCollapse(if (isLocked) HearLockActivity.intent(this) else HearArrival.intent(this))
         }
     }
 }
@@ -232,7 +232,7 @@ internal fun HearOutsideRows() {
     }
     SettingsToggleRow(
         label = "Identify button on the lock screen",
-        help = "A quiet notification that stays there. One tap, an unlock if your phone asks for it, and Hear is listening.",
+        help = "A quiet notification that stays there. One tap and Hear listens, without unlocking. Anybody who holds your phone can tap it: they see the song, nothing else.",
         checked = on,
         onCheckedChange = { wanted ->
             refused = false
