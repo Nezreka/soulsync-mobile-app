@@ -95,6 +95,8 @@ sealed interface PlayerDestination {
     data class GameSystem(val code: String) : PlayerDestination
     data object Search : PlayerDestination
     data class SearchQuery(val query: String) : PlayerDestination
+    /** hear: hold the phone up to a song and find out what it is */
+    data object Hear : PlayerDestination
     data object Settings : PlayerDestination
     /** the bell's list: this profile's notifications */
     data object Notifications : PlayerDestination

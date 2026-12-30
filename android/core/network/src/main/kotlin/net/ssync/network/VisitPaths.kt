@@ -11,13 +11,18 @@ package net.ssync.network
  * else stays the friend's to answer, and what they don't share is a 404: your
  * own podcasts or listening stats sent home would come back as if they were
  * theirs, and play by the wrong numbers.
+ *
+ * hear is yours too, and harder than the rest: its chunks are microphone
+ * audio, and audio goes to your own server only, never a friend's (design
+ * §7). the hear screen runs on the home client outright; this entry is the
+ * belt to that braces, so no hear path can ever be proxied to a friend.
  */
 object VisitPaths {
     private val VISIT = Regex("^(.*)/api/friends/(\\d+)(/api/.*)$")
     private val PLACE = Regex("/api/friends/(\\d+)(/|$)")
     private val OURS = Regex(
         "^/api/player/(settings|setup|notifications|home-layout|page-layout)(/|$)" +
-            "|^/api/(devices|profiles|weather|sides|friends|image-proxy|games)(/|$)" +
+            "|^/api/(devices|profiles|weather|sides|friends|image-proxy|games|hear)(/|$)" +
             "|^/api/library/log-play/eligible$",
     )
 

@@ -697,7 +697,8 @@ internal fun TvCinemaShowDetail(
 
     var logoUrl by remember(show.id) { mutableStateOf(api.artwork.resolve(show.logo)) }
     val showScope = rememberCoroutineScope()
-    val epWatchedOverrides = remember(show.id) { mutableStateMapOf<Int, Boolean>() }
+    // marks made here, until the server's own answer has them (AfterPlayback)
+    val epWatchedOverrides = remember(show) { mutableStateMapOf<Int, Boolean>() }
     var infoEpisode by remember(show.id) { mutableStateOf<Pair<DetailEpisode, Int>?>(null) }
     infoEpisode?.let { (ep, seasonNum) ->
         ItemInfoSheet(

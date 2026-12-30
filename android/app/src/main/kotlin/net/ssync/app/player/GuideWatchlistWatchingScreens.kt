@@ -665,6 +665,7 @@ fun SearchScreen(
                         hasMusic = musicIsOn(),
                         hasPodcasts = podcasts.isNotEmpty(),
                         hasBooks = books.isNotEmpty(),
+                        hidden = PlayerNavPrefs.hidden.value,
                     ),
                     onBrowse = onNavigate,
                 )

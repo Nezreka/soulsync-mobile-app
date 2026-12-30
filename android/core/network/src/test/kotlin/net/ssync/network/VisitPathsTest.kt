@@ -27,6 +27,16 @@ class VisitPathsTest {
     }
 
     @Test
+    fun `hear goes home even while visiting`() {
+        // hear's chunks are microphone audio: your own server only, never a
+        // friend's, however the address was built (design §7)
+        for (p in listOf("/api/hear/session", "/api/hear/session/hs-1", "/api/hear/session/hs-1/chunk")) {
+            assertEquals(p, VisitPaths.route(visit + p))
+        }
+        assertEquals("/soulsync/api/hear/session", VisitPaths.route("/soulsync/api/friends/3/api/hear/session"))
+    }
+
+    @Test
     fun `what a friend doesn't share is never answered with your own`() {
         for (p in listOf("/api/stats/cached", "/api/podcasts/watchlist", "/api/audiobooks/library", "/api/live/channels")) {
             assertEquals(visit + p, VisitPaths.route(visit + p))

@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.SportsEsports
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -124,6 +126,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -160,6 +163,9 @@ import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
+
+/** a phone on its side is about 360 high, the lowest tablet 600 */
+private const val LOW_SCREEN_DP = 480
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -324,6 +330,7 @@ fun PlayerShell(
         onDispose { keepAwakeView.keepScreenOn = false }
     }
     SideEffect {
+        HearPlace.demo = net.ssync.player.demo.DemoPlace.isDemo(record)
         coordinator.api = api
         coordinator.homeApi = homeApi
         MissingPlays.casting = castController.isConnected
@@ -356,7 +363,9 @@ fun PlayerShell(
     var showProfileSheet by remember { mutableStateOf(false) }
     var openHomeEditor by remember { mutableStateOf(false) }
     // On TV start with a sleek collapsed icon rail (auto-expands on D-pad focus) and allow hiding it completely
-    var sidebarCollapsed by remember(isTv) { mutableStateOf(isTv) }
+    // so does a phone held sideways: opened, it took a third of a screen that's low already
+    val lowScreen = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
+    var sidebarCollapsed by remember(isTv, lowScreen) { mutableStateOf(isTv || lowScreen) }
     var tvSidebarHidden by remember(isTv) { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
     // the drawer's focus as last reported, read a frame later (a loss and a
@@ -566,7 +575,9 @@ fun PlayerShell(
             coordinator.showAudioSheet ||
             (isTv && (sidebarHasFocus || tvSidebarForcedOpen)) ||
             backStack.size > 1 ||
-            (isTv && !coordinator.showVideoOverlay),
+            (isTv && !coordinator.showVideoOverlay) ||
+            // offline there is no Home to go to
+            (!isTv && serverOnline && current != PlayerDestination.Home),
     ) {
         when {
             showExitConfirm -> showExitConfirm = false
@@ -578,9 +589,10 @@ fun PlayerShell(
                 showExitConfirm = true
             }
             backStack.size > 1 -> popBack()
-            // a top-level page (Movies, TV, Music...) backs out to Home first, like
-            // plex: only Home's Back opens the sidebar, and the sidebar's asks to leave
-            isTv && current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)
+            // a top-level page (Movies, TV, Music...) backs out to Home first: on a tv
+            // only Home's Back opens the sidebar, and the sidebar's asks to leave. on a
+            // phone Back from Music closed the app
+            current != PlayerDestination.Home -> navigateTo(PlayerDestination.Home, clearToRoot = true)
             isTv -> {
                 // Home's Back opens the sidebar the way Left does: focus goes to the
                 // collapsed pill and the sidebar opens around it. asking for a drawer
@@ -888,13 +900,15 @@ fun PlayerShell(
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown) CardReturn.keys++
                                         if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
-                                            // a held left stops at the row's start; a fresh one may open the sidebar
-                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount)
+                                            // held or clicked fast, left stops at the row's start; one after a rest may open the sidebar
+                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount, ev.nativeKeyEvent.eventTime)
                                             if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
+                                        } else if (ev.type == KeyEventType.KeyDown) {
+                                            TvLeftEdge.onOtherKey()
                                         }
                                         false
                                     }
-                                    .then(if (isTv) Modifier.upAndDownStayOnPage(focusManager) else Modifier),
+                                    .then(if (isTv) Modifier.movesStayOnPage(focusManager) else Modifier),
                             ) {
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
@@ -940,6 +954,11 @@ fun PlayerShell(
                                         } else {
                                             { navigateTo(PlayerDestination.Search) }
                                         },
+                                        onHear = if (current is PlayerDestination.Hear || !rememberHears()) {
+                                            null
+                                        } else {
+                                            { navigateTo(PlayerDestination.Hear) }
+                                        },
                                         onProfileClick = { showProfileSheet = true },
                                         notifyCount = notifyUnread,
                                         onNotifications = { navigateTo(PlayerDestination.Notifications) },
@@ -968,7 +987,8 @@ fun PlayerShell(
                                             if (!serverOnline && !isTv && targetDest != PlayerDestination.Settings) {
                                                 DownloadsScreen(homeApi, coordinator, offlineMode = true)
                                             } else if (friendPlace != null && Visiting.problem != null && VisitNav.hasPage(targetDest) &&
-                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications
+                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications &&
+                                                targetDest != PlayerDestination.Hear
                                             ) {
                                                 VisitProblem(
                                                     name = friendPlace.name,
@@ -987,6 +1007,7 @@ fun PlayerShell(
                                                 current = targetDest,
                                                 record = currentRecord,
                                                 api = api,
+                                                homeApi = homeApi,
                                                 pinnedHttpClient = pinnedClient,
                                                 coordinator = coordinator,
                                                 openHomeEditor = openHomeEditor,
@@ -1552,6 +1573,7 @@ private fun FloatingTopHeader(
     onExpandMinimizedVideo: () -> Unit = {},
     onCastClick: () -> Unit,
     onSearch: (() -> Unit)?,
+    onHear: (() -> Unit)? = null,
     onProfileClick: () -> Unit,
     notifyCount: Int = 0,
     onNotifications: (() -> Unit)? = null,
@@ -1653,12 +1675,35 @@ private fun FloatingTopHeader(
                     tint = SoulSyncColors.TextSoft,
                     modifier = Modifier.size(17.dp),
                 )
-                Text(
+                // with hear's mic beside it a small phone has no room for the
+                // word: the photo at the end was squeezed into an oval
+                if (onHear == null || LocalConfiguration.current.screenWidthDp >= 384) Text(
                     text = "Search",
                     color = SoulSyncColors.TextSoft,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
+            }
+
+            // hear's mic, right beside search: one tap to name a song that's playing
+            if (!isTv && onHear != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onHear,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SoulSyncColors.PanelGlass)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .dpadFocusable(CircleShape),
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = "Hear: identify a song",
+                        tint = SoulSyncColors.TextSoft,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -1887,7 +1932,8 @@ private fun ProfileMenuSheet(
                         }
                     }
                     Text(
-                        text = "${record.serverName ?: "SoulSync"} · ${record.formattedFingerprint}",
+                        text = if (net.ssync.player.demo.DemoPlace.isDemo(record)) "Films and music anybody may play"
+                        else "${record.serverName ?: "SoulSync"} · ${record.formattedFingerprint}",
                         color = Color.White.copy(alpha = 0.58f),
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -2098,6 +2144,13 @@ private fun ProfileMenuSheet(
                 label = "Player Settings",
                 onClick = onOpenSettings,
             )
+            if (net.ssync.player.demo.DemoPlace.isDemo(record)) {
+                ProfileSheetAction(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    label = "Leave the demo",
+                    onClick = onUnpair,
+                )
+            }
         }
     }
 }
@@ -2418,7 +2471,7 @@ private fun PlayerSidebar(
                     }
                     .then(firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .then(pillFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .focusProperties { canFocus = !TvLeftEdge.upOrDown }
+                    .focusProperties { canFocus = !TvLeftEdge.onPageOnly }
                     .clickable { onFocusStateChanged?.invoke(true) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2492,6 +2545,7 @@ private fun PlayerSidebar(
     val anySidebarSelected = isHomeSel || isSearchSel || isGuideSel || isCalendarSel || isWatchlistSel ||
         isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
         isPlaylistsSel || isPodcastsSel || isAudiobooksSel || isAdminOrDownloadsSel || isSettingsSel ||
+        current is PlayerDestination.Hear ||
         current is PlayerDestination.Library || current is PlayerDestination.HomeVideos || current is PlayerDestination.HomeVideoAlbum
 
     fun activeMod(selected: Boolean, extra: Modifier = Modifier): Modifier =
@@ -2532,8 +2586,9 @@ private fun PlayerSidebar(
             .then(
                 if (isTv) {
                     Modifier
+                        .leftStaysInSidebar(LocalFocusManager.current)
                         .focusProperties {
-                            // a held left runs to the row's start and stops: only a fresh press comes in
+                            // a held left or fast clicks stop at the row's start: only a rested press comes in
                             enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }
                         }
                         .focusGroup()
@@ -2701,6 +2756,16 @@ private fun PlayerSidebar(
                     extra = firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 ),
             ) { onNavigate(PlayerDestination.Home) }
+            // hear: name a song that's playing. only where there's a microphone,
+            // most tvs have none
+            val isHearSel = current is PlayerDestination.Hear
+            if (rememberHears()) SidebarItem(
+                icon = Icons.Default.Mic,
+                label = "Hear",
+                selected = isHearSel,
+                collapsed = collapsed,
+                itemModifier = activeMod(isHearSel),
+            ) { onNavigate(PlayerDestination.Hear) }
             // an off side's places go too (soulsync #2783)
             val sidesOff = ServerSidesHub.off.value
             val visiting = LocalVisiting.current
@@ -2992,6 +3057,8 @@ private fun PlayerContent(
     current: PlayerDestination,
     record: PairedServerRecord,
     api: PlayerApiClient,
+    /** your own server's client, for the pages that are never a friend's (hear) */
+    homeApi: PlayerApiClient = api,
     pinnedHttpClient: okhttp3.OkHttpClient,
     coordinator: PlaybackCoordinator,
     openHomeEditor: Boolean,
@@ -3138,6 +3205,10 @@ private fun PlayerContent(
         )
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.SearchQuery -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked, initialQuery = current.query)
+        // hear always runs on your own server, even while visiting a friend:
+        // the mic's audio is yours alone (design §7). the coordinator's home
+        // client is the same one, so a hear result plays from home too
+        PlayerDestination.Hear -> HearScreen(homeApi, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
             val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current

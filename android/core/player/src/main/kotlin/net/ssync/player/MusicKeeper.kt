@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import net.ssync.network.VisitPaths
 import net.ssync.player.car.KeptSongs
 import okhttp3.Call
@@ -82,6 +83,27 @@ internal fun songItem(
 }
 
 /**
+ * only the last question counts. a new song tells the queue changed and then
+ * that the song did: both asked, and the server picked two radios for one. it
+ * waits its turn, so the second is there before the first has left
+ */
+internal class LastAsk(private val scope: CoroutineScope) {
+    private var job: Job? = null
+
+    fun ask(what: suspend () -> Unit) {
+        job?.cancel()
+        job = scope.launch {
+            yield()
+            what()
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+}
+
+/**
  * keeps the music going (KeepGoing says when and with what). in the service and
  * not the page, so it goes on with the screen off and from the car. one try for
  * each song that plays, and no answer changes nothing: offline, a queue of
@@ -91,14 +113,14 @@ internal fun songItem(
 internal class MusicKeeper(
     private val player: ExoPlayer,
     private val http: Call.Factory,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val prefs: SharedPreferences,
     private val homeBase: suspend () -> String?,
 ) : Player.Listener {
     /** the songs played so far, counted; [asked]: the one it asked from last */
     private var run = 0
     private var asked = -1
-    private var asking: Job? = null
+    private val asking = LastAsk(scope)
     /** the last song wouldn't play and nothing came after it: go on when something does */
     var stuck = false
     /** an edit is being made: it looks once that's done */
@@ -134,7 +156,7 @@ internal class MusicKeeper(
 
     fun cleared(rows: Set<String>) {
         over = rows
-        asking?.cancel()
+        asking.cancel()
     }
 
     /** a person changed the queue: with nothing left after this song it may ask once more */
@@ -161,9 +183,8 @@ internal class MusicKeeper(
             wanted = prefs.getBoolean(MusicPrefs.KEEP_GOING, false),
         ) ?: return
         asked = run
-        asking?.cancel()
-        asking = scope.launch {
-            val base = SongPlaysClient.baseOf(now.localConfiguration?.uri?.toString().orEmpty()) ?: homeBase() ?: return@launch
+        asking.ask {
+            val base = SongPlaysClient.baseOf(now.localConfiguration?.uri?.toString().orEmpty()) ?: homeBase() ?: return@ask
             val client = MusicNextClient(base, http)
             when (ask) {
                 is KeepGoing.Ask.Like -> goOn(ask, now, base, client)

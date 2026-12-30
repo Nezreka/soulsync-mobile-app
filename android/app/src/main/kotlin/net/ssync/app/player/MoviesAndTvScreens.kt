@@ -153,6 +153,12 @@ fun MovieDetailScreen(
         }
         isLoading = false
     }
+    AfterPlayback(coordinator, movieId) {
+        (api.fetchMovieDetail(movieId) as? MusicApiResult.Success)?.let {
+            detail = it.data
+            HomeWarmCache.movieDetails[movieId] = it.data
+        }
+    }
 
     val movie = detail
     if (isLoading) {
@@ -1092,6 +1098,12 @@ fun ShowDetailScreen(
         }
         isLoading = false
     }
+    AfterPlayback(coordinator, showId) {
+        (api.fetchShowDetail(showId) as? MusicApiResult.Success)?.let {
+            detail = it.data
+            HomeWarmCache.showDetails[showId] = it.data
+        }
+    }
 
     val show = detail
     if (isLoading) {
@@ -1128,7 +1140,8 @@ fun ShowDetailScreen(
     val safeSeasonIndex = selectedSeasonIndex.coerceIn(0, (seasons.size - 1).coerceAtLeast(0))
     val activeSeason = seasons.getOrNull(safeSeasonIndex)
     val showWatchedScope = rememberCoroutineScope()
-    val epWatchedOverrides = remember(showId) { mutableStateMapOf<Int, Boolean>() }
+    // marks made here, until the server's own answer has them (AfterPlayback)
+    val epWatchedOverrides = remember(show) { mutableStateMapOf<Int, Boolean>() }
     fun isEpWatched(ep: DetailEpisode): Boolean = epWatchedOverrides[ep.id] ?: (ep.watched == true)
     val allShowEps = remember(seasons) { seasons.flatMap { it.episodes } }
     val showWatched = allShowEps.isNotEmpty() && allShowEps.all { isEpWatched(it) }
@@ -2563,6 +2576,9 @@ fun EpisodeDetailScreen(
             is MusicApiResult.Error -> Unit
         }
         isLoading = false
+    }
+    AfterPlayback(coordinator, showId) {
+        (api.fetchShowDetail(showId) as? MusicApiResult.Success)?.let { detail = it.data }
     }
     LaunchedEffect(currentEpisodeId, api) {
         notes = emptyList()

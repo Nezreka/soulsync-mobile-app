@@ -33,7 +33,7 @@ class PairingSandboxActivity : ComponentActivity() {
                             override suspend fun clear() = Unit
                         }).also { if (code.isNotBlank()) it.onCodeChanged(code) }
                     }
-                    PairingScreen(viewModel = vm, onPaired = {})
+                    PairingScreen(viewModel = vm, onPaired = {}, onTryDemo = {})
                 }
             }
         }

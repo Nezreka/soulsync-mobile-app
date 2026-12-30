@@ -62,6 +62,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -122,6 +123,8 @@ fun PairingScreen(
     viewModel: PairingViewModel,
     onPaired: (PairedServerRecord) -> Unit,
     noticeBanner: String? = null,
+    /** null: this device already has a server */
+    onTryDemo: (() -> Unit)? = null,
 ) {
     val step by viewModel.step.collectAsStateWithLifecycle()
     val shortCodeOffered by viewModel.shortCodeOffered.collectAsStateWithLifecycle()
@@ -195,14 +198,17 @@ fun PairingScreen(
         }
         val stage: @Composable () -> Unit = {
             when (val current = step) {
-                is PairingStep.CodeEntry -> CodeEntryCard(
-                    state = current,
-                    onCodeChanged = viewModel::onCodeChanged,
-                    onSubmit = viewModel::submitCode,
-                    onShortCode = viewModel::startShortCode,
-                    shortCodeOffered = shortCodeOffered,
-                    compact = sizes.compact,
-                )
+                is PairingStep.CodeEntry -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CodeEntryCard(
+                        state = current,
+                        onCodeChanged = viewModel::onCodeChanged,
+                        onSubmit = viewModel::submitCode,
+                        onShortCode = viewModel::startShortCode,
+                        shortCodeOffered = shortCodeOffered,
+                        compact = sizes.compact,
+                    )
+                    if (onTryDemo != null) TryDemo(enabled = !current.isBusy, compact = sizes.compact, onClick = onTryDemo)
+                }
                 is PairingStep.ShortCode -> ShortCodeCard(
                     state = current,
                     onNewCode = viewModel::startShortCode,
@@ -611,6 +617,22 @@ private fun CodeEntryCard(
                 }
             }
         }
+    }
+}
+
+/** a look round with no server: the app's own films and music (DemoPlace) */
+@Composable
+private fun TryDemo(enabled: Boolean, compact: Boolean, onClick: () -> Unit) {
+    Spacer(modifier = Modifier.height(if (compact) 8.dp else 20.dp))
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier.height(48.dp).dpadFocusable(RoundedCornerShape(999.dp), scaleOnFocus = true),
+    ) {
+        Text("No server yet?", color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Try the demo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 

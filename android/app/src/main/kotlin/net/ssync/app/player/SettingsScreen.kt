@@ -1705,11 +1705,13 @@ fun SettingsScreen(
 
         if (activeCategory == SettingsCategory.SERVER) {
         item {
+            val demo = net.ssync.player.demo.DemoPlace.isDemo(record)
             SettingsCard(
                 icon = Icons.Default.Lock,
-                title = "Connected server",
-                scopeBadge = "CERT-PINNED",
-                subtitle = "Direct HTTPS · zero cloud media relay.",
+                title = if (demo) "The demo" else "Connected server",
+                scopeBadge = if (demo) "DEMO" else "CERT-PINNED",
+                subtitle = if (demo) "It runs inside this app, with films and music anybody may play. Leave it to connect your own server."
+                else "Direct HTTPS · zero cloud media relay.",
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1717,13 +1719,13 @@ fun SettingsScreen(
                 ) {
                     ServerMetaRow("Server", record.serverName ?: "SoulSync")
                     ServerMetaRow("Profile", record.profileName)
-                    ServerMetaRow("Fingerprint", record.formattedFingerprint, accent = true)
+                    if (!demo) ServerMetaRow("Fingerprint", record.formattedFingerprint, accent = true)
                     ServerMetaRow("App version", APP_VERSION)
                 }
                 SettingsDivider()
                 Box(modifier = Modifier.padding(16.dp)) {
                     TvAwareButton(
-                        onClick = { confirmUnpair = true },
+                        onClick = { if (demo) onUnpair() else confirmUnpair = true },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SoulSyncColors.Danger.copy(alpha = 0.18f),
                             contentColor = Color(0xFFFCA5A5),
@@ -1735,7 +1737,7 @@ fun SettingsScreen(
                             .height(46.dp)
                             .dpadFocusable(RoundedCornerShape(10.dp)),
                     ) {
-                        Text("Unpair This Device", fontWeight = FontWeight.Bold)
+                        Text(if (demo) "Leave the demo" else "Unpair This Device", fontWeight = FontWeight.Bold)
                     }
                 }
             }

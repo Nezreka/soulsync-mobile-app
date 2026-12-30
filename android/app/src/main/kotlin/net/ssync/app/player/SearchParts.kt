@@ -106,12 +106,19 @@ object SearchHistory {
 /** one place a search can go instead: a section of the player */
 data class BrowseTarget(val label: String, val icon: ImageVector, val destination: PlayerDestination)
 
-fun browseTargets(hasVideo: Boolean, hasMusic: Boolean, hasPodcasts: Boolean, hasBooks: Boolean): List<BrowseTarget> =
+/** [hidden]: the places this profile's sidebar leaves out (the web player's ids) */
+fun browseTargets(
+    hasVideo: Boolean,
+    hasMusic: Boolean,
+    hasPodcasts: Boolean,
+    hasBooks: Boolean,
+    hidden: Set<String> = emptySet(),
+): List<BrowseTarget> =
     buildList {
         if (hasVideo) {
-            add(BrowseTarget("Movies", Icons.Default.Movie, PlayerDestination.Movies))
-            add(BrowseTarget("TV", Icons.Default.Tv, PlayerDestination.Tv))
-            add(BrowseTarget("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube))
+            if ("/player/movies" !in hidden) add(BrowseTarget("Movies", Icons.Default.Movie, PlayerDestination.Movies))
+            if ("/player/tv" !in hidden) add(BrowseTarget("TV", Icons.Default.Tv, PlayerDestination.Tv))
+            if ("/player/youtube" !in hidden) add(BrowseTarget("YouTube", Icons.Default.SmartDisplay, PlayerDestination.YouTube))
         }
         if (hasMusic) add(BrowseTarget("Music", Icons.Default.MusicNote, PlayerDestination.Music))
         if (hasPodcasts) add(BrowseTarget("Podcasts", Icons.Default.Podcasts, PlayerDestination.Podcasts))

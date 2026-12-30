@@ -24,6 +24,14 @@
          (games/GameStream.kt): without it android refuses and nothing buzzes -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- hear: the microphone, only while the user is on the hear page listening.
+         capture starts on a tap, shows itself the whole time, and stops on its
+         own; there is no background or remote way to start it -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <!-- a usb dac gets a song as it is: android's mixer is asked to stay out of it -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -54,12 +62,16 @@
         </intent>
     </queries>
 
+    <!-- enableOnBackInvokedCallback: with target 36 android 16 stops handing out
+         the back key, and the tv pages go back by that key (TvBack.kt) -->
     <application
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.SoulSync">
         <!-- lets a developer profile the release build over adb (simpleperf, perfetto); the app is not debuggable -->

@@ -105,8 +105,9 @@ internal object VisitNav {
         is PlayerDestination.EpisodeDetail, is PlayerDestination.CollectionDetail,
         is PlayerDestination.ArtistDetail, is PlayerDestination.AlbumDetail, is PlayerDestination.SearchQuery,
         is PlayerDestination.MusicGenre, is PlayerDestination.MusicLabel,
-        // yours, reached from anywhere
-        PlayerDestination.Settings, PlayerDestination.Notifications,
+        // yours, reached from anywhere. hear too: it listens for your own
+        // server wherever you are standing, a friend's included
+        PlayerDestination.Settings, PlayerDestination.Notifications, PlayerDestination.Hear,
         -> true
         else -> false
     }
