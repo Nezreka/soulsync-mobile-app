@@ -36,6 +36,12 @@ class HearArrivalTest {
         assertFalse(HearArrival.interrupted(now = 0))
     }
 
+    @Test
+    fun `a no that came at once was the lock screen's own`() {
+        assertTrue(HearArrival.byItself(askedAt = 1_000, now = 1_040))
+        assertFalse("somebody looked at it and went back", HearArrival.byItself(askedAt = 1_000, now = 2_500))
+    }
+
     private fun arrive(now: Long) {
         HearArrival.drop()
         HearArrival.arm(now)

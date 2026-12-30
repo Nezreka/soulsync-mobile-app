@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,10 @@ internal object HearArrival {
     const val SETTLES_IN_MS = 3_000L
     private const val BACK_WITHIN_MS = 5_000L
     private const val MOST_STARTS = 3
+    /** the lock screen's "no" this fast isn't a person's */
+    private const val NOT_A_PERSON_MS = 700L
+    private const val ASK_AGAIN_MS = 400L
+    private const val MOST_ASKS = 4
 
     enum class State { NONE, LOCKED, READY }
 
@@ -42,6 +48,8 @@ internal object HearArrival {
     private var began = 0L
     private var starts = 0
     private var asked = false
+    private var asks = 0
+    private val hands by lazy { Handler(Looper.getMainLooper()) }
 
     /** what every surface sends */
     fun intent(context: Context): Intent = Intent(context, MainActivity::class.java).apply {
@@ -70,6 +78,7 @@ internal object HearArrival {
     internal fun arm(now: Long) {
         until = now + GOOD_FOR_MS
         starts = 0
+        asks = 0
         _state.value = State.LOCKED
     }
 
@@ -88,18 +97,30 @@ internal object HearArrival {
         }
         if (asked) return
         asked = true
+        asks++
+        val at = SystemClock.elapsedRealtime()
         if (Build.VERSION.SDK_INT >= 27) activity.setTurnScreenOn(true)
         guard.requestDismissKeyguard(activity, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = unlocked()
 
-            override fun onDismissCancelled() = drop()
-
-            // some phones say this while the screen is still coming up: the
-            // next time the app is in front it looks again
-            override fun onDismissError() {
-                asked = false
+            // newer androids ask for the pin before they open us from the tile,
+            // and the lock screen, on its way out by then, says no by itself
+            override fun onDismissCancelled() {
+                if (!byItself(at, SystemClock.elapsedRealtime()) || asks >= MOST_ASKS) return drop()
+                again(activity)
             }
+
+            // some phones say this while the screen is still coming up. the
+            // next time the app is in front it looks again too
+            override fun onDismissError() = again(activity)
         })
+    }
+
+    internal fun byItself(askedAt: Long, now: Long): Boolean = now - askedAt < NOT_A_PERSON_MS
+
+    private fun again(activity: Activity) {
+        asked = false
+        if (asks < MOST_ASKS) hands.postDelayed({ if (!activity.isDestroyed) unlock(activity) }, ASK_AGAIN_MS)
     }
 
     internal fun unlocked() {
