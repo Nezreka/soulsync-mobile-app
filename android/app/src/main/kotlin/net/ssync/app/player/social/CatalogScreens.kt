@@ -3,7 +3,6 @@ package net.ssync.app.player.social
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -336,7 +335,7 @@ internal fun CatalogPlaylistScreen(first: CatalogEntry, api: PlayerApiClient, on
                 CatalogActions(open, api, onNavigate, Modifier.focusRequester(target).onFocusChanged { held = it.hasFocus })
             }
         }
-        itemsIndexed(e.tracks, contentType = { _, _ -> "song" }) { i, s -> CatalogSongRow(i, s, open.have?.getOrNull(i) == true, side, tv) }
+        itemsIndexed(e.tracks, contentType = { _, _ -> "song" }) { i, s -> CatalogSongRow(i, s, open.have?.getOrNull(i) == true, side, tv) { onNavigate(PlayerDestination.SearchQuery("${s.title} ${s.artist}".trim())) } }
         val rest = e.songCount - e.tracks.size
         if (open.loading) item(key = "waiting") { Busy() }
         else if (rest > 0) item(key = "rest") {
@@ -434,11 +433,12 @@ internal fun what(e: CatalogEntry): String = when {
 internal fun lengthOf(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
 
 @Composable
-private fun CatalogSongRow(i: Int, s: CatalogSong, here: Boolean, side: Dp, tv: Boolean) {
+private fun CatalogSongRow(i: Int, s: CatalogSong, here: Boolean, side: Dp, tv: Boolean, onFind: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
-        // nothing to press in here, but a tv only scrolls to what can have the focus
-        Modifier.fillMaxWidth().padding(horizontal = side - 8.dp).then(if (tv) Modifier.tvArtFocus(shape).clip(shape).focusable() else Modifier).padding(horizontal = 8.dp, vertical = 8.dp),
+        // your copy of it when you have one, else what else is by them
+        Modifier.fillMaxWidth().padding(horizontal = side - 8.dp).then(if (tv) Modifier.tvArtFocus(shape) else Modifier).clip(shape)
+            .clickable(onClickLabel = "Look it up", onClick = onFind).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
