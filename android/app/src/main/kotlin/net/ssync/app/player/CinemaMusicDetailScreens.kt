@@ -197,11 +197,11 @@ private fun AlbumRatePill(api: PlayerApiClient, t: RateTarget, title: String, ar
     if (open) RateSheet(api, t, title, artist, cover) { open = false }
 }
 
-/** left (pressed, not held) runs [open] instead of the focus search */
+/** left (pressed, not held or clicked fast) runs [open] instead of the focus search */
 private fun Modifier.leftOpens(open: () -> Unit): Modifier = onPreviewKeyEvent {
     if (it.key == Key.DirectionLeft) {
-        // a held left stops here; a fresh press opens the sidebar
-        if (it.type == KeyEventType.KeyDown && TvLeftEdge.opensSidebar(it.nativeKeyEvent.repeatCount)) open()
+        // the shell saw this key first: a run of lefts stops here
+        if (it.type == KeyEventType.KeyDown && !TvLeftEdge.blocksEntry()) open()
         true
     } else {
         false

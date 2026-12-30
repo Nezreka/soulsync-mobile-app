@@ -24,6 +24,14 @@
          (games/GameStream.kt): without it android refuses and nothing buzzes -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- hear: the microphone, only while the user is on the hear page listening.
+         capture starts on a tap, shows itself the whole time, and stops on its
+         own; there is no background or remote way to start it -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <!-- a usb dac gets a song as it is: android's mixer is asked to stay out of it -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 

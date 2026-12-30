@@ -161,6 +161,12 @@ internal fun TvYoutubeChannelDetail(
         (api.fetchWatchedIds("youtube") as? MusicApiResult.Success)?.let { watchedIds = it.data }
         loading = false
     }
+    AfterPlayback(coordinator, channelId) {
+        val fresh = (api.fetchYoutubeChannel(channelId) as? MusicApiResult.Success)?.data?.videos?.associateBy { it.id } ?: return@AfterPlayback
+        (api.fetchWatchedIds("youtube") as? MusicApiResult.Success)?.let { watchedIds = it.data }
+        // in the order they're shown: a video that came out meanwhile doesn't move the row
+        videos = videos.map { fresh[it.id] ?: it }
+    }
     if (loading) {
         LoadingBox()
         return
@@ -170,7 +176,7 @@ internal fun TvYoutubeChannelDetail(
     // the video behind each card: episodes carry an int id
     val intIdOf = remember(videos) { videos.mapIndexed { i, v -> v.id to (i + 1) }.toMap() }
     val videoOf = remember(videos) { videos.mapIndexed { i, v -> (i + 1) to v }.toMap() }
-    val watchedOverrides = remember(channelId) { mutableStateMapOf<String, Boolean>() }
+    val watchedOverrides = remember(channelId, videos) { mutableStateMapOf<String, Boolean>() }
     // the server says it on each video now; the id list covers an older server
     fun watched(v: YtVideo): Boolean = watchedOverrides[v.id] ?: (v.watched || v.id in watchedIds)
     fun watchedEp(ep: DetailEpisode): Boolean = videoOf[ep.id]?.let { watched(it) } == true

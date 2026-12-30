@@ -10,25 +10,38 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 
 /**
- * left at the page's left edge. a held left (the remote's auto-repeat) runs to
- * the start of a row and stops there; only a fresh press opens the sidebar.
- * back opens it as always.
+ * left at the page's left edge. a held left (the remote's auto-repeat) and quick
+ * clicks run to the start of a row and stop there; a left after a short rest
+ * opens the sidebar. back opens it as always.
  */
 internal object TvLeftEdge {
     /** the repeat count of the left key now down; -1 when none is */
     @Volatile
-    var heldRepeat: Int = -1
+    private var heldRepeat: Int = -1
 
-    /** a left press that reached the edge opens the sidebar only when it's a fresh one */
-    fun opensSidebar(repeatCount: Int): Boolean = repeatCount <= 0
+    /** this left came right behind another one: still running along the row */
+    private var running = false
+    private var lastLeftAt = NEVER
 
-    /** the sidebar's focus entry: refused while a held left is running */
-    fun blocksEntry(): Boolean = !opensSidebar(heldRepeat)
+    /** the sidebar's way in: shut while a left is held or clicked fast */
+    fun blocksEntry(): Boolean = heldRepeat > 0 || running
 
-    /** the shell sees every left key on the page */
-    fun onLeftKey(down: Boolean, repeatCount: Int) {
+    /** the shell sees every left key on the page. [at]: the key's own clock, in ms */
+    fun onLeftKey(down: Boolean, repeatCount: Int, at: Long) {
+        if (down && repeatCount <= 0) running = lastLeftAt != NEVER && at - lastLeftAt in 0 until REST_MS
         heldRepeat = if (down) repeatCount else -1
+        lastLeftAt = at
     }
+
+    /** another key went down: a left after it is a new try */
+    fun onOtherKey() {
+        running = false
+        lastLeftAt = NEVER
+    }
+
+    /** this long after a left was let go, the next one is meant for the sidebar */
+    const val REST_MS = 350L
+    private const val NEVER = -1L
 
     /** an up or a down from the page looks for its next place. the bar beside the page isn't one */
     var upOrDown = false

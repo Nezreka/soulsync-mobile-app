@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -329,6 +330,7 @@ fun PlayerShell(
         onDispose { keepAwakeView.keepScreenOn = false }
     }
     SideEffect {
+        HearPlace.demo = net.ssync.player.demo.DemoPlace.isDemo(record)
         coordinator.api = api
         coordinator.homeApi = homeApi
         MissingPlays.casting = castController.isConnected
@@ -898,9 +900,11 @@ fun PlayerShell(
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown) CardReturn.keys++
                                         if (ev.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
-                                            // a held left stops at the row's start; a fresh one may open the sidebar
-                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount)
+                                            // held or clicked fast, left stops at the row's start; one after a rest may open the sidebar
+                                            TvLeftEdge.onLeftKey(ev.type == KeyEventType.KeyDown, ev.nativeKeyEvent.repeatCount, ev.nativeKeyEvent.eventTime)
                                             if (ev.type == KeyEventType.KeyDown) lastLeftKeyAt = System.currentTimeMillis()
+                                        } else if (ev.type == KeyEventType.KeyDown) {
+                                            TvLeftEdge.onOtherKey()
                                         }
                                         false
                                     }
@@ -950,6 +954,11 @@ fun PlayerShell(
                                         } else {
                                             { navigateTo(PlayerDestination.Search) }
                                         },
+                                        onHear = if (current is PlayerDestination.Hear || !rememberHears()) {
+                                            null
+                                        } else {
+                                            { navigateTo(PlayerDestination.Hear) }
+                                        },
                                         onProfileClick = { showProfileSheet = true },
                                         notifyCount = notifyUnread,
                                         onNotifications = { navigateTo(PlayerDestination.Notifications) },
@@ -978,7 +987,8 @@ fun PlayerShell(
                                             if (!serverOnline && !isTv && targetDest != PlayerDestination.Settings) {
                                                 DownloadsScreen(homeApi, coordinator, offlineMode = true)
                                             } else if (friendPlace != null && Visiting.problem != null && VisitNav.hasPage(targetDest) &&
-                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications
+                                                targetDest != PlayerDestination.Settings && targetDest != PlayerDestination.Notifications &&
+                                                targetDest != PlayerDestination.Hear
                                             ) {
                                                 VisitProblem(
                                                     name = friendPlace.name,
@@ -997,6 +1007,7 @@ fun PlayerShell(
                                                 current = targetDest,
                                                 record = currentRecord,
                                                 api = api,
+                                                homeApi = homeApi,
                                                 pinnedHttpClient = pinnedClient,
                                                 coordinator = coordinator,
                                                 openHomeEditor = openHomeEditor,
@@ -1562,6 +1573,7 @@ private fun FloatingTopHeader(
     onExpandMinimizedVideo: () -> Unit = {},
     onCastClick: () -> Unit,
     onSearch: (() -> Unit)?,
+    onHear: (() -> Unit)? = null,
     onProfileClick: () -> Unit,
     notifyCount: Int = 0,
     onNotifications: (() -> Unit)? = null,
@@ -1663,12 +1675,35 @@ private fun FloatingTopHeader(
                     tint = SoulSyncColors.TextSoft,
                     modifier = Modifier.size(17.dp),
                 )
-                Text(
+                // with hear's mic beside it a small phone has no room for the
+                // word: the photo at the end was squeezed into an oval
+                if (onHear == null || LocalConfiguration.current.screenWidthDp >= 384) Text(
                     text = "Search",
                     color = SoulSyncColors.TextSoft,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
+            }
+
+            // hear's mic, right beside search: one tap to name a song that's playing
+            if (!isTv && onHear != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onHear,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SoulSyncColors.PanelGlass)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .dpadFocusable(CircleShape),
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = "Hear: identify a song",
+                        tint = SoulSyncColors.TextSoft,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -2510,6 +2545,7 @@ private fun PlayerSidebar(
     val anySidebarSelected = isHomeSel || isSearchSel || isGuideSel || isCalendarSel || isWatchlistSel ||
         isWatchingNowSel || isMoviesSel || isTvSel || isYouTubeSel || isVideoPlaylistsSel || isMusicSel ||
         isPlaylistsSel || isPodcastsSel || isAudiobooksSel || isAdminOrDownloadsSel || isSettingsSel ||
+        current is PlayerDestination.Hear ||
         current is PlayerDestination.Library || current is PlayerDestination.HomeVideos || current is PlayerDestination.HomeVideoAlbum
 
     fun activeMod(selected: Boolean, extra: Modifier = Modifier): Modifier =
@@ -2551,7 +2587,7 @@ private fun PlayerSidebar(
                 if (isTv) {
                     Modifier
                         .focusProperties {
-                            // a held left runs to the row's start and stops: only a fresh press comes in
+                            // a held left or fast clicks stop at the row's start: only a rested press comes in
                             enter = { if (TvLeftEdge.blocksEntry()) FocusRequester.Cancel else activeItemFocusRequester }
                         }
                         .focusGroup()
@@ -2719,6 +2755,16 @@ private fun PlayerSidebar(
                     extra = firstItemFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 ),
             ) { onNavigate(PlayerDestination.Home) }
+            // hear: name a song that's playing. only where there's a microphone,
+            // most tvs have none
+            val isHearSel = current is PlayerDestination.Hear
+            if (rememberHears()) SidebarItem(
+                icon = Icons.Default.Mic,
+                label = "Hear",
+                selected = isHearSel,
+                collapsed = collapsed,
+                itemModifier = activeMod(isHearSel),
+            ) { onNavigate(PlayerDestination.Hear) }
             // an off side's places go too (soulsync #2783)
             val sidesOff = ServerSidesHub.off.value
             val visiting = LocalVisiting.current
@@ -3010,6 +3056,8 @@ private fun PlayerContent(
     current: PlayerDestination,
     record: PairedServerRecord,
     api: PlayerApiClient,
+    /** your own server's client, for the pages that are never a friend's (hear) */
+    homeApi: PlayerApiClient = api,
     pinnedHttpClient: okhttp3.OkHttpClient,
     coordinator: PlaybackCoordinator,
     openHomeEditor: Boolean,
@@ -3156,6 +3204,10 @@ private fun PlayerContent(
         )
         PlayerDestination.Search -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked)
         is PlayerDestination.SearchQuery -> SearchScreen(api, coordinator, onNavigate, onDeviceRevoked, initialQuery = current.query)
+        // hear always runs on your own server, even while visiting a friend:
+        // the mic's audio is yours alone (design §7). the coordinator's home
+        // client is the same one, so a hear result plays from home too
+        PlayerDestination.Hear -> HearScreen(homeApi, coordinator, onNavigate, onDeviceRevoked)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
             val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current

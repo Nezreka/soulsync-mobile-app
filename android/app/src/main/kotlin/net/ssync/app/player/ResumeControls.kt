@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,46 @@ import net.ssync.player.StartIntent
 /** goes up after each saved position, so title pages fetch their resume point again */
 object ProgressTicks {
     var tick by mutableIntStateOf(0)
+}
+
+/**
+ * a title page stays open under the player, so it asks the server again once what
+ * was played over it is closed and saved: the watched checks, the bars and what's
+ * up next. it kept showing the episode you just finished as not watched. a mark
+ * made by hand counts too. the saves every few seconds while something plays don't
+ */
+@Composable
+internal fun AfterPlayback(coordinator: PlaybackCoordinator, page: Any, refresh: suspend () -> Unit) {
+    val covered = coordinator.showVideoOverlay
+    val playing = coordinator.activeItem?.takeIf { it.itemType != "track" }?.itemId
+    val now = PlayedState(playing, if (playing == null) ProgressTicks.tick else 0)
+    val seen = remember(page) { PlayedSeen(now) }
+    val latest by rememberUpdatedState(refresh)
+    LaunchedEffect(page, covered, now) {
+        if (!seen.returned(covered, now)) return@LaunchedEffect
+        // the player closes first and its save lands right behind it: one ask, not two
+        delay(AFTER_PLAYBACK_MS)
+        latest()
+    }
+}
+
+internal const val AFTER_PLAYBACK_MS = 400L
+
+/** what's playing over a page, and the last save when nothing is */
+internal data class PlayedState(val playing: String?, val saves: Int)
+
+/** what a page last asked the server for. it asks itself when it opens, that's [seen] */
+internal class PlayedSeen(private var seen: PlayedState?) {
+    /** true when the page is in sight again and something was played or saved since */
+    fun returned(covered: Boolean, now: PlayedState): Boolean {
+        if (covered) {
+            seen = null
+            return false
+        }
+        if (now == seen) return false
+        seen = now
+        return true
+    }
 }
 
 /**
