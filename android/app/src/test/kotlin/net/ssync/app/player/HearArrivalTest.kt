@@ -129,7 +129,7 @@ class HearArrivalTest {
         // the lock screen for whoever woke it before that
         val lock = source("player/HearLockActivity")
         val pause = lock.substringAfter("override fun onPause() {").substringBefore("\n    }\n")
-        assertTrue(pause.contains("isInteractive == false) gone()"))
+        assertTrue(pause.contains("isInteractive == false) gone(dark = true)"))
         assertTrue("not over the pin's question", pause.contains("if (!asking && "))
         val back = lock.substringAfter("override fun onResume() {").substringBefore("\n    }\n")
         assertTrue("woken at once, it stays", back.contains("hands.removeCallbacks(leave)"))

@@ -163,7 +163,7 @@ class HearLockActivity : ComponentActivity() {
         }
         // a busy phone says onStop seconds later. whoever woke it before that
         // found this still lying over the lock screen
-        if (!asking && getSystemService(PowerManager::class.java)?.isInteractive == false) gone()
+        if (!asking && getSystemService(PowerManager::class.java)?.isInteractive == false) gone(dark = true)
     }
 
     override fun onStop() {
@@ -171,10 +171,16 @@ class HearLockActivity : ComponentActivity() {
         if (::listening.isInitialized && !asking && !isFinishing) gone()
     }
 
-    private fun gone() {
+    private fun gone(dark: Boolean = false) {
         hands.removeCallbacks(leave)
-        // a song that was found can be looked at once more, the rest is over
-        hands.postDelayed(leave, if (listening.ui is HearUi.Found) KEEPS_A_SONG_MS else GONE_MS)
+        when {
+            // a song that was found can be looked at once more, the rest is over
+            listening.ui is HearUi.Found -> hands.postDelayed(leave, KEEPS_A_SONG_MS)
+            // nothing comes back from the dark: no waiting, or a quick second
+            // press on the power button still finds it here
+            dark -> leave.run()
+            else -> hands.postDelayed(leave, GONE_MS)
+        }
     }
 
     override fun onDestroy() {
