@@ -25,6 +25,7 @@ object NotificationRoutes {
         return when (first) {
             "home" -> PlayerDestination.Home
             "guide" -> PlayerDestination.Guide
+            "hear" -> PlayerDestination.Hear
             "calendar" -> PlayerDestination.Calendar
             "downloads" -> PlayerDestination.Downloads
             "admin-users" -> PlayerDestination.AdminUsers

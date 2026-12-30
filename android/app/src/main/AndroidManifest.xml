@@ -200,6 +200,31 @@
                 android:resource="@xml/widget_continue_watching_info" />
         </receiver>
 
+        <!-- one button for the home screen: opens Hear, already listening -->
+        <receiver
+            android:name=".player.HearWidget"
+            android:exported="false"
+            android:label="@string/widget_hear_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hear_info" />
+        </receiver>
+
+        <!-- the Hear tile: opens Hear, already listening. on a locked phone after the unlock -->
+        <service
+            android:name=".player.HearTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_hear"
+            android:label="@string/tile_hear_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- the SoulSync tile in Quick Settings: play/pause and what's playing -->
         <service
             android:name=".player.PlaybackTileService"

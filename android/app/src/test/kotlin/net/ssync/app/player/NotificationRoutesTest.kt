@@ -30,6 +30,12 @@ class NotificationRoutesTest {
     }
 
     @Test
+    fun hearOpensItsPage() {
+        assertEquals(PlayerDestination.Hear, dest(HearArrival.LINK))
+        assertEquals(PlayerDestination.Hear, dest("/player/hear?from=anywhere"))
+    }
+
+    @Test
     fun hubsAndPlaces() {
         assertEquals(PlayerDestination.Home, dest("/player"))
         assertEquals(PlayerDestination.Home, dest("/player/"))

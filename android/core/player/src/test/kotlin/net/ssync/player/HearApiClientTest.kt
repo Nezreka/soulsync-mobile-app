@@ -123,6 +123,10 @@ class HearApiClientTest {
         val noMatch = (hear.pollSession("hs-123") as MusicApiResult.Success).data
         assertTrue(noMatch.isTerminal)
         assertEquals("none", noMatch.result!!.tier)
+        // an older server doesn't say, and then nobody else was asked as far as we know
+        assertFalse(noMatch.networkAsked)
+        server.enqueue(MockResponse().setBody("""{"state":"no_match","network_asked":true}"""))
+        assertTrue((hear.pollSession("hs-123") as MusicApiResult.Success).data.networkAsked)
         server.enqueue(MockResponse().setBody("""{"state":"couldnt_hear"}"""))
         val deaf = (hear.pollSession("hs-123") as MusicApiResult.Success).data
         assertTrue(deaf.isTerminal)

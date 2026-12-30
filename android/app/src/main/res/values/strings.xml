@@ -6,6 +6,9 @@
     <string name="shortcut_search">Search</string>
     <string name="shortcut_guide">Live Guide</string>
     <string name="shortcut_music">Music</string>
+    <string name="widget_hear_label">SoulSync Hear</string>
+    <string name="widget_hear_desc">Identify the song that\'s playing</string>
+    <string name="tile_hear_label">Hear</string>
     <string name="widget_continue_label">SoulSync Continue Watching</string>
     <string name="widget_continue_desc">Pick up where you left off</string>
 </resources>

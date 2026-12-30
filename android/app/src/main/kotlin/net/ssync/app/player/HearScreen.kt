@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -92,7 +94,8 @@ private sealed interface HearUi {
     /** recording, or done recording and waiting on the answer */
     data class Listening(val searching: Boolean) : HearUi
     data class Found(val result: HearResult) : HearUi
-    data object NoMatch : HearUi
+    /** askedOthers: false when only your own library got the question */
+    data class NoMatch(val askedOthers: Boolean) : HearUi
     data object CouldntHear : HearUi
     data class Failed(val why: String, val settings: Boolean = false) : HearUi
 }
@@ -104,13 +107,13 @@ internal object HearPlace {
 
 /** whether hear has a way in: a microphone, music on, and your own server */
 @Composable
-internal fun rememberHears(): Boolean {
+internal fun rememberHears(visiting: Boolean = LocalVisiting.current): Boolean {
     val context = LocalContext.current
     val mic = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) }
-    return mic && musicIsOn() && !HearPlace.demo && !LocalVisiting.current
+    return mic && musicIsOn() && !HearPlace.demo && !visiting
 }
 
-private const val HEAR_PREFS = "soulsync_hear_prefs"
+private const val HEAR_PREFS = HearSurfaces.PREFS
 private const val KEY_HONESTY_SHOWN = "hear_honesty_shown"
 
 @Composable
@@ -340,14 +343,14 @@ internal fun HearScreen(
                 failure != null -> HearUi.Failed(failure)
                 st == null -> HearUi.Failed("The search took too long. Try again.")
                 st.state == "couldnt_hear" -> HearUi.CouldntHear
-                st.state == "no_match" -> HearUi.NoMatch
+                st.state == "no_match" -> HearUi.NoMatch(st.networkAsked)
                 st.state == "node_unavailable" ->
                     HearUi.Failed("Your server can't reach its MetaSync right now. Try again in a while.")
                 st.state == "matched" && found != null && !found.tier.equals("none", ignoreCase = true) && found.hasRealIdentity ->
                     HearUi.Found(found)
                 // a "match" with no real title and artist is not an answer:
                 // nothing to show, and nothing a request could be sent for
-                st.state == "matched" -> HearUi.NoMatch
+                st.state == "matched" -> HearUi.NoMatch(st.networkAsked)
                 else -> HearUi.Failed("Something went wrong.")
             }
         }
@@ -418,6 +421,15 @@ internal fun HearScreen(
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    // identify was tapped outside the app: the same as the button here, once
+    // the phone is unlocked and this page is in front
+    val arrival by HearArrival.state.collectAsState()
+    LaunchedEffect(arrival) {
+        if (arrival != HearArrival.State.READY) return@LaunchedEffect
+        lifecycleOwner.lifecycle.withResumed { if (HearArrival.consume()) onListenTap() }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
@@ -458,10 +470,11 @@ internal fun HearScreen(
                 HearMicButton(listening = false, level = 0f) { onListenTap() }
                 Text(
                     "Tap to listen. Hear listens for up to ${HearRecorder.MAX_SECONDS} seconds and stops " +
-                        "on its own the moment it knows. The microphone only ever runs from this tap, on this page.",
+                        "on its own the moment it knows. The microphone only ever runs from your tap, on this page.",
                     color = SoulSyncColors.TextSecondary,
                     fontSize = 13.sp,
                 )
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.05f))) { HearOutsideRows() }
             }
             HearUi.FirstAsk -> {
                 HearCard {
@@ -538,12 +551,18 @@ internal fun HearScreen(
                 onNote = { note = it },
                 onAgain = { onListenTap() },
             )
-            HearUi.NoMatch -> {
+            is HearUi.NoMatch -> {
                 HearCard {
                     Text("No match", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "Nothing that answered knows that one. It happens with rare songs, quiet rooms " +
                             "and short listens.",
+                        color = SoulSyncColors.TextSoft,
+                        fontSize = 14.sp,
+                    )
+                    if (!s.askedOthers) Text(
+                        "Only your own library was asked. To ask other people's too, turn on Ask other servers too " +
+                            "in SoulSync under Settings, Connections, MetaSync.",
                         color = SoulSyncColors.TextSoft,
                         fontSize = 14.sp,
                     )
@@ -643,7 +662,7 @@ private fun HearCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun HearPills(actions: List<Pair<String, () -> Unit>>) {
+internal fun HearPills(actions: List<Pair<String, () -> Unit>>) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(actions.size) { i ->
             val (label, run) = actions[i]

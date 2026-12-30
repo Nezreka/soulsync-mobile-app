@@ -1,0 +1,61 @@
+package net.ssync.app.player
+
+import android.content.Intent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** identify, tapped outside the app: whose tap counts, and what comes before the microphone */
+class HearArrivalTest {
+    private val ours = "a".repeat(48)
+
+    private fun counts(given: String = ours, link: String? = HearArrival.LINK, flags: Int = Intent.FLAG_ACTIVITY_NEW_TASK) =
+        HearArrival.counts(given, ours, link, flags)
+
+    @Test
+    fun `only our own tap listens`() {
+        assertTrue(counts())
+        assertFalse("another app made it up", counts(given = "b".repeat(48)))
+        assertFalse(counts(given = ""))
+        assertFalse("another page", counts(link = "/player/home"))
+        assertFalse(counts(link = null))
+    }
+
+    @Test
+    fun `the same tap out of the recent apps isn't one`() {
+        assertFalse(counts(flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+    }
+
+    @Test
+    fun `nothing tapped, nothing listens`() {
+        HearArrival.drop()
+        assertEquals(HearArrival.State.NONE, HearArrival.state.value)
+        assertFalse(HearArrival.consume(now = 0))
+    }
+
+    private fun source(name: String) =
+        File("src/main/kotlin/net/ssync/app/$name.kt").readText().replace("\r\n", "\n")
+
+    @Test
+    fun `an arrival is the button's own tap, so the first ask and the permission come first`() {
+        val hear = source("player/HearScreen")
+        assertTrue(hear.contains("lifecycle.withResumed { if (HearArrival.consume()) onListenTap() }"))
+        val tap = hear.substringAfter("fun onListenTap() {").substringBefore("\n    }\n")
+        val order = listOf("honestyShown()", "micGranted()", "startCapture()").map(tap::indexOf)
+        assertTrue("$order", order.all { it >= 0 } && order == order.sorted())
+        assertEquals("only the page starts it", 1, Regex("HearArrival\\.consume").findAll(hear).count())
+    }
+
+    @Test
+    fun `nothing outside the page touches the microphone`() {
+        listOf("player/HearSurfaces", "player/HearArrival", "MainActivity").forEach { name ->
+            val text = source(name)
+            assertFalse(name, "HearRecorder" in text || "AudioRecord" in text || "startCapture" in text)
+        }
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertFalse("no service may hold the microphone", "foregroundServiceType=\"microphone\"" in manifest || "FOREGROUND_SERVICE_MICROPHONE" in manifest)
+        assertFalse("the app never draws over a locked phone", "showWhenLocked" in manifest || "setShowWhenLocked" in source("MainActivity"))
+    }
+}

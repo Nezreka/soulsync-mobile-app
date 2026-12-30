@@ -106,6 +106,8 @@ data class HearSessionStatus(
     /** listening | matched | searching_wider | no_match | couldnt_hear | node_unavailable (nobody could be asked) */
     val state: String = "listening",
     val result: HearResult? = null,
+    /** whether other libraries were asked too. false: only your own */
+    @SerialName("network_asked") val networkAsked: Boolean = false,
 ) {
     /** no more answers are coming: the screen can settle */
     val isTerminal: Boolean get() = state in TERMINAL_STATES
