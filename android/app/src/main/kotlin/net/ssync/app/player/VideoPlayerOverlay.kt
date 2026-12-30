@@ -1154,7 +1154,11 @@ fun VideoPlayerOverlay(
                     }
                     // running thin and still shrinking for 15s: step down before it stalls
                     if (exoPlayer.isPlaying &&
-                        autoPlayback.thinBuffer(exoPlayer.bufferedPosition - exoPlayer.currentPosition)
+                        autoPlayback.thinBuffer(
+                            aheadMs = exoPlayer.bufferedPosition - exoPlayer.currentPosition,
+                            // not known (-1): as if it never ended
+                            leftMs = exoPlayer.duration.let { if (it > 0L) (it - exoPlayer.currentPosition).coerceAtLeast(0L) else -1L },
+                        )
                     ) {
                         autoStepDown(early = true)
                     }
