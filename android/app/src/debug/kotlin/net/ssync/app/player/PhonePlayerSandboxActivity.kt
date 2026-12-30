@@ -146,6 +146,11 @@ class PhonePlayerSandboxActivity : ComponentActivity() {
                         else Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { net.ssync.app.player.year.YearInvite(net.ssync.player.year.YearReady(true, 2026, year != "late"), api, coordinator) }
                         return@CompositionLocalProvider
                     }
+                    val hear = intent.getStringExtra("hear")
+                    if (hear != null) {
+                        HearSandbox.Show(hear, this@PhonePlayerSandboxActivity, api, coordinator)
+                        return@CompositionLocalProvider
+                    }
                     // a show you don't have: "get", "ask", or "old" for a server without the switch
                     if (ask != null) {
                         AskShowSheet("The Long Way Round", gets = ask == "get", mayFollow = ask != "old", onDismiss = { finish() }) { _, _ -> finish() }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -78,7 +79,24 @@ data class HearResult(
     /** in your Liked Songs, on your wishlist. null: the server can't do that from here yet */
     val liked: Boolean? = null,
     val wanted: Boolean? = null,
+    /** where the song was when the microphone came on. null: an older server or MetaSync, or not your own copy */
+    @SerialName("song_at_s")
+    val songAtS: Double? = null,
+    @SerialName("duration_ms")
+    val durationMs: Long? = null,
+    /** when that was, on this phone's clock since it was started. only while it's fresh, it's never kept */
+    @Transient
+    val micAt: Long = 0L,
 ) {
+    /** where the song in the room is [now], as long as it can still be playing */
+    fun placeNow(now: Long): Long? {
+        val began = songAtS ?: return null
+        val since = now - micAt
+        if (micAt <= 0L || since !in 0..STILL_ON_MS) return null
+        val at = (began * 1000).toLong() + since
+        return at.takeIf { it >= 0 && it < (durationMs ?: Long.MAX_VALUE) - NEARLY_OVER_MS }
+    }
+
     val isMatch: Boolean get() = tier.equals("match", ignoreCase = true)
     val isLikely: Boolean get() = tier.equals("likely", ignoreCase = true)
 
@@ -105,6 +123,10 @@ data class HearResult(
         else -> "Not in your library"
     }
 }
+
+/** somebody can pause it, or the next one starts */
+private const val STILL_ON_MS = 12 * 60_000L
+private const val NEARLY_OVER_MS = 4_000L
 
 /** the session's state as the server reports it on the long poll */
 @Serializable
@@ -180,20 +202,6 @@ object HearWav {
         ascii("data"); u32(pcm.size)
         out.write(pcm)
         return out.toByteArray()
-    }
-
-    /** the loudest sample in [pcm], 0..1: the live level meter's reading */
-    fun peakLevel(pcm: ByteArray): Float {
-        var peak = 0
-        var i = 0
-        while (i + 1 < pcm.size) {
-            val sample = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
-            val signed = if (sample >= 0x8000) sample - 0x10000 else sample
-            val mag = if (signed < 0) -signed else signed
-            if (mag > peak) peak = mag
-            i += 2
-        }
-        return (peak / 32768f).coerceIn(0f, 1f)
     }
 }
 
