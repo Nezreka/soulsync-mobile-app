@@ -144,7 +144,7 @@ internal fun YouAndThem(page: PersonPage, wide: Boolean, api: PlayerApiClient, c
     }
 }
 
-private fun clock(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+private fun runsFor(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
 
 @Composable
 private fun NowPlaying(on: Presence, now: Long, own: Boolean, api: PlayerApiClient, coordinator: PlaybackCoordinator, modifier: Modifier) {
@@ -164,8 +164,8 @@ private fun NowPlaying(on: Presence, now: Long, own: Boolean, api: PlayerApiClie
             val at = on.placeAt(now)
             Share(at.toFloat() / on.durationMs, high = 4.dp)
             Row {
-                Text(clock(at), color = dress.faint, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(clock(on.durationMs), color = dress.faint, fontSize = 12.sp)
+                Text(runsFor(at), color = dress.faint, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(runsFor(on.durationMs), color = dress.faint, fontSize = 12.sp)
             }
         }
         if (own) Words("This is what your friends see.")

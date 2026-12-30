@@ -37,7 +37,7 @@ class SocialPagesTest {
             assertTrue("$name soft", ProfileDress.contrast(over(d.soft), behind) >= 4.5f)
             assertTrue("$name faint", ProfileDress.contrast(over(d.faint), behind) >= 4.5f)
             assertTrue("$name banner", ProfileDress.contrast(look.bannerInk, look.scrim) >= 7f)
-            assertTrue("$name button", minOf(ProfileDress.contrast(d.onAccent, d.accent), ProfileDress.contrast(d.onAccent, d.accentTo)) >= 4f)
+            assertTrue("$name button", minOf(ProfileDress.contrast(d.onAccent, d.accent), ProfileDress.contrast(d.onAccent, d.accentTo)) >= 4.5f)
             assertTrue("$name dot", ProfileDress.contrast(d.live, look.scrim) >= 3f)
         }
     }

@@ -46,7 +46,7 @@ internal enum class ProfileLook(
     SUNSET_VINYL(
         "sunset_vinyl", R.drawable.look_sunset_vinyl, R.drawable.look_sunset_vinyl_small, light = true,
         page = Color(248, 236, 214), card = Color(255, 249, 237), ink = Color(58, 27, 12), bannerInk = Color(255, 242, 219), scrim = Color(58, 20, 4),
-        accent = Color(190, 62, 12), accentTo = Color(214, 92, 14), line = 0.16f, corner = 24.dp, focusX = 0.70f,
+        accent = Color(190, 62, 12), accentTo = Color(196, 78, 10), line = 0.16f, corner = 24.dp, focusX = 0.70f,
     ),
     CLEAN_LIGHT(
         "clean_light", R.drawable.look_clean_light, R.drawable.look_clean_light_small, light = true,

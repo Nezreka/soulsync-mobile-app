@@ -190,7 +190,7 @@ private fun ProfileHero(person: Person, page: PersonPage?, most: PlayedIn, butto
     val dress = LocalDress.current
     val look = dress.look
     Box(Modifier.fillMaxWidth().heightIn(min = if (tv) 330.dp else 400.dp).background(look.scrim)) {
-        Banner(look, tv, Modifier.matchParentSize())
+        LookBanner(look, tv, Modifier.matchParentSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = profileSide()).padding(top = if (tv) 60.dp else 150.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -211,7 +211,7 @@ private fun ProfileHero(person: Person, page: PersonPage?, most: PlayedIn, butto
 
 /** the picture, with their page's colour coming up from below so the words can be read on it */
 @Composable
-private fun Banner(look: ProfileLook, tv: Boolean, modifier: Modifier) = Box(modifier) {
+private fun LookBanner(look: ProfileLook, tv: Boolean, modifier: Modifier) = Box(modifier) {
     val scrim = look.scrim
     // the record shop ends in stripes instead of melting into the page
     val end = if (look == ProfileLook.SUNSET_VINYL) 0.80f else 1f

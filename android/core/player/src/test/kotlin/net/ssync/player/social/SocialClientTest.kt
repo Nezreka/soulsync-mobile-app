@@ -132,6 +132,7 @@ class SocialClientTest {
         assertEquals("""POST /api/playlist-follows/copy {"url":"https://a.example/s/1","from_catalog":true}""", asked())
         answer("""{"success": true, "problem": "Can't reach it."}""")
         assertEquals("Can't reach it.", (social.sync(4) as Reply.Ok).data)
+        assertTrue(asked().startsWith("POST /api/playlist-follows/4/sync"))
         assertTrue(social.sound(4, "12").endsWith("/api/playlist-follows/4/songs/12/sound"))
         answer("""{"success": true, "preview": {"name": "Ours", "mode": "stream", "count": 12, "origin": "https://b.example", "following": null, "allowed": true, "cover": null}}""")
         assertEquals("b.example", (social.look("https://b.example/s/2") as Reply.Ok).data.host)
