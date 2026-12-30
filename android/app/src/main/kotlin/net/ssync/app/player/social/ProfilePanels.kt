@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +84,12 @@ import net.ssync.player.social.PlayedSpan
 import net.ssync.player.social.Presence
 import net.ssync.player.social.SharedArtist
 
+/** two panels side by side: their row keeps the page's edge, not each of them */
+private val LocalPanelEdge = compositionLocalOf<Dp?> { null }
+
+@Composable
+private fun panelEdge(): Dp = profileSide() - if (LocalIsTv.current) 0.dp else 4.dp
+
 /** a piece of the page: its heading in their type, on a card as their look cuts it */
 @Composable
 internal fun Panel(title: String, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
@@ -90,7 +98,7 @@ internal fun Panel(title: String, modifier: Modifier = Modifier, end: (@Composab
     val bare = dress.look.card == null
     Column(
         modifier
-            .padding(horizontal = profileSide() - if (LocalIsTv.current) 0.dp else 4.dp, vertical = 7.dp)
+            .padding(horizontal = LocalPanelEdge.current ?: panelEdge(), vertical = 7.dp)
             .fillMaxWidth()
             .clip(shape)
             .background(dress.card)
@@ -135,9 +143,13 @@ internal fun YouAndThem(page: PersonPage, wide: Boolean, api: PlayerApiClient, c
     val compares = page.own == null && (page.match != null || page.parts != null)
     val playing: @Composable (Modifier) -> Unit = { m -> if (on != null) NowPlaying(on, now, page.own != null, api, coordinator, m) }
     val beside: @Composable (Modifier) -> Unit = { m -> if (page.own != null) WhoSees(page, m) else if (compares) Taste(page, api, onNavigate, m) }
-    if (wide && on != null && (compares || page.own != null)) Row(Modifier.fillMaxWidth()) {
-        playing(Modifier.weight(0.42f))
-        beside(Modifier.weight(0.58f))
+    if (wide && on != null && (compares || page.own != null)) Row(
+        Modifier.fillMaxWidth().padding(horizontal = panelEdge()), horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CompositionLocalProvider(LocalPanelEdge provides 0.dp) {
+            playing(Modifier.weight(0.42f))
+            beside(Modifier.weight(0.58f))
+        }
     } else Column {
         playing(Modifier)
         beside(Modifier)
