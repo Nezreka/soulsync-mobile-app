@@ -67,6 +67,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil.ImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -270,8 +271,11 @@ class HearLockActivity : ComponentActivity() {
         LaunchedEffect(kept?.liked, kept?.wanted) { kept?.takeIf { it.any }?.let { HearHeard.mine(this@HearLockActivity)?.learned(it.now) } }
         HearFeel(listening.ui)
         val art = if (song != null && on != null) song.hearCover(on.api) else null
-        val pictures = remember(on) { on?.let { createPinnedImageLoader(applicationContext, it.api.baseUrl, it.http, onDisk = false) } }
-        CompositionLocalProvider(LocalSoulSyncImageLoader provides (pictures ?: LocalSoulSyncImageLoader.current)) {
+        // nobody above us has one: until the server is found it's a plain one, and there's no cover yet either
+        val pictures = remember(on) {
+            on?.let { createPinnedImageLoader(applicationContext, it.api.baseUrl, it.http, onDisk = false) } ?: ImageLoader(applicationContext)
+        }
+        CompositionLocalProvider(LocalSoulSyncImageLoader provides pictures) {
             Locked(kept, song, on, art)
         }
     }
