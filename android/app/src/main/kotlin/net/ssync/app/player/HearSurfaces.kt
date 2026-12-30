@@ -167,6 +167,12 @@ class HearTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (!HearSurfaces.isOpen(this)) return
+        // opened on a locked phone without this, android 13 asks for nothing
+        // and starts it whenever the phone is unlocked next
+        if (isLocked) unlockAndRun(::open) else open()
+    }
+
+    private fun open() {
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(HearArrival.pending(this))
         } else {

@@ -49,6 +49,13 @@ class HearArrivalTest {
     }
 
     @Test
+    fun `the tile asks a locked phone to be unlocked now, not some time later`() {
+        val tile = source("player/HearSurfaces").substringAfter("class HearTileService").substringBefore("class HearWidget")
+        assertTrue(tile.contains("if (isLocked) unlockAndRun(::open) else open()"))
+        assertEquals("the only way in", 1, Regex("(?<!fun )open\\(\\)(?! \\{)").findAll(tile).count())
+    }
+
+    @Test
     fun `nothing outside the page touches the microphone`() {
         listOf("player/HearSurfaces", "player/HearArrival", "MainActivity").forEach { name ->
             val text = source(name)
