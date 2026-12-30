@@ -423,10 +423,14 @@ internal fun HearScreen(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     // identify was tapped outside the app: the same as the button here, once
-    // the phone is unlocked and this page is in front
+    // the phone is unlocked and this page is in front. for good: while the
+    // panel with the tile still closes over it android pauses it once more,
+    // and a pause ends the listening
     val arrival by HearArrival.state.collectAsState()
-    LaunchedEffect(arrival) {
-        if (arrival != HearArrival.State.READY) return@LaunchedEffect
+    val inFront = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(arrival, inFront) {
+        if (arrival != HearArrival.State.READY || !inFront) return@LaunchedEffect
+        delay(300)
         lifecycleOwner.lifecycle.withResumed { if (HearArrival.consume()) onListenTap() }
     }
 
