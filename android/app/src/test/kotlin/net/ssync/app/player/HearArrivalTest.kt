@@ -33,6 +33,46 @@ class HearArrivalTest {
         HearArrival.drop()
         assertEquals(HearArrival.State.NONE, HearArrival.state.value)
         assertFalse(HearArrival.consume(now = 0))
+        assertFalse(HearArrival.interrupted(now = 0))
+    }
+
+    private fun arrive(now: Long) {
+        HearArrival.drop()
+        HearArrival.arm(now)
+        assertFalse("not before the unlock", HearArrival.consume(now))
+        HearArrival.unlocked()
+    }
+
+    @Test
+    fun `one tap listens once, and not for ever`() {
+        arrive(1_000)
+        assertTrue(HearArrival.consume(5_000))
+        assertFalse(HearArrival.consume(5_001))
+        arrive(1_000)
+        assertFalse("picked a profile, had a coffee", HearArrival.consume(1_001 + HearArrival.GOOD_FOR_MS))
+    }
+
+    @Test
+    fun `the phone's own panel closing over the page doesn't use the tap up`() {
+        arrive(1_000)
+        assertTrue(HearArrival.consume(2_000))
+        assertTrue(HearArrival.interrupted(2_400))
+        assertTrue("back in front", HearArrival.consume(3_000))
+        assertTrue(HearArrival.interrupted(3_100))
+        assertTrue(HearArrival.consume(3_500))
+        assertFalse("three starts are enough", HearArrival.interrupted(3_600))
+        assertFalse(HearArrival.consume(3_700))
+    }
+
+    @Test
+    fun `somebody who leaves has left`() {
+        arrive(1_000)
+        assertTrue(HearArrival.consume(2_000))
+        assertFalse(HearArrival.interrupted(2_001 + HearArrival.SETTLES_IN_MS))
+        arrive(1_000)
+        assertTrue(HearArrival.consume(2_000))
+        assertTrue(HearArrival.interrupted(2_500))
+        assertFalse("back a while later", HearArrival.consume(60_000))
     }
 
     private fun source(name: String) =
@@ -54,7 +94,7 @@ class HearArrivalTest {
         assertTrue(tile.contains("if (isLocked) HearDoorActivity.intent(this) else HearArrival.intent(this)"))
         val door = source("player/HearDoorActivity")
         assertTrue("asked for before it opens", door.contains("override fun onDismissSucceeded() = through()"))
-        assertTrue("not wanted after all", door.contains("override fun onDismissCancelled() = finish()"))
+        assertTrue("not wanted after all", door.contains("< NOT_A_PERSON_MS) again() else finish()"))
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue("nobody else opens it", manifest.substringAfter("HearDoorActivity").substringBefore("/>").contains("android:exported=\"false\""))
     }

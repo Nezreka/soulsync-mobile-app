@@ -416,7 +416,8 @@ internal fun HearScreen(
         // set for the life of this screen, with "try again" silently dead
         captureActive = false
         if (ui is HearUi.Listening) {
-            ui = HearUi.Failed("Listening stopped because the app went to the background. Hear never listens back there.")
+            ui = if (HearArrival.interrupted()) HearUi.Idle
+            else HearUi.Failed("Listening stopped because the app went to the background. Hear never listens back there.")
         }
     }
 

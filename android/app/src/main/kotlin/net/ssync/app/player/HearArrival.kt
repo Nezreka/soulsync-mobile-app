@@ -29,12 +29,18 @@ internal object HearArrival {
     private const val PREF_KEY = "hear_door_key"
     /** somebody who had to pick a profile first still meant it, somebody who paired first didn't */
     const val GOOD_FOR_MS = 120_000L
+    /** a pause this soon after the listening began isn't somebody leaving */
+    const val SETTLES_IN_MS = 3_000L
+    private const val BACK_WITHIN_MS = 5_000L
+    private const val MOST_STARTS = 3
 
     enum class State { NONE, LOCKED, READY }
 
     private val _state = MutableStateFlow(State.NONE)
     val state = _state.asStateFlow()
-    private var since = 0L
+    private var until = 0L
+    private var began = 0L
+    private var starts = 0
     private var asked = false
 
     /** what every surface sends */
@@ -56,10 +62,15 @@ internal object HearArrival {
         // used up: a rotation or a new launch doesn't listen again
         intent.removeExtra(EXTRA_KEY)
         if (!counts(given, key(activity), intent.getStringExtra(NotificationCenter.EXTRA_LINK), intent.flags)) return
-        since = SystemClock.elapsedRealtime()
+        arm(SystemClock.elapsedRealtime())
         asked = false
-        _state.value = State.LOCKED
         unlock(activity)
+    }
+
+    internal fun arm(now: Long) {
+        until = now + GOOD_FOR_MS
+        starts = 0
+        _state.value = State.LOCKED
     }
 
     /** a tap of ours, and not the same one again out of the recent apps */
@@ -79,9 +90,7 @@ internal object HearArrival {
         asked = true
         if (Build.VERSION.SDK_INT >= 27) activity.setTurnScreenOn(true)
         guard.requestDismissKeyguard(activity, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() {
-                if (_state.value == State.LOCKED) _state.value = State.READY
-            }
+            override fun onDismissSucceeded() = unlocked()
 
             override fun onDismissCancelled() = drop()
 
@@ -93,15 +102,35 @@ internal object HearArrival {
         })
     }
 
+    internal fun unlocked() {
+        if (_state.value == State.LOCKED) _state.value = State.READY
+    }
+
     /** the page is there and in front: listen? once per tap */
     fun consume(now: Long = SystemClock.elapsedRealtime()): Boolean {
         if (_state.value != State.READY) return false
         _state.value = State.NONE
-        return now - since <= GOOD_FOR_MS
+        if (now > until) return false
+        began = now
+        starts++
+        return true
+    }
+
+    /**
+     * the page was paused while it listened. right after an arrival that's the
+     * phone, not a person: the panel with the tile closes, the lock screen
+     * goes. the tap still counts then, if the page is back in a moment
+     */
+    fun interrupted(now: Long = SystemClock.elapsedRealtime()): Boolean {
+        if (starts == 0 || starts >= MOST_STARTS || now - began > SETTLES_IN_MS) return false
+        until = now + BACK_WITHIN_MS
+        _state.value = State.READY
+        return true
     }
 
     fun drop() {
         _state.value = State.NONE
+        starts = 0
     }
 
     private const val REQUEST = 0x4ea2
