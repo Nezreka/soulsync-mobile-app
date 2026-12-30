@@ -70,19 +70,35 @@ class AutoPlaybackTest {
 
     @Test fun aThinShrinkingBufferStepsDownBeforeItStalls() {
         t += 10_000L
-        assertFalse(auto.thinBuffer(9_000L))
+        assertFalse(auto.thinBuffer(9_000L, leftMs = 600_000L))
         t += 8_000L
-        assertFalse(auto.thinBuffer(6_000L))
+        assertFalse(auto.thinBuffer(6_000L, leftMs = 600_000L))
         t += 8_000L
-        assertTrue(auto.thinBuffer(3_000L))
+        assertTrue(auto.thinBuffer(3_000L, leftMs = 600_000L))
         assertEquals("720p", auto.capForTest())
     }
 
     @Test fun aThinButSteadyBufferDoesnt() {
         t += 10_000L
-        assertFalse(auto.thinBuffer(3_500L))
+        assertFalse(auto.thinBuffer(3_500L, leftMs = 600_000L))
         t += 16_000L
-        assertFalse(auto.thinBuffer(3_400L))
+        assertFalse(auto.thinBuffer(3_400L, leftMs = 600_000L))
+    }
+
+    @Test fun theLastSecondsOfAVideoAreNoStall() {
+        // everything is here, so what's ahead gets less until it's over
+        for (left in 20_000L downTo 0L step 500L) {
+            t += 500L
+            assertFalse("$left ms left", auto.thinBuffer(aheadMs = left, leftMs = left))
+        }
+        assertEquals(null, auto.capForTest())
+    }
+
+    @Test fun aVideoOfUnknownLengthStillStepsDown() {
+        t += 10_000L
+        assertFalse(auto.thinBuffer(9_000L, leftMs = -1L))
+        t += 16_000L
+        assertTrue(auto.thinBuffer(3_000L, leftMs = -1L))
     }
 
     @Test fun stepsStopAtTheBottomRung() {

@@ -65,8 +65,14 @@ class AutoPlayback(
         decide(itemType, itemFor(itemId), partFor(part))
 
     /** the buffer ahead of the picture, sampled while playing: running thin
-     *  (under 4 s) and shrinking for 15 s steps down before it stalls */
-    fun thinBuffer(aheadMs: Long): Boolean {
+     *  (under 4 s) and shrinking for 15 s steps down before it stalls.
+     *  [leftMs]: how much of the video is left. with all of that here the buffer
+     *  only gets smaller because the video ends */
+    fun thinBuffer(aheadMs: Long, leftMs: Long): Boolean {
+        if (leftMs >= 0 && aheadMs >= leftMs - 1_000L) {
+            ahead.clear()
+            return false
+        }
         val t = now()
         if (t - lastSeekAt < 10_000L || t - startedAt < 15_000L) return false
         ahead.addLast(t to aheadMs)
