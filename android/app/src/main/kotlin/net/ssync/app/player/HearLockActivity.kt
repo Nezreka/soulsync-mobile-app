@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -99,6 +100,7 @@ import okhttp3.OkHttpClient
 class HearLockActivity : ComponentActivity() {
     private val tap = HearTap()
     private val hands = Handler(Looper.getMainLooper())
+    private val leave = Runnable { if (!isFinishing) finishAndRemoveTask() }
     private var server by mutableStateOf<Server?>(null)
     /** the phone is asking for its pin or finger */
     private var asking = false
@@ -146,12 +148,22 @@ class HearLockActivity : ComponentActivity() {
         hands.removeCallbacksAndMessages(null)
     }
 
+    override fun onResume() {
+        super.onResume()
+        hands.removeCallbacks(leave)
+    }
+
     /** the screen goes dark, a call, home: the microphone is off that moment */
     override fun onPause() {
         super.onPause()
-        if (!::listening.isInitialized || !listening.settle()) return
-        listening.ui = if (tap.interrupted(SystemClock.elapsedRealtime())) HearUi.Idle
-        else HearUi.Failed("Listening stopped because the screen went away.")
+        if (!::listening.isInitialized) return
+        if (listening.settle()) {
+            listening.ui = if (tap.interrupted(SystemClock.elapsedRealtime())) HearUi.Idle
+            else HearUi.Failed("Listening stopped because the screen went away.")
+        }
+        // a busy phone says onStop seconds later. whoever woke it before that
+        // found this still lying over the lock screen
+        if (!asking && getSystemService(PowerManager::class.java)?.isInteractive == false) gone()
     }
 
     override fun onStop() {
@@ -160,8 +172,9 @@ class HearLockActivity : ComponentActivity() {
     }
 
     private fun gone() {
+        hands.removeCallbacks(leave)
         // a song that was found can be looked at once more, the rest is over
-        hands.postDelayed(::finishAndRemoveTask, if (listening.ui is HearUi.Found) KEEPS_A_SONG_MS else GONE_MS)
+        hands.postDelayed(leave, if (listening.ui is HearUi.Found) KEEPS_A_SONG_MS else GONE_MS)
     }
 
     override fun onDestroy() {

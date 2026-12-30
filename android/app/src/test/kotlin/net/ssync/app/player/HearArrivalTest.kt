@@ -124,6 +124,18 @@ class HearArrivalTest {
     }
 
     @Test
+    fun `a dark screen ends it, whenever android gets around to saying so`() {
+        // onStop came seconds late on a busy phone, and the page still lay over
+        // the lock screen for whoever woke it before that
+        val lock = source("player/HearLockActivity")
+        val pause = lock.substringAfter("override fun onPause() {").substringBefore("\n    }\n")
+        assertTrue(pause.contains("isInteractive == false) gone()"))
+        assertTrue("not over the pin's question", pause.contains("if (!asking && "))
+        val back = lock.substringAfter("override fun onResume() {").substringBefore("\n    }\n")
+        assertTrue("woken at once, it stays", back.contains("hands.removeCallbacks(leave)"))
+    }
+
+    @Test
     fun `the first time belongs into the app`() {
         val listen = source("player/HearLockActivity").substringAfter("private fun listen() {").substringBefore("\n    }\n")
         assertTrue(listen.indexOf("if (mayListen())") in 0 until listen.indexOf("listening.start()"))
