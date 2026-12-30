@@ -139,7 +139,7 @@ class FriendsSandboxActivity : ComponentActivity() {
 
     private val day = 86_400.0
     private val talk by lazy {
-        listOf(
+        List(28) { i -> message(10 + i, i % 5 < 2, listOf("have you heard this one?", "not yet", "it's the kind that needs a whole evening", "ok, tomorrow then", "good")[i % 5], 9 * day - i * 4000.0) } + listOf(
             message(41, false, "that record you put on last night", 1 * day + 3000), message(42, false, "the one with the harbour on the sleeve?", 1 * day + 2980),
             message(43, true, "Low Tide! it's from 1994. I only have it because my aunt left it in the car", 1 * day + 2800), message(44, false, "😍", 1 * day + 2700),
             message(45, false, "Is this the same people? https://quiet-harbour.invalid/records/low-tide", 1 * day + 2650),

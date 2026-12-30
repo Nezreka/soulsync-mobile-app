@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,16 +38,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -90,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import net.ssync.app.player.AdaptiveTvSheet
 import net.ssync.app.player.FocusOnOpen
 import net.ssync.app.player.PlayerDestination
@@ -97,7 +102,7 @@ import net.ssync.app.player.ReviewTextField
 import net.ssync.app.player.TvPageEdge
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.social.ChatMessage
 import net.ssync.player.social.Conversation
@@ -128,6 +133,7 @@ internal fun TalkScreen(handle: String, seed: Person?, api: PlayerApiClient, onN
     val said = talk.said
     val person = said?.person?.person ?: friend ?: seed ?: Person(handle)
     var about by remember { mutableStateOf(false) }
+    val buttons = remember { FocusRequester() }
     val page: () -> Unit = { onNavigate(PlayerDestination.SocialProfile(friend ?: person)) }
     if (!tv) KeyboardMakesRoom()
     Column(
@@ -136,7 +142,7 @@ internal fun TalkScreen(handle: String, seed: Person?, api: PlayerApiClient, onN
         Head(person, friend, tv, onPage = page, onAbout = { about = true }.takeIf { said != null })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                said != null -> Lines(talk, said, person)
+                said != null -> Lines(talk, said, person) { runCatching { buttons.requestFocus() } }
                 talk.problem != null -> Box(Modifier.padding(SocialSide)) { SocialNote("This conversation can't be opened", talk.problem.orEmpty()) }
                 else -> CircularProgressIndicator(color = SoulSyncColors.Accent, modifier = Modifier.align(Alignment.Center))
             }
@@ -149,7 +155,7 @@ internal fun TalkScreen(handle: String, seed: Person?, api: PlayerApiClient, onN
                     modifier = Modifier.fillMaxWidth().padding(horizontal = SocialSide, vertical = 8.dp),
                 )
             }
-            if (tv) TvButtons(talk, said, why == null, onPage = page, onAbout = { about = true })
+            if (tv) TvButtons(talk, said, why == null, buttons, onPage = page, onAbout = { about = true })
             else if (why == null) Composer(talk, said.most)
         }
     }
@@ -194,10 +200,12 @@ private fun RoundButton(icon: ImageVector, what: String, onClick: () -> Unit) = 
 
 /** from the bottom up, so the newest one stands there from the first frame */
 @Composable
-private fun Lines(talk: Talk, said: Conversation, person: Person) {
+private fun Lines(talk: Talk, said: Conversation, person: Person, toButtons: () -> Unit) {
     val messages = talk.messages
     if (messages.isEmpty()) return NothingYet(person)
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val far by remember { derivedStateOf { list.firstVisibleItemIndex > 5 } }
     val lines = remember(messages, talk.newFrom, said.keyChangedAt) { linesOf(messages, talk.newFrom, said.keyChangedAt).asReversed() }
     val lastMine = messages.lastOrNull { it.mine }?.id
     val now = rememberNow(60_000)
@@ -206,6 +214,8 @@ private fun Lines(talk: Talk, said: Conversation, person: Person) {
         snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) to list.layoutInfo.totalItemsCount }
             .collect { (at, of) -> if (of > 0 && at >= of - 6 && !talk.stuck) talk.older() }
     }
+    // back from far up is the way down first, then out
+    if (LocalIsTv.current) BackHandler(far) { scope.launch { list.scrollToItem(0); toButtons() } }
     LazyColumn(
         state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = SocialSide - 4.dp, vertical = 12.dp), modifier = Modifier.fillMaxSize(),
     ) {
@@ -223,6 +233,13 @@ private fun Lines(talk: Talk, said: Conversation, person: Person) {
                 else CircularProgressIndicator(color = SoulSyncColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
             }
         }
+    }
+    if (far && !LocalIsTv.current) Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.BottomEnd) {
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(SoulSyncColors.CardRaised).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .clickable(role = Role.Button) { scope.launch { list.scrollToItem(0) } },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "To the newest", tint = Color.White, modifier = Modifier.size(24.dp)) }
     }
 }
 
@@ -285,8 +302,9 @@ private fun Bubble(line: TalkLine.Said, shown: Boolean, onAgain: (Context) -> Un
                 .then(
                     when {
                         !tv -> Modifier
-                        failed -> Modifier.dpadFocusable(shape, onLightSurface = m.mine).clickable(role = Role.Button, onClickLabel = "Try again") { onAgain(context) }
-                        else -> Modifier.dpadFocusable(shape, onLightSurface = m.mine && !big).focusable()
+                        // a ring, not the buttons' white: it's read, and an emoji keeps its colours
+                        failed -> Modifier.tvArtFocus(shape).clickable(role = Role.Button, onClickLabel = "Try again") { onAgain(context) }
+                        else -> Modifier.tvArtFocus(shape).focusable()
                     },
                 )
                 .clip(shape)
@@ -417,9 +435,8 @@ private fun Left(left: Int) {
 
 /** a remote writes in a panel of its own: moving over a box here would bring the keyboard up every time */
 @Composable
-private fun TvButtons(talk: Talk, said: Conversation, writes: Boolean, onPage: () -> Unit, onAbout: () -> Unit) {
+private fun TvButtons(talk: Talk, said: Conversation, writes: Boolean, first: FocusRequester, onPage: () -> Unit, onAbout: () -> Unit) {
     val context = LocalContext.current
-    val first = remember { FocusRequester() }
     var held by remember { mutableStateOf(false) }
     var acted by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
