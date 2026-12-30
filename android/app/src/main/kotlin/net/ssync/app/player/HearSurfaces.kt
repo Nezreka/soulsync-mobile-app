@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -87,6 +88,9 @@ internal object HearSurfaces {
         showNotice(context.applicationContext)
     }
 
+    /** a restart of the phone or an update of the app takes the notification away */
+    fun putBack(context: Context) = showNotice(context.applicationContext)
+
     private fun showNotice(app: Context) {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
         if (!noticeOn(app) || !isOpen(app) || !mayNotify(app)) {
@@ -148,6 +152,13 @@ internal object HearSurfaces {
         ) { said ->
             answered(said == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || said == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
         }
+    }
+}
+
+/** the phone started, or the app is a new version: the lock screen button comes back */
+class HearBackReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) HearSurfaces.putBack(context)
     }
 }
 
