@@ -63,7 +63,6 @@ import net.ssync.app.player.musicIsOn
 import net.ssync.app.player.rememberKept
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.pairing.ui.tvArtFocus
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.social.Pending
@@ -284,20 +283,26 @@ private fun ListeningNow(list: List<Person>, now: Long, open: (Person) -> Unit) 
     }
 }
 
-private val NAME = RoundedCornerShape(8.dp)
+private val NAME = RoundedCornerShape(12.dp)
 
 /** somebody in a line. [words]: for the name, which opens their page */
 @Composable
-internal fun PersonRow(person: Person, onOpen: (() -> Unit)?, modifier: Modifier = Modifier, under: String? = null, words: Modifier = Modifier, buttons: @Composable () -> Unit) = Row(
-    modifier.fillMaxWidth().padding(horizontal = SocialSide),
+internal fun PersonRow(
+    person: Person, onOpen: (() -> Unit)?, modifier: Modifier = Modifier, under: String? = null, words: Modifier = Modifier, side: Dp = SocialSide, buttons: @Composable () -> Unit,
+) = Row(
+    modifier.fillMaxWidth().padding(start = side - 6.dp, end = side),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Face(person, 44.dp)
-    Column(
-        words.weight(1f).then(if (onOpen != null) Modifier.dpadFocusable(NAME).clip(NAME).clickable(role = Role.Button, onClickLabel = "Open their page", onClick = onOpen) else Modifier),
+    Row(
+        // a ring, not the white of a button: that one hid the line under the name
+        words.weight(1f).then(if (onOpen != null) Modifier.tvArtFocus(NAME).clip(NAME).clickable(role = Role.Button, onClickLabel = "Open their page", onClick = onOpen) else Modifier).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(person.name, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(under ?: "@${person.handle}", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Face(person, 44.dp)
+        Column {
+            Text(person.name, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(under ?: "@${person.handle}", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { buttons() }
 }

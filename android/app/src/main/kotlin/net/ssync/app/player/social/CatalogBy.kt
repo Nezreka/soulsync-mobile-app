@@ -75,8 +75,8 @@ internal fun CatalogByScreen(owner: String, api: PlayerApiClient, onNavigate: (P
             }
         }
         for (p in pages) whole("page ${p.handle}") {
-            // the row brings the page's own margin along, and the grid has one already
-            PersonRow(p, onOpen = { onNavigate(PlayerDestination.SocialProfile(p)) }, Modifier.padding(bottom = 8.dp), under = listOf("@${p.handle}", p.bio).filter { it.isNotBlank() }.joinToString(" · ")) {
+            // six is all that's left of the margin: the grid has the rest already
+            PersonRow(p, onOpen = { onNavigate(PlayerDestination.SocialProfile(p)) }, Modifier.padding(bottom = 8.dp), under = listOf("@${p.handle}", p.bio).filter { it.isNotBlank() }.joinToString(" · "), side = 6.dp) {
                 SocialButton("Their page") { onNavigate(PlayerDestination.SocialProfile(p)) }
             }
         }
