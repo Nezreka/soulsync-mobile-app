@@ -43,16 +43,16 @@ internal object TvLeftEdge {
     const val REST_MS = 350L
     private const val NEVER = -1L
 
-    /** an up or a down from the page looks for its next place. the bar beside the page isn't one */
-    var upOrDown = false
+    /** the focus looks for its next place on the page only. the bar beside it isn't one */
+    var onPageOnly = false
         private set
 
-    fun <T> upOrDown(move: () -> T): T {
-        upOrDown = true
+    fun <T> onPageOnly(move: () -> T): T {
+        onPageOnly = true
         try {
             return move()
         } finally {
-            upOrDown = false
+            onPageOnly = false
         }
     }
 }
@@ -61,14 +61,27 @@ internal object TvLeftEdge {
  * tv: up and down stay on the page. under a page's last row, high on the screen,
  * the next thing below was the closed sidebar. the shell sent that focus back to
  * the page's first card in sight, a row further up, and so on with every press.
+ * so does a held or fast left: it landed on the closed sidebar, which didn't open
+ * for it, and no card had the focus any more.
  */
-internal fun Modifier.upAndDownStayOnPage(focus: FocusManager): Modifier = onKeyEvent { ev ->
+internal fun Modifier.movesStayOnPage(focus: FocusManager): Modifier = onKeyEvent { ev ->
     val way = when (ev.key) {
         Key.DirectionDown -> FocusDirection.Down
         Key.DirectionUp -> FocusDirection.Up
+        Key.DirectionLeft -> FocusDirection.Left.takeIf { TvLeftEdge.blocksEntry() }
         else -> null
     }
     if (way == null || ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-    TvLeftEdge.upOrDown { focus.moveFocus(way) }
+    TvLeftEdge.onPageOnly { focus.moveFocus(way) }
+    true
+}
+
+/**
+ * tv: nothing is left of the open sidebar. compose took the focus away when it
+ * found nothing there, the sidebar closed and the page jumped to its first card.
+ */
+internal fun Modifier.leftStaysInSidebar(focus: FocusManager): Modifier = onKeyEvent { ev ->
+    if (ev.key != Key.DirectionLeft) return@onKeyEvent false
+    if (ev.type == KeyEventType.KeyDown) TvLeftEdge.onPageOnly { focus.moveFocus(FocusDirection.Left) }
     true
 }
