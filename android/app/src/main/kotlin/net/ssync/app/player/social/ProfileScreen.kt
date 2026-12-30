@@ -204,7 +204,7 @@ private fun ProfileHero(person: Person, page: PersonPage?, most: PlayedIn, butto
                 RingedFace(person, 104.dp, dress, gap = 0.dp, behind = look.scrim)
                 Who(person, page, most)
             }
-            buttons()
+            CompositionLocalProvider(LocalDress provides dress.banner) { buttons() }
         }
     }
 }
@@ -329,7 +329,7 @@ private fun FriendButton(handle: String, people: SocialPeople) {
     when (data.knows(handle)) {
         Tie.YOU, Tie.HOUSE -> Unit
         Tie.ASKED -> SocialButton("Asked", enabled = false, dress = dress) { }
-        Tie.ASKS -> SocialButton("Accept as a friend", icon = Icons.Default.PersonAdd, enabled = !waits, dress = dress) {
+        Tie.ASKS -> SocialButton("Accept as a friend", icon = Icons.Default.PersonAdd, main = true, enabled = !waits, dress = dress) {
             data.incoming.firstOrNull { it.profile.handle == handle }?.let { p ->
                 people.change("page", context, "You and ${p.profile.name} are friends now.", { people.answer(p.id, "accept") })
             }
@@ -337,7 +337,7 @@ private fun FriendButton(handle: String, people: SocialPeople) {
         Tie.FRIEND -> SocialButton(if (sure) "Really remove?" else "Remove friend", enabled = !waits, dress = dress) {
             if (sure) people.change("page", context, "@$handle is no longer a friend.", { people.unfriend(handle) }) { sure = false } else sure = true
         }
-        Tie.NONE -> SocialButton("Add friend", icon = Icons.Default.PersonAdd, enabled = !waits, dress = dress) {
+        Tie.NONE -> SocialButton("Add friend", icon = Icons.Default.PersonAdd, main = true, enabled = !waits, dress = dress) {
             people.change("page", context, "Asked @$handle.", { people.ask(handle) })
         }
     }

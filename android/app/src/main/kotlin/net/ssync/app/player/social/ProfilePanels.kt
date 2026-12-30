@@ -112,7 +112,7 @@ internal fun Panel(title: String, modifier: Modifier = Modifier, end: (@Composab
 }
 
 @Composable
-private fun panelSide(): Dp = if (LocalDress.current.look.card == null) 4.dp else 16.dp
+private fun panelSide(): Dp = if (LocalDress.current.look.card == null) 6.dp else 16.dp
 
 @Composable
 internal fun Words(text: String, modifier: Modifier = Modifier) =

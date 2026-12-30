@@ -112,8 +112,14 @@ private enum class ProfileAccent(val dark: Color, val light: Color) {
 
 /** a page's colours, look and accent together */
 @Immutable
-internal class ProfileDress(val look: ProfileLook, val accent: Color, val accentTo: Color) {
-    val ink: Color = look.ink
+internal class ProfileDress(val look: ProfileLook, val accent: Color, val accentTo: Color, private val overBanner: Boolean = false) {
+    val ink: Color = if (overBanner) look.bannerInk else look.ink
+
+    /** what's behind the ink is light */
+    val light: Boolean = if (overBanner) look.scrim.luminance() > 0.5f else look.light
+
+    /** the same, for what stands on the picture: the record shop is dark on a light page */
+    val banner: ProfileDress get() = if (overBanner) this else ProfileDress(look, accent, accentTo, overBanner = true)
     val soft: Color = look.ink.copy(alpha = if (look.light) 0.78f else 0.74f)
     val faint: Color = look.ink.copy(alpha = if (look.light) 0.68f else 0.60f)
     val line: Color = look.ink.copy(alpha = look.line)

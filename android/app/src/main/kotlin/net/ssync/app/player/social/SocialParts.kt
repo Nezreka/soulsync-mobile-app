@@ -249,7 +249,7 @@ internal fun SocialButton(
     }.let { if (enabled) it else it.copy(alpha = 0.45f) }
     Row(
         modifier
-            .dpadFocusable(CircleShape, onLightSurface = dress?.look?.light == true)
+            .dpadFocusable(CircleShape, onLightSurface = dress?.light == true)
             .clip(CircleShape)
             .background(fill)
             .then(if (main) Modifier else Modifier.border(1.dp, (dress?.ink ?: Color.White).copy(alpha = 0.16f), CircleShape))

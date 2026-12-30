@@ -362,7 +362,7 @@ private fun FollowedSongRow(i: Int, s: FollowedSong, playing: Boolean, side: and
         Column(Modifier.weight(1f)) {
             Text(s.title, color = if (playing) SoulSyncColors.AccentLight else if (can) Color.White else SoulSyncColors.TextSecondary, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(s.artist.ifBlank { null }, s.album.ifBlank { null }, if (can) null else "Not on their server any more").joinToString(" · "),
+                listOfNotNull(s.artist.ifBlank { null }, if (can) s.album.ifBlank { null } else "Not on their server any more").joinToString(" · "),
                 color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
