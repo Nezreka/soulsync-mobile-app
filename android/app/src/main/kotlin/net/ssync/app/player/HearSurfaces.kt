@@ -93,10 +93,14 @@ internal object HearSurfaces {
             nm.cancel(NOTICE_ID)
             return
         }
-        // low: no sound, no pop up, but still on the lock screen
+        // not low: since android 12 those stay off the lock screen, which is all
+        // this one is for. no sound and no buzz, and nothing pops up below high
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Identify a song", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "Identify a song", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "A standing button for the lock screen. It listens only when you tap it."
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
@@ -114,7 +118,6 @@ internal object HearSurfaces {
             .setOnlyAlertOnce(true)
             .setLocalOnly(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
         runCatching { nm.notify(NOTICE_ID, built) }
     }
