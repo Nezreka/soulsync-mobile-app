@@ -1548,6 +1548,9 @@ fun PlayerShell(
 
             CopyHomeHost(copyHome)
 
+            // the first profile, message or request asks for a yes to the rules
+            net.ssync.app.player.social.RulesHost(homeApi)
+
             // a music link shared to the app: what it is and what to do with it
             SharedLinkDialog(homeApi, coordinator, onNavigate = { visit(null, it) })
             net.ssync.app.player.together.ListenTogetherSheets(homeApi, castController.isConnected)

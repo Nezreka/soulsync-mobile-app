@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -435,6 +436,8 @@ private fun CatalogActions(open: CatalogOpen, api: PlayerApiClient, onNavigate: 
     val says = rememberSays()
     val place = e.place()
     val idle = open.busy == null
+    var reporting by remember { mutableStateOf(false) }
+    if (reporting) ReportSheet(Reported.Playlist(e.catalogId, e.name), remember(api) { SocialPeople.of(api) }, api) { reporting = false }
     Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(first, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
@@ -449,6 +452,7 @@ private fun CatalogActions(open: CatalogOpen, api: PlayerApiClient, onNavigate: 
             if (made != null) SocialButton("Open your copy", icon = Icons.AutoMirrored.Filled.QueueMusic) { onNavigate(PlayerDestination.PlaylistDetail(made)) }
             else if (e.playlistId == null) SocialButton(if (open.busy == "copy") "Copying…" else "Copy it", icon = Icons.Default.ContentCopy, enabled = idle) { scope.launch { says(open.copy(api)) } }
             if (e.owner.isNotBlank() && e.playlistId == null) SocialButton("More by ${e.owner}", Modifier.widthIn(max = 280.dp), icon = Icons.Default.Person) { onNavigate(PlayerDestination.CatalogBy(e.owner)) }
+            if (e.catalogId.isNotBlank() && e.playlistId == null && !e.fromHere) SocialButton("Report", icon = Icons.Default.Flag) { reporting = true }
         }
         Text(what(e), color = SoulSyncColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }

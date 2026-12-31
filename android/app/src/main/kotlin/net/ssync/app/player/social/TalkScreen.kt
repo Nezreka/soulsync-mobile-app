@@ -29,10 +29,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -159,7 +161,9 @@ internal fun TalkScreen(handle: String, seed: Person?, api: PlayerApiClient, onN
             else if (why == null) Composer(talk, said.most)
         }
     }
-    if (about && said != null) About(talk, said, person.name) { about = false }
+    var reporting by remember { mutableStateOf<Reported?>(null) }
+    if (about && said != null) About(talk, said, person.name, people, onReport = { reporting = reportOf(handle, talk.messages); about = false }) { about = false }
+    reporting?.let { ReportSheet(it, people, api) { reporting = null } }
 }
 
 // ── who it is ────────────────────────────────────────────────────────────
@@ -470,11 +474,11 @@ private fun TvButtons(talk: Talk, said: Conversation, writes: Boolean, first: Fo
 // ── about it ─────────────────────────────────────────────────────────────
 
 @Composable
-private fun About(talk: Talk, said: Conversation, name: String, onDismiss: () -> Unit) {
+private fun About(talk: Talk, said: Conversation, name: String, people: SocialPeople, onReport: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var sure by remember { mutableStateOf(false) }
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = SocialSide).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = SocialSide).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Only you two can read what you write here.", color = SoulSyncColors.TextSoft, fontSize = 14.sp, lineHeight = 20.sp)
             if (said.safetyCode.isNotBlank()) {
@@ -496,6 +500,8 @@ private fun About(talk: Talk, said: Conversation, name: String, onDismiss: () ->
             SocialButton(if (sure) "Really clear my copy?" else "Clear my copy", Modifier.padding(top = 4.dp)) {
                 if (sure) talk.clear(context, after = onDismiss) else sure = true
             }
+            SmallHead("Something isn't right")
+            SafetyChoices(talk.handle, people, messages = talk.messages.isNotEmpty(), onReport = onReport, onDone = onDismiss)
         }
     }
 }

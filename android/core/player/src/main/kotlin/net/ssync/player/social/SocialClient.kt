@@ -4,7 +4,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -24,6 +26,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class SocialClient(baseUrl: String, private val http: Call.Factory) {
     private val base = baseUrl.trimEnd('/')
 
+    /**
+     * the server wants a yes to its rules before the first thing that's shared.
+     * whoever can put them on the screen does it here, and says true once
+     * they're accepted. the call that needed it then goes out once more
+     */
+    @Volatile var askRules: (suspend () -> Boolean)? = null
+
     suspend fun overview(): Reply<SocialOverview> = get("social/overview") { lenient.decodeFromString(it) }
 
     suspend fun page(handle: String): Reply<PersonPage> = get("social/view/${seg(handle)}") { lenient.decodeFromString(it) }
@@ -40,6 +49,27 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     /** takes a request back, lifts a block */
     suspend fun takeBack(id: String): Reply<Unit> = send("social/friends/remove", "friendship_id" to id)
     suspend fun unfriend(handle: String): Reply<Unit> = send("social/friends/remove", "target_handle" to handle)
+
+    /** ends a friendship too. nobody tells them */
+    suspend fun block(handle: String): Reply<Unit> = send("social/friends/block", "target_handle" to handle)
+
+    // ── the rules, and telling the people who run metasync ──
+
+    suspend fun rules(): Reply<SocialRules> = get("social/rules") { lenient.decodeFromString(it) }
+
+    /** a 409: they changed since [version] was read */
+    suspend fun acceptRules(version: Int): Reply<Unit> = post("social/rules/accept", "version" to JsonPrimitive(version)) { }
+
+    suspend fun reportPerson(handle: String, why: Complaint): Reply<Unit> = send("social/report", "target_handle" to handle, "reason" to why.reason, "note" to why.note)
+
+    suspend fun reportPlaylist(catalogId: String, why: Complaint): Reply<Unit> = send("playlist-catalog/report", "catalog_id" to catalogId, "reason" to why.reason, "note" to why.note)
+
+    /** only the messages named here can be read by anybody but you two */
+    suspend fun reportMessages(handle: String, ids: List<String>, why: Complaint): Reply<Unit> =
+        post(
+            "social/messages/report", "handle" to JsonPrimitive(handle), "ids" to JsonArray(ids.map(::JsonPrimitive)),
+            "reason" to JsonPrimitive(why.reason), "note" to JsonPrimitive(why.note),
+        ) { }
 
     /** your own page, made or changed. an accent or a look that's null is the default */
     suspend fun save(page: OwnPage): Reply<SavedPage> = page.tidy.run {
@@ -134,23 +164,35 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
         return call(Request.Builder().url("$base/api/$path").post(body.toString().toRequestBody(JSON)).build(), parse)
     }
 
-    /** other servers are asked behind this, one after another: longer than a call of our own */
-    private suspend fun <T> call(request: Request, parse: (String) -> T): Reply<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T> call(request: Request, parse: (String) -> T): Reply<T> {
+        val (said, rulesFirst) = once(request, parse)
+        val ask = askRules
+        if (!rulesFirst || ask == null) return said
+        return if (ask()) once(request, parse).first else Reply.Refused(409, NOT_NOW)
+    }
+
+    /**
+     * other servers are asked behind this, one after another: longer than a
+     * call of our own. true beside the answer: it's the rules that are missing
+     */
+    private suspend fun <T> once(request: Request, parse: (String) -> T): Pair<Reply<T>, Boolean> = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).apply { timeout().timeout(WAIT_S, TimeUnit.SECONDS) }.execute().use { r ->
                 val body = r.body?.string().orEmpty()
-                if (r.isSuccessful) Reply.Ok(parse(body)) else Reply.Refused(r.code, words(body))
+                if (r.isSuccessful) Reply.Ok(parse(body)) to false
+                else said(body).let { Reply.Refused(r.code, words(it)) to (it?.word("code") == RULES) }
             }
         } catch (_: Exception) {
-            Reply.Unreachable
+            Reply.Unreachable to false
         }
     }
 
+    private fun said(body: String): JsonObject? = runCatching { lenient.parseToJsonElement(body).jsonObject }.getOrNull()
+
+    private fun JsonObject.word(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+
     /** some of these routes put a name in "error" and the words in "message" */
-    private fun words(body: String): String = runCatching {
-        val said = lenient.parseToJsonElement(body).jsonObject
-        listOf("message", "error").firstNotNullOfOrNull { (said[it] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
-    }.getOrNull().orEmpty()
+    private fun words(said: JsonObject?): String = said?.word("message") ?: said?.word("error").orEmpty()
 
     @Serializable private class Found(val results: List<Person> = emptyList())
     @Serializable private class Follows(val follows: List<Followed> = emptyList())
@@ -162,6 +204,8 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     companion object {
         const val PAGE = 48
         private const val WAIT_S = 90L
+        private const val RULES = "rules"
+        private const val NOT_NOW = "Nothing was shared. It needs a yes to the rules first."
         private val JSON = "application/json".toMediaType()
     }
 }

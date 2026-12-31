@@ -114,6 +114,7 @@ private fun FoundRow(p: Person, people: SocialPeople, name: Modifier, onOpen: (P
             Tie.YOU -> Said("You")
             Tie.HOUSE -> Said("Lives here")
             Tie.FRIEND -> Said("Friends")
+            Tie.BLOCKED -> Said("Blocked")
             Tie.ASKED -> Said("Asked")
             Tie.ASKS -> Said("Wants to be friends")
         }

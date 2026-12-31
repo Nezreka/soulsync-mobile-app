@@ -157,13 +157,14 @@ data class SocialOverview(
         handle == profile?.handle -> Tie.YOU
         household.any { it.handle == handle } -> Tie.HOUSE
         friends.any { it.handle == handle } -> Tie.FRIEND
+        blocked.any { it.profile.handle == handle } -> Tie.BLOCKED
         outgoing.any { it.profile.handle == handle } -> Tie.ASKED
         incoming.any { it.profile.handle == handle } -> Tie.ASKS
         else -> Tie.NONE
     }
 }
 
-enum class Tie { YOU, HOUSE, FRIEND, ASKED, ASKS, NONE }
+enum class Tie { YOU, HOUSE, FRIEND, BLOCKED, ASKED, ASKS, NONE }
 
 /** an artist they play: your page of them, or the music around them */
 @Serializable

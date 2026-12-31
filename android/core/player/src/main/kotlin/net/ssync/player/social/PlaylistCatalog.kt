@@ -23,6 +23,8 @@ data class CatalogFollow(val id: Int = 0, val mode: String = "mirror", @SerialNa
 data class CatalogEntry(
     /** this server's own name for it: opens it whole */
     val key: String = "",
+    /** what MetaSync calls it, for a report. empty from an older server */
+    @SerialName("catalog_id") val catalogId: String = "",
     val name: String = "",
     val description: String = "",
     @SerialName("owner_name") val owner: String = "",

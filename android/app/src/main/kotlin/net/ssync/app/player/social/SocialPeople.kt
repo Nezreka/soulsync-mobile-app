@@ -68,6 +68,9 @@ internal class SocialPeople(private val api: PlayerApiClient, private val scope:
     suspend fun askByCode(code: String): Reply<Unit> = api.social.askByCode(code)
     suspend fun unfriend(handle: String): Reply<Unit> = api.social.unfriend(handle)
 
+    fun blocks(handle: String, context: Context, after: () -> Unit = {}) =
+        change("safety", context, "@$handle is blocked. You can undo it under Friends.", { api.social.block(handle) }, after)
+
     /** one thing at a time: the list is read again before the button lets go */
     fun change(button: String, context: Context, done: String? = null, call: suspend () -> Reply<*>, after: () -> Unit = {}) {
         if (busy != null) return

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -286,6 +287,8 @@ private fun ProfileButtons(
     val says = rememberSays()
     val scope = rememberCoroutineScope()
     val done = blend.made
+    var more by remember(handle) { mutableStateOf(false) }
+    if (more) PersonSafety(handle, people, api) { more = false }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(first, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (done != null) SocialButton("Open the blend", icon = Icons.AutoMirrored.Filled.QueueMusic, main = true, dress = dress) { onNavigate(PlayerDestination.PlaylistDetail(done.playlistId)) }
@@ -303,7 +306,12 @@ private fun ProfileButtons(
             }
             val friend = people.data?.friends?.firstOrNull { it.handle == handle }
             if (friend != null && canWriteTo(friend)) SocialButton("Message", icon = Icons.AutoMirrored.Filled.Chat, dress = dress) { onNavigate(PlayerDestination.SocialTalk(handle, friend)) }
-            if (page.own == null) FriendButton(handle, people) else {
+            if (page.own == null) {
+                FriendButton(handle, people)
+                // somebody from this house isn't MetaSync's to judge
+                if (people.data?.configured == true && people.data?.knows(handle) !in listOf(Tie.HOUSE, Tie.YOU))
+                    SocialButton("More", icon = Icons.Default.MoreHoriz, dress = dress) { more = true }
+            } else {
                 OwnCode(people.data?.profile?.code.orEmpty())
                 SocialButton("Edit your page", icon = Icons.Default.Edit, dress = dress) { onNavigate(PlayerDestination.SocialEdit) }
             }
@@ -335,6 +343,7 @@ private fun FriendButton(handle: String, people: SocialPeople) {
     val waits = people.busy != null
     when (data.knows(handle)) {
         Tie.YOU, Tie.HOUSE -> Unit
+        Tie.BLOCKED -> SocialButton("Blocked", enabled = false, dress = dress) { }
         Tie.ASKED -> SocialButton("Asked", enabled = false, dress = dress) { }
         Tie.ASKS -> SocialButton("Accept as a friend", icon = Icons.Default.PersonAdd, main = true, enabled = !waits, dress = dress) {
             data.incoming.firstOrNull { it.profile.handle == handle }?.let { p ->

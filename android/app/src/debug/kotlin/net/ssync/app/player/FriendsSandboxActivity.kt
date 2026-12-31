@@ -34,6 +34,7 @@ import net.ssync.app.player.social.EditPageScreen
 import net.ssync.app.player.social.FollowedPlaylistScreen
 import net.ssync.app.player.social.MessagesWaiting
 import net.ssync.app.player.social.ProfileScreen
+import net.ssync.app.player.social.RulesHost
 import net.ssync.app.player.social.SocialScreen
 import net.ssync.app.player.social.TalkScreen
 import net.ssync.app.player.social.rememberSocialPeople
@@ -54,7 +55,7 @@ import org.json.JSONObject
  * debug only: the Social pages with made-up people, answered in here.
  * `adb shell am start -n <package>/net.ssync.app.player.FriendsSandboxActivity
  * --es page edit|social|messages|talk|catalog|following|profile|playlist|by|followed|add
- * [--es who mara] [--es state nopage|alone|trouble|away|off|ended|failed|empty] [--ez tv true]`
+ * [--es who mara] [--es state nopage|alone|trouble|away|off|ended|failed|empty|rules] [--ez tv true]`
  */
 class FriendsSandboxActivity : ComponentActivity() {
     private class Who(val handle: String, val name: String, val bio: String, val look: String, val accent: String, val color: String, val match: Double?, val face: Int?, val song: Pair<String, String>? = null, val paused: Boolean = false)
@@ -99,10 +100,29 @@ class FriendsSandboxActivity : ComponentActivity() {
         return JSONObject().put("ok", true).put("sent", state != "alone").put("code", if (state == "alone") "metasync_not_configured" else JSONObject.NULL).put("profile", mine)
     }
 
+    /** somebody who didn't say yes to the rules yet has friends all the same */
+    private val busy by lazy { state == "" || state == "rules" }
+    private var agreed = false
+    private val blocked = ArrayList<String>()
+
+    private val reasons = listOf(
+        "spam" to "Spam or a scam", "harassment" to "Harassment or threats", "hate" to "Hate", "sexual" to "Sexual content", "violence" to "Violence", "child_safety" to "Harms a child",
+        "impersonation" to "Pretends to be somebody else", "copyright" to "It isn't theirs to share", "other" to "Something else",
+    )
+    private fun rules() = JSONObject().put("ok", true).put("accepted", agreed).put("version", 1).put("title", "Before you share")
+        .put("intro", "Your profile, your playlists and your messages reach people on other servers. Going on means you agree to these rules.")
+        .put("rules", JSONArray(listOf("Be kind. No harassment, no threats, no hate.", "Nothing sexual, nothing violent, and nothing that harms a child.", "Be yourself. Don't pretend to be somebody else, and no spam or scams.", "Only share what's yours to share.")))
+        .put("outro", "You can report or block anybody. The people who run MetaSync read every report, and breaking the rules can cost you your profile or your playlist.")
+        .put("terms_url", "https://ssync.net/terms/").put("note_max", 500).put("messages_max", 10)
+        .put("reasons", JSONArray(reasons.map { (id, words) -> JSONObject().put("id", id).put("words", words) }))
+
+    private fun waits(path: String) = state == "rules" && !agreed && listOf("/social/profile/save", "/social/friends/request", "/social/messages/send").any(path::endsWith)
+
     private fun overview() = JSONObject().put("configured", true)
         .put("profile", own() ?: JSONObject.NULL)
-        .put("household", if (state == "") list(home) else JSONArray())
-        .put("friends", if (state == "") list(*people.take(5).toTypedArray()) else JSONArray())
+        .put("household", if (busy) list(home) else JSONArray())
+        .put("friends", if (busy) list(*people.take(5).filter { it.handle !in blocked }.toTypedArray()) else JSONArray())
+        .put("blocked", JSONArray(people.filter { it.handle in blocked }.map { pending("x${it.handle}", it) }))
         .put("incoming", if (state == "") JSONArray().put(pending("a", people[5])) else JSONArray())
         .put("outgoing", if (state == "") JSONArray().put(pending("b", Who("orla", "Orla Finch", "", "midnight", "", "#0f766e", null, null))) else JSONArray())
         .put("trouble", if (state == "trouble") "MetaSync didn't answer" else JSONObject.NULL)
@@ -132,7 +152,7 @@ class FriendsSandboxActivity : ComponentActivity() {
         Triple("Rain on the skylight", "Theo Abara", "ambient"), Triple("Kitchen dancing with the lights off", "Orla Finch", "disco"), Triple("Long way round", "Marek", "indie folk"),
         Triple("Dub plates", "Juno Vale", "dub"), Triple("First snow", "Ida Brandt", "ambient"),
     ).mapIndexed { i, (name, owner, genre) ->
-        JSONObject().put("key", "k$i").put("name", name).put("owner_name", owner).put("server_name", "Harbour House").put("mode", if (i == 6) "stream" else "mirror")
+        JSONObject().put("key", "k$i").put("catalog_id", "pl_$i").put("name", name).put("owner_name", owner).put("server_name", "Harbour House").put("mode", if (i == 6) "stream" else "mirror")
             .put("description", if (i % 2 == 0) "Songs for when the last bus has gone. Added to most weekends, never in a hurry." else "")
             .put("genres", JSONArray(listOf(genre))).put("user_tags", JSONArray(if (i % 3 == 0) listOf("evening") else listOf<String>())).put("track_count", 24 + i * 7)
             .put("cover", if (i == 3 || i == 5) JSONObject.NULL else "/art/${i + 30}.png").put("artists", 18).put("artists_here", listOf(14, 9, 3, 18, 0, 6, 2, 11)[i])
@@ -194,6 +214,12 @@ class FriendsSandboxActivity : ComponentActivity() {
 
     private fun answer(path: String, query: String, body: String = ""): JSONObject? = when {
         state == "away" -> null
+        waits(path) -> JSONObject().put("code", "rules").put("message", "Sharing has a few rules to agree to first.")
+        path.endsWith("/social/rules") -> rules()
+        path.endsWith("/social/rules/accept") -> rules().also { agreed = true }
+        path.endsWith("/report") -> JSONObject().put("ok", true)
+        path.endsWith("/social/friends/block") -> JSONObject().put("ok", true).also { blocked += JSONObject(body).getString("target_handle") }
+        path.endsWith("/social/friends/remove") -> JSONObject().put("ok", true).also { blocked.clear() }
         path.endsWith("/social/messages/unread") -> JSONObject().put("on", state !in listOf("off", "nopage")).put("unread", 3)
         path.endsWith("/social/messages/send") -> take(body)
         "/social/messages/with/" in path -> conversation(path.substringAfterLast('/'))
@@ -230,7 +256,7 @@ class FriendsSandboxActivity : ComponentActivity() {
             if (art != null) return@addInterceptor made.code(200).body(picture(art.toInt(), 500, webp = false).toResponseBody("image/png".toMediaType())).build()
             val body = chain.request().body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
             val said = answer(url.encodedPath, url.query.orEmpty(), body)
-            made.code(if (said == null) 404 else 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
+            made.code(if (said == null) 404 else if (said.optString("code") == "rules") 409 else 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
         }.build()
         val api = PlayerApiClient("http://sandbox.invalid", http)
         val coordinator = PlaybackCoordinator(api, lifecycleScope, { null })
@@ -274,6 +300,7 @@ class FriendsSandboxActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        RulesHost(api)
                         if (what == "add") {
                             val list = rememberSocialPeople(api, again = false)
                             AddFriendSheet(api, list, OwnPage("you", "Robin", enabled = true, code = "SS-7KQ2-M9XD"), onDismiss = {}) { }
