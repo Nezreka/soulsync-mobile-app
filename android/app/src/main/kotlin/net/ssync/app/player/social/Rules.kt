@@ -2,6 +2,7 @@ package net.ssync.app.player.social
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -97,14 +98,16 @@ private fun RulesSheet(api: PlayerApiClient) {
         SheetPage(rules?.title?.ifBlank { null } ?: "Before you share") {
             rules?.let { r ->
                 Told(r.intro)
-                r.rules.forEach {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = SoulSyncColors.AccentLight, modifier = Modifier.padding(top = 2.dp).size(18.dp))
-                        Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                // closer together on a tv, where all of it has to fit: nothing up there takes the remote
+                Column(verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 12.dp)) {
+                    r.rules.forEach {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = SoulSyncColors.AccentLight, modifier = Modifier.padding(top = 2.dp).size(18.dp))
+                            Text(it, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
-                Told(r.outro)
-                if (tv && r.terms.isNotBlank()) Told("The full terms: ${r.terms.removePrefix("https://").trimEnd('/')}")
+                Told(r.outro + if (tv && r.terms.isNotBlank()) " The full terms: ${r.terms.removePrefix("https://").trimEnd('/')}" else "")
             }
             if (rules == null && problem == null) CircularProgressIndicator(color = SoulSyncColors.Accent, modifier = Modifier.size(26.dp))
             problem?.let { Text(it, color = SoulSyncColors.Warning, fontSize = 13.5.sp, lineHeight = 19.sp) }

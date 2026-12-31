@@ -485,7 +485,9 @@ private fun About(talk: Talk, said: Conversation, name: String, people: SocialPe
                 SmallHead("Your safety code with $name")
                 Text(
                     codeRows(said.safetyCode), color = Color.White, fontSize = 17.sp, lineHeight = 26.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.5.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 16.dp, vertical = 12.dp),
+                    // the remote can stand on it, or a tv never gets back up to the start of this
+                    modifier = (if (LocalIsTv.current) Modifier.tvArtFocus(RoundedCornerShape(12.dp)).focusable() else Modifier)
+                        .clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 16.dp, vertical = 12.dp),
                 )
                 Text(
                     "$name sees the same digits in their SoulSync. If you compare them in person or on the phone and they match, nobody is in between.",
