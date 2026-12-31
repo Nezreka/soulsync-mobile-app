@@ -142,7 +142,7 @@ internal fun SongLine(title: String, line: String, art: String?, cover: Dp, modi
     }
 
 @Composable
-internal fun Field(value: String, placeholder: String, most: Int, modifier: Modifier = Modifier, send: (() -> Unit)? = null, typing: Boolean = false, onChange: (String) -> Unit) {
+internal fun Field(value: String, placeholder: String, most: Int, modifier: Modifier = Modifier, send: (() -> Unit)? = null, typing: Boolean = false, lines: Int = 1, capitals: Boolean = true, onChange: (String) -> Unit) {
     // opened to be typed in: the keyboard comes with it
     val focus = remember { FocusRequester() }
     if (typing) LaunchedEffect(Unit) { focus.requestFocus() }
@@ -158,10 +158,12 @@ internal fun Field(value: String, placeholder: String, most: Int, modifier: Modi
         BasicTextField(
             value = value,
             onValueChange = { onChange(it.take(most)) },
-            singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+            singleLine = lines == 1,
+            minLines = lines,
+            maxLines = if (lines == 1) 1 else lines + 4,
+            textStyle = TextStyle(color = Color.White, fontSize = 15.sp, lineHeight = 21.sp),
             cursorBrush = SolidColor(SoulSyncColors.AccentLight),
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (send != null) ImeAction.Send else ImeAction.Done),
+            keyboardOptions = KeyboardOptions(if (capitals) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, imeAction = if (send != null) ImeAction.Send else if (lines == 1) ImeAction.Done else ImeAction.Default),
             keyboardActions = if (send != null) KeyboardActions(onSend = { send() }) else KeyboardActions.Default,
             modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = placeholder },
         )

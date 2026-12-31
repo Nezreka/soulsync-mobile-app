@@ -203,7 +203,7 @@ private fun WhoSees(page: PersonPage, modifier: Modifier) {
         if (!own.onMetaSync) Words("MetaSync didn't answer just now, so this is what your server would send.")
         else if (own.lookWaits) Words("MetaSync doesn't have the look you picked yet. Other servers show the default one until then.")
         monthName(page.since)?.let { Words("On MetaSync since $it.") }
-        Words("You change it in the web player, under Friends.")
+        Words("You change it with Edit your page.")
     }
 }
 
@@ -309,7 +309,7 @@ internal fun NoPlays(page: PersonPage) {
             when {
                 own == null -> "With both of you sharing what you play, this page shows how close your tastes are."
                 own.showsPlays -> "What you play most shows up here after you've listened for a while."
-                else -> "You can show them: it's a switch in your profile, in the web player under Friends."
+                else -> "You can show them: it's a switch under Edit your page."
             },
         )
     }

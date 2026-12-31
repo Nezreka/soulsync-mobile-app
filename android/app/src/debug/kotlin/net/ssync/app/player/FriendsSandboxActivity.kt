@@ -28,10 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import java.io.ByteArrayOutputStream
 import net.ssync.app.player.social.AddFriendSheet
+import net.ssync.app.player.social.CatalogByScreen
 import net.ssync.app.player.social.CatalogPlaylistScreen
+import net.ssync.app.player.social.EditPageScreen
 import net.ssync.app.player.social.FollowedPlaylistScreen
+import net.ssync.app.player.social.MessagesWaiting
 import net.ssync.app.player.social.ProfileScreen
 import net.ssync.app.player.social.SocialScreen
+import net.ssync.app.player.social.TalkScreen
 import net.ssync.app.player.social.rememberSocialPeople
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
@@ -49,8 +53,8 @@ import org.json.JSONObject
 /**
  * debug only: the Social pages with made-up people, answered in here.
  * `adb shell am start -n <package>/net.ssync.app.player.FriendsSandboxActivity
- * --es page social|catalog|following|profile|playlist|followed|add
- * [--es who mara] [--es state nopage|alone|trouble|away] [--ez tv true]`
+ * --es page edit|social|messages|talk|catalog|following|profile|playlist|by|followed|add
+ * [--es who mara] [--es state nopage|alone|trouble|away|off|ended|failed|empty] [--ez tv true]`
  */
 class FriendsSandboxActivity : ComponentActivity() {
     private class Who(val handle: String, val name: String, val bio: String, val look: String, val accent: String, val color: String, val match: Double?, val face: Int?, val song: Pair<String, String>? = null, val paused: Boolean = false)
@@ -73,6 +77,7 @@ class FriendsSandboxActivity : ComponentActivity() {
 
     private fun card(w: Who) = JSONObject().put("handle", w.handle).put("display_name", w.name).put("bio", w.bio).put("avatar_color", w.color)
         .put("template_id", w.look).put("accent", w.accent).put("taste_match", w.match ?: JSONObject.NULL)
+        .put("enc_public_key", if (w.handle in listOf("kitsune", "ida")) JSONObject.NULL else "made up")
         .put("avatar_data_url", w.face?.let { "data:image/webp;base64," + Base64.encodeToString(picture(it, 160, webp = true), Base64.NO_WRAP) }.orEmpty())
         .apply {
             w.song?.let { (title, artist) ->
@@ -85,8 +90,17 @@ class FriendsSandboxActivity : ComponentActivity() {
     private fun list(vararg w: Who) = JSONArray(w.map(::card))
     private fun pending(id: String, w: Who) = JSONObject().put("friendship_id", id).put("profile", card(w))
 
+    /** your own page, as it was saved last */
+    private var mine: JSONObject? = null
+    private fun own(): JSONObject? = mine ?: if (state == "nopage") null else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD").put("visibility", "code_only").put("show_now_playing", true)
+
+    private fun keep(body: String): JSONObject {
+        mine = JSONObject(body).put("friend_code", own()?.optString("friend_code") ?: "SS-4TRV-8WQC")
+        return JSONObject().put("ok", true).put("sent", state != "alone").put("code", if (state == "alone") "metasync_not_configured" else JSONObject.NULL).put("profile", mine)
+    }
+
     private fun overview() = JSONObject().put("configured", true)
-        .put("profile", if (state == "nopage") JSONObject.NULL else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD"))
+        .put("profile", own() ?: JSONObject.NULL)
         .put("household", if (state == "") list(home) else JSONArray())
         .put("friends", if (state == "") list(*people.take(5).toTypedArray()) else JSONArray())
         .put("incoming", if (state == "") JSONArray().put(pending("a", people[5])) else JSONArray())
@@ -127,14 +141,73 @@ class FriendsSandboxActivity : ComponentActivity() {
             .put("tracks", JSONArray(songs.mapIndexed { n, s -> JSONObject().put("title", s).put("artist", artists[n % artists.size]).put("album", "Low Tide").put("duration_ms", 214_000 + n * 9_000) }))
     }
 
-    private fun answer(path: String, query: String): JSONObject? = when {
+    // ── messages ──
+
+    private val began = System.currentTimeMillis() / 1000.0
+    private val sent = ArrayList<JSONObject>()
+    private fun message(n: Int, mine: Boolean, text: String, ago: Double, got: String = "read") = JSONObject().put("id", "m$n").put("n", n).put("mine", mine).put("kind", "text")
+        .put("text", text).put("at", began - ago).put("state", if (mine) got else JSONObject.NULL).put("why_not", JSONObject.NULL).put("unread", false)
+
+    private val day = 86_400.0
+    private val talk by lazy {
+        List(28) { i -> message(10 + i, i % 5 < 2, listOf("have you heard this one?", "not yet", "it's the kind that needs a whole evening", "ok, tomorrow then", "good")[i % 5], 9 * day - i * 4000.0) } + listOf(
+            message(41, false, "that record you put on last night", 1 * day + 3000), message(42, false, "the one with the harbour on the sleeve?", 1 * day + 2980),
+            message(43, true, "Low Tide! it's from 1994. I only have it because my aunt left it in the car", 1 * day + 2800), message(44, false, "😍", 1 * day + 2700),
+            message(45, false, "Is this the same people? https://quiet-harbour.invalid/records/low-tide", 1 * day + 2650),
+            message(46, true, "Yes, that's them. Side B is the better one, start with Paper Lanterns and don't skip the noise at the end, it belongs there.", 5400.0),
+            message(47, false, "ok it's on now", 1500.0), message(48, false, "oh", 1440.0), message(49, false, "OH", 1430.0),
+            message(50, true, "told you", 1200.0, "read"), message(51, true, "do you want to come over on Saturday? I'll bring the rest of the box", 1180.0, if (state == "failed") "sent" else "delivered"),
+        ) + if (state != "failed") emptyList() else listOf(message(52, true, "around seven?", 60.0, "failed").put("why_not", "MetaSync couldn't be reached for a day."))
+    }
+
+    private fun other(w: Who) = JSONObject().put("profile_id", w.handle).put("handle", w.handle).put("display_name", w.name).put("avatar_color", w.color).put("avatar_data_url", card(w).getString("avatar_data_url"))
+        .put("why_not", if (w.handle in listOf("kitsune", "ida")) "They have not turned on messaging yet." else JSONObject.NULL)
+
+    private fun standing() = JSONObject().put("state", if (state in listOf("off", "nopage")) (if (state == "off") "off" else "no_profile") else "on").put("words", if (state == "off") "Messages are off for you." else JSONObject.NULL)
+        .put("read_receipts", true).put("text_max", 4000)
+
+    private fun conversations() = standing().put("unread", 3).put("friends", JSONArray(if (state == "alone") emptyList<JSONObject>() else people.take(5).map(::other)))
+        .put("conversations", JSONArray(if (state in listOf("alone", "off", "nopage", "empty")) emptyList<JSONObject>() else listOf(
+            other(people[1]).put("unread", 2).put("last", message(9, false, "I found the other half of that set, it was in the wrong sleeve the whole time", 240.0)),
+            other(people[0]).put("unread", 0).put("last", talk.last()),
+            other(people[3]).put("unread", 1).put("last", message(4, false, "Письмо пришло!", 1 * day)),
+            other(people[4]).put("unread", 0).put("last", message(3, false, "ha", 4 * day)),
+            other(people[5]).put("unread", 0).put("last", message(2, true, "thank you for the drone tape", 40 * day)),
+        )))
+
+    private fun conversation(who: String): JSONObject = standing().put("person", other(people.firstOrNull { it.handle == who } ?: people[0]).apply { if (state == "ended") put("why_not", "You are no longer friends.") })
+        .put("messages", JSONArray(if (state == "empty") sent.toList() else talk + sent)).put("more", false).put("safety_code", "04417 92835 11870 56620 73391 20948 66105 38274 90513 47782 15036 82649")
+        .put("key_changed_at", if (state == "ended") began - 1300 else JSONObject.NULL)
+
+    private fun take(body: String): JSONObject {
+        val said = JSONObject(body)
+        val one = message(100 + sent.size, true, said.getString("text"), began - System.currentTimeMillis() / 1000.0, "sent").put("id", said.getString("id"))
+        sent += one
+        return JSONObject().put("ok", true).put("message", one)
+    }
+
+    /** what was typed is in one of these, or nothing was */
+    private fun asked(query: String, vararg of: String): Boolean {
+        val words = android.net.Uri.parse("?$query").getQueryParameter("q").orEmpty().trim()
+        return words.isEmpty() || of.any { it.contains(words, ignoreCase = true) }
+    }
+
+    private fun answer(path: String, query: String, body: String = ""): JSONObject? = when {
         state == "away" -> null
+        path.endsWith("/social/messages/unread") -> JSONObject().put("on", state !in listOf("off", "nopage")).put("unread", 3)
+        path.endsWith("/social/messages/send") -> take(body)
+        "/social/messages/with/" in path -> conversation(path.substringAfterLast('/'))
+        path.endsWith("/social/messages") -> conversations()
+        "/social/messages/" in path -> standing().put("ok", true)
         path.endsWith("/social/overview") -> overview()
+        path.endsWith("/social/profile/save") -> keep(body)
+        path.endsWith("/social/profile/rotate-code") -> JSONObject().put("ok", true).also { mine = own()?.put("friend_code", "SS-2NXB-5JHP") }
         "/social/view/" in path -> page(path.substringAfterLast('/'))
-        path.endsWith("/social/search") -> JSONObject().put("results", list(people[0], people[5], Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)))
+        path.endsWith("/social/search") -> JSONObject().put("results", JSONArray((people + Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)).filter { asked(query, it.name, it.handle) }.map(::card)))
         path.endsWith("/social/blend") -> JSONObject("""{"playlist_id":5,"name":"You & Mara","track_count":40,"owned_count":31}""")
         "/social/friends/" in path -> JSONObject("""{"success":true}""")
-        path.endsWith("/playlist-catalog/search") -> JSONObject().put("configured", true).put("results", if ("offset=0" in query) JSONArray(entries()) else JSONArray()).put("more", false)
+        path.endsWith("/playlist-catalog/search") -> JSONObject().put("configured", true)
+            .put("results", if ("offset=0" in query) JSONArray(entries().filter { asked(query, it.getString("name"), it.getString("owner_name")) }) else JSONArray()).put("more", false)
         "/playlist-catalog/entries/" in path -> JSONObject().put("entry", entries()[path.substringAfterLast("/k").toIntOrNull() ?: 0]).put("have", JSONArray(songs.indices.map { it != 3 && it != 6 }))
         path.endsWith("/songs") -> JSONObject().put("follow", follows()[1]).put("description", "Heavy ones only.").put("songs", JSONArray(songs.mapIndexed { n, s -> JSONObject().put("id", if (n == 6) JSONObject.NULL else "$n").put("title", s).put("artist", artists[n % artists.size]).put("album", "Low Tide").put("duration_ms", 214_000 + n * 9_000) }))
         path.endsWith("/playlist-follows") -> JSONObject().put("follows", JSONArray(if (state == "alone") emptyList<JSONObject>() else follows()))
@@ -155,7 +228,8 @@ class FriendsSandboxActivity : ComponentActivity() {
             val made = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("sandbox")
             val art = Regex("/art/(\\d+)").find(url.encodedPath)?.groupValues?.get(1) ?: Regex("/artwork/album/(\\d+)").find(url.encodedPath)?.groupValues?.get(1)
             if (art != null) return@addInterceptor made.code(200).body(picture(art.toInt(), 500, webp = false).toResponseBody("image/png".toMediaType())).build()
-            val said = answer(url.encodedPath, url.query.orEmpty())
+            val body = chain.request().body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
+            val said = answer(url.encodedPath, url.query.orEmpty(), body)
             made.code(if (said == null) 404 else 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
         }.build()
         val api = PlayerApiClient("http://sandbox.invalid", http)
@@ -165,11 +239,15 @@ class FriendsSandboxActivity : ComponentActivity() {
         val who = intent.getStringExtra("who") ?: "mara"
         val entry = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(CatalogEntry.serializer(), entries()[intent.getIntExtra("n", 0)].toString())
         val start: PlayerDestination = when (what) {
+            "edit" -> PlayerDestination.SocialEdit
             "profile" -> PlayerDestination.SocialProfile(who)
+            "talk" -> PlayerDestination.SocialTalk(who)
             "playlist" -> PlayerDestination.CatalogPlaylist(entry)
+            "by" -> PlayerDestination.CatalogBy("Juno Vale")
             "followed" -> PlayerDestination.FollowedPlaylist(5, "Dub plates", "/art/36.png")
             else -> PlayerDestination.Social
         }
+        PlayerNavPrefs.social.value = true
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalIsTv provides tv, LocalSoulSyncImageLoader provides remember { coil.ImageLoader.Builder(this).okHttpClient(http).build() }) {
@@ -179,13 +257,17 @@ class FriendsSandboxActivity : ComponentActivity() {
                     BackHandler(stack.size > 1) { stack = stack.dropLast(1) }
                     Box(Modifier.fillMaxSize().background(SoulSyncColors.BgPrimary)) {
                         val now = stack.last()
-                        val bare = tv || now is PlayerDestination.SocialProfile
+                        val bare = tv || now is PlayerDestination.SocialProfile || now is PlayerDestination.SocialTalk
+                        MessagesWaiting(api)
                         Box(if (bare) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp)) {
                             key(now) {
                                 memory.Page(now) {
                                     when (now) {
                                         is PlayerDestination.SocialProfile -> ProfileScreen(now.handle, now.seed, api, coordinator, go) { }
+                                        PlayerDestination.SocialEdit -> EditPageScreen(api, go)
+                                        is PlayerDestination.SocialTalk -> TalkScreen(now.handle, now.seed, api, go)
                                         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(now.entry, api, go)
+                                        is PlayerDestination.CatalogBy -> CatalogByScreen(now.owner, api, go)
                                         is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(now.followId, now.name, now.cover, api, coordinator)
                                         else -> SocialScreen(api, go, start = what)
                                     }

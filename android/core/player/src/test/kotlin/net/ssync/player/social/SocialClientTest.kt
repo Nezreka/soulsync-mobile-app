@@ -94,6 +94,38 @@ class SocialClientTest {
     }
 
     @Test
+    fun `your own page, read and saved`() = runTest {
+        answer("""{"profile": {"handle": "me", "display_name": "Me", "enabled": true, "visibility": "public", "show_now_playing": true, "show_top_plays": false, "accent": null}, "listening": "shared", "configured": true}""")
+        val o = (social.overview() as Reply.Ok).data
+        val page = o.profile!!
+        assertEquals("shared", o.listening)
+        assertEquals("public true false true", "${page.visibility} ${page.showsPlaying} ${page.showsMost} ${page.showsPlaylists}")
+        asked()
+        answer("""{"ok": true, "sent": false, "code": "metasync_not_configured", "message": "no MetaSync here", "look_waits": false, "profile": {"handle": "me.too", "display_name": "Me", "enabled": true}}""")
+        val saved = (social.save(page.copy(handle = " @Me.Too ", displayName = " Me ", bio = "hi\n", template = "paper")) as Reply.Ok).data
+        assertEquals(
+            """POST /api/social/profile/save {"enabled":true,"handle":"me.too","display_name":"Me","bio":"hi","avatar_data_url":"","avatar_color":"","template_id":"paper","accent":null,"visibility":"public","show_now_playing":true,"show_top_plays":false,"show_playlists":true}""",
+            asked(),
+        )
+        assertEquals("me.too", saved.profile?.handle)
+        assertFalse(saved.sent)
+        answer("""{"ok": false, "error": "that handle is taken", "message": "that handle is taken"}""", 409)
+        assertEquals(Reply.Refused(409, "that handle is taken"), social.save(page))
+        asked()
+        answer("""{"ok": true, "profile": {"handle": "me"}}""")
+        assertEquals(Reply.Ok(Unit), social.newCode())
+        assertEquals("POST /api/social/profile/rotate-code {}", asked())
+    }
+
+    @Test
+    fun `a page the server would refuse isn't sent`() {
+        val page = OwnPage("robin", "Robin")
+        for (good in listOf("abc", "@Robin", "a.b-c_d", "0x9", "a".repeat(24))) assertNull(good, page.copy(handle = good).problem)
+        for (bad in listOf("", "ab", "a".repeat(25), ".robin", "robin.", "ro bin", "ro/bin", "rö-bin", "ro..bin")) assertTrue(bad, page.copy(handle = bad).problem != null)
+        assertEquals("Your page needs a name.", page.copy(displayName = "  ").problem)
+    }
+
+    @Test
     fun `a page with what they play`() = runTest {
         answer(
             """{"profile": {"handle": "ada b", "display_name": "Ada", "presence": {"track_title": "T", "artist_name": "A", "updated_at": 5, "song": {"position": 1, "title": "T", "artist": "A", "album": "", "track_id": 7, "album_id": 3, "duration_ms": 1000, "unplayable": null, "play_count": 0}},

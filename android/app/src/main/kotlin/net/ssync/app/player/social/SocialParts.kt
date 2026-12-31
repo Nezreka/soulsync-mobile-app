@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,9 +189,9 @@ internal fun MatchBadge(match: Double?, dress: ProfileDress, modifier: Modifier 
 
 private val CARD = RoundedCornerShape(18.dp)
 
-/** somebody's card, with a strip of the page it opens */
+/** somebody's card, with a strip of the page it opens. a remote finds [onWrite] on that page instead */
 @Composable
-internal fun PersonCard(person: Person, now: Long, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+internal fun PersonCard(person: Person, now: Long, modifier: Modifier = Modifier, onWrite: (() -> Unit)? = null, onOpen: () -> Unit) {
     val dress = remember(person.template, person.accent) { ProfileDress.of(person.template, person.accent) }
     Column(
         modifier
@@ -217,6 +219,10 @@ internal fun PersonCard(person: Person, now: Long, modifier: Modifier = Modifier
                 Text(person.name, color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("@${person.handle}", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (onWrite != null && !LocalIsTv.current) Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable(role = Role.Button, onClickLabel = "Write to them", onClick = onWrite),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Message ${person.name}", tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
         Column(Modifier.offset(y = (-8).dp).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (person.bio.isNotBlank()) Text(person.bio, color = SoulSyncColors.TextSoft, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

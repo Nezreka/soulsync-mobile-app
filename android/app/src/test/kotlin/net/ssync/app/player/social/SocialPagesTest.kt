@@ -13,6 +13,8 @@ import net.ssync.player.social.CatalogFollow
 import net.ssync.player.social.CatalogPage
 import net.ssync.player.social.Followed
 import net.ssync.player.social.FollowedSong
+import net.ssync.player.social.Person
+import net.ssync.player.social.SavedPage
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +50,24 @@ class SocialPagesTest {
         assertEquals(ProfileLook.MIDNIGHT, ProfileDress.of("from_next_year", null).look)
         assertEquals(ProfileLook.MIDNIGHT, ProfileDress.of(null, null).look)
         assertEquals(Color.White, ProfileDress.of("mono", "red").accent)
+    }
+
+    @Test
+    fun `what a save came to is said plainly`() {
+        assertEquals("Saved.", SavedPage(sent = true).words(on = true))
+        assertEquals("Saved. Nothing is shared any more.", SavedPage(sent = true).words(on = false))
+        assertTrue("default one" in SavedPage(sent = true, lookWaits = true).words(on = true))
+        assertTrue("for this house" in SavedPage(code = "metasync_not_configured", message = "x").words(on = true))
+        assertEquals("Saved here, but not on MetaSync yet: too many saves. SoulSync tries again once a day.", SavedPage(message = "too many saves.").words(on = true))
+        assertTrue("it didn't answer." in SavedPage().words(on = true))
+    }
+
+    @Test
+    fun `your page is made and changed in the app`() {
+        // the web player isn't the only place any more, and nothing sends you there for it
+        val words = java.io.File("src/main/kotlin/net/ssync/app/player/social").listFiles()!!.filter { it.extension == "kt" }.associate { it.name to it.readText() }
+        assertEquals(emptyList<String>(), words.filterValues { "web player, under Friends" in it || "web player under Friends" in it }.keys.toList())
+        for (page in listOf("SocialScreen.kt", "ProfileScreen.kt", "MessagesTab.kt")) assertTrue(page, "PlayerDestination.SocialEdit" in words.getValue(page))
     }
 
     @Test
@@ -110,6 +130,15 @@ class SocialPagesTest {
     }
 
     @Test
+    fun `more by somebody is only theirs, and their page has their name`() {
+        val found = listOf(CatalogEntry(key = "a", owner = "Juno Vale"), CatalogEntry(key = "b", name = "Juno Vale live", owner = "Theo"), CatalogEntry(key = "c", owner = " juno vale "))
+        assertEquals(listOf("a", "c"), found.by("Juno Vale").map { it.key })
+        val people = listOf(Person(handle = "junovale", displayName = "Juno Vale"), Person(handle = "juno", displayName = "Juno"), Person(handle = "jv2", displayName = "juno vale"))
+        assertEquals(listOf("junovale", "jv2"), people.named("Juno Vale").map { it.handle })
+        assertFalse(VisitNav.hasPage(PlayerDestination.CatalogBy("Juno Vale")))
+    }
+
+    @Test
     fun `the words when something didn't work`() {
         assertEquals("You are friends already.", Reply.Refused(409, "you are friends already").why())
         assertEquals("a name for a machine isn't shown", "That didn't work. Try again in a moment.", Reply.Refused(400, "invalid_handle").why())
@@ -122,6 +151,8 @@ class SocialPagesTest {
         assertFalse(VisitNav.hasPage(PlayerDestination.Social))
         assertEquals(PlayerDestination.Social, NotificationRoutes.destinationFor("/player/social"))
         assertEquals(PlayerDestination.SocialProfile("mara"), NotificationRoutes.destinationFor("/player/social/mara"))
+        assertEquals(PlayerDestination.SocialTalk("mara"), NotificationRoutes.destinationFor("/player/social/messages/mara"))
+        assertEquals(PlayerDestination.Social, NotificationRoutes.destinationFor("/player/social?tab=messages"))
     }
 
     @Test

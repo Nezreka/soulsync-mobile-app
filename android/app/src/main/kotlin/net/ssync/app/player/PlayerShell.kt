@@ -719,6 +719,7 @@ fun PlayerShell(
         // another server or profile: not until it says so itself
         PlayerNavPrefs.social.value = false
         SocialPeople.asks.intValue = 0
+        net.ssync.app.player.social.Talks.forget()
         (api.fetchPresence() as? MusicApiResult.Success)?.let { p ->
             watchingOthersCount = p.data.sessions.count { !it.you }
         }
@@ -755,6 +756,9 @@ fun PlayerShell(
             current is PlayerDestination.YouTubeChannel ||
             current is PlayerDestination.SocialProfile
         )
+
+    // a conversation has one bar of its own: with the keyboard up there's no room for two
+    val hasItsOwnBar = serverOnline && !isTv && current is PlayerDestination.SocialTalk
 
     // the device now acts as this profile: what the menu's switch and
     // "Who's watching?" both end in
@@ -892,7 +896,10 @@ fun PlayerShell(
                     current is PlayerDestination.YourRatings ||
                     current is PlayerDestination.Social ||
                     current is PlayerDestination.SocialProfile ||
+                    current is PlayerDestination.SocialTalk ||
+                    current is PlayerDestination.SocialEdit ||
                     current is PlayerDestination.CatalogPlaylist ||
+                    current is PlayerDestination.CatalogBy ||
                     current is PlayerDestination.FollowedPlaylist ||
                     current is PlayerDestination.Settings ||
                     current is PlayerDestination.Downloads ||
@@ -951,7 +958,7 @@ fun PlayerShell(
                                 val minimizedTitle = coordinator.activeItem
                                     ?.takeIf { it.isVideo && coordinator.isVideoMinimized }
                                     ?.title
-                                if (!tvIsSpotlightHome) {
+                                if (!tvIsSpotlightHome && !hasItsOwnBar) {
                                     // Keep FloatingTopHeader first in focus order (with zIndex(3f) so it floats visually on top)
                                     // so pressing D-pad Down / Next from Search or Profile always enters PlayerContent cleanly.
                                     FloatingTopHeader(
@@ -1007,7 +1014,7 @@ fun PlayerShell(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .then(
-                                            if (tvIsSpotlightHome || (hasFullBleedHero && !isTv)) Modifier
+                                            if (tvIsSpotlightHome || hasItsOwnBar || (hasFullBleedHero && !isTv)) Modifier
                                             else Modifier.statusBarsPadding().padding(top = if (isTv) 56.dp else 60.dp),
                                         ),
                                 ) {
@@ -1241,6 +1248,8 @@ fun PlayerShell(
                             onExpand = { showCastSheet = true },
                         )
                     }
+
+                    net.ssync.app.player.social.MessagesWaiting(homeApi)
 
                     // a jukebox this phone picks songs for. your own music may play under it
                     if (!isTv) net.ssync.app.player.together.JukeboxBar(homeApi)
@@ -2561,8 +2570,8 @@ private fun PlayerSidebar(
     val isWatchlistSel = current is PlayerDestination.Watchlist
     val isYourRatingsSel = current is PlayerDestination.YourRatings
     val isWatchingNowSel = current is PlayerDestination.WatchingNow
-    val isSocialSel = current is PlayerDestination.Social || current is PlayerDestination.SocialProfile ||
-        current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.FollowedPlaylist
+    val isSocialSel = current is PlayerDestination.Social || current is PlayerDestination.SocialProfile || current is PlayerDestination.SocialTalk ||
+        current is PlayerDestination.SocialEdit || current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.CatalogBy || current is PlayerDestination.FollowedPlaylist
     val isMoviesSel = current is PlayerDestination.Movies ||
         current is PlayerDestination.MovieDetail ||
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType == "movie")
@@ -2833,7 +2842,7 @@ private fun PlayerSidebar(
                 label = "Social",
                 selected = isSocialSel,
                 collapsed = collapsed,
-                badgeCount = SocialPeople.asks.intValue,
+                badgeCount = SocialPeople.asks.intValue + net.ssync.app.player.social.Talks.unread.intValue,
                 itemModifier = activeMod(isSocialSel),
             ) { onNavigate(PlayerDestination.Social) }
 
@@ -3263,7 +3272,10 @@ private fun PlayerContent(
         // friends are your own server's, wherever you're visiting
         PlayerDestination.Social -> SocialScreen(homeApi, onNavigate)
         is PlayerDestination.SocialProfile -> ProfileScreen(current.handle, current.seed, homeApi, coordinator, onNavigate, onScrolledChanged)
+        PlayerDestination.SocialEdit -> net.ssync.app.player.social.EditPageScreen(homeApi, onNavigate)
+        is PlayerDestination.SocialTalk -> net.ssync.app.player.social.TalkScreen(current.handle, current.seed, homeApi, onNavigate) { coordinator.showVideoOverlay || coordinator.showAudioSheet }
         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(current.entry, homeApi, onNavigate)
+        is PlayerDestination.CatalogBy -> net.ssync.app.player.social.CatalogByScreen(current.owner, homeApi, onNavigate)
         is PlayerDestination.FollowedPlaylist -> FollowedPlaylistScreen(current.followId, current.name, current.cover, homeApi, coordinator)
         PlayerDestination.Notifications -> NotificationsScreen(api, onNavigate, onDeviceRevoked)
         is PlayerDestination.ShareDetail -> {
