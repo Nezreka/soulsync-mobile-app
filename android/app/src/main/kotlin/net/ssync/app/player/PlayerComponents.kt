@@ -1062,9 +1062,11 @@ fun AdaptiveTvSheet(
             }
         }
     } else {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            modifier = sheet.growsWithItsPage(),
+            sheetState = sheet,
             containerColor = containerColor,
             contentColor = contentColor,
             content = {
