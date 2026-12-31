@@ -13,9 +13,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -43,16 +45,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -63,6 +61,7 @@ import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -124,7 +123,10 @@ import net.ssync.app.player.together.ListenTogether
 import net.ssync.app.player.together.RoomText
 import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.player.AutoMix
+import net.ssync.player.BarButton
 import net.ssync.player.PlayerApiClient
+import net.ssync.player.PlayerBar
 import net.ssync.player.WaveformBars
 import net.ssync.player.skins.Skin
 import net.ssync.player.skins.SkinShelf
@@ -181,6 +183,10 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         DisposableEffect(gallery) { onDispose { gallery.keep() } }
     }
     var more by remember { mutableStateOf(false) }
+    var buttons by remember { mutableStateOf(false) }
+    if (buttons) PlayerBarSheet { buttons = false }
+    var mixing by remember { mutableStateOf(false) }
+    if (mixing) BetweenSongsSheet { mixing = false }
     var big by remember { mutableStateOf(false) }
     var lent by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -219,7 +225,7 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
         // lying down it's the classic player, for whoever switched it on
         val classic = sideways && prefs.classic && !big
         if (classic) NoBars()
-        val screen = PhoneScreen(coordinator, api, p, look, clock, scene, held, pages, open, onSkins = { picking = !picking }, onMore = { more = true }, onBig = { big = true })
+        val screen = PhoneScreen(coordinator, api, p, look, clock, scene, held, pages, open, onSkins = { picking = !picking }, onMore = { more = true }, onBig = { big = true }, onButtons = { buttons = true }, onMix = { mixing = true })
         when {
             big && p.visual != null -> BigVisual(p, coordinator.isPlaying, small)
             classic -> ClassicPlayer(
@@ -239,8 +245,10 @@ internal fun PhoneNowPlaying(coordinator: PlaybackCoordinator, api: PlayerApiCli
             sideways -> Sideways(screen, picking, skin, own, gallery) { picking = false }
             else -> Upright(screen, picking, skin, own, gallery, low = maxHeight < 620.dp) { picking = false }
         }
+        // the players that are a skin of their own have no such row
+        val row = !classic && skin.stage !in Skin.WHOLE
+        if (more) PhoneMoreSheet(p, api, if (row) screen.notInTheRow(prefs) else emptyList(), screen.onButtons.takeIf { row }) { more = false }
     }
-    if (more) PhoneMoreSheet(p, api) { more = false }
 }
 
 /**
@@ -322,7 +330,36 @@ private class PhoneScreen(
     val onSkins: () -> Unit,
     val onMore: () -> Unit,
     val onBig: () -> Unit,
-)
+    val onButtons: () -> Unit,
+    val onMix: () -> Unit,
+) {
+    fun visuals() {
+        if (pages.currentPage != STAGE) {
+            open(STAGE)
+            if (p.visual == null) p.onVisual()
+        } else {
+            p.onVisual()
+        }
+    }
+
+    fun skins() {
+        if (pages.currentPage != STAGE) open(STAGE)
+        // a visual covers the skin you came to change
+        if (p.visual != null) p.onVisual()
+        onSkins()
+    }
+
+    /** what the row would have had, for More. the visuals and the rest are in there anyway */
+    fun notInTheRow(prefs: DeviceDisplayPrefs): List<TvPlayerAction> = (BarButton.entries - PlayerBar.read(prefs.playerBar).toSet()).mapNotNull { button ->
+        when (button) {
+            BarButton.LYRICS -> TvPlayerAction(button.icon, "Lyrics") { open(LYRICS) }
+            BarButton.QUEUE -> TvPlayerAction(button.icon, "Queue", "What comes next") { open(QUEUE) }
+            BarButton.SKINS -> TvPlayerAction(button.icon, "Skins", "How the player looks", onClick = ::skins)
+            BarButton.DJ -> TvPlayerAction(button.icon, "DJ and crossfade", mixLabel(prefs) ?: "Off", onClick = onMix).takeIf { p.item.itemType == "track" }
+            else -> null
+        }
+    }
+}
 
 /** pulled down it closes, like a page you put away. lists on it scroll first */
 @Composable
@@ -687,35 +724,50 @@ private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook
     if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.bright))
 }
 
+/** the four you picked, and More. held down, any of them leads to the picking */
 @Composable
 private fun Dock(s: PhoneScreen) {
-    val page = s.pages.currentPage
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        DockButton(Icons.Default.Lyrics, "Lyrics", page == LYRICS, s.look) { s.open(LYRICS) }
-        DockButton(Icons.Default.GraphicEq, "Visuals", page == STAGE && s.p.visual != null, s.look) {
-            if (page != STAGE) {
-                s.open(STAGE)
-                if (s.p.visual == null) s.p.onVisual()
-            } else {
-                s.p.onVisual()
-            }
-        }
-        DockButton(Icons.Default.Album, "Skins", false, s.look) {
-            if (page != STAGE) s.open(STAGE)
-            // a visual covers the skin you came to change
-            if (s.p.visual != null) s.p.onVisual()
-            s.onSkins()
-        }
-        DockButton(Icons.AutoMirrored.Filled.QueueMusic, "Queue", page == QUEUE, s.look) { s.open(QUEUE) }
-        DockButton(Icons.Default.MoreHoriz, "More", false, s.look, s.onMore)
+    val prefs by PlayerDevicePrefs.state.collectAsState()
+    val bar = PlayerBar.read(prefs.playerBar)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (bar.size > 1) Arrangement.SpaceBetween else Arrangement.SpaceEvenly) {
+        for (button in bar) DockSlot(s, button, mixes = prefs.autoMix != AutoMix.OFF)
+        DockButton(Icons.Default.MoreHoriz, "More", false, s.look, s.onButtons, onClick = s.onMore)
     }
 }
 
 @Composable
-private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onClick: () -> Unit) = Column(
+private fun DockSlot(s: PhoneScreen, button: BarButton, mixes: Boolean) {
+    val page = s.pages.currentPage
+    val context = LocalContext.current
+    // a radio from a podcast, a song without an album: it's shown, and says so
+    val action = s.p.more.firstOrNull { it.button == button }
+    val on = when (button) {
+        BarButton.LYRICS -> page == LYRICS
+        BarButton.QUEUE -> page == QUEUE
+        BarButton.VISUALS -> page == STAGE && s.p.visual != null
+        BarButton.DJ -> mixes
+        BarButton.SLEEP -> s.p.sleep != null
+        BarButton.TOGETHER -> roomHere() != null
+        else -> false
+    }
+    val does: (() -> Unit)? = when (button) {
+        BarButton.LYRICS -> ({ s.open(LYRICS) })
+        BarButton.QUEUE -> ({ s.open(QUEUE) })
+        BarButton.VISUALS -> s::visuals
+        BarButton.SKINS -> s::skins
+        BarButton.DJ -> s.onMix.takeIf { s.p.item.itemType == "track" }
+        else -> action?.onClick
+    }
+    DockButton(button.icon, button.word, on, s.look, s.onButtons, faded = does == null) { does?.invoke() ?: say(context, "Not for this one") }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onHold: () -> Unit, faded: Boolean = false, onClick: () -> Unit) = Column(
     Modifier
+        .alpha(if (faded) 0.4f else 1f)
         .clip(RoundedCornerShape(14.dp))
-        .clickable(role = Role.Button, onClick = onClick)
+        .combinedClickable(interactionSource = null, indication = LocalIndication.current, role = Role.Button, onLongClickLabel = "Choose the buttons", onLongClick = onHold, onClick = onClick)
         .widthIn(min = 58.dp)
         .padding(horizontal = 4.dp, vertical = 7.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -750,7 +802,8 @@ internal fun BigVisual(p: PhonePlayer, playing: Boolean, onBack: () -> Unit) {
 
 /** the rare things, in words. the song on top, with its download */
 @Composable
-private fun PhoneMoreSheet(p: PhonePlayer, api: PlayerApiClient, onDismiss: () -> Unit) {
+private fun PhoneMoreSheet(p: PhonePlayer, api: PlayerApiClient, first: List<TvPlayerAction>, onButtons: (() -> Unit)?, onDismiss: () -> Unit) {
+    val rows = first + p.more + listOfNotNull(onButtons?.let { TvPlayerAction(Icons.Default.Tune, "Choose the buttons", "What stands in the row under the song", onClick = it) })
     AdaptiveTvSheet(onDismissRequest = onDismiss) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             SoulSyncArtwork(net.ssync.player.PlayerArtwork.full(p.item.artworkUrl), null, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), fallbackIcon = audioFallbackIcon(p.item.itemType))
@@ -774,8 +827,8 @@ private fun PhoneMoreSheet(p: PhonePlayer, api: PlayerApiClient, onDismiss: () -
             }
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
-            items(p.more.size) { i ->
-                val a = p.more[i]
+            items(rows.size) { i ->
+                val a = rows[i]
                 ContextMenuRow(icon = a.icon, label = a.label, detail = a.detail) {
                     if (!a.keepOpen) onDismiss()
                     a.onClick()

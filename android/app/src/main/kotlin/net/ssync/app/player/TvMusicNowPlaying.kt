@@ -85,6 +85,7 @@ import net.ssync.app.player.together.JukeboxCode
 import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
+import net.ssync.player.BarButton
 import net.ssync.player.ItemInfoApiClient
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
@@ -96,6 +97,8 @@ internal data class TvPlayerAction(
     val label: String,
     val detail: String? = null,
     val keepOpen: Boolean = false,
+    /** the one it is in a phone's row under the song, for those that can stand there */
+    val button: BarButton? = null,
     val onClick: () -> Unit,
 )
 
@@ -464,18 +467,18 @@ internal fun tvMusicMoreActions(
     onSkins: (() -> Unit)? = null,
 ): List<TvPlayerAction> = buildList {
     if (isTrack) {
-        add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", onClick = onAddToPlaylist))
-        onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", onClick = it)) }
-        onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", onClick = it)) }
+        add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", button = BarButton.PLAYLIST, onClick = onAddToPlaylist))
+        onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", button = BarButton.RADIO, onClick = it)) }
+        onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", button = BarButton.ADVENTURE, onClick = it)) }
     }
-    ways.album?.let { add(TvPlayerAction(Icons.Default.Album, "Go to album", onClick = it)) }
-    ways.artist?.let { add(TvPlayerAction(Icons.Default.Person, "Go to artist", onClick = it)) }
+    ways.album?.let { add(TvPlayerAction(Icons.Default.Album, "Go to album", button = BarButton.ALBUM, onClick = it)) }
+    ways.artist?.let { add(TvPlayerAction(Icons.Default.Person, "Go to artist", button = BarButton.ARTIST, onClick = it)) }
     ways.rate?.let { add(TvPlayerAction(Icons.Default.StarBorder, "Rate\u2026", onClick = it)) }
     onTogether?.let {
-        add(TvPlayerAction(Icons.Default.Groups, if (together == null) "Listen together" else "Listening party", together ?: "Everyone hears the same song at once", onClick = it))
+        add(TvPlayerAction(Icons.Default.Groups, if (together == null) "Listen together" else "Listening party", together ?: "Everyone hears the same song at once", button = BarButton.TOGETHER, onClick = it))
     }
     onVolume?.let { add(TvPlayerAction(Icons.AutoMirrored.Filled.VolumeUp, "Volume", net.ssync.player.VolumeRules.label(volume), onClick = it)) }
-    add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", eqNow, onClick = onEq))
+    add(TvPlayerAction(Icons.Default.Equalizer, "Equalizer", eqNow, button = BarButton.EQUALIZER, onClick = onEq))
     add(
         TvPlayerAction(
             if (showVisualizer) Icons.Default.Image else Icons.Default.GraphicEq,
@@ -486,7 +489,7 @@ internal fun tvMusicMoreActions(
     )
     if (showVisualizer) add(TvPlayerAction(Icons.Default.GraphicEq, "Visual style", visualizerThemeLabel, keepOpen = true, onClick = onCycleTheme))
     onSkins?.let { add(TvPlayerAction(Icons.Default.Palette, "Skins", "How the player looks", onClick = it)) }
-    add(TvPlayerAction(Icons.Default.Bedtime, "Sleep timer", sleepLabel, keepOpen = true, onClick = onSleep))
+    add(TvPlayerAction(Icons.Default.Bedtime, "Sleep timer", sleepLabel, keepOpen = true, button = BarButton.SLEEP, onClick = onSleep))
     onSpeed?.let { add(TvPlayerAction(Icons.Default.Speed, "Speed", speedLabel, keepOpen = true, onClick = it)) }
     add(TvPlayerAction(Icons.Default.Replay, "Play from the start", onClick = onStartOver))
     onInfo?.let { add(TvPlayerAction(Icons.Default.Info, "Song info", "File, quality and tags", onClick = it)) }
