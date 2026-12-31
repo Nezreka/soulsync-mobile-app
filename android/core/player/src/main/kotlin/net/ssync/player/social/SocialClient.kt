@@ -85,6 +85,9 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     /** the old code finds nobody any more. friends stay */
     suspend fun newCode(): Reply<Unit> = post("social/profile/rotate-code") { }
 
+    /** your own page, gone here and on metasync, friends and messages with it. 403: a server up to 3.8.0 */
+    suspend fun deletePage(): Reply<Unit> = post("social/profile/delete") { }
+
     suspend fun blend(handle: String): Reply<Blend> =
         post("social/blend", "target_handle" to JsonPrimitive(handle)) { lenient.decodeFromString(it) }
 

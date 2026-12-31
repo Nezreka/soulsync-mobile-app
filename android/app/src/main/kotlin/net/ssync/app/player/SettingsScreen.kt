@@ -1635,6 +1635,12 @@ fun SettingsScreen(
 
                 SettingsDivider()
 
+                // a tv's player has its own row
+                if (!isTv) {
+                    PlayerBarSetting()
+                    SettingsDivider()
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

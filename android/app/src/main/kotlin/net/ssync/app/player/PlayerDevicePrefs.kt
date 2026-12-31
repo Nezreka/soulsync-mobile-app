@@ -26,6 +26,9 @@ data class DeviceDisplayPrefs(
     // how Now Playing looks, and the skins of your own as the text SkinStore keeps
     val skin: String = net.ssync.player.skins.SkinShelf.DEFAULT.id,
     val ownSkins: String = "",
+    // the buttons under the song on a phone (PlayerBar; null is the usual four), and "FLAC · 24-bit" beside the time
+    val playerBar: String? = null,
+    val soundLine: Boolean = true,
     // sideways the phone is the classic player, in this skin (ClassicShelf: "" is ours)
     val classic: Boolean = false,
     val classicSkin: String = "",
@@ -71,6 +74,8 @@ object PlayerDevicePrefs {
     private const val KEY_LAST_VISUAL = "now_playing_visual_last"
     private const val KEY_SKIN = "now_playing_skin"
     private const val KEY_OWN_SKINS = "now_playing_own_skins"
+    private const val KEY_PLAYER_BAR = "now_playing_buttons"
+    private const val KEY_SOUND_LINE = "now_playing_sound_line"
     private const val KEY_CLASSIC = "now_playing_classic"
     private const val KEY_CLASSIC_SKIN = "now_playing_classic_skin"
     private const val KEY_DESKTOP = "now_playing_desktop"
@@ -200,6 +205,8 @@ object PlayerDevicePrefs {
             lastVisual = sp.getString(KEY_LAST_VISUAL, null) ?: DesktopVisualizerTheme.BARSCOPE.id,
             skin = sp.getString(KEY_SKIN, null) ?: net.ssync.player.skins.SkinShelf.DEFAULT.id,
             ownSkins = sp.getString(KEY_OWN_SKINS, null).orEmpty(),
+            playerBar = sp.getString(KEY_PLAYER_BAR, null),
+            soundLine = sp.getBoolean(KEY_SOUND_LINE, true),
             classic = sp.getBoolean(KEY_CLASSIC, false),
             classicSkin = sp.getString(KEY_CLASSIC_SKIN, null).orEmpty(),
             desktop = sp.getString(KEY_DESKTOP, null).orEmpty(),
@@ -246,6 +253,8 @@ object PlayerDevicePrefs {
             putString(KEY_LAST_VISUAL, next.lastVisual)
             putString(KEY_SKIN, next.skin)
             putString(KEY_OWN_SKINS, next.ownSkins)
+            putString(KEY_PLAYER_BAR, next.playerBar)
+            putBoolean(KEY_SOUND_LINE, next.soundLine)
             putBoolean(KEY_CLASSIC, next.classic)
             putString(KEY_CLASSIC_SKIN, next.classicSkin)
             putString(KEY_DESKTOP, next.desktop)

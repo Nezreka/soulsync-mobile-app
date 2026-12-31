@@ -71,6 +71,27 @@ internal class SocialPeople(private val api: PlayerApiClient, private val scope:
     fun blocks(handle: String, context: Context, after: () -> Unit = {}) =
         change("safety", context, "@$handle is blocked. You can undo it under Friends.", { api.social.block(handle) }, after)
 
+    /** your page, gone for good. [told] hears first, while the page still stands there */
+    fun deletePage(told: (Reply<Unit>) -> Unit) {
+        if (busy != null) return
+        busy = DELETING
+        scope.launch {
+            try {
+                val r = api.social.deletePage()
+                told(r)
+                if (r is Reply.Ok) {
+                    draft = null
+                    data = data?.copy(profile = null, friends = emptyList(), incoming = emptyList(), outgoing = emptyList(), blocked = emptyList())
+                    asks.intValue = 0
+                    Talks.deleted()
+                    load()
+                }
+            } finally {
+                busy = null
+            }
+        }
+    }
+
     /** one thing at a time: the list is read again before the button lets go */
     fun change(button: String, context: Context, done: String? = null, call: suspend () -> Reply<*>, after: () -> Unit = {}) {
         if (busy != null) return
@@ -98,6 +119,9 @@ internal class SocialPeople(private val api: PlayerApiClient, private val scope:
 
         /** requests waiting for an answer, for the sidebar */
         val asks = mutableIntStateOf(0)
+
+        /** what [busy] says while your page is being deleted */
+        const val DELETING = "delete page"
 
         /** how often what they play is asked for again while you look */
         const val AGAIN_MS = 45_000L

@@ -126,6 +126,9 @@ internal fun EditPageScreen(api: PlayerApiClient, onNavigate: (PlayerDestination
     val first = remember { FocusRequester() }
     var held by remember { mutableStateOf(false) }
     var acted by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val list = keptList("edit page")
     if (tv && data != null) FocusOnOpen("edit page", first, holds = { held }, userActed = { acted })
     // somebody who makes a page wants it seen
     val base = data?.profile?.let { if (it.color.isBlank()) it.copy(color = FACES[5]) else it } ?: OwnPage(enabled = true, color = FACES[5])
@@ -171,7 +174,7 @@ internal fun EditPageScreen(api: PlayerApiClient, onNavigate: (PlayerDestination
             val wide = maxWidth >= 760.dp
             Row(Modifier.fillMaxSize().padding(horizontal = SocialSide), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 LazyColumn(
-                    Modifier.weight(1f).widthIn(max = 640.dp), state = keptList("edit page"),
+                    Modifier.weight(1f).widthIn(max = 640.dp), state = list,
                     contentPadding = PaddingValues(top = 4.dp, bottom = 130.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (!wide) item(key = "preview") { Preview(now) }
@@ -179,11 +182,19 @@ internal fun EditPageScreen(api: PlayerApiClient, onNavigate: (PlayerDestination
                     item(key = "seen") { WhatTheySee(now, data.listening, set) }
                     item(key = "look") { LookPicker(now, set) }
                     if (now.code.isNotBlank()) item(key = "code") { CodePanel(now.code, people) }
+                    if (data.profile != null) item(key = "delete") { DeletePanel { leaving = true } }
                 }
                 if (wide) Column(Modifier.width(if (tv) 300.dp else 340.dp).padding(top = 4.dp)) { Preview(now) }
             }
         }
     }
+    if (leaving) DeletePageSheet(data?.profile?.handle.orEmpty(), people, onGone = {
+        // the button that opened this goes with the page
+        if (tv) first.requestFocus()
+        leaving = false
+        scope.launch { list.scrollToItem(0) }
+        context.says("Your page is deleted.")
+    }) { leaving = false }
 }
 
 /** the top of your page as others will see it */
@@ -226,6 +237,14 @@ private fun SwitchLine(label: String, help: String, on: Boolean, enabled: Boolea
 ) {
     Label(label, help, Modifier.weight(1f))
     Switch(checked = on, onCheckedChange = null, enabled = enabled)
+}
+
+@Composable
+private fun DeletePanel(onAsk: () -> Unit) = EditPanel("Delete your page") {
+    Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("For a while you can also switch \"Show my page\" off. Then nobody finds you, and everything stays as it is.", color = SoulSyncColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp)
+        SocialButton("Delete my page", onClick = onAsk)
+    }
 }
 
 /** words of yours: typed right here on a phone, on a panel of their own with a remote */

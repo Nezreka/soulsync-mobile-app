@@ -127,6 +127,12 @@ internal class Talks(private val api: PlayerApiClient, private val scope: Corout
             unread.intValue = 0
             on.value = false
         }
+
+        /** your page is deleted, and what was written with it: nothing of it stays in memory */
+        fun deleted() {
+            last = null
+            forget()
+        }
     }
 }
 

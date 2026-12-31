@@ -93,7 +93,12 @@ class FriendsSandboxActivity : ComponentActivity() {
 
     /** your own page, as it was saved last */
     private var mine: JSONObject? = null
-    private fun own(): JSONObject? = mine ?: if (state == "nopage") null else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD").put("visibility", "code_only").put("show_now_playing", true)
+        set(value) {
+            field = value
+            gone = false
+        }
+    private var gone = false
+    private fun own(): JSONObject? = mine?.takeIf { !gone } ?: if (gone || state == "nopage") null else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD").put("visibility", "code_only").put("show_now_playing", true)
 
     private fun keep(body: String): JSONObject {
         mine = JSONObject(body).put("friend_code", own()?.optString("friend_code") ?: "SS-4TRV-8WQC")
@@ -227,6 +232,11 @@ class FriendsSandboxActivity : ComponentActivity() {
         "/social/messages/" in path -> standing().put("ok", true)
         path.endsWith("/social/overview") -> overview()
         path.endsWith("/social/profile/save") -> keep(body)
+        path.endsWith("/social/profile/delete") -> when (state) {
+            "older" -> JSONObject().put("code", "refused").put("message", "Paired devices can't use this.")
+            "broken" -> JSONObject().put("code", "broken").put("message", "MetaSync didn't answer")
+            else -> JSONObject().put("ok", true).also { gone = true }
+        }
         path.endsWith("/social/profile/rotate-code") -> JSONObject().put("ok", true).also { mine = own()?.put("friend_code", "SS-2NXB-5JHP") }
         "/social/view/" in path -> page(path.substringAfterLast('/'))
         path.endsWith("/social/search") -> JSONObject().put("results", JSONArray((people + Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)).filter { asked(query, it.name, it.handle) }.map(::card)))
@@ -256,7 +266,7 @@ class FriendsSandboxActivity : ComponentActivity() {
             if (art != null) return@addInterceptor made.code(200).body(picture(art.toInt(), 500, webp = false).toResponseBody("image/png".toMediaType())).build()
             val body = chain.request().body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
             val said = answer(url.encodedPath, url.query.orEmpty(), body)
-            made.code(if (said == null) 404 else if (said.optString("code") == "rules") 409 else 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
+            made.code(if (said == null) 404 else mapOf("rules" to 409, "refused" to 403, "broken" to 502)[said.optString("code")] ?: 200).body((said ?: JSONObject()).toString().toResponseBody("application/json".toMediaType())).build()
         }.build()
         val api = PlayerApiClient("http://sandbox.invalid", http)
         val coordinator = PlaybackCoordinator(api, lifecycleScope, { null })
