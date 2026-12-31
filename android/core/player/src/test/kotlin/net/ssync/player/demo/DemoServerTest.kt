@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import net.ssync.player.FolderClient
 import net.ssync.player.GenreShelf
 import net.ssync.player.MusicApiResult
+import net.ssync.player.NotificationsApiClient
 import net.ssync.player.OfflineApiClient
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.Reply
@@ -217,6 +218,26 @@ class DemoServerTest {
         }
         assertTrue(api.saveGuideFavorites(listOf("all")) is MusicApiResult.Success)
         api.likeTrack(SongRefPayload("Nocturne No. 1", "Chopin")).got()
+    }
+
+    @Test
+    fun `the bell and the settings pages have an answer`() = runTest {
+        val bell = NotificationsApiClient(demo.base, OkHttpClient())
+        assertEquals(0, bell.fetch().got().unread)
+        val was = bell.fetchPrefs().got()
+        assertTrue(was.kinds.isNotEmpty())
+        val one = was.kinds.first { !it.locked }
+        val other = was.kinds.last { !it.locked }
+        for (kind in listOf(one, other)) {
+            val now = bell.fetchPrefs().got().prefs
+            bell.savePrefs(now.copy(kinds = now.kinds + (kind.id to !kind.default), quietHours = true).changesFrom(now)).got()
+        }
+        val after = bell.fetchPrefs().got().prefs
+        assertEquals(!one.default, after.enabled(one))
+        assertEquals(!other.default, after.enabled(other))
+        assertTrue(after.quietHours)
+        assertEquals(false, api.fetchCommercialsConfig().got().enabled)
+        assertEquals(0, api.fetchIssues().got().issues.size)
     }
 
     @Test

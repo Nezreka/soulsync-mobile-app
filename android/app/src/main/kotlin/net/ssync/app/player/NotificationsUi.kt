@@ -228,7 +228,7 @@ fun NotificationsScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (unread > 0) "$unread unread" else "You're all caught up",
+                        if (unread > 0) "$unread unread" else if (list == null) "" else "You're all caught up",
                         color = SoulSyncColors.TextSecondary,
                         fontSize = 12.5.sp,
                         maxLines = 1,
@@ -249,7 +249,10 @@ fun NotificationsScreen(
         }
         when {
             list == null && error != null -> item {
-                Text(error.orEmpty(), color = Color(0xFFFDA4AF), fontSize = 13.sp)
+                RetryBox(error.orEmpty()) {
+                    error = null
+                    reload++
+                }
             }
             list == null -> item { LoadingBox() }
             list.isEmpty() -> item {

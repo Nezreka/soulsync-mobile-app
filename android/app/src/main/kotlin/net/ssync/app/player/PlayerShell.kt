@@ -382,6 +382,7 @@ fun PlayerShell(
     val sidebarFocusNow = remember { booleanArrayOf(false) }
     var tvSidebarForcedOpen by remember { mutableStateOf(false) }
     var sidebarParked by remember { mutableStateOf(false) }
+    val pillKeys = remember { TvPillKeys() }
     // when Left was last pressed in the page: the sidebar opens for a Left
     // (or Back / the menu button, tvSidebarForcedOpen), never for focus that
     // only landed on its pill, as the launch's first focus does
@@ -1127,7 +1128,10 @@ fun PlayerShell(
                                 // the sidebar's dimmed overlay), so the only way out was to
                                 // pick a place again.
                                 modifier = Modifier.onPreviewKeyEvent { ev ->
-                                    if (tvSidebarExpanded &&
+                                    if (!tvSidebarExpanded && !sidebarParked && TvPillKeys.has(ev.key)) {
+                                        if (pillKeys.opens(ev.key, ev.type == KeyEventType.KeyDown)) sidebarHasFocus = true
+                                        true
+                                    } else if (tvSidebarExpanded &&
                                         ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
                                         ev.key == androidx.compose.ui.input.key.Key.DirectionRight
                                     ) {

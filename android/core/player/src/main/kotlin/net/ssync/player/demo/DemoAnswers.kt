@@ -29,6 +29,8 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
     private val list = LinkedHashMap<String, JsonObject>()
     private var favorites: List<String> = emptyList()
     private var settings = JsonObject(emptyMap())
+    /** which notifications somebody wants */
+    private var bell = JsonObject(emptyMap())
     /** the rows of Home and of the pages somebody arranged, by their address */
     private val rows = HashMap<String, JsonObject>()
 
@@ -60,6 +62,11 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             "/api/player/continue" -> return goingOn(query["item_type"])
             "/api/player/watchlist" -> return yes("items" to JsonArray(list.values.reversed()))
             "/api/player/collections" -> return shelves()
+            // nothing happened yet, and that's an answer: without one the pages said they couldn't load
+            "/api/player/notifications" -> return yes("notifications" to a(), "unread" to n(0), "latest_id" to n(0))
+            "/api/player/notifications/prefs" -> return yes("prefs" to bell)
+            "/api/player/commercials/config" -> return yes("enabled" to JsonPrimitive(false), "can_edit" to JsonPrimitive(false), "clips" to a())
+            "/api/player/issues" -> return yes("issues" to a())
             "/api/player/guide/schedule" -> return guide(query, query["ids"]?.split(','))
             "/api/player/guide/favorites" -> return yes("channels" to JsonArray(favorites.map(::s)))
             "/api/player/guide/favorites/now" -> return guide(query, favorites)
@@ -227,6 +234,12 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             "/api/player/settings" -> {
                 // the app sends what changed, and reads back all of it
                 settings = JsonObject(settings + (said?.get("settings") as? JsonObject ?: said ?: JsonObject(emptyMap())))
+                return answer("GET", path, query)
+            }
+            "/api/player/notifications/read" -> Unit
+            "/api/player/notifications/prefs" -> {
+                val kinds = JsonObject((bell["kinds"] as? JsonObject).orEmpty() + (said?.get("kinds") as? JsonObject).orEmpty())
+                bell = JsonObject(bell + said.orEmpty() + mapOf("kinds" to kinds))
                 return answer("GET", path, query)
             }
             "/api/user-playlists/liked", "/api/user-playlists/liked/remove" -> Unit

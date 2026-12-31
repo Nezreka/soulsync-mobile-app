@@ -775,6 +775,8 @@ internal fun <T> BrowseHeaderAndTabs(
                 state = row,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
+                    // beside the small player not all of them fit: "Pla" cut off clean looked broken
+                    .fadesWhileMore { row.canScrollForward }
                     .onFocusChanged { onTabs = it.hasFocus }
                     .focusProperties { enter = { if (selectedTabShown) selectedTab else FocusRequester.Default } }
                     .focusGroup()
