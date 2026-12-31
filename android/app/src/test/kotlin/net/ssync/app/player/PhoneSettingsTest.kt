@@ -35,8 +35,8 @@ class PhoneSettingsTest {
     fun `the phone and the tv have the same settings`() {
         val setting = Regex("""\b(\w+(?:Setting|Settings|Card|Rows|Section))\(""")
         fun used(file: String, from: String) = setting.findAll(src(file).substringAfter(from)).map { it.groupValues[1] }.toSet()
-        val tv = used("SettingsScreen.kt", "private fun LazyListScope.cards(") - setOf("SettingsCard", "PlaybackCard", "VideoCard", "MusicCard")
-        val phone = used("PhoneSettings.kt", "private fun LazyListScope.rows(") - setOf("PhoneSettingsCard")
+        val tv = used("SettingsScreen.kt", "private fun LazyListScope.settingsOf(") - setOf("SettingsCard", "PlaybackCard", "VideoCard", "MusicCard")
+        val phone = used("PhoneSettings.kt", "private fun LazyListScope.settingsOf(") - setOf("PhoneSettingsCard")
         assertEquals("only a tv has a hero to preview", setOf("HomePreviewsSetting"), tv - phone)
         assertEquals("a phone's own", setOf("PlayerBarSetting", "WeatherCard", "HearOutsideRows"), phone - tv - setOf("hasMusicSettings"))
     }

@@ -252,14 +252,14 @@ private fun TvSettings(desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                cards(activeCategory, desk, onCustomizeHome, onUnpair)
+                settingsOf(activeCategory, desk, onCustomizeHome, onUnpair)
                 item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
 }
 
-private fun LazyListScope.cards(page: SettingsCategory, desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) = when (page) {
+private fun LazyListScope.settingsOf(page: SettingsCategory, desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) = when (page) {
     SettingsCategory.PLAYBACK -> {
         item { SignInSettingsCard(record = desk.record, api = desk.api, onSaved = desk::saved) }
         item { PlaybackCard(desk) }

@@ -181,7 +181,7 @@ private fun OnePage(page: PhoneSettings, desk: SettingsDesk, onBack: () -> Unit,
         desk.error?.let {
             Text(it, color = Color(0xFFFDA4AF), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp))
         }
-        Pages(rememberLazyListState(), top = 6) { rows(page, desk, onCustomizeHome, onUnpair) }
+        Pages(rememberLazyListState(), top = 6) { settingsOf(page, desk, onCustomizeHome, onUnpair) }
     }
 }
 
@@ -214,7 +214,7 @@ private fun Pages(state: LazyListState, top: Int = 12, content: LazyListScope.()
 private const val EVERYWHERE = "On all your screens"
 private const val HERE = "Only on this device"
 
-private fun LazyListScope.rows(page: PhoneSettings, desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) {
+private fun LazyListScope.settingsOf(page: PhoneSettings, desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) {
     fun card(title: String?, vararg under: String, content: @Composable () -> Unit) = item(key = "${page.name} $title") { PhoneSettingsCard(title, under.toList(), content) }
     when (page) {
         PhoneSettings.MUSIC -> {
