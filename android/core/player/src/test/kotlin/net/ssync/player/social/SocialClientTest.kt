@@ -115,6 +115,11 @@ class SocialClientTest {
         answer("""{"ok": true, "profile": {"handle": "me"}}""")
         assertEquals(Reply.Ok(Unit), social.newCode())
         assertEquals("POST /api/social/profile/rotate-code {}", asked())
+        answer("""{"ok": true}""")
+        assertEquals(Reply.Ok(Unit), social.deletePage())
+        assertEquals("POST /api/social/profile/delete {}", asked())
+        answer("""{"error": "device_not_allowed", "message": "Paired devices can't use this."}""", 403)
+        assertEquals(Reply.Refused(403, "Paired devices can't use this."), social.deletePage())
     }
 
     @Test
