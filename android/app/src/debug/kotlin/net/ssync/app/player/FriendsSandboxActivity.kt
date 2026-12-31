@@ -30,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import net.ssync.app.player.social.AddFriendSheet
 import net.ssync.app.player.social.CatalogByScreen
 import net.ssync.app.player.social.CatalogPlaylistScreen
+import net.ssync.app.player.social.EditPageScreen
 import net.ssync.app.player.social.FollowedPlaylistScreen
 import net.ssync.app.player.social.MessagesWaiting
 import net.ssync.app.player.social.ProfileScreen
@@ -52,7 +53,7 @@ import org.json.JSONObject
 /**
  * debug only: the Social pages with made-up people, answered in here.
  * `adb shell am start -n <package>/net.ssync.app.player.FriendsSandboxActivity
- * --es page social|messages|talk|catalog|following|profile|playlist|by|followed|add
+ * --es page edit|social|messages|talk|catalog|following|profile|playlist|by|followed|add
  * [--es who mara] [--es state nopage|alone|trouble|away|off|ended|failed|empty] [--ez tv true]`
  */
 class FriendsSandboxActivity : ComponentActivity() {
@@ -89,8 +90,17 @@ class FriendsSandboxActivity : ComponentActivity() {
     private fun list(vararg w: Who) = JSONArray(w.map(::card))
     private fun pending(id: String, w: Who) = JSONObject().put("friendship_id", id).put("profile", card(w))
 
+    /** your own page, as it was saved last */
+    private var mine: JSONObject? = null
+    private fun own(): JSONObject? = mine ?: if (state == "nopage") null else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD").put("visibility", "code_only").put("show_now_playing", true)
+
+    private fun keep(body: String): JSONObject {
+        mine = JSONObject(body).put("friend_code", own()?.optString("friend_code") ?: "SS-4TRV-8WQC")
+        return JSONObject().put("ok", true).put("sent", state != "alone").put("code", if (state == "alone") "metasync_not_configured" else JSONObject.NULL).put("profile", mine)
+    }
+
     private fun overview() = JSONObject().put("configured", true)
-        .put("profile", if (state == "nopage") JSONObject.NULL else card(you).put("enabled", true).put("friend_code", "SS-7KQ2-M9XD"))
+        .put("profile", own() ?: JSONObject.NULL)
         .put("household", if (state == "") list(home) else JSONArray())
         .put("friends", if (state == "") list(*people.take(5).toTypedArray()) else JSONArray())
         .put("incoming", if (state == "") JSONArray().put(pending("a", people[5])) else JSONArray())
@@ -190,6 +200,8 @@ class FriendsSandboxActivity : ComponentActivity() {
         path.endsWith("/social/messages") -> conversations()
         "/social/messages/" in path -> standing().put("ok", true)
         path.endsWith("/social/overview") -> overview()
+        path.endsWith("/social/profile/save") -> keep(body)
+        path.endsWith("/social/profile/rotate-code") -> JSONObject().put("ok", true).also { mine = own()?.put("friend_code", "SS-2NXB-5JHP") }
         "/social/view/" in path -> page(path.substringAfterLast('/'))
         path.endsWith("/social/search") -> JSONObject().put("results", JSONArray((people + Who("ormond", "Ormond Reyes", "vinyl only", "paper", "", "#4d7c0f", null, null)).filter { asked(query, it.name, it.handle) }.map(::card)))
         path.endsWith("/social/blend") -> JSONObject("""{"playlist_id":5,"name":"You & Mara","track_count":40,"owned_count":31}""")
@@ -227,6 +239,7 @@ class FriendsSandboxActivity : ComponentActivity() {
         val who = intent.getStringExtra("who") ?: "mara"
         val entry = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(CatalogEntry.serializer(), entries()[intent.getIntExtra("n", 0)].toString())
         val start: PlayerDestination = when (what) {
+            "edit" -> PlayerDestination.SocialEdit
             "profile" -> PlayerDestination.SocialProfile(who)
             "talk" -> PlayerDestination.SocialTalk(who)
             "playlist" -> PlayerDestination.CatalogPlaylist(entry)
@@ -251,6 +264,7 @@ class FriendsSandboxActivity : ComponentActivity() {
                                 memory.Page(now) {
                                     when (now) {
                                         is PlayerDestination.SocialProfile -> ProfileScreen(now.handle, now.seed, api, coordinator, go) { }
+                                        PlayerDestination.SocialEdit -> EditPageScreen(api, go)
                                         is PlayerDestination.SocialTalk -> TalkScreen(now.handle, now.seed, api, go)
                                         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(now.entry, api, go)
                                         is PlayerDestination.CatalogBy -> CatalogByScreen(now.owner, api, go)

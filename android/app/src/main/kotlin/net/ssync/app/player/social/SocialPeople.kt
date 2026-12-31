@@ -19,6 +19,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.Reply
+import net.ssync.player.social.OwnPage
+import net.ssync.player.social.SavedPage
 import net.ssync.player.social.SocialOverview
 
 /**
@@ -31,6 +33,18 @@ internal class SocialPeople(private val api: PlayerApiClient, private val scope:
         private set
     var failed by mutableStateOf(false)
         private set
+
+    /** your own page with changes that aren't saved. it's still there when you come back to it */
+    var draft by mutableStateOf<OwnPage?>(null)
+
+    /** what the server kept is what's shown at once, not the page of before until the list is read again */
+    suspend fun save(page: OwnPage): Reply<SavedPage> = api.social.save(page).also { r ->
+        if (r is Reply.Ok) {
+            r.data.profile?.let { data = data?.copy(profile = it) }
+            draft = null
+        }
+    }
+    suspend fun newCode(): Reply<Unit> = api.social.newCode()
 
     /** the button that's waiting for its answer */
     var busy by mutableStateOf<String?>(null)

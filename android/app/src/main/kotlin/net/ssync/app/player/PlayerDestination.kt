@@ -106,6 +106,8 @@ sealed interface PlayerDestination {
     data class SocialProfile(val handle: String, val seed: net.ssync.player.social.Person? = null) : PlayerDestination {
         constructor(person: net.ssync.player.social.Person) : this(person.handle, person)
     }
+    /** your own page, being made or changed */
+    data object SocialEdit : PlayerDestination
     /** a friend, and what you wrote to each other */
     data class SocialTalk(val handle: String, val seed: net.ssync.player.social.Person? = null) : PlayerDestination
     /** a playlist somebody published */

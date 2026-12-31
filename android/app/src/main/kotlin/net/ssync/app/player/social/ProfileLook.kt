@@ -20,6 +20,8 @@ import net.ssync.app.R
  */
 internal enum class ProfileLook(
     val id: String,
+    val title: String,
+    val about: String,
     @DrawableRes val banner: Int,
     @DrawableRes val small: Int,
     val light: Boolean,
@@ -39,32 +41,32 @@ internal enum class ProfileLook(
     val focusX: Float,
 ) {
     MIDNIGHT(
-        "midnight", R.drawable.look_midnight, R.drawable.look_midnight_small, light = false,
+        "midnight", "Midnight", "City lights, deep green", R.drawable.look_midnight, R.drawable.look_midnight_small, light = false,
         page = Color(6, 13, 11), card = Color(13, 24, 20), ink = Color(240, 248, 244), bannerInk = Color(246, 252, 249), scrim = Color(6, 13, 11),
         accent = Color(30, 215, 96), line = 0.10f, corner = 18.dp, focusX = 0.66f,
     ),
     SUNSET_VINYL(
-        "sunset_vinyl", R.drawable.look_sunset_vinyl, R.drawable.look_sunset_vinyl_small, light = true,
+        "sunset_vinyl", "Sunset Vinyl", "A record shop at golden hour", R.drawable.look_sunset_vinyl, R.drawable.look_sunset_vinyl_small, light = true,
         page = Color(248, 236, 214), card = Color(255, 249, 237), ink = Color(58, 27, 12), bannerInk = Color(255, 242, 219), scrim = Color(58, 20, 4),
         accent = Color(190, 62, 12), accentTo = Color(196, 78, 10), line = 0.16f, corner = 24.dp, focusX = 0.70f,
     ),
     CLEAN_LIGHT(
-        "clean_light", R.drawable.look_clean_light, R.drawable.look_clean_light_small, light = true,
+        "clean_light", "Clean Light", "White and soft grey", R.drawable.look_clean_light, R.drawable.look_clean_light_small, light = true,
         page = Color(243, 244, 247), card = Color.White, ink = Color(22, 26, 34), bannerInk = Color(22, 26, 34), scrim = Color(243, 244, 247),
         accent = Color(58, 88, 132), line = 0.10f, corner = 18.dp, focusX = 0.72f,
     ),
     NEON_NIGHTS(
-        "neon_nights", R.drawable.look_neon_nights, R.drawable.look_neon_nights_small, light = false,
+        "neon_nights", "Neon Nights", "Purple and cyan, glowing", R.drawable.look_neon_nights, R.drawable.look_neon_nights_small, light = false,
         page = Color(9, 6, 24), card = Color(22, 16, 50), ink = Color(244, 240, 255), bannerInk = Color(250, 247, 255), scrim = Color(9, 6, 24),
         accent = Color(184, 112, 255), accentTo = Color(48, 212, 240), line = 0.16f, corner = 14.dp, focusX = 0.69f,
     ),
     PAPER(
-        "paper", R.drawable.look_paper, R.drawable.look_paper_small, light = true,
+        "paper", "Paper", "Cream, serif, hairlines", R.drawable.look_paper, R.drawable.look_paper_small, light = true,
         page = Color(247, 241, 227), card = null, ink = Color(44, 34, 24), bannerInk = Color(44, 34, 24), scrim = Color(247, 241, 227),
         accent = Color(122, 70, 38), line = 0.26f, corner = 0.dp, focusX = 0.64f,
     ),
     MONO(
-        "mono", R.drawable.look_mono, R.drawable.look_mono_small, light = false,
+        "mono", "Mono", "Black and white, nothing else", R.drawable.look_mono, R.drawable.look_mono_small, light = false,
         page = Color.Black, card = Color(10, 10, 10), ink = Color.White, bannerInk = Color.White, scrim = Color.Black,
         accent = Color.White, line = 0.24f, corner = 4.dp, focusX = 0.66f,
     ),
@@ -98,7 +100,7 @@ private object ProfileFonts {
 }
 
 /** an accent, and the shade of it that can be read on a light page. white on white is nothing: there it's ink */
-private enum class ProfileAccent(val dark: Color, val light: Color) {
+internal enum class ProfileAccent(val dark: Color, val light: Color) {
     GREEN(Color(30, 215, 96), Color(16, 122, 52)),
     PURPLE(Color(176, 124, 255), Color(112, 48, 200)),
     BLUE(Color(92, 156, 255), Color(28, 84, 200)),
@@ -108,6 +110,12 @@ private enum class ProfileAccent(val dark: Color, val light: Color) {
     RED(Color(255, 104, 96), Color(186, 28, 28)),
     YELLOW(Color(245, 200, 60), Color(128, 88, 0)),
     WHITE(Color.White, Color(32, 36, 44)),
+    ;
+
+    /** what travels */
+    val id: String get() = name.lowercase()
+
+    fun title(onLight: Boolean): String = if (this == WHITE && onLight) "Black" else name.lowercase().replaceFirstChar { it.uppercase() }
 }
 
 /** a page's colours, look and accent together */

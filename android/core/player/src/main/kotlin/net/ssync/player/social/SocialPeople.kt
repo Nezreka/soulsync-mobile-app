@@ -86,9 +86,45 @@ data class OwnPage(
     val accent: String? = null,
     val enabled: Boolean = false,
     @SerialName("friend_code") val code: String = "",
+    /** public, code_only or friends_only */
+    val visibility: String = "code_only",
+    @SerialName("show_now_playing") val showsPlaying: Boolean = false,
+    @SerialName("show_top_plays") val showsMost: Boolean = true,
+    @SerialName("show_playlists") val showsPlaylists: Boolean = true,
 ) {
     val person: Person get() = Person(handle, displayName, bio, avatar, color, template, accent)
+
+    /** as it's sent: no room around the words, a handle without its @ */
+    val tidy: OwnPage get() = copy(handle = handle.trim().removePrefix("@").lowercase(), displayName = displayName.trim(), bio = bio.trim())
+
+    /** what the server would say no to, before it's asked */
+    val problem: String?
+        get() = tidy.run {
+            when {
+                displayName.isEmpty() -> "Your page needs a name."
+                !HANDLE.matches(handle) || ".." in handle || "--" in handle || handle.last() in "._-" ->
+                    "An @handle has 3 to 24 lowercase letters or numbers. A dot, dash or underscore can go in between."
+                else -> null
+            }
+        }
+
+    companion object {
+        const val NAME_MAX = 64
+        const val HANDLE_MAX = 24
+        const val BIO_MAX = 280
+        private val HANDLE = Regex("[a-z0-9][a-z0-9._-]{2,23}")
+    }
 }
+
+/** how a save went. kept on your server either way; [sent]: people on other servers see it too */
+@Serializable
+data class SavedPage(
+    val sent: Boolean = false,
+    @SerialName("look_waits") val lookWaits: Boolean = false,
+    val message: String = "",
+    val code: String = "",
+    val profile: OwnPage? = null,
+)
 
 /** a friendship that isn't one yet, or is blocked */
 @Serializable
@@ -104,6 +140,8 @@ data class SocialOverview(
     val outgoing: List<Pending> = emptyList(),
     val blocked: List<Pending> = emptyList(),
     val configured: Boolean = false,
+    /** whose plays your top plays are: own, household, or shared (then they're never sent) */
+    val listening: String = "own",
     /** why friends on other servers can't be shown right now */
     val trouble: String? = null,
 ) {

@@ -209,9 +209,10 @@ private fun FriendsTab(people: SocialPeople, onAdd: () -> Unit, onNavigate: (Pla
                 !data.on -> item(key = "no page") {
                     SocialNote(
                         if (data.profile == null) "Make a page to have friends here" else "Your page is switched off",
-                        "It's made in the web player, under Friends: you pick a name and what it shows. Then people on other SoulSync servers can find you, and you them.",
+                        if (data.profile == null) "You pick a name and what it shows. Then people on other SoulSync servers can find you, and you them."
+                        else "Nobody finds you and nothing is shared. Friends you have keep your name.",
                         Modifier.padding(horizontal = SocialSide),
-                    )
+                    ) { SocialButton(if (data.profile == null) "Make your page" else "Edit your page", main = true) { onNavigate(PlayerDestination.SocialEdit) } }
                 }
                 data.trouble != null -> item(key = "trouble") {
                     SocialNote("Your friends can't be shown right now", "${data.trouble?.trimEnd('.')}.", Modifier.padding(horizontal = SocialSide))

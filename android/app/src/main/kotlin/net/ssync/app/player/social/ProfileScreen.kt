@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -212,7 +213,7 @@ private fun ProfileHero(person: Person, page: PersonPage?, most: PlayedIn, butto
 
 /** the picture, with their page's colour coming up from below so the words can be read on it */
 @Composable
-private fun LookBanner(look: ProfileLook, tv: Boolean, modifier: Modifier) = Box(modifier) {
+internal fun LookBanner(look: ProfileLook, tv: Boolean, modifier: Modifier) = Box(modifier) {
     val scrim = look.scrim
     // the record shop ends in stripes instead of melting into the page
     val end = if (look == ProfileLook.SUNSET_VINYL) 0.80f else 1f
@@ -302,7 +303,10 @@ private fun ProfileButtons(
             }
             val friend = people.data?.friends?.firstOrNull { it.handle == handle }
             if (friend != null && canWriteTo(friend)) SocialButton("Message", icon = Icons.AutoMirrored.Filled.Chat, dress = dress) { onNavigate(PlayerDestination.SocialTalk(handle, friend)) }
-            if (page.own == null) FriendButton(handle, people) else OwnCode(people.data?.profile?.code.orEmpty())
+            if (page.own == null) FriendButton(handle, people) else {
+                OwnCode(people.data?.profile?.code.orEmpty())
+                SocialButton("Edit your page", icon = Icons.Default.Edit, dress = dress) { onNavigate(PlayerDestination.SocialEdit) }
+            }
         }
         if (done != null) Text(
             "${done.name}: ${done.songs} songs, ${done.here} of them in your library. It's with your playlists.",

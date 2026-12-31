@@ -77,7 +77,9 @@ internal fun MessagesTab(api: PlayerApiClient, onNavigate: (PlayerDestination) -
         val nothing = data.conversations.isEmpty()
         when {
             data.state == "no_profile" -> item(key = "no page") {
-                SocialNote("Make a page to write to friends", "It's made in the web player, under Friends. After that your friends can write to you, and you to them.", Modifier.padding(horizontal = SocialSide))
+                SocialNote("Make a page to write to friends", "You pick a name and what it shows. After that your friends can write to you, and you to them.", Modifier.padding(horizontal = SocialSide)) {
+                    SocialButton("Make your page", main = true) { onNavigate(PlayerDestination.SocialEdit) }
+                }
             }
             nothing && data.state == "off" -> item(key = "off") { TurnOn(talks) }
             nothing && !data.standing.writes -> item(key = "not here") {

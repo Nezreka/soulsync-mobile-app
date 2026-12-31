@@ -41,6 +41,20 @@ class SocialClient(baseUrl: String, private val http: Call.Factory) {
     suspend fun takeBack(id: String): Reply<Unit> = send("social/friends/remove", "friendship_id" to id)
     suspend fun unfriend(handle: String): Reply<Unit> = send("social/friends/remove", "target_handle" to handle)
 
+    /** your own page, made or changed. an accent or a look that's null is the default */
+    suspend fun save(page: OwnPage): Reply<SavedPage> = page.tidy.run {
+        post(
+            "social/profile/save",
+            "enabled" to JsonPrimitive(enabled), "handle" to JsonPrimitive(handle), "display_name" to JsonPrimitive(displayName), "bio" to JsonPrimitive(bio),
+            "avatar_data_url" to JsonPrimitive(avatar), "avatar_color" to JsonPrimitive(color), "template_id" to JsonPrimitive(template), "accent" to JsonPrimitive(accent),
+            "visibility" to JsonPrimitive(visibility), "show_now_playing" to JsonPrimitive(showsPlaying), "show_top_plays" to JsonPrimitive(showsMost),
+            "show_playlists" to JsonPrimitive(showsPlaylists),
+        ) { lenient.decodeFromString(it) }
+    }
+
+    /** the old code finds nobody any more. friends stay */
+    suspend fun newCode(): Reply<Unit> = post("social/profile/rotate-code") { }
+
     suspend fun blend(handle: String): Reply<Blend> =
         post("social/blend", "target_handle" to JsonPrimitive(handle)) { lenient.decodeFromString(it) }
 

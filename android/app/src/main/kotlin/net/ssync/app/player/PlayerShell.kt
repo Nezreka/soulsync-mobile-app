@@ -897,6 +897,7 @@ fun PlayerShell(
                     current is PlayerDestination.Social ||
                     current is PlayerDestination.SocialProfile ||
                     current is PlayerDestination.SocialTalk ||
+                    current is PlayerDestination.SocialEdit ||
                     current is PlayerDestination.CatalogPlaylist ||
                     current is PlayerDestination.CatalogBy ||
                     current is PlayerDestination.FollowedPlaylist ||
@@ -2570,7 +2571,7 @@ private fun PlayerSidebar(
     val isYourRatingsSel = current is PlayerDestination.YourRatings
     val isWatchingNowSel = current is PlayerDestination.WatchingNow
     val isSocialSel = current is PlayerDestination.Social || current is PlayerDestination.SocialProfile || current is PlayerDestination.SocialTalk ||
-        current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.CatalogBy || current is PlayerDestination.FollowedPlaylist
+        current is PlayerDestination.SocialEdit || current is PlayerDestination.CatalogPlaylist || current is PlayerDestination.CatalogBy || current is PlayerDestination.FollowedPlaylist
     val isMoviesSel = current is PlayerDestination.Movies ||
         current is PlayerDestination.MovieDetail ||
         (current is PlayerDestination.CollectionDetail && current.collection.mediaType == "movie")
@@ -3271,6 +3272,7 @@ private fun PlayerContent(
         // friends are your own server's, wherever you're visiting
         PlayerDestination.Social -> SocialScreen(homeApi, onNavigate)
         is PlayerDestination.SocialProfile -> ProfileScreen(current.handle, current.seed, homeApi, coordinator, onNavigate, onScrolledChanged)
+        PlayerDestination.SocialEdit -> net.ssync.app.player.social.EditPageScreen(homeApi, onNavigate)
         is PlayerDestination.SocialTalk -> net.ssync.app.player.social.TalkScreen(current.handle, current.seed, homeApi, onNavigate) { coordinator.showVideoOverlay || coordinator.showAudioSheet }
         is PlayerDestination.CatalogPlaylist -> CatalogPlaylistScreen(current.entry, homeApi, onNavigate)
         is PlayerDestination.CatalogBy -> net.ssync.app.player.social.CatalogByScreen(current.owner, homeApi, onNavigate)
