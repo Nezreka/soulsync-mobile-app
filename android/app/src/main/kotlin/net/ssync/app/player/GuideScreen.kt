@@ -2556,9 +2556,12 @@ fun GuideScreen(
     val firstChannelFocus = remember { FocusRequester() }
     val tuneInFocus = remember { FocusRequester() }
     val pickedFocus = remember { FocusRequester() }
+    val goingBack = remember { booleanArrayOf(false) }
     // closes the panel over the guide, with the remote back on the show it was about
     fun unpick() {
+        goingBack[0] = true // the grid sends whoever comes in to a channel otherwise
         if (isTv && runCatching { pickedFocus.requestFocus() }.isFailure) runCatching { firstChannelFocus.requestFocus() }
+        goingBack[0] = false
         picked = null
     }
     BackHandler(enabled = picked != null) { unpick() }
@@ -2998,7 +3001,7 @@ fun GuideScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusProperties {
-                        enter = { if (gridEntryKey != null) gridEntryFocus else FocusRequester.Default }
+                        enter = { if (gridEntryKey != null && !goingBack[0]) gridEntryFocus else FocusRequester.Default }
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(bottom = 28.dp),

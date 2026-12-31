@@ -1169,12 +1169,13 @@ fun CollectionDetailScreen(
         return
     }
 
+    // a tv's page starts at the screen's own edge, under the side menu
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (isTv) 24.dp else 16.dp),
+            .padding(start = if (isTv) TvPageEdge else 16.dp, end = if (isTv) 40.dp else 16.dp),
     ) {
-        Spacer(modifier = Modifier.height(if (isTv) 8.dp else 12.dp))
+        Spacer(modifier = Modifier.height(if (isTv) 28.dp else 12.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1220,7 +1221,7 @@ fun CollectionDetailScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (isTv) 136.dp else 108.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp), // the ring round the top row
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),

@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -732,11 +733,28 @@ private fun TvCinemaBrowseScaffold(
     val imageLoader = LocalSoulSyncImageLoader.current
     val density = LocalDensity.current
 
-    var mode by remember { mutableStateOf(TvBrowseMode.DISCOVER) }
+    // kept while a title of this page is open: Back came to Discover from everywhere
+    var mode by rememberKept("tv-tab") { mutableStateOf(TvBrowseMode.DISCOVER) }
     // plex's smart filters, remote-friendly: each pill steps through its choices
-    var smart by remember { mutableStateOf(SmartFilter()) }
-    var selectedGenre by remember { mutableStateOf<String?>(null) }
-    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var smart by rememberKept("tv-filter") { mutableStateOf(SmartFilter()) }
+    var selectedGenre by rememberKept("tv-genre") { mutableStateOf<String?>(null) }
+    var selectedGroup by rememberKept("tv-group") { mutableStateOf<String?>(null) }
+    val libraryGrid = keptGrid("tv-library")
+    val genreGrid = keptGrid("tv-genres")
+    val collectionList = keptList("tv-collections")
+    // a genre opens on its first title: the tile that was pressed is gone by then,
+    // and the remote went up to the tabs
+    val firstTitle = remember { FocusRequester() }
+    var onFirstTitle by remember { mutableStateOf(false) }
+    LaunchedEffect(onFirstTitle) {
+        if (!onFirstTitle) return@LaunchedEffect
+        libraryGrid.requestScrollToItem(0)
+        for (i in 1..10) {
+            delay(60L)
+            if (runCatching { firstTitle.requestFocus() }.isSuccess) break
+        }
+        onFirstTitle = false
+    }
 
     val filteredLibrary = remember(allItems, selectedGenre, selectedGroup, smart) {
         val base = allItems.filter { item ->
@@ -1260,7 +1278,7 @@ private fun TvCinemaBrowseScaffold(
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
-                        text = if (filteredLibrary.size == 1) "1 title" else "${filteredLibrary.size} titles",
+                        text = titles(filteredLibrary.size),
                         color = Color.White.copy(alpha = 0.65f),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1268,16 +1286,18 @@ private fun TvCinemaBrowseScaffold(
                 }
 
                 if (filteredLibrary.isEmpty()) NothingFits() else LazyVerticalGrid(
+                    state = libraryGrid,
                     columns = GridCells.Adaptive(minSize = 116.dp),
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 6.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(filteredLibrary, key = { it.card.key }) { item ->
+                    itemsIndexed(filteredLibrary, key = { _, it -> it.card.key }) { i, item ->
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             TvBrowsePosterTile(
                                 card = item.card,
+                                modifier = (if (i == 0) Modifier.focusRequester(firstTitle) else Modifier).keptCard("lib-${item.card.key}"),
                                 onFocused = { settleFocus(item.card) },
                             )
                             Text(
@@ -1293,6 +1313,7 @@ private fun TvCinemaBrowseScaffold(
                 }
             } else if (mode == TvBrowseMode.COLLECTIONS) {
                 LazyColumn(
+                    state = collectionList,
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 12.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
@@ -1310,7 +1331,8 @@ private fun TvCinemaBrowseScaffold(
                             }.take(4)
                             TvCinemaCollectionRow(
                                 title = if (c.pinned) "★ ${c.name}" else c.name,
-                                subtitle = "${c.members.size} titles · SoulSync Collection",
+                                modifier = Modifier.keptCard("sc-${c.id}"),
+                                subtitle = "${titles(c.members.size)} · SoulSync Collection",
                                 posters = posters,
                                 onClick = { onOpenStudioCollection(c) },
                             )
@@ -1325,6 +1347,7 @@ private fun TvCinemaBrowseScaffold(
                                 selectedGroup = name
                                 selectedGenre = null
                                 mode = TvBrowseMode.LIBRARY
+                                onFirstTitle = true
                             },
                         )
                     }
@@ -1332,6 +1355,7 @@ private fun TvCinemaBrowseScaffold(
             } else {
                 // GENRES Grid
                 LazyVerticalGrid(
+                    state = genreGrid,
                     columns = GridCells.Adaptive(minSize = 176.dp),
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 12.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1341,11 +1365,12 @@ private fun TvCinemaBrowseScaffold(
                     items(genres, key = { it.first }) { (g, count) ->
                         TvCinemaGenreTile(
                             title = g,
-                            subtitle = "$count titles",
+                            subtitle = titles(count),
                             onClick = {
                                 selectedGenre = g
                                 selectedGroup = null
                                 mode = TvBrowseMode.LIBRARY
+                                onFirstTitle = true
                             },
                         )
                     }
@@ -1518,12 +1543,13 @@ private fun TvCinemaCollectionRow(
     title: String,
     subtitle: String,
     posters: List<String>,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (focused) Color.White else Color.Black.copy(alpha = 0.36f))
@@ -1601,6 +1627,8 @@ private fun TvCinemaGenreTile(
         )
     }
 }
+
+private fun titles(n: Int) = if (n == 1) "1 title" else "$n titles"
 
 /** filtered down to nothing: said, instead of an empty page */
 @Composable
