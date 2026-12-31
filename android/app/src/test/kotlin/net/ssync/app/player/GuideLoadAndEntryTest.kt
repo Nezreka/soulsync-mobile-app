@@ -49,7 +49,8 @@ class GuideLoadAndEntryTest {
     @Test
     fun theGridEntersOnAChannel() {
         val guide = src("GuideScreen.kt")
-        assertTrue(guide.contains("enter = { if (gridEntryKey != null) gridEntryFocus else FocusRequester.Default }"))
+        // coming back from a show's panel the remote goes to that show instead
+        assertTrue(guide.contains("enter = { if (gridEntryKey != null && !goingBack[0]) gridEntryFocus else FocusRequester.Default }"))
         assertTrue(guide.contains("Modifier.focusRequester(gridEntryFocus)"))
     }
 }
