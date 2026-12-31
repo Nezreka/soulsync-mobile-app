@@ -40,18 +40,55 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           echo "SOULSYNC_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
-      - name: Build prod release APK
+      # google play takes no app signed with a debug key, which the first one
+      # is. so there's a second key, the one play's copies have too
+      - name: Install the store key
+        env:
+          STORE_KEY_B64: ${{ secrets.ANDROID_STORE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$STORE_KEY_B64" ]; then
+            echo "ANDROID_STORE_KEYSTORE_B64 is missing: the release would only have the old key" >&2
+            exit 1
+          fi
+          echo "$STORE_KEY_B64" | base64 -d > "$RUNNER_TEMP/store.p12"
+
+      - name: Build prod release APK and the store bundle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :core:player:test :app:assembleProdRelease
+          ./gradlew :core:player:test :app:assembleProdRelease :app:bundleProdRelease
 
-      - name: Check the APK is signed with the release key
+      # the download carries both keys. android 13 and up sees the new one,
+      # older ones the old one, and an installed app updates in place on all
+      - name: Sign with both keys
+        env:
+          OLD_PASS: android
+          STORE_PASS: ${{ secrets.ANDROID_STORE_KEYSTORE_PASSWORD }}
         run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          GOT=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/prod/release/app-prod-release.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')
-          echo "signed with $GOT"
-          test "$GOT" = "7be2ae16b4aa6fc22c9f3fe41361f3c04eb1fb67863427d008de4902c4f080e2"
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          APK=android/app/build/outputs/apk/prod/release/app-prod-release.apk
+          OLD=(--ks "$SOULSYNC_KEYSTORE" --ks-key-alias androiddebugkey --ks-pass env:OLD_PASS)
+          NEW=(--ks "$RUNNER_TEMP/store.p12" --ks-key-alias soulsync --ks-pass env:STORE_PASS)
+          apksigner rotate --out "$RUNNER_TEMP/lineage" --old-signer "${OLD[@]}" --new-signer "${NEW[@]}"
+          apksigner sign --lineage "$RUNNER_TEMP/lineage" "${OLD[@]}" --next-signer "${NEW[@]}" "$APK"
+          # play knows its upload by the new key alone
+          BUNDLE=android/app/build/outputs/bundle/prodRelease/app-prod-release.aab
+          zip -q -d "$BUNDLE" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/MANIFEST.MF' || true
+          jarsigner -keystore "$RUNNER_TEMP/store.p12" -storepass:env STORE_PASS -sigalg SHA256withRSA -digestalg SHA-256 "$BUNDLE" soulsync > /dev/null
+
+      - name: Check who signed it
+        run: |
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          APK=android/app/build/outputs/apk/prod/release/app-prod-release.apk
+          OLD=7be2ae16b4aa6fc22c9f3fe41361f3c04eb1fb67863427d008de4902c4f080e2
+          NEW=659a129e48576776c301064f0944cf2dd3bc64f49a7c2c3f41db6e5f57b5ae7c
+          # each line says which androids it is for: up to 12 the old key, from 13 the new one
+          SAID=$(apksigner verify --print-certs --min-sdk-version 26 --max-sdk-version 36 "$APK" | grep "certificate SHA-256 digest")
+          echo "$SAID"
+          test "$(echo "$SAID" | grep "minSdkVersion=33" | sed 's/.*digest: //')" = "$NEW"
+          test "$(echo "$SAID" | grep -v "minSdkVersion=33" | sed 's/.*digest: //')" = "$OLD"
+          apksigner verify --min-sdk-version 26 --max-sdk-version 32 "$APK"
+          keytool -printcert -jarfile android/app/build/outputs/bundle/prodRelease/app-prod-release.aab | tr -d ':' | grep -qi "$NEW"
 
       # a method over 10,000 code units is never compiled and runs interpreted
       - name: Check no method is too big for the Shield's compiler
@@ -68,3 +105,10 @@ jobs:
           name: SoulSync Player ${{ github.ref_name }}
           generate_release_notes: true
           files: SoulSync-Player-*.apk
+
+      # for google play. not on the release page: nobody can install it by hand
+      - name: Keep the store bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle
+          path: android/app/build/outputs/bundle/prodRelease/app-prod-release.aab
