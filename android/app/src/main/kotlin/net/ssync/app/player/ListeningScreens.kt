@@ -237,13 +237,16 @@ private fun ListenCard(
  * page's rule): the tv's own rule pulled the hero to the middle and pushed
  * the title off the top
  */
+@Composable
+private fun ListenBackdrop(artUrl: String?, content: @Composable () -> Unit) = CalmScroll { ListenBackdropInner(artUrl, content) }
+
+/** only scrolls as far as focus needs */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ListenBackdrop(artUrl: String?, content: @Composable () -> Unit) {
+internal fun CalmScroll(on: Boolean = true, content: @Composable () -> Unit) {
+    if (!on) return content()
     val calm = rememberCinemaViewportSpec()
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides calm) {
-        ListenBackdropInner(artUrl, content)
-    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides calm, content = content)
 }
 
 @Composable
@@ -409,7 +412,7 @@ private fun AboutText(title: String, subtitle: String?, body: String, modifier: 
 
 /** the hero holds the top: focus on its buttons scrolls the page home, title and all */
 @Composable
-private fun Modifier.holdsTop(state: androidx.compose.foundation.lazy.LazyListState): Modifier {
+internal fun Modifier.holdsTop(state: androidx.compose.foundation.lazy.LazyListState): Modifier {
     val scope = rememberCoroutineScope()
     return this.onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
 }

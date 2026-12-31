@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -246,8 +247,11 @@ internal fun PlaylistBody(
 
     // a mix has no number the server could suggest songs by
     val fits = if (mine?.may?.songs == true) rememberKept("fits") { Fits(mine.id, api) } else null
-    Box {
+    val list = rememberLazyListState()
+    // the tv's own rule put play in the middle, and the picture over the top edge
+    CalmScroll(on = LocalIsTv.current) { Box {
     LazyColumn(
+        state = list,
         contentPadding = PaddingValues(top = PageTop, bottom = 32.dp),
         modifier = Modifier.onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown) userActed = true
@@ -256,7 +260,7 @@ internal fun PlaylistBody(
     ) {
         item {
             val tv = LocalIsTv.current
-            Column(modifier = Modifier.padding(horizontal = 18.dp).padding(top = 10.dp)) {
+            Column(modifier = (if (tv) Modifier.holdsTop(list) else Modifier).padding(horizontal = 18.dp).padding(top = 10.dp)) {
                 PlaylistTitle(page, here, remember(whole) { whole.tiles(api) }, api)
                 Spacer(modifier = Modifier.height(14.dp))
                 PlaylistButtons(
@@ -294,7 +298,7 @@ internal fun PlaylistBody(
         if (fits != null && !view.finding) songsThatFit(fits, api, coordinator, onAdded = onChanged)
     }
     changes?.Dialogs(Modifier.align(Alignment.BottomCenter))
-    }
+    } }
 }
 
 /** its picture, with the words beside it */
