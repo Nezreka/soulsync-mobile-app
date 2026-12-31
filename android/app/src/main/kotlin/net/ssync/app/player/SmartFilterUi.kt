@@ -503,10 +503,12 @@ internal fun TvSmartFilterPills(
         )
     }
     if (filter.activeCount > 0) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         TvCinemaPillTab(
             label = "Clear filters",
             selected = false,
-            onClick = { onChange(filter.copy(watch = WatchState.ALL, decades = emptySet(), minRating = null, length = LengthBand.ANY, contentRatings = emptySet(), studios = emptySet(), genres = emptySet())) },
+            // the last pill goes with the filters, so the remote steps off it first
+            onClick = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Left); onChange(filter.copy(watch = WatchState.ALL, decades = emptySet(), minRating = null, length = LengthBand.ANY, contentRatings = emptySet(), studios = emptySet(), genres = emptySet())) },
         )
     }
 }

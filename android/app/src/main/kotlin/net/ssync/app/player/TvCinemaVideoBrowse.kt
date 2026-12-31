@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1236,12 +1238,15 @@ private fun TvCinemaBrowseScaffold(
                         .fillMaxWidth()
                         .padding(start = 78.dp, end = 28.dp, top = 8.dp, bottom = 8.dp),
                 ) {
+                    val focus = LocalFocusManager.current
                     val activeFilter = selectedGenre ?: selectedGroup
                     if (activeFilter != null) {
                         TvCinemaPillTab(
                             label = "$activeFilter ✕",
                             selected = true,
                             onClick = {
+                                // it's gone right after this, and the remote with it
+                                focus.moveFocus(FocusDirection.Right)
                                 selectedGenre = null
                                 selectedGroup = null
                             },
@@ -1255,14 +1260,14 @@ private fun TvCinemaBrowseScaffold(
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
-                        text = "${filteredLibrary.size} titles",
+                        text = if (filteredLibrary.size == 1) "1 title" else "${filteredLibrary.size} titles",
                         color = Color.White.copy(alpha = 0.65f),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
 
-                LazyVerticalGrid(
+                if (filteredLibrary.isEmpty()) NothingFits() else LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 116.dp),
                     contentPadding = PaddingValues(start = 78.dp, end = 28.dp, top = 6.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1595,4 +1600,14 @@ private fun TvCinemaGenreTile(
             fontWeight = FontWeight.Medium,
         )
     }
+}
+
+/** filtered down to nothing: said, instead of an empty page */
+@Composable
+private fun NothingFits() = Column(
+    modifier = Modifier.fillMaxSize().padding(start = 78.dp, end = 28.dp, top = 44.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Text("Nothing fits all of these", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+    Text("Change one of the filters, or press Clear filters.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp)
 }

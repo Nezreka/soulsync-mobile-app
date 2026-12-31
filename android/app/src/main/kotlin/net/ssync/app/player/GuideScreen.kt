@@ -2,6 +2,7 @@
 
 package net.ssync.app.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -2554,6 +2555,13 @@ fun GuideScreen(
     var showTvFilterDialog by remember { mutableStateOf(false) }
     val firstChannelFocus = remember { FocusRequester() }
     val tuneInFocus = remember { FocusRequester() }
+    val pickedFocus = remember { FocusRequester() }
+    // closes the panel over the guide, with the remote back on the show it was about
+    fun unpick() {
+        if (isTv && runCatching { pickedFocus.requestFocus() }.isFailure) runCatching { firstChannelFocus.requestFocus() }
+        picked = null
+    }
+    BackHandler(enabled = picked != null) { unpick() }
     val firstChannelId = groupedSections.firstOrNull()?.channels?.firstOrNull()?.id
 
     // the first row takes the highlight and keeps it while the guide settles: its
@@ -2739,7 +2747,7 @@ fun GuideScreen(
                     // time bar instead), left or down goes back to play
                     val closeFocus = remember { FocusRequester() }
                     IconButton(
-                        onClick = { picked = null },
+                        onClick = { unpick() },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(4.dp)
@@ -3131,6 +3139,7 @@ fun GuideScreen(
                                                         },
                                                         RoundedCornerShape(8.dp),
                                                     )
+                                                    .then(if (isPicked) Modifier.focusRequester(pickedFocus) else Modifier)
                                                     .then(
                                                         if (isSelectable) {
                                                             Modifier
@@ -3254,6 +3263,7 @@ fun GuideScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (picked?.first?.id == ch.id) Modifier.focusRequester(pickedFocus) else Modifier)
                                     .tvArtFocus(RoundedCornerShape(12.dp))
                                     .clickable { picked = ch to cur },
                                 shape = RoundedCornerShape(12.dp),
