@@ -12,21 +12,19 @@ internal fun SongSizeRows(prefs: DeviceDisplayPrefs, made: List<Int>, onChange: 
     if (made.isEmpty()) return
     val sizes = (listOf(SongSize.ORIGINAL) + made).map { it to label(it) }
     val tv = LocalIsTv.current
-    SettingBlock(
+    SettingPick(
         if (tv) "Music quality" else "Music quality on Wi-Fi",
         "Original is the file as it is in your library. A smaller size is made by your server, from the next song on.",
-    ) {
-        SettingChoices(sizes, prefs.songKbpsWifi) { size -> onChange { it.copy(songKbpsWifi = size) } }
-    }
+        sizes, prefs.songKbpsWifi, pills = true,
+    ) { size -> onChange { it.copy(songKbpsWifi = size) } }
     SettingsDivider()
     // a tv has no mobile data
     if (tv) return
-    SettingBlock(
+    SettingPick(
         "Music quality on mobile data",
         "An hour of music is about ${perHour(prefs.songKbpsMobile)}. A song that's already on this phone is played as it is.",
-    ) {
-        SettingChoices(sizes, prefs.songKbpsMobile) { size -> onChange { it.copy(songKbpsMobile = size) } }
-    }
+        sizes, prefs.songKbpsMobile, pills = true, about = { "About ${perHour(it)} an hour" },
+    ) { size -> onChange { it.copy(songKbpsMobile = size) } }
     SettingsDivider()
 }
 

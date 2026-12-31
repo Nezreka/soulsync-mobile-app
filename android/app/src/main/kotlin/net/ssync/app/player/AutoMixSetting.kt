@@ -20,10 +20,9 @@ private fun whatItDoes(mode: AutoMix) = when (mode) {
 /** Settings, "Music & home": the same three modes as the web player's AutoMix */
 @Composable
 fun AutoMixSetting(mode: AutoMix, onPick: (AutoMix) -> Unit) {
-    SettingBlock(
+    SettingPick(
         "AutoMix",
         whatItDoes(mode) + if (mode == AutoMix.OFF) "" else " Songs your server hasn't listened to yet crossfade as usual, and albums play straight through.",
-    ) {
-        SettingChoices(AutoMix.entries.map { it to it.label }, mode, onPick = onPick)
-    }
+        AutoMix.entries.map { it to it.label }, mode, pills = true, onPick = onPick,
+    )
 }

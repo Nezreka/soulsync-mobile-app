@@ -688,7 +688,7 @@ private fun ShortCodeCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "On your phone or computer, open the SoulSync player and type this code:",
+                text = "On your phone or computer, open SoulSync where you're already signed in and type this code:",
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,
@@ -702,44 +702,24 @@ private fun ShortCodeCard(
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "Player  ›  Settings  ›  Link a device",
+                    text = "Settings  ›  Link a device",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(modifier = Modifier.height(if (compact) 14.dp else 24.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "On a newer SoulSync the manager has it too, under Settings  ›  Devices.",
+                color = SoulSyncColors.TextSecondary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 20.dp))
 
             val code = state.code
             if (code != null && !state.stopped) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.semantics { contentDescription = "Code ${code.toList().joinToString(" ")}" },
-                ) {
-                    code.forEach { ch ->
-                        if (ch == '-') {
-                            Text("–", color = Color.White.copy(alpha = 0.4f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = if (compact) 40.dp else 50.dp, height = if (compact) 52.dp else 64.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(SoulSyncColors.Accent.copy(alpha = 0.18f))
-                                    .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = ch.toString(),
-                                    color = Color.White,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = if (compact) 26.sp else 32.sp,
-                                )
-                            }
-                        }
-                    }
-                }
+                CodeTiles(code, compact)
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(

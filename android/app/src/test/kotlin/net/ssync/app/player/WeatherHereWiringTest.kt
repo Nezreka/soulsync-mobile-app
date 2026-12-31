@@ -27,7 +27,8 @@ class WeatherHereWiringTest {
     fun `a tv never asks where it is`() {
         val sky = read("src/main/kotlin/net/ssync/app/player/SidebarSky.kt")
         assertTrue(sky.contains("val followPhone = !isTv && WeatherHere.on.value"))
-        val settings = read("src/main/kotlin/net/ssync/app/player/SettingsScreen.kt")
-        assertTrue(settings.contains("if (activeCategory == SettingsCategory.DISPLAY && !isTv) {"))
+        // the tv's settings have no switch for it, the phone's do
+        assertFalse(read("src/main/kotlin/net/ssync/app/player/SettingsScreen.kt").contains("WeatherCard("))
+        assertTrue(read("src/main/kotlin/net/ssync/app/player/PhoneSettings.kt").contains("WeatherCard()"))
     }
 }

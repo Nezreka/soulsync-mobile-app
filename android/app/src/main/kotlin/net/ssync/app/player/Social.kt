@@ -1129,22 +1129,13 @@ fun SocialSettingsCard(api: PlayerApiClient, onSaved: () -> Unit) {
         scopeBadge = "ALL SCREENS",
         subtitle = "What people on this server see of each other.",
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Text("Reactions while watching", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Others' reactions float up at the moment they made them, and the busy moments show on the seek bar.",
-                color = SoulSyncColors.TextSecondary, fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("everyone" to "Everyone's", "mine" to "Only mine", "off" to "Off").forEach { (key, label) ->
-                    MomentChoicePublic(label, home.prefs.see == key) {
-                        SocialHub.setSee(key)
-                        scope.launch { if (api.saveSocialPrefs(see = key) is MusicApiResult.Success) onSaved() }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
+        SettingPick(
+            "Reactions while watching",
+            "Others' reactions float up at the moment they made them, and the busy moments show on the seek bar.",
+            listOf("everyone" to "Everyone's", "mine" to "Only mine", "off" to "Off"), home.prefs.see, pills = true,
+        ) { key ->
+            SocialHub.setSee(key)
+            scope.launch { if (api.saveSocialPrefs(see = key) is MusicApiResult.Success) onSaved() }
         }
         SettingsDivider()
         SettingsToggleRow(

@@ -9,9 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -64,7 +62,6 @@ import net.ssync.player.MediaKeys
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.StartIntent
-import net.ssync.pairing.theme.SoulSyncColors
 import okhttp3.OkHttpClient
 
 /**
@@ -499,32 +496,10 @@ private fun HeroClipPlayer(
 // Player settings > Home previews (TV only): off, Wi-Fi only (the
 // default: a metered connection skips them) or always
 @Composable
-internal fun HomePreviewsSetting(selected: String, onSelect: (String) -> Unit) {
-    Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "Home previews",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Rest on a title on Home and a muted clip plays: where you left off, Previously, or the trailer.",
-                color = SoulSyncColors.TextSecondary,
-                fontSize = 12.sp,
-            )
-        }
-        SegmentedPillRow(
-            options = listOf(
-                HeroPreviewRules.SETTING_OFF to "Off",
-                HeroPreviewRules.SETTING_UNMETERED to "Wi-Fi only",
-                HeroPreviewRules.SETTING_ALWAYS to "Always",
-            ),
-            selected = HeroPreviewRules.cleanSetting(selected),
-            onSelect = onSelect,
-        )
-    }
-}
+internal fun HomePreviewsSetting(selected: String, onSelect: (String) -> Unit) = SettingPick(
+    "Home previews",
+    "Rest on a title on Home and a muted clip plays: where you left off, Previously, or the trailer.",
+    listOf(HeroPreviewRules.SETTING_OFF to "Off", HeroPreviewRules.SETTING_UNMETERED to "Wi-Fi only", HeroPreviewRules.SETTING_ALWAYS to "Always"),
+    HeroPreviewRules.cleanSetting(selected),
+    onPick = onSelect,
+)

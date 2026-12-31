@@ -21,7 +21,6 @@ import android.widget.RemoteViews
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,11 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -245,7 +241,7 @@ internal fun HearOutsideRows() {
     )
     if (refused) Text(
         "Android blocks SoulSync's notifications. Allow them for SoulSync in Android's settings, then switch this on.",
-        color = SoulSyncColors.TextSoft, fontSize = 12.sp,
+        color = SoulSyncColors.TextSoft, fontSize = smallPrint,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
     )
     if (Build.VERSION.SDK_INT >= 33) {
@@ -255,13 +251,11 @@ internal fun HearOutsideRows() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Hear in Quick Settings", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (added) "It's there. Swipe down from the top and tap Hear." else "Adds a tile to the panel you swipe down, on the lock screen too.",
-                    color = SoulSyncColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
-                )
-            }
+            SettingWords(
+                "Hear in Quick Settings",
+                if (added) "It's there. Swipe down from the top and tap Hear." else "Adds a tile to the panel you swipe down, on the lock screen too.",
+                Modifier.weight(1f),
+            )
             if (!added) HearPills(listOf("Add" to { HearSurfaces.offerTile(context) { added = it } }))
         }
     }
