@@ -33,7 +33,7 @@ import org.json.JSONObject
 class SettingsSandboxActivity : ComponentActivity() {
     private val state by lazy { intent.getStringExtra("state") ?: "" }
     private var settings = JSONObject(
-        """{"share_activity":true,"autoplay_next":true,"skip_intro":"auto","skip_credits":"ask","skip_recap":"never","still_watching_after":3,"accent_color":"purple"}""",
+        """{"share_activity":true,"autoplay_next":true,"skip_intro":"auto","skip_credits":"ask","skip_recap":"never","still_watching_after":3,"accent_color":"violet"}""",
     )
 
     private fun rest() = JSONObject(
@@ -86,7 +86,7 @@ class SettingsSandboxActivity : ComponentActivity() {
         )
         val tv = intent.getBooleanExtra("tv", false)
         val page = intent.getStringExtra("page")
-        SoulSyncColors.applyAccent("purple")
+        SoulSyncColors.applyAccent("violet")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalIsTv provides tv) {

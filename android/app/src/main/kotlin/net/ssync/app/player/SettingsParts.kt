@@ -72,7 +72,7 @@ internal fun AccentSetting(desk: SettingsDesk) {
     val now = desk.profile.accentColor.lowercase()
     val name = SOULSYNC_ACCENT_SWATCHES.firstOrNull { it.id == now }?.label
     val tv = LocalIsTv.current
-    SettingBlock("Accent color", if (tv || name == null) "Personalize your profile's highlight color across all screens." else "$name, on every screen of yours.") {
+    SettingBlock("Accent color", if (tv || name == null) "Buttons and highlights, on every screen of yours." else "$name, on every screen of yours.") {
         Swatches {
             SOULSYNC_ACCENT_SWATCHES.forEach { s ->
                 Swatch(s.label, s.accent, s.light, s.onAccent, on = now == s.id, enabled = desk.loaded) {
@@ -149,18 +149,18 @@ private fun Swatch(name: String, color: Color, rim: Color, tick: Color, on: Bool
 }
 
 @Composable
-internal fun PosterCard(desk: SettingsDesk) {
+internal fun PosterLookCard(desk: SettingsDesk) {
     val now = desk.profile
-    SettingsCard(Icons.Default.Tv, "Poster cards", "ALL SCREENS", "Choose which badges and metadata appear on movie and TV cards.") {
-        SettingsToggleRow("Show movie ratings", "Display the star rating pill on movie poster cards.", now.showMovieRatings, desk.loaded) {
+    SettingsCard(Icons.Default.Tv, "Poster cards", "ALL SCREENS", "What stands on the cards of movies and shows.") {
+        SettingsToggleRow("Show movie ratings", "The star rating on movie posters.", now.showMovieRatings, desk.loaded) {
             desk.save(now.copy(showMovieRatings = it))
         }
         SettingsDivider()
-        SettingsToggleRow("Show episode count on TV shows", "Display the episode count on TV show poster cards.", now.showTvEpisodeCount, desk.loaded) {
+        SettingsToggleRow("Show episode count on TV shows", "How many episodes there are, on a show's poster.", now.showTvEpisodeCount, desk.loaded) {
             desk.save(now.copy(showTvEpisodeCount = it))
         }
         SettingsDivider()
-        SettingsToggleRow("Show release year on cards", "Display the release year beneath movie and TV posters.", now.showYearOnCards, desk.loaded) {
+        SettingsToggleRow("Show release year on cards", "The year it came out, under the poster.", now.showYearOnCards, desk.loaded) {
             desk.save(now.copy(showYearOnCards = it))
         }
         SettingsDivider()
@@ -260,7 +260,7 @@ internal fun SkipSetting(desk: SettingsDesk) {
 @Composable
 internal fun StillWatchingSetting(desk: SettingsDesk) =
     SettingPick(
-        "Still watching check", "Pause and ask after consecutive episodes with no activity.",
+        "Still watching check", "Pauses and asks once so many episodes ran without you doing anything.",
         ASK_AFTER.map { n -> n to if (n == 0) "Never" else if (LocalIsTv.current) "$n eps" else "After $n" },
         desk.profile.stillWatchingAfter, desk.loaded,
     ) { desk.save(desk.profile.copy(stillWatchingAfter = it)) }
@@ -269,7 +269,7 @@ internal fun StillWatchingSetting(desk: SettingsDesk) =
 @Composable
 internal fun VideoQualitySetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
-    val help = "Lower plays smoother on slow connections. Original plays directly whenever possible."
+    val help = "Lower plays smoother on a slow connection. Original is the file as it is, when this device can play it."
     fun pick(key: String) = desk.device { it.copy(videoQuality = key) }
     if (!LocalIsTv.current) {
         val about = PlayerDevicePrefs.QUALITIES.associate { (key, info) -> key to info.second }
@@ -310,7 +310,7 @@ internal fun PictureShapeSetting(desk: SettingsDesk) {
 internal fun BrightnessSetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
     SettingPick(
-        "Screen brightness", "Dims the video picture for watching in the dark.",
+        "Screen brightness", "Makes the picture darker for watching at night.",
         PlayerDevicePrefs.BRIGHTNESS_STEPS.map { step -> step to if (step >= 0.99f) "Full" else "${(step * 100).roundToInt()}%" },
         PlayerDevicePrefs.BRIGHTNESS_STEPS.minByOrNull { abs(it - prefs.brightness) } ?: 1.0f,
     ) { b -> desk.device { it.copy(brightness = b) } }
@@ -319,7 +319,7 @@ internal fun BrightnessSetting(desk: SettingsDesk) {
 @Composable
 internal fun TrailersSetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
-    SettingsToggleRow("Background trailers", "Automatically play muted trailers behind movie and show detail pages.", prefs.backgroundTrailers) { on ->
+    SettingsToggleRow("Background trailers", "A trailer without sound plays behind a movie's or show's page.", prefs.backgroundTrailers) { on ->
         desk.device { it.copy(backgroundTrailers = on) }
     }
 }
@@ -355,7 +355,7 @@ internal fun SubtitleLookCard(desk: SettingsDesk) {
         }
         SettingPick("Subtitle size", null, PlayerDevicePrefs.SUBTITLE_SIZES, prefs.subtitleSize) { size -> desk.device { it.copy(subtitleSize = size) } }
         SettingsDivider()
-        SettingsToggleRow("Dark backing box", "Improves contrast over bright scenes.", prefs.subtitleBox) { box -> desk.device { it.copy(subtitleBox = box) } }
+        SettingsToggleRow("Dark backing box", "Easier to read over bright scenes.", prefs.subtitleBox) { box -> desk.device { it.copy(subtitleBox = box) } }
     }
 }
 
@@ -408,7 +408,7 @@ internal fun ScreensaverSettings() {
 internal fun CrossfadeSetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
     SettingPick(
-        "Crossfade", "Equal-power blend between songs on playlists, shuffles, and Artist Mixes.",
+        "Crossfade", "One song runs into the next on playlists, shuffles and artist mixes.",
         PlayerDevicePrefs.CROSSFADE_OPTIONS.map { s -> s to if (s == 0) "Off" else if (LocalIsTv.current) "${s}s" else "$s seconds" }, prefs.crossfadeSeconds, pills = true,
     ) { s -> desk.device { it.copy(crossfadeSeconds = s) } }
 }
@@ -416,7 +416,7 @@ internal fun CrossfadeSetting(desk: SettingsDesk) {
 @Composable
 internal fun GaplessSetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
-    SettingsToggleRow("Smart album gapless", "Automatically disable crossfade when consecutive tracks come from the same album.", prefs.smartAlbumGapless) { on ->
+    SettingsToggleRow("Smart album gapless", "No crossfade between two songs of the same album.", prefs.smartAlbumGapless) { on ->
         desk.device { it.copy(smartAlbumGapless = on) }
     }
 }
@@ -437,7 +437,7 @@ internal fun EqualizerSetting(desk: SettingsDesk) {
 internal fun PrefetchSetting(desk: SettingsDesk) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
     SettingPick(
-        "Pre-cache upcoming songs", "Caches up to the next 10 queued songs on disk for instant skips and seamless crossfades.",
+        "Pre-cache upcoming songs", "The next songs are loaded ahead, so a skip starts at once.",
         PlayerDevicePrefs.PREFETCH_OPTIONS.map { n -> n to if (n == 0) "Off" else "Next $n" }, prefs.prefetchCount, pills = true,
     ) { n -> desk.device { it.copy(prefetchCount = n) } }
 }

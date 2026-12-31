@@ -3,6 +3,7 @@ package net.ssync.app.player
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
+import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.MusicApiResult
 
 // the settings that are the whole server's: the live guide's old commercials, and what people reported
@@ -96,7 +98,7 @@ internal fun CommercialsCard(desk: SettingsDesk) {
         icon = Icons.Default.Tv,
         title = "Retro commercial breaks",
         scopeBadge = "SERVER-WIDE",
-        subtitle = "Shared broadcast commercial breaks built directly into the Live Guide clock so every viewer stays 100% in sync.",
+        subtitle = "Old commercials between the programs of the Live Guide, at the same moment for everybody watching.",
     ) {
         val adminSuffix = if (isAdminUser) "" else " Managed by server admin."
         val statusHint = commNote ?: when {
@@ -144,6 +146,7 @@ internal fun CommercialsCard(desk: SettingsDesk) {
                         },
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
+                        modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
                     ) {
                         Text(
                             text = if (warmingComm || commStatus?.warming == true) "Fetching spots…" else "Fetch spots now",
@@ -166,6 +169,7 @@ internal fun CommercialsCard(desk: SettingsDesk) {
                         enabled = !clearingComm && (commStatus?.cachedCount ?: 0) > 0,
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
+                        modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
                     ) {
                         Text(
                             text = if (clearingComm) "Clearing…" else "Clear cache",
@@ -217,12 +221,14 @@ internal fun IssuesCard(desk: SettingsDesk) {
         subtitle = "Broken files, audio/sync issues, or bad metadata flagged from movies, episodes, YouTube, music, podcasts, and audiobooks.",
     ) {
         val list = issuesResp?.issues.orEmpty()
+        // a tv only scrolls to what the remote can stand on
+        val stop = Modifier.dpadFocusable(RoundedCornerShape(12.dp)).focusable()
         if (list.isEmpty()) {
             Text(
                 text = "No reported media issues yet. Use the flag on any movie, episode, YouTube video, track, podcast or audiobook to report a broken file.",
                 color = softInk,
                 fontSize = if (tv) 13.sp else 15.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().then(if (tv && issuesResp != null) stop else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
             )
         } else {
             Column(
@@ -230,9 +236,11 @@ internal fun IssuesCard(desk: SettingsDesk) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 list.take(20).forEach { iss ->
+                    val works = issuesResp?.canManage == true && iss.status == "open"
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (tv && !works) stop else Modifier)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = 0.04f))
                             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
@@ -284,13 +292,14 @@ internal fun IssuesCard(desk: SettingsDesk) {
                                 fontSize = if (tv) 11.sp else 13.sp,
                             )
                         }
-                        if (issuesResp?.canManage == true && iss.status == "open") {
+                        if (works) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 androidx.compose.material3.OutlinedButton(
                                     enabled = updatingIssueId == null,
                                     onClick = { setStatus(iss.id, "resolved") },
                                     shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
+                                    modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
                                 ) {
                                     Text("Resolve", color = Color.White, fontSize = smallPrint)
                                 }
@@ -299,6 +308,7 @@ internal fun IssuesCard(desk: SettingsDesk) {
                                     onClick = { setStatus(iss.id, "dismissed") },
                                     shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
+                                    modifier = Modifier.dpadFocusable(RoundedCornerShape(999.dp)),
                                 ) {
                                     Text("Dismiss", color = SoulSyncColors.TextSecondary, fontSize = smallPrint)
                                 }

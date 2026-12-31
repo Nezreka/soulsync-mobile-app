@@ -1,5 +1,6 @@
 package net.ssync.app.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -155,12 +158,14 @@ internal fun LinkDevicePage(link: LinkClient, onKeyboardDone: () -> Unit = {}) {
                     "On the TV or phone you want to add, open SoulSync and pick \"Sign in with a code\". Then type the code it shows.",
                     color = SoulSyncColors.TextSoft, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                CodeField(code, onChange = {
-                    code = it
-                    trouble = null
-                }, onGo = ::find)
-                Trouble(trouble)
-                BigButton("Continue", busy = busy, enabled = code.length == LinkClient.LETTERS, onClick = ::find)
+                OverKeyboard(code.length == LinkClient.LETTERS, trouble) {
+                    CodeField(code, onChange = {
+                        code = it
+                        trouble = null
+                    }, onGo = ::find)
+                    Trouble(trouble)
+                    BigButton("Continue", busy = busy, enabled = code.length == LinkClient.LETTERS, onClick = ::find)
+                }
             }
         }
     }
@@ -184,15 +189,17 @@ private fun WhoAsks(tv: LinkAsk, standing: LinkStanding, busy: Boolean, trouble:
         SmallPrint(
             (if (tv.joinsAsYou) "It signs in as ${standing.profile ?: "you"}." else "It picks its profile on its own screen.") + " Only let in a device you're looking at.",
         )
-        if (standing.proof != null) SecretField(
-            value = proof,
-            hint = "${standing.profile?.let { "$it's" } ?: "Your"} ${if (pin) "PIN" else "password"}",
-            digits = pin,
-            onChange = { proof = it },
-            onGo = { if (proof.isNotEmpty()) onYes(proof) },
-        )
-        Trouble(trouble)
-        BigButton("Let it in", busy = busy, enabled = standing.proof == null || proof.isNotEmpty()) { onYes(proof) }
+        OverKeyboard(proof.isNotEmpty(), trouble) {
+            if (standing.proof != null) SecretField(
+                value = proof,
+                hint = "${standing.profile?.let { "$it's" } ?: "Your"} ${if (pin) "PIN" else "password"}",
+                digits = pin,
+                onChange = { proof = it },
+                onGo = { if (proof.isNotEmpty()) onYes(proof) },
+            )
+            Trouble(trouble)
+            BigButton("Let it in", busy = busy, enabled = standing.proof == null || proof.isNotEmpty()) { onYes(proof) }
+        }
         BigButton("Not mine", main = false, enabled = !busy, onClick = onNo)
     }
 }
@@ -216,6 +223,15 @@ private fun Linked(tv: LinkAsk, standing: LinkStanding, onMore: () -> Unit) {
         }
     }
     BigButton("Link another", main = false, onClick = onMore)
+}
+
+/** a field with its button: on a small phone the keyboard lay over the button. [on] or [words] new: the page moves up to it */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OverKeyboard(on: Boolean, words: String?, content: @Composable () -> Unit) {
+    val seen = remember { BringIntoViewRequester() }
+    LaunchedEffect(on, words) { if (on || words != null) seen.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(seen).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
 }
 
 /** six boxes with a dash between, one field behind them */
@@ -293,12 +309,12 @@ private fun BigButton(label: String, main: Boolean = true, busy: Boolean = false
     val on = enabled && !busy
     Box(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape)
-            .background(if (main) SoulSyncColors.Accent.copy(alpha = if (on) 1f else 0.35f) else Color.White.copy(alpha = 0.09f))
+            .background(if (main && (on || busy)) SoulSyncColors.Accent else Color.White.copy(alpha = 0.09f))
             .clickable(enabled = on, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(color = SoulSyncColors.OnAccent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-        else Text(label, color = (if (main) SoulSyncColors.OnAccent else Color.White).copy(alpha = if (on) 1f else 0.6f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        else Text(label, color = if (!on) Color.White.copy(alpha = 0.5f) else if (main) SoulSyncColors.OnAccent else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }

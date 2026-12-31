@@ -86,7 +86,7 @@ class LinkClient(baseUrl: String, private val http: Call.Factory) {
         private val JSON = "application/json".toMediaType()
 
         /** what somebody typed, without the dash and the rest */
-        fun letters(raw: String): String = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'Z' }.take(LETTERS)
+        fun letters(raw: String): String = raw.filter { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' }.take(LETTERS).uppercase()
 
         fun shortCode(raw: String): String = letters(raw).let { if (it.length > 3) "${it.take(3)}-${it.drop(3)}" else it }
 

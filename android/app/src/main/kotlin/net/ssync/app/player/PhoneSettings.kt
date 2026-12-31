@@ -60,7 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -270,15 +270,16 @@ private fun LazyListScope.rows(page: PhoneSettings, desk: SettingsDesk, onCustom
                 CanvasSetting(desk)
             }
             card("Home") { HomeLayoutSetting(onCustomizeHome) }
-            item(key = "posters") { PosterCard(desk) }
+            item(key = "posters") { PosterLookCard(desk) }
             item(key = "weather") { WeatherCard() }
         }
         PhoneSettings.NOTIFICATIONS -> item(key = "notifications") { NotificationsSettingsSection(record = desk.record, api = desk.api, onSaved = desk::saved) }
         PhoneSettings.HEAR -> card(null) { HearOutsideRows() }
         PhoneSettings.SCREENSAVER -> card(null) { ScreensaverSettings() }
         PhoneSettings.LINK -> item(key = "link") {
-            val focus = LocalFocusManager.current
-            LinkDevicePage(desk.api.linking) { focus.clearFocus() }
+            // only the keyboard: with the focus gone too, letting go of a real keyboard's Enter pressed Back
+            val keyboard = LocalSoftwareKeyboardController.current
+            LinkDevicePage(desk.api.linking) { keyboard?.hide() }
         }
         PhoneSettings.SHARING -> {
             card("Watching together", EVERYWHERE) { ShareActivitySetting(desk) }

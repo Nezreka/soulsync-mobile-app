@@ -266,7 +266,7 @@ private fun LazyListScope.cards(page: SettingsCategory, desk: SettingsDesk, onCu
         item { VideoCard(desk) }
     }
     SettingsCategory.DISPLAY -> {
-        item { PosterCard(desk) }
+        item { PosterLookCard(desk) }
         item { MusicCard(desk, onCustomizeHome) }
     }
     SettingsCategory.SUBTITLES -> {
@@ -274,8 +274,9 @@ private fun LazyListScope.cards(page: SettingsCategory, desk: SettingsDesk, onCu
         item { SubtitleLookCard(desk) }
     }
     SettingsCategory.LIVETV -> {
-        item { CommercialsCard(desk) }
-        item { IssuesCard(desk) }
+        // one item: the reports are asked for while the page opens. on their own they were empty
+        // when the remote came down to them, so nothing took the focus and nobody got there
+        item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { CommercialsCard(desk); IssuesCard(desk) } }
     }
     SettingsCategory.NOTIFICATIONS -> {
         item { NotificationsSettingsSection(record = desk.record, api = desk.api, onSaved = desk::saved) }

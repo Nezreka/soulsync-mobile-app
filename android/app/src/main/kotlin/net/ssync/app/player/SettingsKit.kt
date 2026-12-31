@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -260,7 +261,7 @@ internal fun <T> SettingSides(options: List<Pair<T, String>>, picked: T, enabled
                     .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.30f) else Color.Transparent)
                     .semantics { selected = on }
                     .clickable(enabled = enabled, role = Role.RadioButton) { onPick(value) }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(horizontal = if (options.size > 3) 0.dp else 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -306,7 +307,9 @@ private fun <T> PickSheet(title: String, help: String?, options: List<Pair<T, St
 @Composable
 internal fun <T> SegmentedPillRow(options: List<Pair<T, String>>, selected: T, enabled: Boolean = true, onSelect: (T) -> Unit) {
     val tv = LocalIsTv.current
-    if (!tv && options.size <= 3) return SettingSides(options, selected, enabled, onPick = onSelect)
+    // times of the day: five fit beside each other, a sixth or big letters don't
+    val oneRow = options.size <= 3 || options.size <= 5 && options.all { it.second.length <= 5 } && LocalDensity.current.fontScale <= 1.3f
+    if (!tv && oneRow) return SettingSides(options, selected, enabled, onPick = onSelect)
     FlowRow(
         modifier = Modifier
             .choiceRow()
