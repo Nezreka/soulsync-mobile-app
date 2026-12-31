@@ -339,6 +339,7 @@ fun PlayerShell(
     }
     SideEffect {
         HearPlace.demo = net.ssync.player.demo.DemoPlace.isDemo(record)
+        SearchHistory.demo = HearPlace.demo
         coordinator.api = api
         coordinator.homeApi = homeApi
         MissingPlays.casting = castController.isConnected

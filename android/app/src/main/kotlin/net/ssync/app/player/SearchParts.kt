@@ -78,11 +78,14 @@ import org.json.JSONArray
 /** the last few searches on this device (the web keeps its own, per browser) */
 object SearchHistory {
     private const val PREFS = "ss_player_search"
-    private const val KEY = "recent"
     private const val MAX = 8
 
+    /** the demo keeps its own, and doesn't show what's searched here */
+    var demo = false
+    private val key get() = if (demo) "recent_demo" else "recent"
+
     fun read(context: Context): List<String> = runCatching {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]") ?: "[]"
         val arr = JSONArray(raw)
         List(arr.length()) { arr.getString(it) }.filter { it.isNotBlank() }
     }.getOrDefault(emptyList())
@@ -90,16 +93,20 @@ object SearchHistory {
     fun remember(context: Context, query: String): List<String> {
         val q = query.trim()
         if (q.length < 2) return read(context)
-        val next = (listOf(q) + read(context).filterNot { it.equals(q, ignoreCase = true) }).take(MAX)
+        val next = with(read(context), q)
         write(context, next)
         return next
     }
+
+    /** "bl", "blu", "blue", "bluey" is one search, looked at on the way: the ones just before that it starts with make room */
+    internal fun with(before: List<String>, q: String): List<String> =
+        (listOf(q) + before.dropWhile { q.startsWith(it, ignoreCase = true) }.filterNot { it.equals(q, ignoreCase = true) }).take(MAX)
 
     fun clear(context: Context) = write(context, emptyList())
 
     private fun write(context: Context, list: List<String>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY, JSONArray(list).toString()).apply()
+            .putString(key, JSONArray(list).toString()).apply()
     }
 }
 
