@@ -2652,6 +2652,8 @@ fun GuideScreen(
                             onValueChange = { channelQuery = it },
                             placeholder = { Text("Type channel or show name…") },
                             singleLine = true,
+                            // a station's name is no word of any language: KMRA isn't a typo
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false),
                             // sideways the keyboard lies over Done and Clear: its own Done closes this,
                             // and the cross clears. a tv's keyboard leaves room for both
                             keyboardActions = if (isTv) androidx.compose.foundation.text.KeyboardActions.Default
