@@ -104,6 +104,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import net.ssync.connect.PairingMessages
 import net.ssync.network.MusicProfile
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.dpadFocusable
@@ -231,6 +232,7 @@ fun PairingScreen(
                     onSubmitCredentials = viewModel::submitProfileCredentials,
                     onDismissCredentials = viewModel::dismissCredentialPrompt,
                     onSignIn = viewModel::submitSignIn,
+                    onShortCode = if (shortCodeOffered) viewModel::startShortCode else null,
                 )
                 is PairingStep.Paired -> {
                     CircularProgressIndicator(color = SoulSyncColors.AccentLight)
@@ -994,9 +996,10 @@ internal fun ProfilePickStage(
     onSubmitCredentials: (String) -> Unit,
     onDismissCredentials: () -> Unit,
     onSignIn: (String, String) -> Unit = { _, _ -> },
+    onShortCode: (() -> Unit)? = null,
 ) {
     if (state.signIn.required) {
-        SignInStage(state, onSignIn, onProfileClick)
+        SignInStage(state, onSignIn, onProfileClick, onShortCode)
         return
     }
     val firstProfileFocus = remember { FocusRequester() }
@@ -1087,12 +1090,15 @@ internal fun ProfilePickStage(
 /**
  * login mode (#2846): sign in as your own account. the server never sends a
  * device its list of people, so there's nothing to pick from but the Guest.
+ * whoever signs in with plex or single sign-on has no password to type: they
+ * take a short code and approve it in the browser they're signed in with.
  */
 @Composable
 private fun SignInStage(
     state: PairingStep.ProfilePick,
     onSignIn: (String, String) -> Unit,
     onProfileClick: (MusicProfile) -> Unit,
+    onShortCode: (() -> Unit)? = null,
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -1126,11 +1132,7 @@ private fun SignInStage(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = if (state.signIn.passwordAllowed) {
-                "Use your SoulSync username and password for ${state.answer.serverName}"
-            } else {
-                "This server signs in with single sign-on only. Ask the admin for an invite code made for your account."
-            },
+            text = PairingMessages.forSignIn(state.answer.serverName, state.signIn.passwordAllowed, onShortCode != null),
             color = SoulSyncColors.TextSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
@@ -1208,6 +1210,31 @@ private fun SignInStage(
                 } else {
                     Text("Sign in", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                 }
+            }
+        }
+        if (onShortCode != null) {
+            if (state.signIn.passwordAllowed) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = "You sign in with Plex or single sign-on? Get a code and approve it in the browser where you're signed in.",
+                    color = SoulSyncColors.TextSecondary,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onShortCode,
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    // without the two fields it's what the remote lands on
+                    .then(if (state.signIn.passwordAllowed) Modifier else Modifier.focusRequester(nameFocus))
+                    .dpadFocusable(RoundedCornerShape(999.dp)),
+            ) {
+                Text("Sign in with a code instead", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         for (guest in guests) {
