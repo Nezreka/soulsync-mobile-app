@@ -2287,6 +2287,16 @@ fun GuideScreen(
     LaunchedEffect(windowStartSec, builtWindow) {
         // the first build is the loader's; after that, only a window that moved
         if (builtWindow == -1L || builtWindow == windowStartSec) return@LaunchedEffect
+        // live tv's shows come by the window. they stayed the first one's: after Later its rows
+        // ran into nothing, and every half hour the end of them did
+        val live = async {
+            if (liveTvEpgChannels.isEmpty()) emptyList() else GuidePreload.liveTvFor(api, windowStartSec, windowEndSec)
+        }
+        suspend fun takeLive() {
+            val now = live.await().ifEmpty { return }
+            liveTvEpgChannels = now
+            GuideWarmCache.liveTvChannels = now
+        }
         if (catalog.movies.isNotEmpty() || catalog.shows.isNotEmpty()) {
             // each half hour: what landed since airs tonight. the server gives a
             // premiere its slot at least half an hour ahead, so this is in time
@@ -2294,6 +2304,7 @@ fun GuideScreen(
                 GuideWarmCache.baseUrl = api.baseUrl
                 GuideWarmCache.premieres = it.data
             }
+            takeLive()
             val rebuilt = buildFor(windowStartSec, windowEndSec)
             if (rebuilt.isNotEmpty()) {
                 val merged = liveTvEpgChannels + rebuilt
@@ -2302,6 +2313,12 @@ fun GuideScreen(
                 saveGuideWarmCache(merged)
                 isLoading = false
             }
+        } else if (liveTvEpgChannels.isNotEmpty()) {
+            // no library: live tv is the whole guide
+            takeLive()
+            allChannels = liveTvEpgChannels + allChannels.filter { it.kind != ChannelKind.LIVE_TV }
+            builtWindow = windowStartSec
+            saveGuideWarmCache(allChannels)
         }
     }
 
@@ -2989,6 +3006,7 @@ fun GuideScreen(
                                             text = ch.number.toString(),
                                             color = SoulSyncColors.AccentLight,
                                             fontSize = 11.sp,
+                                            lineHeight = if (look.low) 13.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                             fontWeight = FontWeight.ExtraBold,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -3096,7 +3114,7 @@ fun GuideScreen(
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxSize()
-                                                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                                                            .padding(horizontal = 7.dp, vertical = if (look.low) 2.dp else 6.dp),
                                                         verticalArrangement = Arrangement.Center,
                                                     ) {
                                                         Text(
@@ -3104,6 +3122,7 @@ fun GuideScreen(
                                                                 (if (clippedLeft) "◀ ${prog.title}" else prog.title),
                                                             color = if (isNow || isPicked) Color.White else SoulSyncColors.TextSoft,
                                                             fontSize = 12.sp,
+                                                            lineHeight = if (look.low) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                                             fontWeight = if (isNow || isPicked) FontWeight.Bold else FontWeight.Medium,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
@@ -3120,6 +3139,7 @@ fun GuideScreen(
                                                             text = subLine,
                                                             color = SoulSyncColors.TextSecondary,
                                                             fontSize = 10.sp,
+                                                            lineHeight = if (look.low) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
                                                         )

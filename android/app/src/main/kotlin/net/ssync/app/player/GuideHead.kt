@@ -367,8 +367,8 @@ internal fun GuidePickedStrip(
     ) {
         GuideChannelLogo(channel)
         Column(modifier = Modifier.weight(1f)) {
-            Text(line, color = SoulSyncColors.AccentLight, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, color = SoulSyncColors.AccentLight, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TvAwareButton(
             onClick = onPlay,
@@ -419,15 +419,17 @@ private fun StationLogo(logos: List<String>, name: String) {
         contentAlignment = Alignment.Center,
     ) {
         if (gone) {
+            val short = LiveTvMarks.stationText(name)
             Text(
-                text = LiveTvMarks.stationText(name),
+                text = short,
                 color = SoulSyncColors.TextSoft,
-                fontSize = 9.5.sp,
-                lineHeight = 10.5.sp,
+                // up to six letters, side by side
+                fontSize = when (short.length) { in 0..3 -> 11.sp; 4 -> 9.5.sp; 5 -> 8.sp; else -> 7.sp },
+                letterSpacing = 0.sp,
                 fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.padding(horizontal = 2.dp),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
             )
         } else {
             SoulSyncArtwork(
