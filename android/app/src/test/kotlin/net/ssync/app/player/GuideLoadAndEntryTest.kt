@@ -31,6 +31,16 @@ class GuideLoadAndEntryTest {
     }
 
     @Test
+    fun liveTvAsksAgainForAnotherWindow() {
+        // it kept the first window's shows: after Later the rows were empty
+        val guide = src("GuideScreen.kt")
+        val eff = guide.substringAfter("LaunchedEffect(windowStartSec, builtWindow) {").substringBefore("LaunchedEffect(api) {")
+        assertTrue(eff.contains("GuidePreload.liveTvFor(api, windowStartSec, windowEndSec)"))
+        assertTrue(eff.indexOf("takeLive()\n            val rebuilt") > 0)
+        assertTrue(eff.contains("} else if (liveTvEpgChannels.isNotEmpty()) {"))
+    }
+
+    @Test
     fun aFreshGuideFetchesNothingAndTheFetchIsShared() {
         val guide = src("GuideScreen.kt")
         val loader = guide.substringAfter("    LaunchedEffect(api) {\n        val (ws0, we0) = latestWindow.value")

@@ -50,4 +50,14 @@ class LiveTvMarksTest {
         assertEquals(listOf("News"), LiveTvMarks.categories(LiveTvProgram(category = "News")))
         assertEquals(emptyList<String>(), LiveTvMarks.categories(LiveTvProgram(category = "News", placeholder = true)))
     }
+
+    @Test
+    fun aStationWithoutALogoIsWrittenShort() {
+        // the same words as the web guide
+        assertEquals("AMC", LiveTvMarks.stationText("AMC East HD"))
+        assertEquals("BOUNCE", LiveTvMarks.stationText("Bounce TV"))
+        assertEquals("ANIMA", LiveTvMarks.stationText("Animal-Planet US"))
+        assertEquals("9.2", LiveTvMarks.stationText("9.2 KIDS"))
+        assertEquals("HD", LiveTvMarks.stationText("HD"))
+    }
 }

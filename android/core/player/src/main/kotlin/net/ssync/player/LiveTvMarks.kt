@@ -34,6 +34,15 @@ object LiveTvMarks {
     /** "LIVE · HD · " before a cell's title, or "" */
     fun prefix(marks: List<Mark>): String = if (marks.isEmpty()) "" else marks.joinToString(" · ") { it.label } + " · "
 
+    private val STATION_EXTRA = Regex("""\b(east|west|hd|sd|us)\b""", RegexOption.IGNORE_CASE)
+
+    /** a station without a logo, in short ("AMC East HD" is AMC), as the web guide writes it */
+    fun stationText(name: String): String {
+        val clean = name.replace(STATION_EXTRA, "").trim().ifEmpty { name.trim() }
+        val first = clean.split(Regex("""\s+""")).first()
+        return (if (first.length <= 6) first else clean.take(5)).uppercase()
+    }
+
     private val TONE_WORDS: List<Pair<Tone, Regex>> = listOf(
         Tone.SPORTS to Regex(
             """\b(sports?|football|soccer|baseball|basketball|hockey|golf|tennis|racing|motorsports?|boxing|mma|wrestling|olympics?|nfl|nba|mlb|nhl|ncaa|cricket|rugby)\b""",

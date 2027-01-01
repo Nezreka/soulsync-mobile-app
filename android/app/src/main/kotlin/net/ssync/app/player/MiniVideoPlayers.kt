@@ -6,6 +6,8 @@ import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -264,6 +266,20 @@ internal fun TvMiniVideo(
     }
 }
 
+/** the phone's small video bar: its picture and the room it takes. slimmer on a phone held sideways */
+internal enum class PhoneMiniRoom(val wide: Dp, val high: Dp, val inside: Dp, val around: Dp, val button: Dp) {
+    FULL(wide = 110.dp, high = 62.dp, inside = 8.dp, around = 10.dp, button = 48.dp),
+    LOW(wide = 71.dp, high = 40.dp, inside = 4.dp, around = 4.dp, button = 40.dp);
+
+    /** a button keeps 48 dp to hit, however small it's drawn */
+    val tall: Dp get() = maxOf(high, 48.dp) + inside * 2 + PROGRESS + around * 2
+
+    companion object {
+        val PROGRESS = 2.5.dp
+        fun of(low: Boolean) = if (low) LOW else FULL
+    }
+}
+
 @Composable
 internal fun PhoneMiniVideo(
     exoPlayer: ExoPlayer,
@@ -284,11 +300,12 @@ internal fun PhoneMiniVideo(
     } else {
         0f
     }
+    val room = PhoneMiniRoom.of(LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = room.around),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
@@ -302,15 +319,15 @@ internal fun PhoneMiniVideo(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(8.dp),
+                    .padding(room.inside),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Live 16:9 Mini Video Frame
                 Box(
                     modifier = Modifier
-                        .width(110.dp)
-                        .height(62.dp)
+                        .width(room.wide)
+                        .height(room.high)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.Black)
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
@@ -380,7 +397,7 @@ internal fun PhoneMiniVideo(
 
                 IconButton(
                     onClick = onPlayPause,
-                    modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                    modifier = Modifier.size(room.button).clip(CircleShape).dpadFocusable(CircleShape),
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -393,7 +410,7 @@ internal fun PhoneMiniVideo(
                 IconButton(
                     onClick = { onNext?.invoke() },
                     enabled = onNext != null && hasNext,
-                    modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                    modifier = Modifier.size(room.button).clip(CircleShape).dpadFocusable(CircleShape),
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
@@ -405,7 +422,7 @@ internal fun PhoneMiniVideo(
                 // stop: saves the spot and closes the mini player
                 IconButton(
                     onClick = onStop,
-                    modifier = Modifier.size(48.dp).clip(CircleShape).dpadFocusable(CircleShape),
+                    modifier = Modifier.size(room.button).clip(CircleShape).dpadFocusable(CircleShape),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Stop,
@@ -421,7 +438,7 @@ internal fun PhoneMiniVideo(
                     trackColor = Color.White.copy(alpha = 0.12f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp),
+                        .height(PhoneMiniRoom.PROGRESS),
                 )
             }
         }

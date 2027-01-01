@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -149,6 +150,13 @@ fun MediaRail(
 }
 
 /**
+ * As tall as it was on a phone held upright. Held sideways (a handheld is about 430 dp high)
+ * it ran off the bottom with Play and Details on it: now they're there, and the row under them.
+ */
+internal fun heroHeight(isTv: Boolean, screenHeightDp: Int): Dp =
+    if (isTv) 272.dp else (screenHeightDp - 112).coerceIn(296, 430).dp
+
+/**
  * Full-bleed cinematic Hero matching SoulSync `/player`'s premier hero banner:
  * bleeds edge-to-edge underneath the floating translucent header with multi-stop
  * ink vignettes, frosted metadata pills, and high-contrast pill CTAs.
@@ -180,7 +188,7 @@ fun HeroSpotlight(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isTv) 272.dp else 430.dp)
+            .height(heroHeight(isTv, LocalConfiguration.current.screenHeightDp))
             .background(SoulSyncColors.BgPrimary),
     ) {
         SoulSyncArtwork(
