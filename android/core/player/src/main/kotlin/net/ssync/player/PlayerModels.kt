@@ -3542,6 +3542,8 @@ data class LiveTvProgram(
     val categories: List<String> = emptyList(),
     /** a 1-hour block for a channel with no guide data: no marks, no category */
     val placeholder: Boolean = false,
+    /** the airing's own picture, when the feed has one */
+    @SerialName("icon_url") val iconUrl: String? = null,
 )
 
 /** the station logo to show: the server's pick, else the playlist's (older servers) */

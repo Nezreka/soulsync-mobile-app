@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package net.ssync.app.player
 
@@ -241,6 +241,8 @@ internal data class EpgChannel(
     val liveTvChannelId: String? = null,
     /** a live station's lineup groups: a kids group puts it on the Kids tab */
     val groups: List<String> = emptyList(),
+    /** a live station's logo, and the way to it through the server when this device can't load it */
+    val stationLogos: List<String> = emptyList(),
 )
 
 /** networks made for kids, as the web guide (channels.ts isKidsChannel) and
@@ -277,9 +279,9 @@ private data class ChannelGroupSection(
     val channels: List<EpgChannel>,
 )
 
-private enum class GuideViewMode(val label: String) { GRID("Grid"), ON_NOW("On now") }
+internal enum class GuideViewMode(val label: String) { GRID("Grid"), ON_NOW("On now") }
 
-private enum class GuideFilter(val label: String) {
+internal enum class GuideFilter(val label: String) {
     ALL("All"),
     FAVORITES("Favorites"),
     VIDEO("Video"),
@@ -289,7 +291,6 @@ private enum class GuideFilter(val label: String) {
 
 private val PX_PER_MIN: Dp = 3.6.dp
 private val CHANNEL_COL_WIDTH: Dp = 128.dp
-private val ROW_HEIGHT: Dp = 68.dp
 
 private const val MIN_POOL = 3
 private val KID_RATINGS = setOf("G", "PG", "TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG")
@@ -1988,7 +1989,7 @@ internal object GuidePreload {
                     detailId = null,
                     title = title,
                     subtitle = p.subtitle.orEmpty().ifBlank { lt.groupTitle.orEmpty() },
-                    artworkUrl = logo,
+                    artworkUrl = p.iconUrl?.let { api.artwork.resolve(it) } ?: logo,
                     startEpochSec = p.startTs.toLong(),
                     endEpochSec = p.endTs.toLong(),
                     marks = net.ssync.player.LiveTvMarks.prefix(net.ssync.player.LiveTvMarks.marks(p, title)),
@@ -2020,6 +2021,7 @@ internal object GuidePreload {
                 programs = progs,
                 liveTvChannelId = lt.id,
                 groups = lt.groups.ifEmpty { listOfNotNull(lt.groupTitle) },
+                stationLogos = api.artwork.logo(lt.stationLogo),
             )
         }
     }
@@ -2552,6 +2554,7 @@ fun GuideScreen(
     val hScroll = rememberScrollState()
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val isTv = LocalIsTv.current
+    val look = guideLook(isTv, LocalConfiguration.current.screenHeightDp)
     var showTvFilterDialog by remember { mutableStateOf(false) }
     val firstChannelFocus = remember { FocusRequester() }
     val tuneInFocus = remember { FocusRequester() }
@@ -2593,94 +2596,30 @@ fun GuideScreen(
             .onFocusChanged { guideHasFocus = it.hasFocus }
             .onPreviewKeyEvent { guideTouched = true; false },
     ) {
-        Part {
-            // Header + Grid / On now switcher + Desktop-parity filter pills
-            val narrow = !isTv && LocalConfiguration.current.screenWidthDp < 600
-            val mayMake = !net.ssync.player.demo.DemoPlace.on // nothing would come of it in the demo
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text("Guide", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            if (settled) "$shownCount of ${allChannels.size} channels" else "Tuning in…",
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 11.sp,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (isTv) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (channelQuery.isNotBlank()) SoulSyncColors.Accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
-                                    .border(1.dp, if (channelQuery.isNotBlank()) SoulSyncColors.AccentLight else SoulSyncColors.Line, CircleShape)
-                                    .dpadFocusable(CircleShape)
-                                    .clickable { showTvFilterDialog = true }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = if (channelQuery.isNotBlank()) "Filter: $channelQuery" else "Filter",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                        if (!narrow && mayMake) YourChannelsPill { showYourChannels = true }
-                        if (!narrow && mayMake) MakeChannelPill { showMakeChannelDialog = true }
-                        GuideViewSwitch(viewMode) { viewMode = it }
-                    }
-                }
-                // four things in one line squeezed the switch to a letter a line on a phone
-                if (narrow && mayMake) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        YourChannelsPill { showYourChannels = true }
-                        MakeChannelPill { showMakeChannelDialog = true }
-                    }
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(GuideFilter.entries, key = { it.name }) { f ->
-                        val on = filter == f
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
-                                .border(1.dp, if (on) SoulSyncColors.Accent.copy(alpha = 0.6f) else SoulSyncColors.Line, CircleShape)
-                                .dpadFocusable(CircleShape)
-                                .clickable { filter = f }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(f.label, color = if (on) Color.White else SoulSyncColors.TextSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                // Never place a bare OutlinedTextField in the TV vertical D-pad path (auto-pops soft keyboard and traps navigation)
-                if (!isTv) {
-                    OutlinedTextField(
-                        value = channelQuery,
-                        onValueChange = { channelQuery = it },
-                        placeholder = { Text(if (settled) "Filter ${allChannels.size} channels or shows…" else "Filter channels or shows…", fontSize = 13.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                    )
-                }
-            }
+        // a touch screen has the top of the page in the list, so it goes up with the channels. it
+        // used to stand over them: sideways it took most of the screen, and only the strip under
+        // it could be moved (app #68)
+        val head: @Composable (Dp) -> Unit = { edge ->
+            GuideHead(
+                look = look,
+                isTv = isTv,
+                narrow = !isTv && LocalConfiguration.current.screenWidthDp < 600,
+                mayMake = !net.ssync.player.demo.DemoPlace.on, // nothing would come of it in the demo
+                count = if (settled) "$shownCount of ${allChannels.size} channels" else "Tuning in…",
+                hint = if (settled) "Filter ${allChannels.size} channels or shows…" else "Filter channels or shows…",
+                edge = edge,
+                filter = filter,
+                onFilter = { filter = it },
+                viewMode = viewMode,
+                onView = { viewMode = it },
+                query = channelQuery,
+                onQuery = { channelQuery = it },
+                onAskQuery = { showTvFilterDialog = true },
+                onYourChannels = { showYourChannels = true },
+                onMakeChannel = { showMakeChannelDialog = true },
+            )
         }
+        if (!look.topScrolls) Part { head(16.dp) }
 
         Part {
             if (showTvFilterDialog) {
@@ -2689,12 +2628,14 @@ fun GuideScreen(
                     containerColor = SoulSyncColors.BgSecondary,
                     title = { Text("Filter channels or shows", color = Color.White) },
                     text = {
+                        val field = remember { FocusRequester() }
+                        if (!isTv) LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
                         OutlinedTextField(
                             value = channelQuery,
                             onValueChange = { channelQuery = it },
                             placeholder = { Text("Type channel or show name…") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRequester(field),
                         )
                     },
                     confirmButton = {
@@ -2718,7 +2659,29 @@ fun GuideScreen(
 
         // Top Picked-Program Preview Panel
         val selected = picked
-        if (selected != null) {
+        fun detailsOf(prog: EpgProgram): (() -> Unit)? = prog.detailId?.let { id ->
+            when (prog.itemType) {
+                "movie" -> ({ onNavigate(PlayerDestination.MovieDetail(id)) })
+                "episode" -> ({ onNavigate(PlayerDestination.ShowDetail(id)) })
+                "track" -> ({ onNavigate(PlayerDestination.AlbumDetail(id)) })
+                else -> null
+            }
+        }
+        if (selected != null && look.low) {
+            Part {
+                val (ch, prog) = selected
+                val isLive = nowSec in prog.startEpochSec until prog.endEpochSec
+                GuidePickedStrip(
+                    channel = ch,
+                    title = prog.title,
+                    line = "${if (isLive) "● ON NOW · " else ""}CH ${ch.number} ${ch.name} · ${timeFmt.format(Date(prog.startEpochSec * 1000L))}–${timeFmt.format(Date(prog.endEpochSec * 1000L))}",
+                    playLabel = if (isLive) "Tune in" else "Play now",
+                    onPlay = { tuneInChannel(ch, prog) },
+                    onDetails = detailsOf(prog),
+                    onClose = { unpick() },
+                )
+            }
+        } else if (selected != null) {
             Part {
                 val (ch, prog) = selected
                 val isLive = nowSec in prog.startEpochSec until prog.endEpochSec
@@ -2731,7 +2694,11 @@ fun GuideScreen(
                         .background(SoulSyncColors.CardRaised)
                         .border(1.dp, SoulSyncColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
                 ) {
-                    SoulSyncArtwork(url = prog.artworkUrl, contentDescription = prog.title, modifier = Modifier.fillMaxSize())
+                    // a station's logo stands at the side, whole: drawn over the card it was a blur of colour
+                    val logoOnly = prog.artworkUrl != null && prog.artworkUrl in ch.stationLogos
+                    if (!logoOnly) {
+                        SoulSyncArtwork(url = prog.artworkUrl, contentDescription = prog.title, modifier = Modifier.fillMaxSize())
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -2745,6 +2712,17 @@ fun GuideScreen(
                                 ),
                             ),
                     )
+                    if (logoOnly) {
+                        SoulSyncArtwork(
+                            url = ch.stationLogos.first(),
+                            fallbackUrl = ch.stationLogos.getOrNull(1),
+                            contentDescription = ch.name,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            behind = Color.Transparent,
+                            iconTint = Color.Transparent,
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 44.dp).size(width = 120.dp, height = 68.dp),
+                        )
+                    }
                     // close sits in the corner above the buttons: right from the
                     // last button reaches it (the tv's own search went down to the
                     // time bar instead), left or down goes back to play
@@ -2795,8 +2773,8 @@ fun GuideScreen(
                                 )
                             }
                         }
-                        val hasDetails = prog.detailId != null &&
-                            (prog.itemType == "movie" || prog.itemType == "episode" || prog.itemType == "track")
+                        val openDetails = detailsOf(prog)
+                        val hasDetails = openDetails != null
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TvAwareButton(
                                 onClick = { tuneInChannel(ch, prog) },
@@ -2813,15 +2791,9 @@ fun GuideScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(if (isLive) "Tune in" else "Play now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
-                            if (hasDetails) {
+                            if (openDetails != null) {
                                 TvAwareOutlinedButton(
-                                    onClick = {
-                                        when (prog.itemType) {
-                                            "movie" -> onNavigate(PlayerDestination.MovieDetail(prog.detailId))
-                                            "episode" -> onNavigate(PlayerDestination.ShowDetail(prog.detailId))
-                                            "track" -> onNavigate(PlayerDestination.AlbumDetail(prog.detailId))
-                                        }
-                                    },
+                                    onClick = openDetails,
                                     shape = CircleShape,
                                     border = BorderStroke(1.dp, SoulSyncColors.LineStrong),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -2841,7 +2813,8 @@ fun GuideScreen(
             }
         }
 
-        if (groupedSections.isEmpty()) {
+        // (a touch screen's list says it, under the field you may still be typing in)
+        if (groupedSections.isEmpty() && !look.topScrolls) {
             EmptyBox("No channels match this filter.")
             return
         }
@@ -2849,72 +2822,28 @@ fun GuideScreen(
         if (viewMode == GuideViewMode.GRID) {
             val totalGridWidth = PX_PER_MIN * windowMinutes
             val nowNeedleX = PX_PER_MIN * nowOffsetMin
+            val rulerHeight = if (look.topScrolls) 36.dp else 32.dp
 
-            Part {
-                // Time-Browse Bar (‹ Earlier · Now · Later ›) matching Desktop Guide 1:1
+            // Time-Browse Bar (‹ Earlier · Now · Later ›) matching Desktop Guide 1:1
+            if (!look.topScrolls) Part { GuideTimeBar(offsetHours, timeFmt.format(Date(nowSec * 1000L))) { offsetHours = it } }
+
+            // Time Ruler Header Row with live NOW clock pill
+            val ruler: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, SoulSyncColors.Line, CircleShape)
-                            .dpadFocusable(CircleShape)
-                            .clickableWhile(offsetHours > -24) { offsetHours = (offsetHours - 2).coerceAtLeast(-24) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text("‹ Earlier", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (offsetHours == 0) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (offsetHours == 0) SoulSyncColors.Accent else SoulSyncColors.Line, CircleShape)
-                            .dpadFocusable(CircleShape)
-                            .clickable { offsetHours = 0 }
-                            .padding(horizontal = 11.dp, vertical = 4.dp),
-                    ) {
-                        Text("Now", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, SoulSyncColors.Line, CircleShape)
-                            .dpadFocusable(CircleShape)
-                            .clickableWhile(offsetHours < 24) { offsetHours = (offsetHours + 2).coerceAtMost(24) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text("Later ›", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = timeFmt.format(Date(nowSec * 1000L)),
-                        color = SoulSyncColors.AccentLight,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-
-            Part {
-                // Time Ruler Header Row with live NOW clock pill
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                        // the channels go by under it on a touch screen
+                        .then(if (look.topScrolls) Modifier.background(SoulSyncColors.BgPrimary) else Modifier)
                         .background(Color.White.copy(alpha = 0.03f))
                         .border(BorderStroke(1.dp, SoulSyncColors.Line)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    if (look.topScrolls) {
+                        GuideTimeCorner(offsetHours, { offsetHours = it }, Modifier.width(CHANNEL_COL_WIDTH).height(rulerHeight))
+                    } else Box(
                         modifier = Modifier
                             .width(CHANNEL_COL_WIDTH)
-                            .height(32.dp)
+                            .height(rulerHeight)
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -2924,7 +2853,7 @@ fun GuideScreen(
                         modifier = Modifier
                             .weight(1f)
                             .horizontalScroll(hScroll)
-                            .height(32.dp),
+                            .height(rulerHeight),
                     ) {
                         Box(modifier = Modifier.width(totalGridWidth).fillMaxHeight()) {
                             val slots = windowMinutes / 30
@@ -2975,13 +2904,16 @@ fun GuideScreen(
                 }
             }
 
+            if (!look.topScrolls) Part { ruler() }
+
             val gridListState = androidx.compose.foundation.lazy.rememberLazyListState()
             val favSectionCount = groupedSections.firstOrNull()?.takeIf { it.key == "favorites" }?.channels?.size ?: 0
             // When Favorites hydrate asynchronously and prepend above the first visible section,
             // LazyColumn anchors to the old first item and pushes Favorites off-screen above index 0.
             // Keep Favorites visible at the top whenever the user is still near the top of the grid!
             LaunchedEffect(favSectionCount, filter) {
-                if (favSectionCount > 0 && gridListState.firstVisibleItemIndex <= favSectionCount + 2) {
+                // (a touch screen's list begins with the page's top, which they come in under)
+                if (!look.topScrolls && favSectionCount > 0 && gridListState.firstVisibleItemIndex <= favSectionCount + 2) {
                     gridListState.scrollToItem(0)
                 }
             }
@@ -3000,12 +2932,19 @@ fun GuideScreen(
                 state = gridListState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .focusProperties {
-                        enter = { if (gridEntryKey != null && !goingBack[0]) gridEntryFocus else FocusRequester.Default }
-                    }
+                    .then(
+                        if (look.topScrolls) Modifier else Modifier.focusProperties {
+                            enter = { if (gridEntryKey != null && !goingBack[0]) gridEntryFocus else FocusRequester.Default }
+                        },
+                    )
                     .focusGroup(),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
+                if (look.topScrolls) {
+                    item(key = "hdr-page") { head(16.dp) }
+                    stickyHeader(key = "hdr-hours") { ruler() }
+                    if (groupedSections.isEmpty()) item(key = "hdr-none") { GuideNone() }
+                }
                 groupedSections.forEach { section ->
                     item(key = "hdr-${section.key}") {
                         Box(
@@ -3028,7 +2967,7 @@ fun GuideScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(ROW_HEIGHT),
+                                .height(look.rowHeight),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -3043,7 +2982,7 @@ fun GuideScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                ChannelMosaicLogo(urls = ch.mosaicArt, isMusic = ch.isMusic)
+                                GuideChannelLogo(ch)
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
@@ -3246,6 +3185,10 @@ fun GuideScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (look.topScrolls) {
+                    item(key = "now-page") { head(0.dp) }
+                    if (groupedSections.isEmpty()) item(key = "now-none") { GuideNone() }
+                }
                 groupedSections.forEach { section ->
                     item(key = "now-hdr-${section.key}") {
                         Text(
@@ -3279,7 +3222,7 @@ fun GuideScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        ChannelMosaicLogo(urls = ch.mosaicArt, isMusic = ch.isMusic)
+                                        GuideChannelLogo(ch)
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
                                                 text = "CH ${ch.number} · ${ch.name}",
@@ -3404,7 +3347,7 @@ private fun ViewerAvatarDot(
 }
 
 @Composable
-private fun ChannelMosaicLogo(urls: List<String>, isMusic: Boolean) {
+internal fun ChannelMosaicLogo(urls: List<String>, isMusic: Boolean) {
     Box(
         modifier = Modifier
             .size(36.dp)
@@ -3433,66 +3376,6 @@ private fun ChannelMosaicLogo(urls: List<String>, isMusic: Boolean) {
                 tint = SoulSyncColors.AccentLight,
                 modifier = Modifier.size(18.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun MakeChannelPill(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(SoulSyncColors.Accent.copy(alpha = 0.22f))
-            .border(1.dp, SoulSyncColors.AccentLight.copy(alpha = 0.65f), CircleShape)
-            .dpadFocusable(CircleShape)
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = "+ Make Channel",
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-    }
-}
-
-/** the grid, or what's on now */
-@Composable
-private fun GuideViewSwitch(picked: GuideViewMode, onPick: (GuideViewMode) -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.4f))
-            .border(1.dp, SoulSyncColors.Line, CircleShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        GuideViewMode.entries.forEach { mode ->
-            val on = picked == mode
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.24f) else Color.Transparent)
-                    .dpadFocusable(CircleShape)
-                    .clickable { onPick(mode) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = if (mode == GuideViewMode.GRID) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                    contentDescription = mode.label,
-                    tint = if (on) Color.White else SoulSyncColors.TextSecondary,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = mode.label,
-                    color = if (on) Color.White else SoulSyncColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
         }
     }
 }

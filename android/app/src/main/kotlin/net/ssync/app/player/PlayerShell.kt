@@ -173,7 +173,7 @@ import net.ssync.storage.KeystoreServerVault
 import net.ssync.storage.PairedServerRecord
 
 /** a phone on its side is about 360 high, the lowest tablet 600 */
-private const val LOW_SCREEN_DP = 480
+internal const val LOW_SCREEN_DP = 480
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1266,6 +1266,11 @@ fun PlayerShell(
                             coordinator = coordinator,
                             item = active,
                         )
+                    }
+                    // the small video floats at the bottom: the page ends above it, or its last
+                    // rows could never be seen
+                    if (!isTv && active?.isVideo == true && coordinator.isVideoMinimized) {
+                        Spacer(Modifier.height(PhoneMiniRoom.of(lowScreen).tall))
                     }
                 }
             }
