@@ -104,8 +104,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import net.ssync.connect.PairingMessages
 import net.ssync.network.MusicProfile
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.storage.PairedServerRecord
 
@@ -231,6 +233,7 @@ fun PairingScreen(
                     onSubmitCredentials = viewModel::submitProfileCredentials,
                     onDismissCredentials = viewModel::dismissCredentialPrompt,
                     onSignIn = viewModel::submitSignIn,
+                    onShortCode = if (shortCodeOffered) viewModel::startShortCode else null,
                 )
                 is PairingStep.Paired -> {
                     CircularProgressIndicator(color = SoulSyncColors.AccentLight)
@@ -994,9 +997,10 @@ internal fun ProfilePickStage(
     onSubmitCredentials: (String) -> Unit,
     onDismissCredentials: () -> Unit,
     onSignIn: (String, String) -> Unit = { _, _ -> },
+    onShortCode: (() -> Unit)? = null,
 ) {
     if (state.signIn.required) {
-        SignInStage(state, onSignIn, onProfileClick)
+        SignInStage(state, onSignIn, onProfileClick, onShortCode)
         return
     }
     val firstProfileFocus = remember { FocusRequester() }
@@ -1087,20 +1091,56 @@ internal fun ProfilePickStage(
 /**
  * login mode (#2846): sign in as your own account. the server never sends a
  * device its list of people, so there's nothing to pick from but the Guest.
+ * whoever signs in with plex or single sign-on has no password to type: they
+ * take a short code and approve it in the browser they're signed in with.
  */
 @Composable
 private fun SignInStage(
     state: PairingStep.ProfilePick,
     onSignIn: (String, String) -> Unit,
     onProfileClick: (MusicProfile) -> Unit,
+    onShortCode: (() -> Unit)? = null,
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val nameFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
+    val codeFocus = remember { FocusRequester() }
+    // on a tv, or a handheld held sideways, a field that takes the focus opens a
+    // keyboard over the whole page: the code comes first there, and nobody has
+    // to type with a remote
+    val codeFirst = onShortCode != null &&
+        (!state.signIn.passwordAllowed || LocalIsTv.current || LocalConfiguration.current.screenHeightDp < 480)
     LaunchedEffect(Unit) {
         delay(80L)
-        runCatching { nameFocus.requestFocus() }
+        runCatching { (if (codeFirst) codeFocus else nameFocus).requestFocus() }
+    }
+    val words = PairingMessages.forSignIn(state.answer.serverName, state.signIn.passwordAllowed, onShortCode != null)
+    val codeWay: @Composable () -> Unit = {
+        if (state.signIn.passwordAllowed) {
+            SignInWords(
+                if (codeFirst) "Get a code and approve it in the browser where you're signed in, with Plex or single sign-on too."
+                else "You sign in with Plex or single sign-on? Get a code and approve it in the browser where you're signed in.",
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+        OutlinedButton(
+            onClick = { onShortCode?.invoke() },
+            enabled = !state.isBusy,
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .focusRequester(codeFocus)
+                .dpadFocusable(RoundedCornerShape(999.dp)),
+        ) {
+            Text(
+                if (codeFirst) "Sign in with a code" else "Sign in with a code instead",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = SoulSyncColors.AccentLight,
@@ -1125,17 +1165,16 @@ private fun SignInStage(
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (state.signIn.passwordAllowed) {
-                "Use your SoulSync username and password for ${state.answer.serverName}"
-            } else {
-                "This server signs in with single sign-on only. Ask the admin for an invite code made for your account."
-            },
-            color = SoulSyncColors.TextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(24.dp))
+        if (!codeFirst || !state.signIn.passwordAllowed) SignInWords(words)
+        if (codeFirst) {
+            Spacer(modifier = Modifier.height(if (state.signIn.passwordAllowed) 0.dp else 24.dp))
+            codeWay()
+            if (state.signIn.passwordAllowed) {
+                Spacer(modifier = Modifier.height(20.dp))
+                SignInWords("Or ${words.replaceFirstChar(Char::lowercase)}")
+            }
+        }
+        Spacer(modifier = Modifier.height(if (codeFirst) 12.dp else 24.dp))
         if (state.signIn.passwordAllowed) {
             OutlinedTextField(
                 value = username,
@@ -1210,6 +1249,10 @@ private fun SignInStage(
                 }
             }
         }
+        if (onShortCode != null && !codeFirst) {
+            Spacer(modifier = Modifier.height(20.dp))
+            codeWay()
+        }
         for (guest in guests) {
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
@@ -1225,6 +1268,11 @@ private fun SignInStage(
             }
         }
     }
+}
+
+@Composable
+private fun SignInWords(text: String) {
+    Text(text = text, color = SoulSyncColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
 }
 
 /** a profile's own picture, or its first letter until there is one */

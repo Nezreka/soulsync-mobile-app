@@ -26,6 +26,18 @@ object PairingMessages {
             "server's own address (like http://192.168.1.20:8008), not through a proxy or a name, go to Settings, " +
             "Devices, make a new code there and try again. Settings, Devices says which addresses it knows."
 
+    /** under "Sign in". not every server sends a name, and one that only takes
+     *  single sign-on has no password to ask for */
+    fun forSignIn(serverName: String?, passwordAllowed: Boolean, codeOffered: Boolean): String = when {
+        passwordAllowed ->
+            "Use your SoulSync username and password" + (if (serverName.isNullOrBlank()) "." else " for ${serverName.trim()}.")
+        codeOffered ->
+            "This server signs in with single sign-on only. Get a code here and approve it in the browser where " +
+                "you're signed in."
+        else ->
+            "This server signs in with single sign-on only. Ask the admin for an invite code made for your account."
+    }
+
     /** what a sealed answer that failed its checks says */
     fun forBadAnswer(error: Throwable?): String =
         if (error is NoAddressesException) NO_HOME_ADDRESS else BAD_ANSWER

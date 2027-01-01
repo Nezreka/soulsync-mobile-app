@@ -11,7 +11,27 @@ import net.ssync.connect.ServerIdentity
 import net.ssync.connect.VerifiedServerAnswer
 import net.ssync.network.AdmitClient
 import net.ssync.network.AdmitResult
+import net.ssync.network.SignInInfo
 import okhttp3.OkHttpClient
+
+/** debug only: the sign-in page of a server with [methods], called [serverName] */
+@Composable
+fun PairingSignInPreview(methods: List<String>, serverName: String?, onShortCode: (() -> Unit)?) {
+    ProfilePickStage(
+        state = PairingStep.ProfilePick(
+            answer = VerifiedServerAnswer(ServerIdentity.fromEd25519PublicKey(ByteArray(32) { 7 }), emptyList(), "", serverName),
+            baseUrl = "",
+            unprofiledToken = "preview",
+            profiles = emptyList(),
+            signIn = SignInInfo(required = true, methods = methods),
+        ),
+        pictures = emptyMap(),
+        onProfileClick = {},
+        onSubmitCredentials = {},
+        onDismissCredentials = {},
+        onShortCode = onShortCode,
+    )
+}
 
 /**
  * debug only: pairing's "pick a profile" step against a stand-in server at

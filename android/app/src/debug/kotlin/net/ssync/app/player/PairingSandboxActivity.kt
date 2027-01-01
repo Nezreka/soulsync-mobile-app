@@ -3,12 +3,23 @@ package net.ssync.app.player
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import net.ssync.connect.DeviceCodeClient
 import net.ssync.pairing.PairingScreen
+import net.ssync.pairing.PairingSignInPreview
 import net.ssync.pairing.PairingViewModel
 import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.storage.PairedServerRecord
@@ -23,6 +34,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * debug only. `adb shell am start -n net.ssync.app/.player.PairingSandboxActivity --ez tv false --es code ABCD... [--es short ABC-123]`:
  * the real first pairing screen as a phone (or tv) at whatever size the screen is,
  * for checking it on handheld sizes (`wm size`). nothing is saved. short: it opens with that code to type elsewhere.
+ * `--es signin password|sso [--es name Den]`: the sign-in page that comes after it.
  */
 class PairingSandboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,9 +42,16 @@ class PairingSandboxActivity : ComponentActivity() {
         val tv = intent.getBooleanExtra("tv", false)
         val code = intent.getStringExtra("code").orEmpty()
         val short = intent.getStringExtra("short")
+        val signIn = intent.getStringExtra("signin")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalIsTv provides tv) {
+                    if (signIn != null) {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF0A0C14)).padding(24.dp).verticalScroll(rememberScrollState()), Alignment.Center) {
+                            PairingSignInPreview(if (signIn == "sso") emptyList() else listOf("password"), intent.getStringExtra("name")) {}
+                        }
+                        return@CompositionLocalProvider
+                    }
                     val vm = remember {
                         PairingViewModel(vault = object : ServerVault {
                             override suspend fun load(): PairedServerRecord? = null
