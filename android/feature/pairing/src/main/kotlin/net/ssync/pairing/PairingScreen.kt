@@ -427,7 +427,7 @@ private fun CodeEntryCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Enter the 16-character pairing code from your server",
+                text = "Enter the 16-character pairing code from the SoulSync manager:",
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,
@@ -444,7 +444,7 @@ private fun CodeEntryCard(
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "SoulSync Manager  ›  Settings  ›  Devices  ›  Add a device",
+                    text = "Settings  ›  Devices  ›  Add a device",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
