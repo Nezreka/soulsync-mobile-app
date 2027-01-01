@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -48,9 +47,9 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +96,11 @@ private val GROUPS = listOf(
 internal fun phoneSettings(hears: Boolean, demo: Boolean): List<Pair<String, List<PhoneSettings>>> =
     GROUPS.map { (name, pages) -> name to pages.filter { (it != PhoneSettings.HEAR || hears) && (it != PhoneSettings.LINK || !demo) } }
 
+/** a page with pages of its own: while one is open, the arrow in the app's top bar goes back to it, not out of it */
+internal object PageInPage {
+    var back by mutableStateOf<(() -> Unit)?>(null)
+}
+
 @Composable
 internal fun PhoneSettingsScreen(desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit, start: PhoneSettings? = null) {
     var page by remember { mutableStateOf(start) }
@@ -107,6 +111,10 @@ internal fun PhoneSettingsScreen(desk: SettingsDesk, onCustomizeHome: () -> Unit
         desk.error = null
     }
     BackHandler(enabled = page != null, onBack = back)
+    DisposableEffect(page != null) {
+        PageInPage.back = back.takeIf { page != null }
+        onDispose { PageInPage.back = null }
+    }
     AnimatedContent(
         targetState = page,
         transitionSpec = {
@@ -118,7 +126,7 @@ internal fun PhoneSettingsScreen(desk: SettingsDesk, onCustomizeHome: () -> Unit
         modifier = Modifier.fillMaxSize(),
     ) { open ->
         if (open == null) StartList(desk, list) { page = it }
-        else OnePage(open, desk, back, onCustomizeHome, onUnpair)
+        else OnePage(open, desk, onCustomizeHome, onUnpair)
     }
 }
 
@@ -166,15 +174,14 @@ private fun PageRow(page: PhoneSettings, onClick: () -> Unit) {
     }
 }
 
-/** its name and the way back stay on the screen while the page scrolls under them */
+/** its name stays on the screen while the page scrolls under it, the way back is in the bar above */
 @Composable
-private fun OnePage(page: PhoneSettings, desk: SettingsDesk, onBack: () -> Unit, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) {
+private fun OnePage(page: PhoneSettings, desk: SettingsDesk, onCustomizeHome: () -> Unit, onUnpair: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to all settings", tint = Color.White) }
+        Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                page.label, color = Color.White, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                page.label, color = Color.White, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2,
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             SavedMark(desk.savedNow)
         }

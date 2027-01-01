@@ -42,6 +42,14 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun `the app's own arrow goes back to the list first`() {
+        val shell = src("PlayerShell.kt")
+        assertTrue(shell.contains("showBack = backStack.size > 1 || PageInPage.back != null"))
+        assertTrue(shell.contains("onBack = { PageInPage.back?.invoke() ?: popBack() }"))
+        assertFalse("a second arrow under it", src("PhoneSettings.kt").contains("ArrowBack"))
+    }
+
+    @Test
     fun `which screens a card is about reads as words`() {
         assertEquals("On all your screens", scopeInWords("ALL SCREENS"))
         assertEquals("Only on this device", scopeInWords("THIS PHONE"))

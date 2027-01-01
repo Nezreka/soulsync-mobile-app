@@ -28,6 +28,7 @@ import org.json.JSONObject
  * debug only: the settings of a made-up server, answered in here.
  * `adb shell am start -n <package>/net.ssync.app.player.SettingsSandboxActivity
  * [--es page MUSIC|LINK|...] [--es state old|off|member|joins|password|nopin|plain] [--ez tv true]`
+ * the way back out of a page is the system's, the app's top bar isn't here.
  * the code is anything but ZZZ999, the pin is 4711. plain: a server too old for most of it
  */
 class SettingsSandboxActivity : ComponentActivity() {
