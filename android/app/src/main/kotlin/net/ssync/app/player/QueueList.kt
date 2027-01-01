@@ -376,7 +376,7 @@ private fun QueueActions(coordinator: PlaybackCoordinator, current: ActivePlayab
     var picking by remember { mutableStateOf(false) }
     if (picking) DjSheet(coordinator, onDismiss = { picking = false })
     val fits = DjText.fits(current)
-    if (!coordinator.queueEditable || (upcoming.isEmpty() && !fits)) return
+    if (coordinator.queueAway != null || (upcoming.isEmpty() && !fits)) return
     // one line that scrolls: on a small phone a second one left room for one song
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).horizontalScroll(rememberScrollState()),

@@ -83,6 +83,11 @@ class DjBook {
     private val kept = HashSet<String>()
     /** taken out by hand: they don't come again */
     private val refused = LinkedHashSet<Int>()
+    /** sent away for others. there are none: they come back */
+    private var swapped: Set<Int> = emptySet()
+    /** ...and that's what just happened */
+    var noOthers = false
+        private set
     /** ...and the rows they were: one that's back was brought back */
     private val gone = HashSet<String>()
     /** the picks that were still to come when it last looked */
@@ -100,6 +105,8 @@ class DjBook {
         start = rows.getOrNull(at)?.song?.takeIf { new?.holds == true }
         over = false
         shuffled = null
+        swapped = emptySet()
+        noOthers = false
         asked = null
         gaps.clear()
         coming = emptyMap()
@@ -109,7 +116,9 @@ class DjBook {
     /** the same again with other songs: the ones waiting go and don't come back. gives their rows */
     fun others(rows: List<DjRow>, at: Int): Set<String> {
         val out = rows.drop(at + 1).filter(::mine)
-        refused += out.mapNotNull { it.song }
+        swapped = out.mapNotNullTo(HashSet()) { it.song }
+        noOthers = false
+        refused += swapped
         over = false
         asked = null
         gaps.clear()
@@ -253,6 +262,14 @@ class DjBook {
         val m = mode?.takeIf { it.id == ask.mode } ?: return emptyList()
         // another queue by now
         if (at !in rows.indices || rows.none { it.row in ask.rows }) return emptyList()
+        if (got.picks.isEmpty() && swapped.isNotEmpty()) {
+            refused -= swapped
+            swapped = emptySet()
+            noOthers = true
+            return emptyList()
+        }
+        swapped = emptySet()
+        noOthers = false
         val there = rows.mapNotNullTo(HashSet()) { it.song }
         val fresh = got.picks.filter { there.add(it.song.id) }
         if (m.holds) {

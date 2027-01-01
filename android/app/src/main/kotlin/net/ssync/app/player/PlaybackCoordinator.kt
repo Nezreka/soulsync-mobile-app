@@ -512,6 +512,10 @@ class PlaybackCoordinator(
     private var queueLive by mutableStateOf(false)
     val queueEditable: Boolean get() = queueLive && !queueOnCast && !ListeningRooms.on
 
+    /** why it can't be changed for as long as that lasts. [queueEditable] is also false for the moment the
+     *  player needs to hear of a change, and a list that goes away for it loses its place and the focus */
+    val queueAway: String? get() = if (queueOnCast || ListeningRooms.on) queueElsewhere else null
+
     /** why the queue wasn't changed */
     val queueElsewhere: String get() = if (ListeningRooms.on) RoomKeeper.SAME_ORDER else QueueText.onCast(castMusicOn)
 

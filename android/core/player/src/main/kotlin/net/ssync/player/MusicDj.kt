@@ -118,9 +118,10 @@ class MusicDj internal constructor(
 
     private fun put(ask: DjAsk, got: DjAnswer, now: MediaItem, base: String) {
         val shot = MusicQueue.shot.value ?: return
+        val same = book.noOthers
         val puts = book.take(ask, got, rowsOf(shot), shot.now)
         words = got.message.takeIf { got.picks.isEmpty() }
-        show { copy(line = words) }
+        show { copy(line = words ?: NO_OTHERS.takeIf { same }) }
         // nothing to put in: on to the songs after these
         if (puts.isEmpty()) return look(shot)
         val from = now.mediaMetadata.extras
@@ -211,6 +212,7 @@ class MusicDj internal constructor(
         const val PREF = "music_dj"
         const val NEEDS_A_SONG = "The DJ needs a song from your library."
         const val AWAY = "Couldn't reach your server. It tries again with the next song."
+        const val NO_OTHERS = "There are no others that fit, so the same ones stay."
         const val NO_MORE = "The DJ has nothing more to play here."
 
         fun refusal(code: Int) = when (code) {

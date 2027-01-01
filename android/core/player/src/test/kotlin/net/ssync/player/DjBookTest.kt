@@ -19,6 +19,8 @@ private class DjParty(vararg songs: Int, var at: Int = 0) {
     var fresh = 1000
     private var names = 0
     val asks = ArrayList<DjAsk>()
+    /** the songs there are to pick from. null: always another one */
+    var shelf: List<Int>? = null
 
     val songs: List<Int?> get() = rows.map { it.song }
     /** the queue as somebody would write it down: its picks in brackets */
@@ -51,6 +53,10 @@ private class DjParty(vararg songs: Int, var at: Int = 0) {
     fun answer(ask: DjAsk): DjAnswer {
         asks += ask
         val holds = book.mode?.holds == true
+        shelf?.let { all ->
+            val picks = all.filter { it !in ask.exclude && it !in ask.queue }.take(ask.count).map { DjPick(0, ask.mode, ArtistTopTrack(it, "t")) }
+            return DjAnswer(picks, 1, null, "Nothing else fits.".takeIf { picks.isEmpty() })
+        }
         val picks = if (holds) List(ask.count) { DjPick(0, ask.mode, song()) } else ask.rows.indices
             .filter { ask.mode != DjBook.BRIDGE || it + 1 < ask.queue.size }.map { DjPick(it, ask.mode, song()) }
         return DjAnswer(picks, if (holds) 1 else picks.size, null, null)
@@ -175,6 +181,24 @@ class DjBookTest {
         p.settle()
         assertEquals("1 (1002) 2 (1003) 3", p.line)
         assertTrue(p.asks.last().exclude.containsAll(listOf(1000, 1001)))
+    }
+
+    @Test
+    fun whenThereAreNoOthersTheSameOnesStay() {
+        val p = DjParty(1, 2)
+        p.shelf = listOf(50, 51, 52)
+        p.choose(ARTIST)
+        assertEquals("1 (50) (51) (52) 2", p.line)
+        p.change(p.book.others(p.rows, p.at))
+        p.settle()
+        assertEquals("1 (50) (51) (52) 2", p.line)
+        assertEquals(ARTIST, p.book.mode)
+        // one taken out by hand doesn't come along
+        p.change(setOf(p.rows.first { it.song == 51 }.row))
+        p.settle()
+        p.change(p.book.others(p.rows, p.at))
+        p.settle()
+        assertEquals("1 (50) (52) 2", p.line)
     }
 
     @Test

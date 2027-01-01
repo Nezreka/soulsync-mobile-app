@@ -104,7 +104,7 @@ private fun iconOf(mode: String): ImageVector = when (mode) {
 internal fun DjSheet(coordinator: PlaybackCoordinator, onDismiss: () -> Unit, onMix: (() -> Unit)? = null) = AdaptiveTvSheet(onDismissRequest = onDismiss) {
     val state by MusicQueue.dj.collectAsState()
     LaunchedEffect(Unit) { MusicQueue.desk?.offer() }
-    val elsewhere = if (coordinator.queueEditable) null else coordinator.queueElsewhere
+    val elsewhere = coordinator.queueAway
     DjHead(state, elsewhere)
     val modes = state.modes ?: listOfNotNull(state.mode)
     val at = modes.indexOfFirst { it.id == state.mode?.id }
