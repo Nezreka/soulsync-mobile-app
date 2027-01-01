@@ -271,7 +271,8 @@ internal enum class PhoneMiniRoom(val wide: Dp, val high: Dp, val inside: Dp, va
     FULL(wide = 110.dp, high = 62.dp, inside = 8.dp, around = 10.dp, button = 48.dp),
     LOW(wide = 71.dp, high = 40.dp, inside = 4.dp, around = 4.dp, button = 40.dp);
 
-    val tall: Dp get() = high + inside * 2 + PROGRESS + around * 2
+    /** a button keeps 48 dp to hit, however small it's drawn */
+    val tall: Dp get() = maxOf(high, 48.dp) + inside * 2 + PROGRESS + around * 2
 
     companion object {
         val PROGRESS = 2.5.dp

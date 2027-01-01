@@ -2652,6 +2652,17 @@ fun GuideScreen(
                             onValueChange = { channelQuery = it },
                             placeholder = { Text("Type channel or show name…") },
                             singleLine = true,
+                            // sideways the keyboard lies over Done and Clear: its own Done closes this,
+                            // and the cross clears. a tv's keyboard leaves room for both
+                            keyboardActions = if (isTv) androidx.compose.foundation.text.KeyboardActions.Default
+                                else androidx.compose.foundation.text.KeyboardActions(onDone = { showTvFilterDialog = false }),
+                            trailingIcon = if (isTv || channelQuery.isEmpty()) null else {
+                                {
+                                    IconButton(onClick = { channelQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = SoulSyncColors.TextSecondary)
+                                    }
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth().focusRequester(field),
                         )
                     },

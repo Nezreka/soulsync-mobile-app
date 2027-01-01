@@ -40,6 +40,17 @@ class GuideLookTest {
     fun aPageEndsAboveTheSmallVideo() {
         assertTrue(src("PlayerShell.kt").contains("Spacer(Modifier.height(PhoneMiniRoom.of(lowScreen).tall))"))
         assertEquals(100.5.dp, PhoneMiniRoom.of(false).tall)
-        assertEquals(58.5.dp, PhoneMiniRoom.of(true).tall)
+        assertEquals(66.5.dp, PhoneMiniRoom.of(true).tall)
+    }
+
+    @Test
+    fun theBigPictureEndsWithItsButtonsOnTheScreen() {
+        // a handheld held sideways: Play and Details were under the edge
+        assertEquals(320.dp, heroHeight(isTv = false, screenHeightDp = 432))
+        // its words and buttons under the top bar need this much
+        assertEquals(296.dp, heroHeight(isTv = false, screenHeightDp = 360))
+        // a phone held upright and a tv: as before
+        assertEquals(430.dp, heroHeight(isTv = false, screenHeightDp = 800))
+        assertEquals(272.dp, heroHeight(isTv = true, screenHeightDp = 540))
     }
 }
