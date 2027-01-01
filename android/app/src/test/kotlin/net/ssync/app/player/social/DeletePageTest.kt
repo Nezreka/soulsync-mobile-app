@@ -21,15 +21,21 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** a page that's deleted is gone, one that couldn't be is still there */
 class DeletePageTest {
     private val asked = CopyOnWriteArrayList<String>()
+    /** a server that answers when it's told to */
+    @Volatile private var answers = CountDownLatch(0)
     @Volatile private var says: Pair<Int, String> = 200 to """{"ok": true}"""
     @Volatile private var overview = """{"profile": {"handle": "robin", "display_name": "Robin", "enabled": true}, "friends": [{"handle": "ada"}], "incoming": [{"friendship_id": "a", "profile": {"handle": "bo"}}]}"""
     private val http = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
         val path = chain.request().url.encodedPath
         asked += path
+        if (path.endsWith("/profile/delete")) answers.await(5, TimeUnit.SECONDS)
         val (code, body) = if (path.endsWith("/profile/delete")) says.also { if (it.first == 200) overview = """{"profile": null}""" } else 200 to overview
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("x").body(body.toResponseBody("application/json".toMediaType())).build()
     }).build()
@@ -95,11 +101,13 @@ class DeletePageTest {
     fun `pressed twice, asked once`() = runBlocking {
         people.load()
         asked.clear()
-        var answers = 0
-        people.deletePage { answers++ }
-        people.deletePage { answers++ }
-        withTimeout(5_000) { while (people.busy != null || answers == 0) kotlinx.coroutines.delay(5) }
+        answers = CountDownLatch(1)
+        val heard = AtomicInteger()
+        people.deletePage { heard.incrementAndGet() }
+        people.deletePage { heard.incrementAndGet() }
+        answers.countDown()
+        withTimeout(5_000) { while (people.busy != null || heard.get() == 0) kotlinx.coroutines.delay(5) }
         assertEquals(1, asked.count { it.endsWith("/profile/delete") })
-        assertEquals(1, answers)
+        assertEquals(1, heard.get())
     }
 }

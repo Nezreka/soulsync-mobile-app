@@ -444,7 +444,7 @@ private fun CodeEntryCard(
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "SoulSync Web  ›  Settings  ›  Remote Connect",
+                    text = "SoulSync Manager  ›  Settings  ›  Devices  ›  Add a device",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,

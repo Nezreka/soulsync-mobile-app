@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 
 private const val DASH = 14f
 
@@ -36,9 +37,11 @@ fun codeTileWidth(room: Float, letters: Int, gap: Float, most: Float): Float =
 
 /** the short code, a tile a letter. the letters go by the tile, not by the phone's text size */
 @Composable
-internal fun CodeTiles(code: String, compact: Boolean) = BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+internal fun CodeTiles(code: String, compact: Boolean, tv: Boolean = LocalIsTv.current) = BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val gap = if (maxWidth < 360.dp) 5f else if (compact) 6f else 8f
-    val wide = codeTileWidth(maxWidth.value, code.count { it != '-' }, gap, if (compact) 40f else 50f)
+    // read from the sofa on a tv
+    val most = if (tv) 58f else if (compact) 40f else 50f
+    val wide = codeTileWidth(maxWidth.value, code.count { it != '-' }, gap, most)
     val high = wide * 1.28f
     val shape = RoundedCornerShape((wide * 0.28f).dp)
     val letter = with(LocalDensity.current) { (wide * 0.64f).dp.toSp() }
