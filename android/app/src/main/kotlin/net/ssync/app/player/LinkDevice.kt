@@ -171,15 +171,19 @@ internal fun LinkDevicePage(link: LinkClient, onKeyboardDone: () -> Unit = {}) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WhoAsks(tv: LinkAsk, standing: LinkStanding, busy: Boolean, trouble: String?, onYes: (String) -> Unit, onNo: () -> Unit) {
     var proof by remember(tv.id) { mutableStateOf("") }
     val pin = standing.proof == "pin"
+    // the page had moved up for the keyboard: who's asking comes first
+    val top = remember { BringIntoViewRequester() }
+    LaunchedEffect(tv.id) { top.bringIntoView() }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.055f)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.bringIntoViewRequester(top), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             SettingsTile(Icons.Default.Tv, 48, 14)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("${tv.name.ifBlank { "A device" }} wants to join", color = Color.White, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)

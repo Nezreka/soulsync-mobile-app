@@ -323,7 +323,7 @@ private fun VideoCard(desk: SettingsDesk) = SettingsCard(Icons.Default.Tv, "Vide
 
 @Composable
 private fun MusicCard(desk: SettingsDesk, onCustomizeHome: () -> Unit) = SettingsCard(
-    Icons.Default.MusicNote, "Music & home", "THIS SCREEN", "Crossfade, AutoMix, music quality, lookahead pre-caching, visuals, and your home dashboard.",
+    Icons.Default.MusicNote, "Music & home", "THIS SCREEN", "Crossfade, AutoMix, music quality, visuals, and your home page.",
 ) {
     CrossfadeSetting(desk)
     SettingsDivider()
