@@ -209,12 +209,16 @@ fun PairingScreen(
                     )
                     if (onTryDemo != null) TryDemo(enabled = !current.isBusy, compact = sizes.compact, onClick = onTryDemo)
                 }
-                is PairingStep.ShortCode -> ShortCodeCard(
-                    state = current,
-                    onNewCode = viewModel::startShortCode,
-                    onBack = viewModel::cancelShortCode,
-                    compact = sizes.compact,
-                )
+                is PairingStep.ShortCode -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ShortCodeCard(
+                        state = current,
+                        onNewCode = viewModel::startShortCode,
+                        onBack = viewModel::cancelShortCode,
+                        compact = sizes.compact,
+                    )
+                    // a tv opens on this page, so the demo is here too
+                    if (isTv && onTryDemo != null) TryDemo(enabled = true, compact = sizes.compact, onClick = onTryDemo)
+                }
                 is PairingStep.ConfirmFingerprint -> FingerprintVerifyCard(
                     state = current,
                     onConfirm = viewModel::confirmFingerprintAndRedeem,
@@ -423,7 +427,7 @@ private fun CodeEntryCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Enter the 16-character pairing code from your server",
+                text = "Enter the 16-character pairing code from the SoulSync manager:",
                 color = SoulSyncColors.TextSecondary,
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center,
@@ -440,7 +444,7 @@ private fun CodeEntryCard(
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "SoulSync Web  ›  Settings  ›  Remote Connect",
+                    text = "Settings  ›  Devices  ›  Add a device",
                     color = SoulSyncColors.AccentLight,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,

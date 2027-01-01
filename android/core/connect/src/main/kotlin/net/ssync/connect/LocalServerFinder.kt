@@ -66,12 +66,14 @@ class LocalServerFinder(
     private val verifier: RendezvousAnswerVerifier = RendezvousAnswerVerifier(),
     private val keyPairFactory: () -> EphemeralX25519KeyPair = { EphemeralX25519KeyPair.generate() },
     private val json: Json = Json { ignoreUnknownKeys = true },
+    /** who to ask. a test asks nobody */
+    private val hosts: () -> List<String> = { homeHosts() },
 ) {
     private val client: OkHttpClient by lazy { unverifiedClient() }
 
     /** every SoulSync answering on this phone's home networks (each /24), fastest first */
     suspend fun find(): List<LocalServer> = withContext(Dispatchers.IO) {
-        val hosts = homeHosts()
+        val hosts = hosts()
         if (hosts.isEmpty()) return@withContext emptyList()
         val gate = Semaphore(48)
         coroutineScope {

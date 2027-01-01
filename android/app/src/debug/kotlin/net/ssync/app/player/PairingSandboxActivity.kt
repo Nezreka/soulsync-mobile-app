@@ -38,9 +38,9 @@ class PairingSandboxActivity : ComponentActivity() {
                             override suspend fun load(): PairedServerRecord? = null
                             override suspend fun save(record: PairedServerRecord) = Unit
                             override suspend fun clear() = Unit
-                        }, deviceCodes = short?.let(::codes)).also {
+                        }, deviceCodes = short?.let(::codes), codeFirst = tv).also {
                             if (code.isNotBlank()) it.onCodeChanged(code)
-                            if (short != null) it.startShortCode()
+                            if (short != null && !tv) it.startShortCode()
                         }
                     }
                     PairingScreen(viewModel = vm, onPaired = {}, onTryDemo = {})
