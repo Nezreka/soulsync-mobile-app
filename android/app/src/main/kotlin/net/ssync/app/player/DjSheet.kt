@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,9 +35,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.network.VisitPaths
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.DjMode
 import net.ssync.player.DjState
@@ -102,13 +107,25 @@ internal fun DjSheet(coordinator: PlaybackCoordinator, onDismiss: () -> Unit, on
     val elsewhere = if (coordinator.queueEditable) null else coordinator.queueElsewhere
     DjHead(state, elsewhere)
     val modes = state.modes ?: listOfNotNull(state.mode)
-    LazyColumn(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val at = modes.indexOfFirst { it.id == state.mode?.id }
+    // it opens where the one that's on can be seen, and a remote starts there
+    val list = rememberLazyListState(if (at > 3) at - 2 else 0)
+    val chosen = remember { FocusRequester() }
+    if (LocalIsTv.current && at >= 0) LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(140L)
+        runCatching { chosen.requestFocus() }
+    }
+    LazyColumn(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (elsewhere == null) {
-            if (modes.isNotEmpty()) item(key = "off") {
+            // there from the start: the ways come later and go in under it. a
+            // list keeps its place by the row at the top, and it opened on the
+            // row below them
+            item(key = "off") {
                 DjRow(Icons.Default.PowerSettingsNew, "Off", "Only what you queue.", on = state.mode == null) { MusicQueue.desk?.choose(null) }
             }
             items(modes, key = { it.id }) { mode ->
-                DjRow(iconOf(mode.id), mode.name, mode.about, on = state.mode?.id == mode.id) { MusicQueue.desk?.choose(mode) }
+                val on = state.mode?.id == mode.id
+                DjRow(iconOf(mode.id), mode.name, mode.about, on, if (on) Modifier.focusRequester(chosen) else Modifier) { MusicQueue.desk?.choose(mode) }
             }
             if (state.mode != null) item(key = "others") {
                 ContextMenuRow(Icons.Default.Refresh, "Pick other songs", detail = "None of the ones waiting now") { MusicQueue.desk?.others() }
@@ -145,10 +162,10 @@ private fun DjHead(state: DjState, elsewhere: String?) = Row(
 }
 
 @Composable
-private fun DjRow(icon: ImageVector, name: String, about: String, on: Boolean, onPick: () -> Unit) {
+private fun DjRow(icon: ImageVector, name: String, about: String, on: Boolean, modifier: Modifier = Modifier, onPick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (on) SoulSyncColors.Accent.copy(alpha = 0.18f) else Color.Transparent)

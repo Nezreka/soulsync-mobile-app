@@ -17,10 +17,9 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -33,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -350,7 +350,6 @@ internal fun QueueNotices(coordinator: PlaybackCoordinator) {
 }
 
 /** what's done to the whole list; on a cast device, why there is nothing to do */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueueActions(coordinator: PlaybackCoordinator, current: ActivePlayable, upcoming: List<ActivePlayable>, changes: QueueChanges) {
     if (coordinator.queueOnCast) {
@@ -378,10 +377,10 @@ private fun QueueActions(coordinator: PlaybackCoordinator, current: ActivePlayab
     if (picking) DjSheet(coordinator, onDismiss = { picking = false })
     val fits = DjText.fits(current)
     if (!coordinator.queueEditable || (upcoming.isEmpty() && !fits)) return
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+    // one line that scrolls: on a small phone a second one left room for one song
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (fits) QueuePill(dj.mode?.name ?: "DJ", Icons.Default.Headphones, on = dj.mode != null) { picking = true }
         if (QueueText.canOrder(upcoming)) {
