@@ -517,14 +517,14 @@ internal fun NotificationsSettingsSection(
                         Text(
                             "Android needs your OK to show them",
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             "SoulSync only sends what you switch on below: a new episode of a show you watch, a film worth your time, a finished request. Never ads.",
                             color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
+                            fontSize = if (isTv) 12.5.sp else 14.sp,
+                            lineHeight = if (isTv) 17.sp else 20.sp,
                         )
                         val canAsk = Build.VERSION.SDK_INT >= 33 && !NotificationCenter.askedPermission(context)
                         PillButton(if (canAsk) "Allow notifications" else "Open notification settings") {
@@ -577,7 +577,7 @@ internal fun NotificationsSettingsSection(
                     }
                     if (on && k.id == "home_memories") {
                         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Time of day", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+                            SmallPrint("Time of day")
                             SegmentedPillRow(withCurrent(DAY_TIMES, p.memoriesTime), p.memoriesTime) { save(p.copy(memoriesTime = it)) }
                         }
                     }
@@ -600,9 +600,9 @@ internal fun NotificationsSettingsSection(
                 )
                 if (p.quietHours) {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("From", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+                        SmallPrint("From")
                         SegmentedPillRow(withCurrent(QUIET_STARTS, p.quietStart), p.quietStart) { save(p.copy(quietStart = it)) }
-                        Text("Until", color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
+                        SmallPrint("Until")
                         SegmentedPillRow(withCurrent(QUIET_ENDS, p.quietEnd), p.quietEnd) { save(p.copy(quietEnd = it)) }
                     }
                 }
@@ -624,14 +624,7 @@ internal fun NotificationsSettingsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Send a test", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            testState ?: if (isTv) "It lands on the bell" else "It shows on this device in a moment",
-                            color = SoulSyncColors.TextSecondary,
-                            fontSize = 12.sp,
-                        )
-                    }
+                    SettingWords("Send a test", testState ?: if (isTv) "It lands on the bell" else "It shows on this device in a moment", Modifier.weight(1f))
                     PillButton("Send") {
                         testState = "Sending…"
                         scope.launch {

@@ -62,6 +62,9 @@ class PlayerApiClient(
         net.ssync.player.social.SocialClient(base, pinnedAuthenticatedClient.newBuilder().readTimeout(95, java.util.concurrent.TimeUnit.SECONDS).build())
     }
 
+    /** lets another device in by the code on its screen */
+    val linking: LinkClient by lazy { LinkClient(base, pinnedAuthenticatedClient) }
+
     /** what the recommendations aren't learned from */
     val taste: TasteClient by lazy { TasteClient(base, pinnedAuthenticatedClient) }
 

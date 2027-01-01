@@ -31,6 +31,10 @@ internal fun MusicSettingRows(settings: PlayerSettings, enabled: Boolean, onChan
     }
 }
 
+/** whether [MusicSettingRows] has anything to show */
+internal fun hasMusicSettings(settings: PlayerSettings): Boolean =
+    settings.loudnessMode != null || settings.keepMusicGoing != null || settings.playMissingSongs != null
+
 /** the profile's music switches, for the playback service: it runs without the app's pages */
 internal fun tellPlaybackService(context: Context, settings: PlayerSettings) =
     MusicPrefs.write(context.applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE), settings)

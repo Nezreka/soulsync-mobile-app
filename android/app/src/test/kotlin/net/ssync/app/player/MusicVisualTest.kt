@@ -74,6 +74,6 @@ class MusicVisualTest {
         val prefs = src("PlayerDevicePrefs.kt")
         assertTrue(prefs.contains("putString(KEY_VISUAL, next.musicVisual)"))
         assertTrue(prefs.contains("musicVisual = MusicVisual.read(sp.getString(KEY_VISUAL, null), sp.getString(KEY_OLD_VISUAL, null))"))
-        assertTrue(src("SettingsScreen.kt").contains("updateDevice { MusicVisual.pick(it, id) }"))
+        assertTrue(src("SettingsParts.kt").contains("desk.device { MusicVisual.pick(it, id) }"))
     }
 }

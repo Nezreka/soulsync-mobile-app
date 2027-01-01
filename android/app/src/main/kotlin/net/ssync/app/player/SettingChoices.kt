@@ -28,19 +28,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
+import net.ssync.pairing.ui.LocalIsTv
 import net.ssync.pairing.ui.dpadFocusable
 
 /** a setting's name, what it does now, and its controls under that */
 @Composable
-internal fun SettingBlock(label: String, help: String, content: @Composable () -> Unit) {
+internal fun SettingBlock(label: String, help: String?, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(help, color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
-        }
+        SettingWords(label, help)
         content()
     }
 }
@@ -80,7 +78,7 @@ internal fun SettingSteps(
         Text(
             show(value),
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = if (LocalIsTv.current) 14.sp else 16.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(min = 72.dp),
@@ -92,6 +90,7 @@ internal fun SettingSteps(
 @Composable
 private fun SettingPill(label: String, on: Boolean, enabled: Boolean, role: Role = Role.Button, says: String? = null, onClick: () -> Unit) {
     val round = RoundedCornerShape(999.dp)
+    val tv = LocalIsTv.current
     Box(
         modifier = Modifier
             .clip(round)
@@ -103,8 +102,8 @@ private fun SettingPill(label: String, on: Boolean, enabled: Boolean, role: Role
                 if (says != null) contentDescription = says
             }
             .clickable(enabled = enabled, role = role, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = if (tv) 8.dp else 10.dp),
     ) {
-        Text(label, color = if (on) Color.White else SoulSyncColors.TextSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (on) Color.White else SoulSyncColors.TextSoft, fontSize = if (tv) 13.sp else 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -1,38 +1,27 @@
 package net.ssync.app.player
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.pairing.ui.LocalIsTv
-import net.ssync.pairing.ui.dpadFocusable
 import net.ssync.player.LanguageChoice
 import net.ssync.player.MyLanguages
 import net.ssync.player.PlayerSettings
@@ -60,22 +49,13 @@ internal fun LanguageSettingsCard(settings: PlayerSettings, enabled: Boolean, er
         scopeBadge = "ALL SCREENS",
         subtitle = "What films and shows start with.",
     ) {
-        LanguageRow("Audio language", "When the film has it. Pick another track while you watch, and that film or show keeps yours.", nameOf(spoken, languages), enabled) {
+        SettingDoor("Audio language", "When the film has it. Pick another track while you watch, and that film or show keeps yours.", nameOf(spoken, languages), enabled) {
             choosing = AUDIO
         }
         SettingsDivider()
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Subtitles", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(shown.help, color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
-            SegmentedPillRow(
-                options = WHEN.map { it.key to it.label },
-                selected = shown.key,
-                enabled = enabled,
-                onSelect = { onSave("subtitles", it) },
-            )
-        }
+        SettingPick("Subtitles", shown.help, WHEN.map { it.key to it.label }, shown.key, enabled) { onSave("subtitles", it) }
         SettingsDivider()
-        LanguageRow("Subtitle language", "The language you read them in.", nameOf(read, languages), enabled) { choosing = SUBTITLES }
+        SettingDoor("Subtitle language", "The language you read them in.", nameOf(read, languages), enabled) { choosing = SUBTITLES }
         if (error != null) {
             Text(error, color = SoulSyncColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
@@ -101,28 +81,6 @@ private const val AS_IT_IS = "As the file has it"
 private fun nameOf(code: String, languages: List<LanguageChoice>): String = when (code) {
     MyLanguages.AS_THE_FILE -> AS_IT_IS
     else -> languages.firstOrNull { it.code == code }?.name ?: SubtitleLanguages.name(code)
-}
-
-@Composable
-private fun LanguageRow(label: String, help: String, value: String, enabled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .dpadFocusable(shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(help, color = SoulSyncColors.TextSecondary, fontSize = 12.sp)
-        }
-        Text(value, color = SoulSyncColors.AccentLight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = SoulSyncColors.TextSecondary)
-    }
 }
 
 @Composable

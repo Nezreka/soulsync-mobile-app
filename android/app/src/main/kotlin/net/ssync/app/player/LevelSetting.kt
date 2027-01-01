@@ -17,14 +17,14 @@ internal fun signedDb(db: Float): String =
 internal fun LevelSettingRows(settings: PlayerSettings, enabled: Boolean, onChange: (PlayerSettings) -> Unit) {
     val mode = LevelMode.read(settings.loudnessMode ?: return)
     val on = mode != LevelMode.OFF
-    SettingBlock("Volume levelling", mode.help) {
-        SettingChoices(LevelMode.entries.map { it to it.label }, mode, enabled) { onChange(settings.copy(loudnessMode = it.key)) }
+    SettingPick("Volume levelling", mode.help, LevelMode.entries.map { it to it.label }, mode, enabled, pills = true, about = { it.help }) {
+        onChange(settings.copy(loudnessMode = it.key))
     }
     SettingsDivider()
     if (!on) return
     val target = settings.loudnessTarget ?: -18f
-    SettingBlock("Target loudness", "Levelled songs play at ${target.toInt()} LUFS. Standard leaves room for loud moments, Loud matches streaming apps.") {
-        SettingChoices(TARGETS, target, enabled) { onChange(settings.copy(loudnessTarget = it)) }
+    SettingPick("Target loudness", "Levelled songs play at ${target.toInt()} LUFS. Standard leaves room for loud moments, Loud matches streaming apps.", TARGETS, target, enabled, pills = true) {
+        onChange(settings.copy(loudnessTarget = it))
     }
     SettingsDivider()
     SettingBlock("Pre-amp", "A little more or less on top of levelling.") {

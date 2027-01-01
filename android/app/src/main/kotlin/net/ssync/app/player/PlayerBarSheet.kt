@@ -182,7 +182,5 @@ internal fun PlayerBarSetting() {
     var open by remember { mutableStateOf(false) }
     if (open) PlayerBarSheet { open = false }
     val bar = PlayerBar.read(prefs.playerBar)
-    SettingBlock("Buttons under the song", if (bar.isEmpty()) "Only More." else bar.joinToString(", ") { it.word } + ", and More.") {
-        QueuePill("Choose") { open = true }
-    }
+    SettingDoor("Buttons under the song", if (bar.isEmpty()) "Only More." else bar.joinToString(", ") { it.word } + ", and More.") { open = true }
 }

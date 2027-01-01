@@ -966,7 +966,7 @@ fun PlayerShell(
                                     FloatingTopHeader(
                                         record = currentRecord,
                                         avatarUrl = activeAvatarUrl ?: api.artwork.profileAvatar(currentRecord.profileId),
-                                        showBack = backStack.size > 1,
+                                        showBack = backStack.size > 1 || PageInPage.back != null,
                                         showMenuButton = !usePermanentSidebar || (isTv && tvSidebarHidden),
                                         showCastButton = !isTv && friendPlace == null,
                                         minimizedVideoTitle = minimizedTitle,
@@ -984,7 +984,7 @@ fun PlayerShell(
                                         },
                                         transparentOverHero = hasFullBleedHero && !isTv && !headerScrolled,
                                         castConnected = castController.isConnected,
-                                        onBack = { popBack() },
+                                        onBack = { PageInPage.back?.invoke() ?: popBack() },
                                         onOpenDrawer = {
                                             if (isTv) {
                                                 tvSidebarForcedOpen = true
