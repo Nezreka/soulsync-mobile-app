@@ -158,6 +158,12 @@ fun AudioNowPlayingSheet(
     if (showAdventure && adventureFrom != null) {
         SonicAdventureSheet(adventureFrom, item.title, api, coordinator, onDismiss = { showAdventure = false })
     }
+    // it picks what plays next
+    var showDj by remember { mutableStateOf(false) }
+    var showMix by remember { mutableStateOf(false) }
+    if (showMix) BetweenSongsSheet { showMix = false }
+    if (showDj) DjSheet(coordinator, onDismiss = { showDj = false }, onMix = { showDj = false; showMix = true })
+    val dj by net.ssync.player.MusicQueue.dj.collectAsState()
     val repeatMode = coordinator.repeatMode
     val room = roomHere()
     val anyRoom by ListeningRooms.room.collectAsState()
@@ -232,6 +238,8 @@ fun AudioNowPlayingSheet(
             onAddToPlaylist = { addPlaylistTarget = songRef },
             onRadio = startRadioHere.takeIf { inLibrary && room == null },
             onAdventure = if (adventureFrom != null && room == null) ({ showAdventure = true }) else null,
+            dj = DjText.now(dj),
+            onDj = if (room == null && DjText.fits(item)) ({ showDj = true }) else null,
             together = anyRoom?.let { RoomText.who(it.party) },
             ways = ways,
             onTogether = when {

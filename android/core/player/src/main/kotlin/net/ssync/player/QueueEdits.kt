@@ -70,6 +70,17 @@ object QueueEdits {
     /** everything after the one playing goes */
     fun clear(q: PlayQueue): PlayQueue? = if (q.ahead.isEmpty()) null else without(q, q.ahead.toSet())
 
+    /** the DJ's songs: [out] go, and the second of each pair comes right after the first. none goes above the one playing */
+    fun picks(q: PlayQueue, out: Set<String>, put: List<Pair<String, String>>): PlayQueue? {
+        fun of(rows: List<String>): List<String> {
+            val to = rows.filterTo(ArrayList()) { it == q.now || it !in out }
+            for ((after, row) in put) if (row !in to) to.indexOf(after).takeIf { it >= 0 }?.let { to.add(it + 1, row) }
+            return to
+        }
+        val list = of(q.list)
+        return q.copy(list = list, order = if (q.shuffled) of(q.order) else list).takeIf { it != q }
+    }
+
     /** [rows] are to play next, in their order */
     fun lead(q: PlayQueue, rows: List<String>): PlayQueue? {
         val first = rows.filter { it != q.now && it in q.order }
@@ -277,6 +288,8 @@ interface QueueDeck<T> {
     fun together(steps: () -> Unit)
     /** the rows left once what's next was cleared */
     fun cleared(rows: Set<String>) {}
+    /** a person put this row where it is now */
+    fun moved(row: String) {}
 }
 
 /** makes the edits on the player, and takes the last one back. on the player's thread */
@@ -291,12 +304,12 @@ class QueueEditor<T>(
 
     private var last: Done<T>? = null
 
-    fun next(row: String) = edit { QueueEdits.next(it, row) }
-    fun up(row: String) = edit { QueueEdits.up(it, row) }
-    fun down(row: String) = edit { QueueEdits.down(it, row) }
-    fun after(row: String, anchor: String?) = edit { QueueEdits.after(it, row, anchor) }
+    fun next(row: String) = edit({ deck.moved(row) }) { QueueEdits.next(it, row) }
+    fun up(row: String) = edit({ deck.moved(row) }) { QueueEdits.up(it, row) }
+    fun down(row: String) = edit({ deck.moved(row) }) { QueueEdits.down(it, row) }
+    fun after(row: String, anchor: String?) = edit({ deck.moved(row) }) { QueueEdits.after(it, row, anchor) }
     fun remove(row: String) = edit { QueueEdits.remove(it, row) }
-    fun clear() = edit(cleared = true) { QueueEdits.clear(it) }
+    fun clear() = edit({ deck.cleared(it.list.toHashSet()) }) { QueueEdits.clear(it) }
 
     fun soundAsk(): SoundAsk? = deck.look()?.let { QueueEdits.soundAsk(it, ::number) }
     fun arrange(ask: SoundAsk, answer: List<Int>) = edit { QueueEdits.arrange(it, ask, answer, ::number) }
@@ -307,24 +320,31 @@ class QueueEditor<T>(
         last = null
         val q = deck.look() ?: return false
         val to = QueueEdits.undo(q, done.before, done.after) { row -> deck.item(row)?.let(ownPick) == true } ?: return false
-        make(q, to) { deck.item(it) ?: done.gone[it] }
+        deck.make(q, to) { deck.item(it) ?: done.gone[it] }
+        return true
+    }
+
+    /** the DJ's own change, no person's: Undo still means the last thing somebody did. [put]: after which row, its name, the song */
+    fun picks(out: Set<String>, put: List<Triple<String, String, T>>): Boolean {
+        val q = deck.look() ?: return false
+        val to = QueueEdits.picks(q, out, put.map { it.first to it.second }) ?: return false
+        val new = put.associate { it.second to it.third }
+        deck.make(q, to) { deck.item(it) ?: new[it] }
         return true
     }
 
     private fun number(row: String): Int? = deck.item(row)?.let(song)
 
-    private fun edit(cleared: Boolean = false, change: (PlayQueue) -> PlayQueue?): Boolean {
+    /** [then]: once it's made, before anyone hears of it */
+    private fun edit(then: (PlayQueue) -> Unit = {}, change: (PlayQueue) -> PlayQueue?): Boolean {
         val q = deck.look() ?: return false
         val to = change(q) ?: return false
         val stays = to.list.toHashSet()
         val gone = q.list.filter { it !in stays }.mapNotNull { row -> deck.item(row)?.let { row to it } }.toMap()
-        make(q, to, cleared) { deck.item(it) }
+        deck.make(q, to, { then(to) }) { deck.item(it) }
         last = Done(q, to, gone)
         return true
     }
-
-    private fun make(from: PlayQueue, to: PlayQueue, cleared: Boolean = false, item: (String) -> T?) =
-        deck.make(from, to, { if (cleared) deck.cleared(to.list.toHashSet()) }, item)
 }
 
 /** takes the player from one queue to the other; [then] before anyone hears of it */

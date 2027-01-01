@@ -58,6 +58,8 @@ internal class LastQueue(
     /** a book is on, and written down as such */
     private var spoken = false
     private var rows: Set<String> = emptySet()
+    /** the rows of the last queue that was brought back */
+    private var brought: Set<String> = emptySet()
     /** brought back it has new rows, and the shelf has the old ones until it's written again */
     private var onShelf: Map<String, String> = emptyMap()
     private var writing: Job? = null
@@ -153,8 +155,12 @@ internal class LastQueue(
         mine = true
         owner = was.profile
         rows = was.items.mapTo(HashSet(), MusicQueue::rowOf)
+        brought = rows
         onShelf = was.names
     }
+
+    /** the queue with these rows is the one from the last time, not one somebody just started */
+    fun isBack(rows: Collection<String>): Boolean = rows.any(brought::contains)
 
     private fun put(was: Was) {
         take(was)

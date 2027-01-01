@@ -125,6 +125,7 @@ import net.ssync.app.player.together.roomHere
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.AutoMix
 import net.ssync.player.BarButton
+import net.ssync.player.MusicQueue
 import net.ssync.player.PlayerApiClient
 import net.ssync.player.PlayerBar
 import net.ssync.player.WaveformBars
@@ -355,7 +356,7 @@ private class PhoneScreen(
             BarButton.LYRICS -> TvPlayerAction(button.icon, "Lyrics") { open(LYRICS) }
             BarButton.QUEUE -> TvPlayerAction(button.icon, "Queue", "What comes next") { open(QUEUE) }
             BarButton.SKINS -> TvPlayerAction(button.icon, "Skins", "How the player looks", onClick = ::skins)
-            BarButton.DJ -> TvPlayerAction(button.icon, "DJ and crossfade", mixLabel(prefs) ?: "Off", onClick = onMix).takeIf { p.item.itemType == "track" }
+            BarButton.MIX -> TvPlayerAction(button.icon, "Crossfade and AutoMix", mixLabel(prefs) ?: "Off", onClick = onMix).takeIf { p.item.itemType == "track" }
             else -> null
         }
     }
@@ -724,19 +725,22 @@ private fun Switch(icon: ImageVector, label: String, on: Boolean, look: SkinLook
     if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).clip(CircleShape).background(look.bright))
 }
 
-/** the four you picked, and More. held down, any of them leads to the picking */
+/** the ones you picked, and More. held down, any of them leads to the picking */
 @Composable
 private fun Dock(s: PhoneScreen) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
     val bar = PlayerBar.read(prefs.playerBar)
+    val dj by MusicQueue.dj.collectAsState()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (bar.size > 1) Arrangement.SpaceBetween else Arrangement.SpaceEvenly) {
-        for (button in bar) DockSlot(s, button, mixes = prefs.autoMix != AutoMix.OFF)
-        DockButton(Icons.Default.MoreHoriz, "More", false, s.look, s.onButtons, onClick = s.onMore)
+        // six on a narrow phone: each has its share, and none pushes another out
+        val each = if (bar.size < PlayerBar.MOST) Modifier else Modifier.weight(1f)
+        for (button in bar) DockSlot(s, button, mixes = prefs.autoMix != AutoMix.OFF, picks = dj.mode != null, each)
+        DockButton(Icons.Default.MoreHoriz, "More", false, s.look, s.onButtons, each, onClick = s.onMore)
     }
 }
 
 @Composable
-private fun DockSlot(s: PhoneScreen, button: BarButton, mixes: Boolean) {
+private fun DockSlot(s: PhoneScreen, button: BarButton, mixes: Boolean, picks: Boolean, modifier: Modifier) {
     val page = s.pages.currentPage
     val context = LocalContext.current
     // a radio from a podcast, a song without an album: it's shown, and says so
@@ -745,7 +749,8 @@ private fun DockSlot(s: PhoneScreen, button: BarButton, mixes: Boolean) {
         BarButton.LYRICS -> page == LYRICS
         BarButton.QUEUE -> page == QUEUE
         BarButton.VISUALS -> page == STAGE && s.p.visual != null
-        BarButton.DJ -> mixes
+        BarButton.DJ -> picks
+        BarButton.MIX -> mixes
         BarButton.SLEEP -> s.p.sleep != null
         BarButton.TOGETHER -> roomHere() != null
         else -> false
@@ -755,21 +760,21 @@ private fun DockSlot(s: PhoneScreen, button: BarButton, mixes: Boolean) {
         BarButton.QUEUE -> ({ s.open(QUEUE) })
         BarButton.VISUALS -> s::visuals
         BarButton.SKINS -> s::skins
-        BarButton.DJ -> s.onMix.takeIf { s.p.item.itemType == "track" }
+        BarButton.MIX -> s.onMix.takeIf { s.p.item.itemType == "track" }
         else -> action?.onClick
     }
-    DockButton(button.icon, button.word, on, s.look, s.onButtons, faded = does == null) { does?.invoke() ?: say(context, "Not for this one") }
+    DockButton(button.icon, button.word, on, s.look, s.onButtons, modifier, faded = does == null) { does?.invoke() ?: say(context, "Not for this one") }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onHold: () -> Unit, faded: Boolean = false, onClick: () -> Unit) = Column(
-    Modifier
+private fun DockButton(icon: ImageVector, label: String, on: Boolean, look: SkinLook, onHold: () -> Unit, modifier: Modifier, faded: Boolean = false, onClick: () -> Unit) = Column(
+    modifier
         .alpha(if (faded) 0.4f else 1f)
         .clip(RoundedCornerShape(14.dp))
         .combinedClickable(interactionSource = null, indication = LocalIndication.current, role = Role.Button, onLongClickLabel = "Choose the buttons", onLongClick = onHold, onClick = onClick)
-        .widthIn(min = 58.dp)
-        .padding(horizontal = 4.dp, vertical = 7.dp),
+        .widthIn(min = 48.dp)
+        .padding(horizontal = 1.dp, vertical = 7.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,6 +91,7 @@ import net.ssync.app.player.together.RoomQueue
 import net.ssync.app.player.together.RoomText
 import net.ssync.app.player.together.roomHere
 import net.ssync.player.MissingSongs
+import net.ssync.player.MusicQueue
 import net.ssync.player.QueueEditor
 
 /** a song of the queue, on a phone and on a tv. [end]: what it has on the right */
@@ -137,9 +141,11 @@ internal fun QueueRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (item.subtitle.isNotBlank()) {
+            val way = if (item.djWay == null) null else DjText.of(item, MusicQueue.dj.collectAsState().value.modes)
+            if (item.subtitle.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (way != null) Icon(Icons.Default.Headphones, "Picked by the DJ", tint = lit ?: SoulSyncColors.AccentLight, modifier = Modifier.size(if (compact) 11.dp else 12.dp))
                 Text(
-                    text = listOfNotNull(MissingPlays.line(item, clips), RoomQueue.picker(item)).joinToString(" · "),
+                    text = listOfNotNull(way, MissingPlays.line(item, clips), RoomQueue.picker(item)).joinToString(" · "),
                     color = SoulSyncColors.TextSecondary,
                     fontSize = if (compact) 11.sp else 12.sp,
                     lineHeight = if (compact) 14.sp else TextUnit.Unspecified,
@@ -314,7 +320,7 @@ internal fun QueuePage(coordinator: PlaybackCoordinator, current: ActivePlayable
     var menuFor by remember { mutableStateOf<ActivePlayable?>(null) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            QueueActions(coordinator, QueueText.after(queue, current), changes)
+            QueueActions(coordinator, current, QueueText.after(queue, current), changes)
             QueueRows(coordinator, queue, now, list, changes) { menuFor = it }
         }
         SnackbarHost(changes.bar, Modifier.align(Alignment.BottomCenter)) { data ->
@@ -344,8 +350,9 @@ internal fun QueueNotices(coordinator: PlaybackCoordinator) {
 }
 
 /** what's done to the whole list; on a cast device, why there is nothing to do */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<ActivePlayable>, changes: QueueChanges) {
+private fun QueueActions(coordinator: PlaybackCoordinator, current: ActivePlayable, upcoming: List<ActivePlayable>, changes: QueueChanges) {
     if (coordinator.queueOnCast) {
         Text(
             text = QueueText.onCast(coordinator.castMusicOn),
@@ -366,33 +373,41 @@ private fun QueueActions(coordinator: PlaybackCoordinator, upcoming: List<Active
         }
         return
     }
-    if (!coordinator.queueEditable || upcoming.isEmpty()) return
-    Row(
+    val dj by MusicQueue.dj.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    if (picking) DjSheet(coordinator, onDismiss = { picking = false })
+    val fits = DjText.fits(current)
+    if (!coordinator.queueEditable || (upcoming.isEmpty() && !fits)) return
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (fits) QueuePill(dj.mode?.name ?: "DJ", Icons.Default.Headphones, on = dj.mode != null) { picking = true }
         if (QueueText.canOrder(upcoming)) {
             QueuePill(if (coordinator.orderingQueue) "Ordering…" else "Order by sound") { changes.orderBySound() }
         }
-        QueuePill("Clear what's next") { changes.clear() }
+        if (upcoming.isNotEmpty()) QueuePill("Clear what's next") { changes.clear() }
     }
 }
 
 @Composable
-internal fun QueuePill(label: String, onClick: () -> Unit) {
+internal fun QueuePill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, on: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
-    Box(
+    val lit = LocalLit.current ?: SoulSyncColors.Accent
+    Row(
         modifier = Modifier
             .height(34.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+            .background(if (on) lit.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.10f))
+            .border(1.dp, if (on) lit.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f), shape)
             .dpadFocusable(shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(15.dp))
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

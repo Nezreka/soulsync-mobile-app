@@ -8,7 +8,9 @@ enum class BarButton(val id: String, val word: String, val what: String) {
     QUEUE("queue", "Queue", "What comes next"),
     RADIO("radio", "Radio", "Goes on with songs that sound like this one"),
     ADVENTURE("adventure", "Adventure", "A path of songs from this one to another"),
-    DJ("dj", "DJ", "How one song goes into the next"),
+    DJ("picks", "DJ", "Picks songs that fit and plays them next"),
+    // it was called DJ before there was one
+    MIX("dj", "Mix", "How one song goes into the next"),
     EQUALIZER("equalizer", "Equalizer", "Presets, your headphones, or a curve of your own"),
     PLAYLIST("playlist", "Add to", "Puts the song on a playlist"),
     TOGETHER("together", "Together", "Everyone hears the same song at once"),
@@ -19,8 +21,8 @@ enum class BarButton(val id: String, val word: String, val what: String) {
 
 /** which of them somebody picked, and in what order */
 object PlayerBar {
-    const val MOST = 4
-    val USUAL = listOf(BarButton.LYRICS, BarButton.VISUALS, BarButton.SKINS, BarButton.QUEUE)
+    const val MOST = 5
+    val USUAL = listOf(BarButton.LYRICS, BarButton.VISUALS, BarButton.SKINS, BarButton.DJ, BarButton.QUEUE)
 
     /** null: never picked. "" is somebody who wants none of them */
     fun read(saved: String?): List<BarButton> {

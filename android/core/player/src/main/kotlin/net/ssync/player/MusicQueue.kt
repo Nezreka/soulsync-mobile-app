@@ -34,6 +34,18 @@ object MusicQueue {
     /** the queue was brought back and didn't play yet: nobody is listening to it */
     val resting: Boolean get() = last?.resting == true
 
+    private val djNow = MutableStateFlow(DjState())
+    /** the DJ: what's on, and what it can do */
+    val dj: StateFlow<DjState> = djNow.asStateFlow()
+
+    /** puts songs of its own into the queue; null while the service isn't up */
+    var desk: MusicDj? = null
+        internal set
+
+    internal fun djShows(state: DjState) {
+        djNow.value = state
+    }
+
     /** the profile is a guest's: nothing is kept for the next one */
     @Volatile var guest = false
 
@@ -69,7 +81,9 @@ object MusicQueue {
     internal fun close() {
         editor = null
         last = null
+        desk = null
         now.value = null
+        djNow.value = DjState()
     }
 
     fun rowOf(item: MediaItem?): String = item?.mediaMetadata?.extras?.getString(QueueMarks.ROW).orEmpty()
@@ -117,6 +131,11 @@ internal class MusicDeck(private val player: ExoPlayer, private val keeper: () -
     override fun order(places: List<Int>) = player.setShuffleOrder(QueueOrder(places))
     override fun cleared(rows: Set<String>) {
         keeper()?.cleared(rows)
+        MusicQueue.desk?.cleared()
+    }
+
+    override fun moved(row: String) {
+        MusicQueue.desk?.moved(row)
     }
 
     override fun together(steps: () -> Unit) {
@@ -196,9 +215,12 @@ internal fun Player.placesAhead(most: Int): List<Int> = buildList {
     }
 }
 
-/** a radio, a shuffle or "Keep the music going" put it there */
-internal fun MediaItem.addedItself(): Boolean =
+/** a radio, a shuffle or "Keep the music going" put it there, at the end. the DJ's songs have a place of their own */
+internal fun MediaItem.addedItself(): Boolean = !isPick() &&
     mediaMetadata.extras?.let { it.containsKey(QueueMarks.ADDED) || it.containsKey(QueueMarks.SHUFFLE) } == true
+
+/** the DJ put it there */
+internal fun MediaItem.isPick(): Boolean = mediaMetadata.extras?.getString(QueueMarks.ADDED) == QueueMarks.DJ
 
 /** the song's number in this library; a friend's or one that isn't in it has none */
 internal fun libraryNumber(item: MediaItem): Int? {

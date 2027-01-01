@@ -105,7 +105,7 @@ internal fun PlaylistSongsBar(
                     view.typed = ""
                 }
             }
-            if (onEdit != null && !tv) QueuePill("Edit", onEdit)
+            if (onEdit != null && !tv) QueuePill("Edit", onClick = onEdit)
             if (onKeep != null && view.sort != SongSort.ORDER && (view.sort != SongSort.SOUND || PlaylistSongs.hasFlow(view.flow))) {
                 QueuePill(if (keeping) "Saving…" else "Keep this order") {
                     if (!keeping) {

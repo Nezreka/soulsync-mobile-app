@@ -64,6 +64,9 @@ data class ActivePlayable(
     val mixKey: String? = null,
     /** in the queue on its own: part of a radio, or put there when the music ran out (QueueMarks) */
     val added: String? = null,
+    /** one of the DJ's songs: what it was set to, and which way it picked this one */
+    val djMode: String? = null,
+    val djWay: String? = null,
     /** a shuffle over more songs than the queue holds, and where it goes on */
     val shuffle: ShuffleSpot? = null,
     /** its row in the music queue (QueueRows): the same song queued twice has two */
@@ -1399,6 +1402,8 @@ class PlaybackCoordinator(
             playlistId = extras?.getInt(QueueMarks.PLAYLIST, 0)?.takeIf { it > 0 },
             mixKey = extras?.getString(QueueMarks.MIX),
             added = extras?.getString(QueueMarks.ADDED),
+            djMode = extras?.getString(QueueMarks.DJ_MODE),
+            djWay = extras?.getString(QueueMarks.DJ_WAY),
             shuffle = QueueMarks.readShuffle(extras?.getString(QueueMarks.SHUFFLE)),
             row = MusicQueue.rowOf(mediaItem),
         )
@@ -1590,6 +1595,8 @@ class PlaybackCoordinator(
             item.playlistId?.let { putInt(QueueMarks.PLAYLIST, it) }
             item.mixKey?.let { putString(QueueMarks.MIX, it) }
             item.added?.let { putString(QueueMarks.ADDED, it) }
+            item.djMode?.let { putString(QueueMarks.DJ_MODE, it) }
+            item.djWay?.let { putString(QueueMarks.DJ_WAY, it) }
             item.shuffle?.let { putString(QueueMarks.SHUFFLE, QueueMarks.write(it)) }
             // a music channel has its own songs to come, a watch party its host's
             if (item.isLiveGuide || !item.partyId.isNullOrBlank()) putBoolean(QueueMarks.CLOSED, true)

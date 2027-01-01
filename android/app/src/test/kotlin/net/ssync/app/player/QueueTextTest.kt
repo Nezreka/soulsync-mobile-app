@@ -34,6 +34,16 @@ class QueueTextTest {
     }
 
     @Test
+    fun theDjsSongsAreNoReasonForTheWordsToMove() {
+        val dj = song("d", QueueMarks.DJ)
+        // above the first of the added ones, wherever the DJ put its own
+        assertEquals(3, QueueText.moreFrom(listOf(song("a"), song("b"), dj) + more))
+        assertEquals(1, QueueText.moreFrom(listOf(song("a"), more[0], dj, more[1], dj)))
+        assertEquals("a queue of yours with its songs at the end", -1, QueueText.moreFrom(listOf(song("a"), dj, dj)))
+        assertEquals("Up next · 2", QueueText.upNext(listOf(song("b"), dj) + more))
+    }
+
+    @Test
     fun bothQueueListsShowIt() {
         fun src(name: String) = File("src/main/kotlin/net/ssync/app/player/$name").readText()
         // one list draws the words for both screens

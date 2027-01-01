@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
@@ -447,6 +448,9 @@ internal fun tvMusicMoreActions(
     onAddToPlaylist: () -> Unit,
     onRadio: (() -> Unit)?,
     onAdventure: (() -> Unit)?,
+    /** which way the DJ picks, or that it's off */
+    dj: String = "Off",
+    onDj: (() -> Unit)? = null,
     ways: SongWays,
     /** who's in the listening party you're in */
     together: String?,
@@ -467,6 +471,7 @@ internal fun tvMusicMoreActions(
     onSkins: (() -> Unit)? = null,
 ): List<TvPlayerAction> = buildList {
     if (isTrack) {
+        onDj?.let { add(TvPlayerAction(Icons.Default.Headphones, "DJ", dj, button = BarButton.DJ, onClick = it)) }
         add(TvPlayerAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to a playlist", button = BarButton.PLAYLIST, onClick = onAddToPlaylist))
         onRadio?.let { add(TvPlayerAction(Icons.Default.Radio, "Start a radio from this song", "Replaces what's queued after it", button = BarButton.RADIO, onClick = it)) }
         onAdventure?.let { add(TvPlayerAction(Icons.Default.Explore, "Sonic adventure", "A path from this song to another", button = BarButton.ADVENTURE, onClick = it)) }

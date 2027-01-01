@@ -123,6 +123,22 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         http.reply(Request.Builder().url("$base/api/analysis/automix/flow").post(body).build(), ::parseFlow)
     }
 
+    /** the ways the DJ picks songs (api/player.py music_dj_modes). [Reply.Refused] 404: an older server */
+    suspend fun djModes(): Reply<List<DjMode>> = get("/api/player/music/dj", ::parseDjModes)
+
+    /** songs for a queue that's playing. it can take a while: songs nobody listened to yet are listened to first */
+    suspend fun dj(ask: DjAsk): Reply<DjAnswer> = get("/api/player/music/dj/${seg(ask.mode)}?" + djQuery(ask), ::parseDj)
+
+    private fun djQuery(ask: DjAsk) = buildList {
+        fun list(name: String, ids: List<Int>) { if (ids.isNotEmpty()) add("$name=" + ids.joinToString(",")) }
+        list("queue", ask.queue)
+        if (ask.last) add("last=1")
+        ask.start?.let { add("start=$it") }
+        if (ask.count > 0) add("count=${ask.count}")
+        list("recent", ask.recent)
+        list("exclude", ask.exclude)
+    }.joinToString("&")
+
     /**
      * the sound that goes between two songs (api/media_analysis.py). [longest]:
      * the most seconds they overlap. [fromDb], [toDb]: how far each is turned up
@@ -171,6 +187,28 @@ class MusicNextClient(baseUrl: String, private val http: Call.Factory) {
         internal fun parseFlow(body: String): List<Int> =
             (lenient.parseToJsonElement(body).jsonObject["track_ids"] as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+
+        internal fun parseDjModes(body: String): List<DjMode> =
+            (lenient.parseToJsonElement(body).jsonObject["modes"] as? JsonArray).orEmpty().mapNotNull { one ->
+                val o = one as? JsonObject ?: return@mapNotNull null
+                fun text(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                DjMode(text("id"), text("name"), text("about"), holds = text("holds") == "true").takeIf { it.id.isNotEmpty() && it.name.isNotEmpty() }
+            }
+
+        internal fun parseDj(body: String): DjAnswer {
+            val root = lenient.parseToJsonElement(body).jsonObject
+            fun text(o: JsonObject, key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
+            return DjAnswer(
+                picks = (root["picks"] as? JsonArray).orEmpty().mapNotNull { one ->
+                    val o = one as? JsonObject ?: return@mapNotNull null
+                    val song = topTrackFrom(o["track"] as? JsonObject) ?: return@mapNotNull null
+                    DjPick((o["at"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null, text(o, "mode").orEmpty(), song)
+                },
+                planned = (root["planned"] as? JsonPrimitive)?.intOrNull ?: 0,
+                reason = text(root, "reason"),
+                message = text(root, "message"),
+            )
+        }
 
         internal fun parseMix(body: String): MixAnswer {
             val root = lenient.parseToJsonElement(body).jsonObject

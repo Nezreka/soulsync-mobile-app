@@ -13,8 +13,11 @@ object QueueMarks {
     const val MIX = "mixKey"
     /** where a song the service added streams from: a controller may not see the uri */
     const val STREAM = "streamUrl"
-    /** how it got into the queue on its own: [RADIO] or [SIMILAR] */
+    /** how it got into the queue on its own: [RADIO], [SIMILAR] or [DJ] */
     const val ADDED = "added"
+    /** what the DJ was set to, and which way it picked this one ("bridge", "twin" ...): "Surprise me" takes all of them */
+    const val DJ_MODE = "djMode"
+    const val DJ_WAY = "djWay"
     /** a music channel or a watch party: its queue is someone else's to fill */
     const val CLOSED = "closed"
     const val SHUFFLE = "shuffle"
@@ -27,6 +30,7 @@ object QueueMarks {
 
     const val RADIO = "radio"
     const val SIMILAR = "similar"
+    const val DJ = "dj"
 
     /** a shuffle's place as one line, for the extras */
     fun write(spot: ShuffleSpot): String = "http://x/".toHttpUrl().newBuilder().apply {

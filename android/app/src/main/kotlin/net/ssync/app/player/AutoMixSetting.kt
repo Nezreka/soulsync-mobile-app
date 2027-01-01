@@ -5,7 +5,7 @@ import net.ssync.player.AutoMix
 
 /** what now playing says about the way into the next song. null: straight on, no fade */
 fun mixLabel(prefs: DeviceDisplayPrefs): String? = when {
-    prefs.autoMix == AutoMix.DJ -> "DJ mix"
+    prefs.autoMix == AutoMix.DJ -> "Beat mix"
     prefs.autoMix == AutoMix.SMART -> "Smart Fades"
     prefs.crossfadeSeconds > 0 -> "Crossfade ${prefs.crossfadeSeconds}s"
     else -> null
