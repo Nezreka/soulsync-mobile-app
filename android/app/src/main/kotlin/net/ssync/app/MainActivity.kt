@@ -307,6 +307,7 @@ private fun SoulSyncRoot(incomingLink: String?, onLinkTaken: () -> Unit) {
                         deviceCodes = DeviceCodeClient(baseUrl = BuildConfig.CONNECT_BASE_URL),
                         appVersion = BuildConfig.VERSION_NAME,
                         deviceName = pairingDeviceName(context),
+                        codeFirst = context.isAndroidTv(),
                     )
                 }
                 LaunchedEffect(pairingViewModel, linkToPair) {

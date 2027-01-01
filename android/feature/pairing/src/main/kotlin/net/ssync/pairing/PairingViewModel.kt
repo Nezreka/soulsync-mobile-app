@@ -92,9 +92,14 @@ class PairingViewModel(
     private val appVersion: String = "",
     private val deviceName: String = defaultDeviceName(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** a tv: nobody wants to type sixteen characters with a remote, so it opens
+     *  with the short code. it waits on that page until the service has said it
+     *  hands them out, and goes to the typed code when it doesn't */
+    private val codeFirst: Boolean = false,
 ) : ViewModel() {
 
-    private val _step = MutableStateFlow<PairingStep>(PairingStep.CodeEntry())
+    private val waitsForCode = codeFirst && deviceCodes != null
+    private val _step = MutableStateFlow(if (waitsForCode) PairingStep.ShortCode() else PairingStep.CodeEntry())
     val step: StateFlow<PairingStep> = _step.asStateFlow()
 
     // a server found on this network; looked for once as the screen opens
@@ -117,8 +122,11 @@ class PairingViewModel(
         val codes = deviceCodes
         if (codes != null) {
             viewModelScope.launch {
-                if (!codes.available()) return@launch
-                _shortCodeOffered.value = true
+                val offered = codes.available()
+                _shortCodeOffered.value = offered
+                // somebody may have gone on to the typed code, or come in by a link
+                if (!waitsForCode || _step.value != PairingStep.ShortCode()) return@launch
+                if (offered) startShortCode() else _step.value = codeEntry()
             }
         }
     }

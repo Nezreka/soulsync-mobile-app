@@ -209,12 +209,16 @@ fun PairingScreen(
                     )
                     if (onTryDemo != null) TryDemo(enabled = !current.isBusy, compact = sizes.compact, onClick = onTryDemo)
                 }
-                is PairingStep.ShortCode -> ShortCodeCard(
-                    state = current,
-                    onNewCode = viewModel::startShortCode,
-                    onBack = viewModel::cancelShortCode,
-                    compact = sizes.compact,
-                )
+                is PairingStep.ShortCode -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ShortCodeCard(
+                        state = current,
+                        onNewCode = viewModel::startShortCode,
+                        onBack = viewModel::cancelShortCode,
+                        compact = sizes.compact,
+                    )
+                    // a tv opens on this page, so the demo is here too
+                    if (isTv && onTryDemo != null) TryDemo(enabled = true, compact = sizes.compact, onClick = onTryDemo)
+                }
                 is PairingStep.ConfirmFingerprint -> FingerprintVerifyCard(
                     state = current,
                     onConfirm = viewModel::confirmFingerprintAndRedeem,
