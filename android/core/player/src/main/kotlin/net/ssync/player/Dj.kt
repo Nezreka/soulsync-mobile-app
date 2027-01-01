@@ -83,6 +83,8 @@ class DjBook {
     private val kept = HashSet<String>()
     /** taken out by hand: they don't come again */
     private val refused = LinkedHashSet<Int>()
+    /** ...and the rows they were: one that's back was brought back */
+    private val gone = HashSet<String>()
     /** the picks that were still to come when it last looked */
     private var coming: Map<String, Int> = emptyMap()
     private var asked: Asked? = null
@@ -120,6 +122,7 @@ class DjBook {
         choose(null, emptyList(), 0)
         kept.clear()
         refused.clear()
+        gone.clear()
     }
 
     /** the queue from the last time is back, with its picks in it */
@@ -147,7 +150,10 @@ class DjBook {
         val m = mode ?: return DjTodo()
         val now = rows.getOrNull(at) ?: return DjTodo()
         val there = rows.mapTo(HashSet()) { it.row }
-        coming.forEach { (row, song) -> if (row !in there) refused += song }
+        for ((row, song) in coming) if (row !in there) {
+            refused += song
+            gone += row
+        }
         val turned = shuffled != null && shuffled != mixed
         shuffled = mixed
         val ahead = rows.drop(at + 1)
@@ -182,7 +188,13 @@ class DjBook {
         val out = LinkedHashSet<String>()
         var before = own
         for (r in rows.drop(at + 1)) {
-            if (!mine(r)) before = r else if (r.row !in gaps[before?.row]?.picks.orEmpty()) out += r.row
+            when {
+                !mine(r) -> before = r
+                r.row in gaps[before?.row]?.picks.orEmpty() -> Unit
+                // an undo put it somewhere else, as the queue had moved on: it's theirs now
+                r.row in gone -> { kept += r.row; before = r }
+                else -> out += r.row
+            }
         }
         // the songs they were for get another
         gaps.values.removeAll { gap -> gap.picks.any(out::contains) }

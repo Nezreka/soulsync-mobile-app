@@ -139,6 +139,22 @@ class DjBookTest {
         assertNull(p.book.mode)
     }
 
+    /** the queue had moved on, so Undo can't put it where it stood */
+    @Test
+    fun aSongBroughtBackSomewhereElseIsTheirs() {
+        val p = DjParty(1, 2, 3, 4)
+        p.choose(TWIN)
+        val taken = p.rows[1]
+        p.change(setOf(taken.row))
+        p.settle()
+        repeat(2) { p.play() }
+        p.rows = p.rows.take(p.at + 1) + taken + p.rows.drop(p.at + 1)
+        p.settle()
+        assertEquals(1, p.songs.count { it == taken.song })
+        p.choose(null)
+        assertEquals(1, p.songs.count { it == taken.song })
+    }
+
     @Test
     fun aSongTakenOutByHandDoesntComeBackAndNeitherDoesAnother() {
         val p = DjParty(1, 2, 3, 4, 5, 6, 7, 8)
