@@ -139,7 +139,6 @@ class DjBook {
         forget()
         mode = was
         start = from
-        if (was.holds) return
         val own = (at downTo 0).firstOrNull { !rows[it].pick } ?: return
         var i = own
         while (i < rows.size) {
