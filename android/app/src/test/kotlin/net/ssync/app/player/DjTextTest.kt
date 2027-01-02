@@ -46,6 +46,15 @@ class DjTextTest {
     }
 
     @Test
+    fun itsListStaysWhileTheQueueChanges() {
+        // queueEditable is false for a moment after each change: the rows went, and with them the place and a tv's focus
+        for (file in listOf("DjSheet.kt" to "val elsewhere = coordinator.queueAway", "QueueList.kt" to "if (coordinator.queueAway != null || "))
+            assertTrue(file.first, File("src/main/kotlin/net/ssync/app/player/${file.first}").readText().contains(file.second))
+        val away = File("src/main/kotlin/net/ssync/app/player/PlaybackCoordinator.kt").readText().substringAfter("val queueAway: String? get() =").substringBefore("\n")
+        assertFalse(away.contains("queueLive") || away.contains("queueEditable"))
+    }
+
+    @Test
     fun itsMarksStayOnASongThatPlaysAgain() {
         val made = File("src/main/kotlin/net/ssync/app/player/PlaybackCoordinator.kt").readText()
         for (mark in listOf("DJ_MODE", "DJ_WAY")) {
