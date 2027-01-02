@@ -2301,11 +2301,13 @@ class PlayerApiClient(
         itemType: String,
         itemId: String,
         part: String? = null,
+        sound: CastSound? = null,
     ): MusicApiResult<CastTokenResponse> = withContext(Dispatchers.IO) {
         val fields = buildList {
             add(""""item_type":${json.encodeToString(kotlinx.serialization.serializer<String>(), itemType)}""")
             add(""""item_id":${json.encodeToString(kotlinx.serialization.serializer<String>(), itemId)}""")
             if (!part.isNullOrBlank()) add(""""part":${json.encodeToString(kotlinx.serialization.serializer<String>(), part)}""")
+            if (sound != null) add(""""even":"${sound.even}","voices":${sound.voices},"level":${sound.level}""")
         }
         val req = Request.Builder()
             .url("$base/api/player/cast-token")

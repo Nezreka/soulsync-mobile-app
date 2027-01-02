@@ -178,6 +178,7 @@ class FilmSoundTest {
         sound().pickEven(Even.NIGHT)
         sound().pickVoices(true)
         assertEquals(FilmShape(Even.NIGHT, voices = true), sound().shape)
+        assertEquals("and a tv it's cast to hears it too", CastSound("night", voices = true, level = false), sound().forCast())
         prefs.map["film_even"] = "louder"
         assertEquals("junk is off", Even.OFF, sound().even.value)
     }

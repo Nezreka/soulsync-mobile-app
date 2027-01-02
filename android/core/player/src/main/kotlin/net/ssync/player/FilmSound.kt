@@ -39,6 +39,9 @@ data class FilmLoudness(
     @SerialName("audio_stream") val track: Int? = null,
 )
 
+/** how the screen that casts has its films, for the tv. [even] is the server's word for it */
+data class CastSound(val even: String, val voices: Boolean, val level: Boolean)
+
 /** what's done to the sound of a film. [level]: dB before the rest */
 data class FilmShape(val even: Even = Even.OFF, val voices: Boolean = false, val level: Float = 0f) {
     val any: Boolean get() = even != Even.OFF || voices || level != 0f
@@ -119,6 +122,9 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
     init {
         look()
     }
+
+    /** how a film is to sound on the tv it's cast to: its server makes it */
+    fun forCast(): CastSound = CastSound(evenNow.value.key, voicesNow.value, prefs.getBoolean(LEVELS, false))
 
     fun pickEven(to: Even) {
         evenNow.value = to
