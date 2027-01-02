@@ -39,6 +39,9 @@ data class FilmLoudness(
     @SerialName("audio_stream") val track: Int? = null,
 )
 
+/** what's behind this device's sound output, as far as it says. only a receiver takes [trueHd] */
+data class SoundOut(val trueHd: Boolean = false, val atmos: Boolean = false)
+
 /** how the screen that casts has its films, for the tv. [even] is the server's word for it */
 data class CastSound(val even: String, val voices: Boolean, val level: Boolean)
 
@@ -95,11 +98,22 @@ object FilmRules {
         even == Even.NIGHT -> "Loud scenes are held down hard, for when people sleep."
         else -> "Films as loud and as quiet as they were mixed."
     }
+
+    /** nobody picked it, and it stepped aside */
+    const val ASIDE = "This film's sound goes out as it is, for a receiver or Dolby Atmos. Pick On to even it out anyway."
 }
 
 /** this device's choices for films, and what follows from them for the one that plays */
-class FilmSound(private val prefs: SharedPreferences, private val volume: PlayerVolume) {
-    private val evenNow = MutableStateFlow(Even.read(prefs.getString(EVEN, null)))
+class FilmSound(
+    private val prefs: SharedPreferences,
+    private val volume: PlayerVolume,
+    private val output: () -> SoundOut = { SoundOut() },
+) {
+    private val pickedNow = MutableStateFlow(prefs.contains(EVEN))
+    /** somebody chose even sound or its off. until then it's on, but leaves a receiver its Dolby */
+    val picked: StateFlow<Boolean> = pickedNow
+
+    private val evenNow = MutableStateFlow(if (pickedNow.value) Even.read(prefs.getString(EVEN, null)) else Even.ON)
     val even: StateFlow<Even> = evenNow
 
     private val voicesNow = MutableStateFlow(prefs.getBoolean(VOICES, false))
@@ -108,6 +122,8 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
     private var film: FilmLoudness? = null
     private var knows = false
     private var track = 0
+    private var behind = SoundOut()
+    private var atmos = false
 
     /** the stream comes from the server's converter */
     @Volatile var converted = false
@@ -123,10 +139,11 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
         look()
     }
 
-    /** how a film is to sound on the tv it's cast to: its server makes it */
-    fun forCast(): CastSound = CastSound(evenNow.value.key, voicesNow.value, prefs.getBoolean(LEVELS, false))
+    /** how a film is to sound on the tv it's cast to: its server makes it, so only what somebody picked */
+    fun forCast(): CastSound = CastSound((if (pickedNow.value) evenNow.value else Even.OFF).key, voicesNow.value, prefs.getBoolean(LEVELS, false))
 
     fun pickEven(to: Even) {
+        pickedNow.value = true
         evenNow.value = to
         prefs.edit().putString(EVEN, to.key).apply()
         look()
@@ -139,12 +156,16 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
     }
 
     /** another film. nothing is known of it until the server answers */
-    fun newFilm() = starts(null, false)
+    fun newFilm() {
+        if (!pickedNow.value) behind = output()
+        starts(null, false)
+    }
 
-    /** how loud it is, and [knows]: the server's converter can bring voices up itself */
-    fun starts(loudness: FilmLoudness?, knows: Boolean) {
+    /** how loud it is, and [knows]: the server's converter can bring voices up itself. [atmos]: its sound is that */
+    fun starts(loudness: FilmLoudness?, knows: Boolean, atmos: Boolean = false) {
         film = loudness
         this.knows = knows
+        this.atmos = atmos
         converted = false
         made = false
         look()
@@ -177,7 +198,9 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
         val level = FilmRules.level(film, even, prefs.getBoolean(LEVELS, false), LevelRules.read(prefs), track)
         shape = FilmShape(even, voicesNow.value && !made, level)
         // a level alone is no reason to take a receiver its Dolby
-        volume.shaped(even != Even.OFF || voicesNow.value)
+        volume.shaped((pickedNow.value && even != Even.OFF) || voicesNow.value)
+        // nor is this, until somebody picks it. a tv says it takes Dolby too, with only its own speakers
+        volume.evenedByItself = !pickedNow.value && !behind.trueHd && !(atmos && behind.atmos)
     }
 
     companion object {
@@ -190,6 +213,7 @@ class FilmSound(private val prefs: SharedPreferences, private val volume: Player
         fun of(context: Context): FilmSound = one ?: FilmSound(
             context.applicationContext.getSharedPreferences(MusicPrefs.FILE, Context.MODE_PRIVATE),
             PlayerVolumes.video(context),
+            output = { DeviceCaps.soundOut(context.applicationContext) },
         ).also { one = it }
 
         /** the profile's "Level video loudness", kept for the player (MusicPrefs) */

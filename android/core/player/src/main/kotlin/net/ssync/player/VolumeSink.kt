@@ -84,7 +84,8 @@ class VolumeSink(
     /** Dolby and DTS can't be sent on at another volume than 100 or evened out, when there's another way to play it */
     private fun holds(format: Format): Boolean {
         val mime = format.sampleMimeType ?: return false
-        if (volume.asItIs || !MimeTypes.isAudio(mime) || mime == MimeTypes.AUDIO_RAW) return false
+        if (!MimeTypes.isAudio(mime) || mime == MimeTypes.AUDIO_RAW) return false
+        if (volume.asItIs) return volume.evenedByItself && decodes(mime)
         return volume.serverHelps || decodes(mime)
     }
 }

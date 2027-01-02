@@ -88,6 +88,12 @@ data class DeviceCaps(
             copy(acodecs = fireTvSound(acodecs, decodedHere, takes))
         }.getOrDefault(this)
 
+        /** what the output takes as it is, asked the way the player asks before it plays */
+        internal fun soundOut(context: Context): SoundOut = runCatching {
+            val out = AudioCapabilities.getCapabilities(context, MOVIE_SOUND, null)
+            SoundOut(out.supportsEncoding(C.ENCODING_DOLBY_TRUEHD), out.supportsEncoding(C.ENCODING_E_AC3_JOC))
+        }.getOrDefault(SoundOut())
+
         private val MOVIE_SOUND = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)

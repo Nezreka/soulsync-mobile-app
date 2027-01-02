@@ -23,6 +23,7 @@ import net.ssync.player.FilmSound
 import net.ssync.player.PlayerVolumes
 
 private val EVENS = Even.entries.map { it to it.label }
+private const val EVEN_DOES = "Holds loud scenes down and brings quiet ones up while you watch. Night does it harder."
 private const val CLEAR_VOICES = "Speech up, music and effects down. Helps most with films in surround."
 
 /** even sound in the film player's sound window */
@@ -32,10 +33,14 @@ internal fun EvenSoundControl() {
     val film = FilmSound.of(context)
     val volume = PlayerVolumes.video(context)
     val even by film.even.collectAsState()
+    val picked by film.picked.collectAsState()
     val sent by volume.encoded.collectAsState()
+    val untouched = sent != null && volume.untouched
+    // on by itself, and this film's sound leaves as it is: then it's off here
+    val aside = !picked && sent != null
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SegmentedPillRow(EVENS, even, onSelect = film::pickEven)
-        Text(FilmRules.note(even, untouched = sent != null && volume.untouched), color = SoulSyncColors.TextSecondary, fontSize = 11.sp)
+        SegmentedPillRow(EVENS, if (aside) Even.OFF else even, onSelect = film::pickEven)
+        Text(if (aside && !untouched) FilmRules.ASIDE else FilmRules.note(even, untouched), color = SoulSyncColors.TextSecondary, fontSize = 11.sp)
     }
 }
 
@@ -55,8 +60,9 @@ internal fun ClearVoicesControl() {
 internal fun FilmSoundSetting() {
     val film = FilmSound.of(LocalContext.current)
     val even by film.even.collectAsState()
+    val picked by film.picked.collectAsState()
     val voices by film.voices.collectAsState()
-    SettingPick("Even sound", "Holds loud scenes down and brings quiet ones up while you watch. Night does it harder. A receiver gets its sound unpacked then, so no Dolby Atmos.", EVENS, even, onPick = film::pickEven)
+    SettingPick("Even sound", if (picked) "$EVEN_DOES A receiver gets its sound unpacked then, so no Dolby Atmos." else "$EVEN_DOES Dolby for a receiver and Dolby Atmos stay as they are until you pick On or Night yourself.", EVENS, even, onPick = film::pickEven)
     SettingsDivider()
     SettingsToggleRow("Clear voices", CLEAR_VOICES, voices, onCheckedChange = film::pickVoices)
 }

@@ -1,11 +1,14 @@
 package net.ssync.player
 
+import androidx.media3.common.Format
+import androidx.media3.exoplayer.audio.AudioSink
 import net.ssync.player.VolumeRoute.Do
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 class PlayerVolumeTest {
     private var saved: Int? = null
@@ -100,6 +103,22 @@ class PlayerVolumeTest {
         assertFalse(v.asItIs)
         v.toggleMute()
         assertFalse("it comes back at 80", v.asItIs)
+    }
+
+    @Test fun `a film evened out by itself is unpacked here or not at all`() {
+        val v = volume()
+        // an output that takes everything as it is, on a device that only decodes dolby
+        val takesAll = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AudioSink::class.java)) { _, m, _ -> if (m.name == "supportsFormat") true else null } as AudioSink
+        val sink = VolumeSink(takesAll, v, decodes = { it.startsWith("audio/eac3") })
+        fun sent(mime: String) = sink.supportsFormat(Format.Builder().setSampleMimeType(mime).build())
+        assertTrue(sent("audio/eac3"))
+        v.evenedByItself = true
+        assertFalse(sent("audio/eac3"))
+        v.serverHelps = true
+        assertTrue("dts stays: nobody asked the server to convert it", sent("audio/vnd.dts"))
+        assertTrue(sent("audio/raw"))
+        v.shaped(true)
+        assertFalse("somebody did", sent("audio/vnd.dts"))
     }
 
     @Test fun `it says what a volume does, and when a receiver has the last word`() {

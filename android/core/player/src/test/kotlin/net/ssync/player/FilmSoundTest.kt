@@ -169,7 +169,8 @@ class FilmShaperTest {
 class FilmSoundTest {
     private val prefs = SongLevelBookTest.Kept()
     private val volume = PlayerVolume({ null }, {})
-    private fun sound() = FilmSound(prefs, volume)
+    private var out = SoundOut()
+    private fun sound() = FilmSound(prefs, volume) { out }
     private val quiet = FilmLoudness(-30f, -2f, 0)
 
     @Test fun `evened out a film goes where the rules expect it`() {
@@ -191,8 +192,15 @@ class FilmSoundTest {
         assertEquals(-9f, FilmRules.level(FilmLoudness(-14f), Even.OFF, true, rules, 0), 0f)
     }
 
-    @Test fun `it's kept on this screen, and off until somebody picks it`() {
-        assertEquals(FilmShape(), sound().shape)
+    @Test fun `it's on until somebody picks something, and that's kept on this screen`() {
+        assertEquals(FilmShape(Even.ON), sound().shape)
+        assertFalse(sound().picked.value)
+        sound().pickVoices(true)
+        assertFalse("voices are another choice", sound().picked.value)
+        sound().pickVoices(false)
+        sound().pickEven(Even.OFF)
+        assertEquals("off stays off", FilmShape(), sound().shape)
+        assertTrue(sound().picked.value)
         sound().pickEven(Even.NIGHT)
         sound().pickVoices(true)
         assertEquals(FilmShape(Even.NIGHT, voices = true), sound().shape)
@@ -202,7 +210,7 @@ class FilmSoundTest {
     }
 
     @Test fun `a receiver keeps its dolby until something is done to the sound, and a level alone isn't enough`() {
-        val s = sound()
+        val s = sound().apply { pickEven(Even.OFF) }
         FilmSound.write(prefs, PlayerSettings(videoLoudness = true))
         s.starts(quiet, knows = true)
         assertTrue(s.shape.level != 0f)
@@ -214,8 +222,35 @@ class FilmSoundTest {
         assertTrue(volume.shaped.value)
     }
 
+    @Test fun `on by itself it takes a tv's dolby, and leaves a receiver and atmos alone`() {
+        val s = sound().apply { newFilm() }
+        // a tv says it takes dolby too, with only its own speakers
+        assertTrue(volume.evenedByItself)
+        assertTrue("and that's never a reason for the server to convert", volume.asItIs)
+        s.starts(quiet, knows = true, atmos = true)
+        assertTrue("atmos on a tv that has none", volume.evenedByItself)
+        out = SoundOut(atmos = true)
+        s.newFilm()
+        assertTrue("plain dolby on one that has it", volume.evenedByItself)
+        s.starts(quiet, knows = true, atmos = true)
+        assertFalse(volume.evenedByItself)
+        assertEquals("sound that is unpacked anyway is evened out", Even.ON, s.shape.even)
+        out = SoundOut(trueHd = true)
+        s.newFilm()
+        assertFalse("a receiver", volume.evenedByItself)
+        s.pickEven(Even.ON)
+        assertTrue("picked, it's for the receiver too", volume.shaped.value)
+        assertFalse(volume.evenedByItself)
+    }
+
+    @Test fun `a tv it's cast to only gets what somebody picked`() {
+        assertEquals(CastSound("", voices = false, level = false), sound().forCast())
+        sound().pickEven(Even.ON)
+        assertEquals("on", sound().forCast().even)
+    }
+
     @Test fun `voices are brought up once, by the server when it converts`() {
-        val s = sound().apply { pickVoices(true); starts(quiet, knows = true) }
+        val s = sound().apply { pickEven(Even.OFF); pickVoices(true); starts(quiet, knows = true) }
         assertTrue("the file as it is", s.shape.voices)
         assertTrue(s.askConverter())
         assertFalse(s.shape.voices)

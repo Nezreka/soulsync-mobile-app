@@ -491,7 +491,7 @@ fun VideoPlayerOverlay(
                     val decision = res.data
                     playQuality = decision.quality
                     converterUrl = decision.converterUrl
-                    played.sound.starts(decision.loudness, decision.makesFilmSound)
+                    played.sound.starts(decision.loudness, decision.makesFilmSound, decision.quality?.atmos == true)
                     val pick = decision.auto
                     // auto picked another copy that plays as it is (a 1080p one before the 4k)
                     if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
