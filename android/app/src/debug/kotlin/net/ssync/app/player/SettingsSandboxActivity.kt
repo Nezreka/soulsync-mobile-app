@@ -39,7 +39,7 @@ class SettingsSandboxActivity : ComponentActivity() {
 
     private fun rest() = JSONObject(
         """{"ask_resume":true,"keep_music_going":true,"play_missing_songs":false,"loudness_mode":"smart","loudness_target":-18,"loudness_preamp":0,"loudness_prevent_clipping":true,
-        "audio_language":"en","subtitle_language":"en","subtitles":"auto","show_youtube_titles":true,"canvas_theme":"dark"}""",
+        "audio_language":"en","subtitle_language":"en","subtitles":"auto","show_youtube_titles":true,"video_loudness":true,"canvas_theme":"dark"}""",
     )
 
     private fun answer(method: String, path: String, body: String): Pair<Int, String> {
