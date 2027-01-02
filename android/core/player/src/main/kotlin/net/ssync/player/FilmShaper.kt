@@ -34,7 +34,7 @@ class FilmShaper(private val wanted: () -> FilmShape) {
         old = DoubleArray(channels)
         new = DoubleArray(channels)
         set = wanted()
-        now = row(set, null)
+        now = row(set)
         before = null
         left = 0
     }
@@ -47,7 +47,7 @@ class FilmShaper(private val wanted: () -> FilmShape) {
             if (to != set) {
                 set = to
                 before = now
-                now = row(to, before)
+                now = row(to)
                 left = over
             }
             now?.settle()
@@ -55,7 +55,7 @@ class FilmShaper(private val wanted: () -> FilmShape) {
         return now != null || left > 0
     }
 
-    private fun row(shape: FilmShape, last: Row?) = if (shape.any) Row(shape, rate, channels, last?.loud ?: 0.0) else null
+    private fun row(shape: FilmShape) = if (shape.any) Row(shape, rate, channels) else null
 
     /** [frame] in place, 32768 is full scale. the answer: how loud its loudest speaker gets, put on two speakers as well */
     fun next(frame: FloatArray): Float {
@@ -95,12 +95,13 @@ class FilmShaper(private val wanted: () -> FilmShape) {
     }
 
     /** everything one shape needs, and what it remembers of the sound so far */
-    private class Row(shape: FilmShape, rate: Int, private val channels: Int, var loud: Double) {
+    private class Row(shape: FilmShape, rate: Int, private val channels: Int) {
         private val level = 10.0.pow(shape.level / 20.0)
         private val centre = if (shape.voices && hasCentre(channels)) FilmRules.VOICE else 1.0
         private val rest = if (shape.voices && hasCentre(channels)) FilmRules.REST else 1.0
         private val bands = if (shape.voices && channels <= 2) VOICE_BANDS.map { EqMath.coefficients(it, rate) } else emptyList()
         private val memory = DoubleArray(bands.size * 2 * channels)
+        private var loud = 0.0
 
         private val held = shape.even != Even.OFF
         private val attack = coefficient(shape.even.attackMs, rate)

@@ -304,7 +304,7 @@ private fun LazyListScope.tracksItems(
 @OptIn(UnstableApi::class)
 private fun trackLabel(group: Tracks.Group, fallback: String): String {
     val fmt = group.getTrackFormat(0)
-    return listOfNotNull(fmt.label, fmt.language?.uppercase()).joinToString(" · ").ifBlank { fallback }
+    return net.ssync.player.SubtitleLanguages.track(fmt.label, fmt.language, fallback)
 }
 
 @Composable

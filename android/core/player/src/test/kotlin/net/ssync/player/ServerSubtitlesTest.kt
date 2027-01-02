@@ -203,4 +203,15 @@ class ServerSubtitlesTest {
         assertEquals("Portuguese", SubtitleLanguages.name("pt"))
         assertEquals("Unknown language", SubtitleLanguages.name("und"))
     }
+
+    @Test
+    fun aTrackOfTheFileSaysWhatItIs() {
+        assertEquals("English", SubtitleLanguages.track(null, "eng", "Audio Track 1"))
+        assertEquals("Commentary · English", SubtitleLanguages.track("Commentary", "en", "Audio Track 2"))
+        assertEquals("English 5.1", SubtitleLanguages.track("English 5.1", "eng", "Audio Track 1"))
+        // many files don't say, and "UND" isn't a name
+        assertEquals("Audio Track 1", SubtitleLanguages.track(null, "und", "Audio Track 1"))
+        assertEquals("Audio Track 3", SubtitleLanguages.track(" ", null, "Audio Track 3"))
+        assertEquals("Commentary", SubtitleLanguages.track("Commentary", "und", "Audio Track 2"))
+    }
 }

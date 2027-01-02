@@ -73,6 +73,24 @@ class FilmShaperTest {
         }
     }
 
+    @Test fun `a film's level is in its sound, before loud scenes are held down`() {
+        for (channels in listOf(2, 6)) {
+            shape = FilmShape(level = -7f)
+            val alone = boost(channels).run(sound(channels, 0.5) { _, t -> amp(-30.0) * tone(1000.0, t) }, channels)
+            for (c in 0 until channels) assertEquals("$channels speakers, $c", -37.0, alone.db(channels, c, 0.2, 0.5), 0.1)
+        }
+        // 18 dB up, and it's as loud as one that was there from the start
+        shape = FilmShape(Even.ON, level = 18f)
+        val out = boost(2).run(sound(2, 1.5) { _, t -> amp(-46.0) * tone(1000.0, t) }, 2)
+        assertEquals(-23.62, out.db(2, 0, 1.2, 1.5), 0.3)
+    }
+
+    @Test fun `from on to night in the middle of a bang there's no louder moment`() {
+        val out = boost(2).run(sound(2, 2.0) { _, t -> amp(-8.0) * tone(1000.0, t) }, 2) { frame -> shape = FilmShape(if (frame < RATE) Even.ON else Even.NIGHT) }
+        val before = out.db(2, 0, 0.8, 1.0)
+        for (ms in 0 until 100 step 5) assertTrue("$ms ms after", out.db(2, 0, 1 + ms / 1000.0, 1.005 + ms / 1000.0) <= before + 0.5)
+    }
+
     @Test fun `and as soon, and back up as slowly`() {
         shape = FilmShape(Even.ON)
         val out = boost(2).run(sound(2, 3.6) { _, t -> amp(if (t in 1.0..2.0) -8.0 else -40.0) * tone(1000.0, t) }, 2)
