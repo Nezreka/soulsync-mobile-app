@@ -16,8 +16,11 @@ internal object QueueText {
     fun isSimilar(item: ActivePlayable): Boolean = item.added == QueueMarks.SIMILAR
 
     /** where "More like this" goes in the list: above the added songs at its end. -1 when there are none */
-    fun moreFrom(queue: List<ActivePlayable>): Int =
-        (queue.indexOfLast { !isSimilar(it) } + 1).takeIf { it < queue.size } ?: -1
+    fun moreFrom(queue: List<ActivePlayable>): Int {
+        // the DJ's songs go between any others, so they say nothing
+        val from = queue.indexOfLast { !isSimilar(it) && it.added != QueueMarks.DJ } + 1
+        return (from until queue.size).firstOrNull { isSimilar(queue[it]) } ?: -1
+    }
 
     /** "Up next · 5" counts the songs above it; only added ones left: "More like this" */
     fun upNext(upcoming: List<ActivePlayable>): String {

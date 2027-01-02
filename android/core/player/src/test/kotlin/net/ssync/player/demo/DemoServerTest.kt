@@ -3,9 +3,11 @@ package net.ssync.player.demo
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
+import net.ssync.player.DjAsk
 import net.ssync.player.FolderClient
 import net.ssync.player.GenreShelf
 import net.ssync.player.MusicApiResult
+import net.ssync.player.MusicNextClient
 import net.ssync.player.NotificationsApiClient
 import net.ssync.player.OfflineApiClient
 import net.ssync.player.PlayerApiClient
@@ -161,6 +163,26 @@ class DemoServerTest {
         val found = api.quickSearchMusic("no. 2").got()
         assertEquals(listOf("Nocturne No. 2"), found.songs.map { it.title })
         assertEquals(0, found.albums.size)
+    }
+
+    @Test
+    fun `the DJ picks songs of the demo`() = runTest {
+        demo.close()
+        demo = DemoServer({ DemoLibrary.packed() }, kept)
+        demo.open(emptyList())
+        val next = MusicNextClient(demo.base, OkHttpClient())
+        val modes = (next.djModes() as Reply.Ok).data
+        assertEquals(listOf("bridge", "twin", "double", "mood", "artist", "era", "surprise"), modes.map { it.id })
+        val album = DemoLibrary.packed()!!.albums.first { it.songs.size > 4 }.songs.map { it.id }
+        for (mode in modes) {
+            val ask = DjAsk(mode.id, album.take(3), start = album[0].takeIf { mode.holds }, count = 3, exclude = album)
+            val got = (next.dj(ask) as Reply.Ok).data
+            val ids = got.picks.map { it.song.id }
+            assertTrue("none of ${mode.id}'s is in the queue already", ids.none { it in album } && ids.size == ids.toSet().size)
+            assertEquals(mode.id, if (mode.holds) 1 else 2, got.planned)
+        }
+        assertTrue((next.dj(DjAsk("bridge", album.take(3))) as Reply.Ok).data.picks.map { it.at } == listOf(0, 1))
+        assertTrue(next.dj(DjAsk("moon", album.take(3))) is Reply.Refused)
     }
 
     @Test

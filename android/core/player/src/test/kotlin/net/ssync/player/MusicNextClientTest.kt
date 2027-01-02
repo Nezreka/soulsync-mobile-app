@@ -48,6 +48,30 @@ class MusicNextClientTest {
     }
 
     @Test
+    fun theWaysTheDjPicksAreTheServers() = runTest {
+        answer("""{"success": true, "queue_max": 8, "modes": [{"id": "bridge", "name": "Bridge", "holds": false, "about": "Leads from one to the next."},
+            {"id": "era", "name": "Same years", "holds": true, "about": ""}, {"id": "", "name": "x"}, 5]}""")
+        assertEquals(
+            listOf(DjMode("bridge", "Bridge", "Leads from one to the next.", holds = false), DjMode("era", "Same years", "", holds = true)),
+            next.djModes().orNull(),
+        )
+        assertEquals("/api/player/music/dj", asked())
+    }
+
+    @Test
+    fun theDjIsToldTheQueueAndSaysWhereEachSongGoes() = runTest {
+        answer("""{"success": true, "mode": "bridge", "holds": false, "planned": 2, "reason": null, "message": null, "picks": [
+            {"at": 0, "mode": "bridge", "track": {"track_id": 9, "title": "Kyoto", "artist": "Phoebe", "album_id": 4}}, {"at": 1, "mode": "twin", "track": null}]}""")
+        answer("""{"success": true, "mode": "artist", "holds": true, "picks": [], "planned": 0, "reason": "no_more", "message": "Nothing else fits."}""")
+        val got = next.dj(DjAsk("bridge", queue = listOf(1, 2, 3), recent = listOf(8, 7), exclude = listOf(5))).orNull()!!
+        assertEquals(listOf(9), got.picks.map { it.song.id })
+        assertEquals(DjAnswer(got.picks, 2, null, null), got)
+        assertEquals("/api/player/music/dj/bridge?queue=1,2,3&recent=8,7&exclude=5", asked())
+        assertEquals(DjAnswer(emptyList(), 0, "no_more", "Nothing else fits."), next.dj(DjAsk("artist", queue = listOf(1), last = true, start = 6, count = 5)).orNull())
+        assertEquals("/api/player/music/dj/artist?queue=1&last=1&start=6&count=5", asked())
+    }
+
+    @Test
     fun aServerWithoutTheRouteOrThatWontLetADeviceInSaysSo() = runTest {
         answer("<html>not found</html>", 404)
         answer("""{"error": "device_not_allowed"}""", 403)

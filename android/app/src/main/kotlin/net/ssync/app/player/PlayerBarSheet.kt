@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ internal val BarButton.icon: ImageVector
         BarButton.RADIO -> Icons.Default.Radio
         BarButton.ADVENTURE -> Icons.Default.Explore
         BarButton.DJ -> Icons.Default.Headphones
+        BarButton.MIX -> Icons.Default.Tune
         BarButton.EQUALIZER -> Icons.Default.Equalizer
         BarButton.PLAYLIST -> Icons.AutoMirrored.Filled.PlaylistAdd
         BarButton.TOGETHER -> Icons.Default.Groups
@@ -74,7 +76,7 @@ internal val BarButton.icon: ImageVector
         BarButton.ARTIST -> Icons.Default.Person
     }
 
-/** the buttons under the song: up to four, in the order they're tapped */
+/** the buttons under the song: up to five, in the order they're tapped */
 @Composable
 internal fun PlayerBarSheet(onDismiss: () -> Unit) = AdaptiveTvSheet(onDismissRequest = onDismiss) {
     val prefs by PlayerDevicePrefs.state.collectAsState()
@@ -88,7 +90,7 @@ internal fun PlayerBarSheet(onDismiss: () -> Unit) = AdaptiveTvSheet(onDismissRe
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text("Buttons under the song", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(
-            if (noRoom) "Four fit. Take one out to make room." else "Up to four, in the order you tap them. More is always there and has the rest.",
+            if (noRoom) "Five fit. Take one out to make room." else "Up to five, in the order you tap them. More is always there and has the rest.",
             color = if (noRoom) SoulSyncColors.AccentLight else SoulSyncColors.TextSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -105,7 +107,7 @@ internal fun PlayerBarSheet(onDismiss: () -> Unit) = AdaptiveTvSheet(onDismissRe
         }
         if (bar != PlayerBar.USUAL) item(key = "usual") {
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                QueuePill("Back to the usual four") {
+                QueuePill("Back to the usual five") {
                     noRoom = false
                     PlayerDevicePrefs.update { it.copy(playerBar = null) }
                 }
@@ -131,7 +133,7 @@ private fun AsItLooks(bar: List<BarButton>) = Row(
 }
 
 @Composable
-private fun Small(icon: ImageVector, word: String) = Column(Modifier.widthIn(min = 54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun Small(icon: ImageVector, word: String) = Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
     Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
     Text(word, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
 }

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PlayerBarTest {
     @Test
-    fun `whoever never picked has the usual four`() {
+    fun `whoever never picked has the usual five`() {
         assertEquals(PlayerBar.USUAL, PlayerBar.read(null))
         assertEquals(PlayerBar.MOST, PlayerBar.USUAL.size)
     }
@@ -24,7 +24,8 @@ class PlayerBarTest {
 
     @Test
     fun `a name it doesn't know, one twice and one too many are left out`() {
-        assertEquals(listOf(BarButton.RADIO, BarButton.DJ), PlayerBar.read("radio,moon,dj,radio"))
+        assertEquals(listOf(BarButton.RADIO, BarButton.DJ), PlayerBar.read("radio,moon,picks,radio"))
+        assertEquals("the button somebody had before the DJ came", listOf(BarButton.MIX), PlayerBar.read("dj"))
         assertEquals(PlayerBar.MOST, PlayerBar.read(BarButton.entries.joinToString(",") { it.id }).size)
         assertEquals("nothing it knows isn't nothing picked", PlayerBar.USUAL, PlayerBar.read("moon"))
     }
@@ -32,7 +33,7 @@ class PlayerBarTest {
     @Test
     fun `a tap takes one out or puts it last, and a full row says no`() {
         val without = PlayerBar.tapped(PlayerBar.USUAL, BarButton.SKINS)!!
-        assertEquals(listOf(BarButton.LYRICS, BarButton.VISUALS, BarButton.QUEUE), without)
+        assertEquals(listOf(BarButton.LYRICS, BarButton.VISUALS, BarButton.DJ, BarButton.QUEUE), without)
         assertEquals(without + BarButton.RADIO, PlayerBar.tapped(without, BarButton.RADIO))
         assertNull(PlayerBar.tapped(PlayerBar.USUAL, BarButton.RADIO))
     }

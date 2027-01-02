@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 enum class AutoMix(val key: String, val label: String) {
     OFF("off", "Off"),
     SMART("smart_fades", "Smart Fades"),
-    DJ("dj", "DJ");
+    DJ("dj", "Beat mix");
 
     companion object {
         const val PREF = "automix_mode"

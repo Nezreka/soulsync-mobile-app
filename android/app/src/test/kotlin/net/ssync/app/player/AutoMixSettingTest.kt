@@ -18,7 +18,7 @@ class AutoMixSettingTest {
         assertNull(mixLabel(DeviceDisplayPrefs(crossfadeSeconds = 0)))
         assertEquals("Smart Fades", mixLabel(DeviceDisplayPrefs(autoMix = AutoMix.SMART)))
         // dj mode picks its own length, so the crossfade time isn't what happens
-        assertEquals("DJ mix", mixLabel(DeviceDisplayPrefs(autoMix = AutoMix.DJ, crossfadeSeconds = 0)))
+        assertEquals("Beat mix", mixLabel(DeviceDisplayPrefs(autoMix = AutoMix.DJ, crossfadeSeconds = 0)))
     }
 
     /** "end of this song" stops there: the service must not blend the next one into it */

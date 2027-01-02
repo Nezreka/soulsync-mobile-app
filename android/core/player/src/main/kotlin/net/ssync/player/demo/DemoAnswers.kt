@@ -71,6 +71,9 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             "/api/player/guide/favorites" -> return yes("channels" to JsonArray(favorites.map(::s)))
             "/api/player/guide/favorites/now" -> return guide(query, favorites)
             "/api/player/music-channels" -> return stations()
+            "/api/player/music/dj" -> return yes("queue_max" to n(8), "modes" to JsonArray(DJ.map { (id, name, about) ->
+                o("id" to s(id), "name" to s(name), "about" to s(about), "holds" to JsonPrimitive(id in STAYS))
+            }))
             "/api/player/playlists" -> return yes("yours" to JsonArray(lib.playlists.map(::playlistRow)), "mirrored" to a(), "may_create" to JsonPrimitive(false))
             "/api/live/channels" -> return yes("channels" to a())
             "/api/live/programs" -> return yes("programs" to a())
@@ -92,6 +95,7 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
             path.startsWith("/api/player/offline/") -> kept(path.removePrefix("/api/player/offline/"), query)
             path.startsWith("/api/player/playlists/") -> lib.playlists.firstOrNull { it.id == last }?.let(::playlist) ?: DemoAnswer.No
             path.startsWith("/api/library/v2/") -> music(path.removePrefix("/api/library/v2/"), query)
+            path.startsWith("/api/player/music/dj/") -> dj(path.substringAfterLast('/'), query)
             else -> DemoAnswer.No
         }
     }
@@ -429,6 +433,48 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
         "album_count" to n(who.albums.size), "track_count" to n(who.albums.sumOf { it.songs.size }),
     )
 
+    /** the DJ as the server has it, by what the catalog says: nobody listened to these songs */
+    private fun dj(way: String, query: Map<String, String>): DemoAnswer {
+        if (DJ.none { it.first == way }) return DemoAnswer.No
+        fun ids(key: String) = query[key].orEmpty().split(',').mapNotNull(String::toIntOrNull)
+        val all = lib.albums.flatMap { al -> al.songs.map { al to it } }
+        val queue = ids("queue")
+        val out = (queue + ids("exclude") + ids("recent") + ids("start")).toHashSet()
+        fun pick(way: String, like: Int): Pair<DemoAlbum, DemoSong>? {
+            val from = all.firstOrNull { it.second.id == like }?.first ?: return null
+            val left = all.filter { it.second.id !in out }
+            val fits = when (way) {
+                "artist", "double" -> left.filter { it.first.artist == from.artist }
+                "era" -> left.filter { kotlin.math.abs(it.first.year - from.year) <= 10 }
+                else -> left.filter { it.first.genre == from.genre && it.first.id != from.id }
+            }
+            return fits.getOrNull(like * 7 % fits.size.coerceAtLeast(1))?.also { out += it.second.id }
+        }
+        val stays = way in STAYS
+        val last = query["last"] == "1"
+        val picks = if (stays) {
+            val start = query["start"]?.toIntOrNull() ?: queue.firstOrNull() ?: return DemoAnswer.No
+            (1..(query["count"]?.toIntOrNull() ?: 5)).mapNotNull { pick(way, start)?.let { song -> Triple(0, way, song) } }
+        } else {
+            queue.indices.filter { it < queue.lastIndex || (last && way != "bridge") }.mapNotNull { i ->
+                val one = if (way == "surprise") listOf("bridge", "twin", "double")[i % 3] else way
+                pick(one, queue[i])?.let { Triple(i, one, it) }
+            }
+        }
+        val planned = if (stays) 1 else if (last && way != "bridge") queue.size else (queue.size - 1).coerceAtLeast(0)
+        return yes(
+            "mode" to s(way), "holds" to JsonPrimitive(stays), "planned" to n(planned),
+            "picks" to JsonArray(picks.map { (at, one, song) ->
+                o("at" to n(at), "mode" to s(one), "track" to o(
+                    "track_id" to n(song.second.id), "title" to s(song.second.title), "artist" to s(song.first.artist),
+                    "album" to s(song.first.title), "album_id" to n(song.first.id), "duration_ms" to n(song.second.seconds * 1000),
+                ))
+            }),
+            "reason" to if (picks.isEmpty()) s("no_more") else JsonNull,
+            "message" to if (picks.isEmpty()) s("Nothing else in the demo fits right now.") else JsonNull,
+        )
+    }
+
     private fun songRow(al: DemoAlbum, song: DemoSong) = o(
         "id" to n(song.id), "title" to s(song.title), "artist_name" to s(al.artist), "album_title" to s(al.title), "album_id" to n(al.id),
         "duration" to n(song.seconds * 1000), "image_url" to s("/api/library/v2/artwork/album/${al.id}"),
@@ -436,6 +482,19 @@ internal class DemoAnswers(private val lib: DemoLibrary) {
 
     companion object {
         const val NAME = "SoulSync demo"
+
+        /** id, name and about of the DJ's ways, in the server's words (core/player/dj.py) */
+        private val DJ = listOf(
+            Triple("bridge", "Bridge", "A song between every two that leads from one to the next."),
+            Triple("twin", "Sound-alikes", "After every song, the one that sounds most like it."),
+            Triple("double", "Two in a row", "Every artist gets a second song."),
+            Triple("mood", "Same mood", "Keeps to how this song feels. Your queue waits."),
+            Triple("artist", "Same artist", "Stays with who's playing. Your queue waits."),
+            Triple("era", "Same years", "Songs from around the year this one came out. Your queue waits."),
+            Triple("surprise", "Surprise me", "Something else after every song."),
+        )
+        /** these stay with one song */
+        private val STAYS = setOf("mood", "artist", "era")
 
         /** the places the demo has nothing for */
         private val HIDDEN = listOf(

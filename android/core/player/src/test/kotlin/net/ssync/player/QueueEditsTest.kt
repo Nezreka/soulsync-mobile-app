@@ -21,6 +21,7 @@ private class FakePlayer(songs: List<Song>, at: Int = 0, var shuffled: Boolean =
     var index = at
     var turns = QueueOrder.startingWith(at, songs.size, random)
     var cleared: Set<String>? = null
+    var moved: String? = null
     var steps = 0
     private var inside = false
 
@@ -91,6 +92,10 @@ private class FakePlayer(songs: List<Song>, at: Int = 0, var shuffled: Boolean =
 
     override fun cleared(rows: Set<String>) {
         cleared = rows
+    }
+
+    override fun moved(row: String) {
+        moved = row
     }
 
     fun skip() {
@@ -339,6 +344,41 @@ class QueueEditsTest {
         se.next("r4")
         s.shuffled = true
         assertFalse(se.undo())
+    }
+
+    // ── the DJ's songs ──
+
+    @Test
+    fun aPickGoesRightAfterItsSongInTheListAndInAShuffle() {
+        for (shuffled in listOf(false, true)) {
+            val p = FakePlayer(songs(1, 2, 3, 4, 5), at = 1, shuffled = shuffled)
+            val before = p.rows
+            val e = editorOf(p)
+            assertTrue(e.picks(emptySet(), listOf(Triple("r2", "p1", Song("p1", 91)), Triple("p1", "p2", Song("p2", 92)), Triple("r4", "p3", Song("p3", 93)))))
+            assertEquals(before.flatMap { r -> listOf(r) + when (r) { "r2" -> listOf("p1", "p2"); "r4" -> listOf("p3"); else -> emptyList() } }, p.rows)
+            assertEquals(Song("p3", 93), p.item("p3"))
+            assertEquals("r2", p.now.row)
+            // out again, and it's as it was
+            assertTrue(e.picks(setOf("p1", "p2", "p3"), emptyList()))
+            assertEquals(before, p.rows)
+            assertFalse("nothing to take out", e.picks(setOf("p1"), emptyList()))
+            assertFalse("its song is gone", e.picks(emptySet(), listOf(Triple("gone", "p4", Song("p4", 94)))))
+        }
+    }
+
+    @Test
+    fun undoIsStillTheLastThingSomebodyDid() {
+        val p = FakePlayer(songs(1, 2, 3, 4), at = 0)
+        val e = editorOf(p)
+        assertTrue(e.remove("r3"))
+        assertEquals("a row somebody moved is theirs", null, p.moved)
+        assertTrue(e.picks(emptySet(), listOf(Triple("r1", "p1", Song("p1", 91)))))
+        assertTrue(e.undo())
+        assertEquals(listOf("r1", "r2", "r3", "r4"), p.rows.filter { it != "p1" })
+        assertTrue("p1" in p.rows)
+        assertTrue(e.after("p1", "r4"))
+        assertEquals("p1", p.moved)
+        assertEquals(listOf("r1", "r2", "r3", "r4", "p1"), p.rows)
     }
 
     // ── nothing is ever lost or doubled, and the song playing plays on ──

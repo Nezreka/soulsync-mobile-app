@@ -236,6 +236,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
                 place = car::place,
                 woke = {
                     keeper?.woke()
+                    MusicQueue.desk?.woke()
                     ahead.woke()
                     triggerLookaheadPrefetch(player, cacheDataSourceFactory, prefs)
                 },
@@ -325,6 +326,7 @@ class SoulSyncPlaybackService : androidx.media3.session.MediaLibraryService() {
             home = ::homeBase,
         ).also { levelBook = it }
         serviceScope.launch { MusicQueue.shot.collect(book::follow) }
+        MusicQueue.desk = MusicDj(httpClient, serviceScope, prefs, ::homeBase).also { dj -> serviceScope.launch { dj.follow() } }
         startCrossfadeMonitor(player, prefs)
         countPlays(player)
         ListeningRooms.open(player, serviceScope)

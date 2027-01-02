@@ -11,7 +11,7 @@ class PlayerBarWiringTest {
 
     private fun more(): List<TvPlayerAction> = tvMusicMoreActions(
         isTrack = true, showVisualizer = false, visualizerThemeLabel = "", sleepLabel = "Off", speedLabel = "1x", volume = 100, eqNow = "Flat",
-        onAddToPlaylist = {}, onRadio = {}, onAdventure = {}, ways = SongWays(album = {}, artist = {}, rate = null), together = null, onTogether = {},
+        onAddToPlaylist = {}, onRadio = {}, onAdventure = {}, onDj = {}, ways = SongWays(album = {}, artist = {}, rate = null), together = null, onTogether = {},
         onVolume = null, onEq = {}, onToggleVisualizer = {}, onCycleTheme = {}, onSleep = {}, onSpeed = {}, onStartOver = {}, onInfo = {}, onReport = {}, onStop = {},
     )
 
