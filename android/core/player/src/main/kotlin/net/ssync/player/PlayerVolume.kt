@@ -91,6 +91,11 @@ class PlayerVolume(private val read: () -> Int?, private val write: (Int) -> Uni
         filmed.value = on
     }
 
+    /** a film evened out without anybody asking (FilmSound): Dolby this device can decode isn't sent on then. that
+     *  never brings in the server's converter */
+    @Volatile var evenedByItself = false
+        internal set
+
     /** nothing here changes the sound: a receiver may have it as it is */
     val asItIs: Boolean get() = made == VolumeRules.FULL && !filmed.value
 
