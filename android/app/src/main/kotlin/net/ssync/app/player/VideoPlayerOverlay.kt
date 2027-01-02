@@ -447,6 +447,7 @@ fun VideoPlayerOverlay(
                 audioIndex = filmTracks.audio,
                 burn = filmTracks.burn,
                 caps = played.volume.askedWith(playQuality),
+                voices = played.sound.askConverter(),
             )
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -490,6 +491,7 @@ fun VideoPlayerOverlay(
                     val decision = res.data
                     playQuality = decision.quality
                     converterUrl = decision.converterUrl
+                    played.sound.starts(decision.loudness, decision.makesFilmSound)
                     val pick = decision.auto
                     // auto picked another copy that plays as it is (a 1080p one before the 4k)
                     if (pick != null && !pick.converts && !decision.needsTranscode && decision.url.isNotBlank() &&
@@ -617,6 +619,7 @@ fun VideoPlayerOverlay(
             playingConverterHls = false
             transcodeStartJob?.cancel()
             filmTracks.backToFile()
+            played.sound.playsTheFile()
             transcodeOffsetMs = 0L
             playbackError = null
             isBuffering = true
@@ -644,7 +647,7 @@ fun VideoPlayerOverlay(
             exoPlayer.stop()
             exoPlayer.setMediaItem(
                 MediaItem.Builder()
-                    .setUri(net.ssync.player.ConverterHls.playlist(signed, quality, filmTracks.audio, filmTracks.burn))
+                    .setUri(net.ssync.player.ConverterHls.playlist(signed, quality, filmTracks.audio, filmTracks.burn, played.sound.askConverter()))
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
                     .build(),
                 clamped,

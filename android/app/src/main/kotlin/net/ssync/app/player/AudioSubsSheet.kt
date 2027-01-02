@@ -221,6 +221,10 @@ private fun LazyListScope.tracksItems(
     item(key = "v-head") { SectionLabel("VOLUME") }
     item(key = "volume") { VolumeControl(PlayerVolumes.video(LocalContext.current), first = true) }
 
+    item(key = "e-head") { SectionLabel("EVEN SOUND") }
+    item(key = "even") { EvenSoundControl() }
+    item(key = "voices") { ClearVoicesControl() }
+
     item(key = "a-head") { SectionLabel("AUDIO TRACKS") }
     if (usingTranscode && serverSubs.audio.size > 1) {
         // a converted stream carries one track: the file's list comes from the server

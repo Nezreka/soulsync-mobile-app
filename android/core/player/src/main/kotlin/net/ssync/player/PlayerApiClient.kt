@@ -123,6 +123,8 @@ class PlayerApiClient(
             quality = parsePlayQuality(root),
             converterUrl = converterUrl(root),
             pick = TrackPick.from(root),
+            loudness = filmLoudness(root),
+            makesFilmSound = root["film_sound"] is JsonObject,
         )
     }
 
@@ -182,9 +184,14 @@ class PlayerApiClient(
                 quality = parsePlayQuality(root),
                 converterUrl = converterUrl(root),
                 pick = TrackPick.from(root),
+                loudness = filmLoudness(root),
+                makesFilmSound = root["film_sound"] is JsonObject,
             )
         }
     }
+
+    private fun filmLoudness(root: JsonObject): FilmLoudness? =
+        (root["loudness"] as? JsonObject)?.let { runCatching { json.decodeFromJsonElement(FilmLoudness.serializer(), it) }.getOrNull() }
 
     private fun converterUrl(root: JsonObject): String? = ConverterHls.from(
         (root["stream_transcode_url"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull,
@@ -229,6 +236,8 @@ class PlayerApiClient(
         caps: DeviceCaps? = null,
         /** a picture subtitle's number in the file, drawn into the film */
         burn: Int? = null,
+        /** brought up while it's converted (FilmSound.askConverter) */
+        voices: Boolean = false,
     ): String = buildString {
         append("$base/api/player/transcode/$itemType/$itemId?q=$quality")
         if (!part.isNullOrBlank()) append("&part=$part")
@@ -239,6 +248,7 @@ class PlayerApiClient(
         // planned by browser rules and copied a 4k av1 picture to a shield with
         // no av1 decoder (black screen, sound playing)
         append(caps?.declaration() ?: "")
+        if (voices) append("&voices=1")
         if (startSec > 0.5) {
             // three places: the server's seek point sits a fraction past a keyframe
             append("&t=${String.format(java.util.Locale.US, "%.3f", startSec)}")

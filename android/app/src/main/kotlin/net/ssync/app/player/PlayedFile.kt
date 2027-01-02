@@ -2,11 +2,13 @@ package net.ssync.app.player
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -16,6 +18,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import net.ssync.player.FilmSound
 import net.ssync.player.PlayerVolumes
 import net.ssync.player.VolumeRenderers
 import okhttp3.OkHttpClient
@@ -37,6 +40,9 @@ class PlayedFile(context: Context, item: ActivePlayable, remote: Boolean) {
     var directUrl by mutableStateOf(item.streamUrl)
 
     val volume = VideoVolume(context.applicationContext)
+
+    /** even sound and clear voices, told what this film is */
+    val sound = FilmSound.of(context).also { it.newFilm() }
 
     val converted = ConvertedStream()
 
@@ -104,7 +110,9 @@ class ConvertedStream {
 @Composable
 internal fun rememberPlayedFile(item: ActivePlayable, remote: Boolean): PlayedFile {
     val context = LocalContext.current
-    return remember(item.streamUrl) { PlayedFile(context, item, remote) }
+    val file = remember(item.streamUrl) { PlayedFile(context, item, remote) }
+    LaunchedEffect(file) { snapshotFlow { file.tracks.audio }.collect(file.sound::playsTrack) }
+    return file
 }
 
 /**
@@ -116,7 +124,7 @@ internal fun rememberPlayedFile(item: ActivePlayable, remote: Boolean): PlayedFi
  */
 internal fun videoPlayer(context: Context, client: OkHttpClient): ExoPlayer {
     val dataSourceFactory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client))
-    val renderersFactory = VolumeRenderers(context, PlayerVolumes.video(context)).setEnableDecoderFallback(true)
+    val renderersFactory = VolumeRenderers(context, PlayerVolumes.video(context), film = FilmSound.of(context)::shape).setEnableDecoderFallback(true)
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)

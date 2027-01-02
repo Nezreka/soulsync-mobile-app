@@ -167,6 +167,21 @@ class PlayerApiClientTest {
     }
 
     @Test
+    fun playableSaysHowLoudTheFilmIs() = runTest {
+        server.enqueue(MockResponse().setBody("""{"success":true,"url":"/x","loudness":{"integrated_lufs":-27.5,"true_peak_db":-1.0,"lra":19,"audio_stream":1},"film_sound":{"channels":6}}"""))
+        val said = (client.fetchPlayable("movie", "7") as MusicApiResult.Success).data
+        assertEquals(FilmLoudness(-27.5f, -1f, 1), said.loudness)
+        assertEquals(true, said.makesFilmSound)
+        // not measured yet, and a server from before
+        server.enqueue(MockResponse().setBody("""{"success":true,"url":"/x","loudness":null}"""))
+        val older = (client.fetchPlayableAuto("movie", "7", DeviceCaps(1080, null, listOf("h264"), false)) as MusicApiResult.Success).data
+        assertEquals(null, older.loudness)
+        assertEquals(false, older.makesFilmSound)
+        assertTrue("&voices=1" in client.transcodeUrl("movie", "7", voices = true))
+        assertTrue("voices" !in client.transcodeUrl("movie", "7"))
+    }
+
+    @Test
     fun aReportFromATitlePageSaysWhichCopy() = runTest {
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"success":true,"issue":{"id":3,"item_type":"movie","item_id":"5","title":"Heat"}}"""))
         val res = client.reportIssue(itemType = "movie", itemId = "5", title = "Heat", subtitle = "1995", category = "quality", part = "9")

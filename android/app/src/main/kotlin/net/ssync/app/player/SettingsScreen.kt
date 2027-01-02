@@ -299,6 +299,7 @@ private fun PlaybackCard(desk: SettingsDesk) = SettingsCard(Icons.Default.PlayAr
     SkipSetting(desk)
     SettingsDivider()
     StillWatchingSetting(desk)
+    FilmLevelSetting(desk)
     desk.error?.let {
         SettingsDivider()
         Text(it, color = SoulSyncColors.Danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
@@ -312,6 +313,8 @@ private fun VideoCard(desk: SettingsDesk) = SettingsCard(Icons.Default.Tv, "Vide
     PictureShapeSetting(desk)
     SettingsDivider()
     BrightnessSetting(desk)
+    SettingsDivider()
+    FilmSoundSetting()
     SettingsDivider()
     TrailersSetting(desk)
     SettingsDivider()

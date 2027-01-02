@@ -16,21 +16,23 @@ import kotlin.math.abs
  * of a second. All channels together, or the picture of the sound would wander.
  *
  * Quieter than the original isn't done here: the audio track does that itself,
- * at once and for nothing ([VolumeSink]). At 100 every sample stays as it is.
+ * at once and for nothing ([VolumeSink]). At 100 every sample stays as it is,
+ * unless [film] does something to it: then this keeps that from going over.
  */
 @OptIn(UnstableApi::class)
-class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
+class VolumeBoost(private val film: FilmShaper? = null, private val gain: () -> Float) : BaseAudioProcessor() {
     private var channels = 0
     private var ahead = 0
     private var back = 0f
 
     /** the last [ahead] frames, waiting for their gain, and how many there are */
-    private var frames = ShortArray(0)
+    private var frames = FloatArray(0)
     private var inside = 0
     private var at = 0
 
     /** the frame just read */
-    private var taken = ShortArray(2)
+    private var taken = FloatArray(2)
+    private var shaping = false
 
     /** the smallest gain of the last [ahead] frames: candidates in rising order, the oldest first */
     private var low = FloatArray(0)
@@ -56,7 +58,9 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         val rate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         ahead = rate * AHEAD_MS / 1000
         back = (1.0 / (rate * BACK_S)).toFloat()
-        if (frames.size != ahead * channels) frames = ShortArray(ahead * channels)
+        if (frames.size != ahead * channels) frames = FloatArray(ahead * channels)
+        if (taken.size != channels) taken = FloatArray(channels)
+        film?.start(rate, channels)
         if (low.size != ahead) {
             low = FloatArray(ahead)
             lowAt = LongArray(ahead)
@@ -74,7 +78,7 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
     }
 
     override fun onReset() {
-        frames = ShortArray(0)
+        frames = FloatArray(0)
         low = FloatArray(0)
         lowAt = LongArray(0)
         slope = FloatArray(0)
@@ -88,6 +92,7 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         if (n == 0) return
         val out = replaceOutputBuffer(n * size)
         val want = gain().coerceAtLeast(1f)
+        shaping = film?.ready() == true
         inputBuffer.order(ByteOrder.nativeOrder())
         repeat(n) { push(inputBuffer, out, want) }
         out.flip()
@@ -106,8 +111,7 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         at = if (at + 1 == ahead) 0 else at + 1
     }
 
-    private fun scaled(sample: Short, g: Float): Short =
-        if (g == 1f) sample else Math.round(sample * g).coerceIn(-32768, 32767).toShort()
+    private fun scaled(sample: Float, g: Float): Short = Math.round(sample * g).coerceIn(-32768, 32767).toShort()
 
     /** the new frame's own gain goes in, the gain for the one that comes out is the answer */
     private fun slide(from: ByteBuffer?, want: Float): Float {
@@ -115,15 +119,16 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         val g = if (ones == ahead) 1f else (sum / ahead).toFloat()
         var need = want
         if (from != null) {
-            if (taken.size < channels) taken = ShortArray(channels)
-            var peak = 0
+            var peak = 0f
             for (c in 0 until channels) {
-                val s = from.short
+                val s = from.short.toFloat()
                 taken[c] = s
-                val a = abs(s.toInt())
+                val a = abs(s)
                 if (a > peak) peak = a
             }
-            if (peak * want > FULL_SCALE) need = (FULL_SCALE / peak).coerceAtLeast(1f)
+            if (shaping) peak = film!!.next(taken)
+            // as it came it's never over by itself: 32768 is the same as 32767 here
+            if (peak * want > FULL_SCALE) need = if (shaping) FULL_SCALE / peak else (FULL_SCALE / peak).coerceAtLeast(1f)
         }
         // the smallest of the window
         while (lowCount > 0 && low[(lowFrom + lowCount - 1) % ahead] >= need) lowCount--
@@ -136,7 +141,7 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         }
         val least = low[lowFrom]
         // down at once (the mean makes a slope of it), up slowly
-        eased = if (least <= eased) least else (eased + (want - 1f).coerceAtLeast(MIN_RISE) * back).coerceAtMost(least)
+        eased = if (least <= eased) least else (eased + (want - 1f).coerceAtLeast(if (film == null) MIN_RISE else FILM_RISE) * back).coerceAtMost(least)
         val i = (count % ahead).toInt()
         sum += (eased - slope[i]).toDouble()
         if (slope[i] == 1f) ones--
@@ -167,6 +172,8 @@ class VolumeBoost(private val gain: () -> Float) : BaseAudioProcessor() {
         const val AHEAD_MS = 5
         const val BACK_S = 0.1
         const val MIN_RISE = 0.05f
+        /** a film held down for a bang isn't quiet for long after it */
+        const val FILM_RISE = 0.5f
         const val FULL_SCALE = 32767f
     }
 }

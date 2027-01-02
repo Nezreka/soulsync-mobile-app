@@ -254,7 +254,9 @@ private fun LazyListScope.settingsOf(page: PhoneSettings, desk: SettingsDesk, on
                 SkipSetting(desk)
                 SettingsDivider()
                 StillWatchingSetting(desk)
+                FilmLevelSetting(desk)
             }
+            card("Sound of films and shows", HERE) { FilmSoundSetting() }
             card("Picture", HERE) {
                 VideoQualitySetting(desk)
                 SettingsDivider()
