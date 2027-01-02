@@ -251,8 +251,8 @@ internal fun SkipSetting(desk: SettingsDesk) {
         ).forEach { (label, current, change) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // as wide as the letters are big, or "Credits" breaks
-                val wide = with(LocalDensity.current) { 64.sp.toDp() }
-                Text(label, color = SoulSyncColors.TextSoft, fontSize = if (tv) 14.sp else 16.sp, modifier = Modifier.width(wide))
+                val wide = with(LocalDensity.current) { 74.sp.toDp() }
+                Text(label, color = SoulSyncColors.TextSoft, fontSize = if (tv) 14.sp else 16.sp, maxLines = 1, modifier = Modifier.width(wide))
                 if (tv) ways.forEach { (key, word) -> MomentChoicePublic(word, current == key) { if (desk.loaded) desk.save(change(key)) } }
                 else SettingSides(ways, current, desk.loaded, Modifier.weight(1f)) { desk.save(change(it)) }
             }
