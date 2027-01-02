@@ -194,7 +194,7 @@ class LevelSinkTest {
 
 /** who is asked how loud the songs are, and when */
 class SongLevelBookTest {
-    private class Kept : SharedPreferences, SharedPreferences.Editor {
+    internal class Kept : SharedPreferences, SharedPreferences.Editor {
         val map = LinkedHashMap<String, Any?>()
         private val listeners = ArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
         override fun getAll(): MutableMap<String, *> = map

@@ -83,6 +83,17 @@ class PlayerVolume(private val read: () -> Int?, private val write: (Int) -> Uni
 
     private fun kept(): Int = VolumeRules.clean(read() ?: VolumeRules.FULL).takeIf { it > 0 } ?: VolumeRules.FULL
 
+    private val filmed = MutableStateFlow(false)
+    /** more is done to the sound than its volume (FilmSound) */
+    val shaped: StateFlow<Boolean> = filmed
+
+    internal fun shaped(on: Boolean) {
+        filmed.value = on
+    }
+
+    /** nothing here changes the sound: a receiver may have it as it is */
+    val asItIs: Boolean get() = made == VolumeRules.FULL && !filmed.value
+
     /** the volume the sound has to be made for. muted, it's the one it comes back at, so it's there at once */
     val made: Int get() = now.value.takeIf { it > 0 } ?: kept
 
@@ -139,8 +150,9 @@ object PlayerVolumes {
 
 /**
  * Dolby and DTS go to a receiver as they are, and no volume here reaches them.
- * So at 100 they stay that way, and at any other volume they're decoded: on
- * this device when it can, else the server sends the sound converted.
+ * So at 100 they stay that way, and at any other volume, or with a film's sound
+ * evened out, they're decoded: on this device when it can, else the server sends
+ * the sound converted.
  */
 object VolumeRoute {
     enum class Do {
@@ -154,12 +166,12 @@ object VolumeRoute {
     }
 
     /**
-     * the volume settled at [made]. [encoded]: the sound is sent on as it is now.
-     * [decodesHere]: this device could decode it. [convertedForVolume]: the
-     * server converts it for the volume's sake alone.
+     * the sound settled. [asItIs]: nothing is to be done to it. [encoded]: it's sent
+     * on as it is now. [decodesHere]: this device could decode it.
+     * [convertedForVolume]: the server converts it for this sake alone.
      */
-    fun after(made: Int, encoded: Boolean, decodesHere: Boolean, serverHelps: Boolean, convertedForVolume: Boolean): Do = when {
-        made == VolumeRules.FULL -> if (convertedForVolume) Do.Original else Do.Nothing
+    fun after(asItIs: Boolean, encoded: Boolean, decodesHere: Boolean, serverHelps: Boolean, convertedForVolume: Boolean): Do = when {
+        asItIs -> if (convertedForVolume) Do.Original else Do.Nothing
         !encoded -> Do.Nothing
         decodesHere -> Do.OpenAgain
         serverHelps -> Do.FromServer
@@ -194,11 +206,11 @@ class VolumeFollower(
                     }
                 }
         }
-        combine(volume.percent, volume.encoded) { _, sent -> volume.made to sent }
+        combine(volume.percent, volume.shaped, volume.encoded) { _, _, sent -> volume.asItIs to sent }
             .distinctUntilChanged()
-            .collectLatest { (made, sent) ->
+            .collectLatest { (asItIs, sent) ->
                 delay(VolumeRules.SETTLE_MS)
-                when (VolumeRoute.after(made, sent != null, sent != null && DeviceCaps.decodesSurround(sent), volume.serverHelps, convertedForVolume())) {
+                when (VolumeRoute.after(asItIs, sent != null, sent != null && DeviceCaps.decodesSurround(sent), volume.serverHelps, convertedForVolume())) {
                     VolumeRoute.Do.Nothing -> Unit
                     VolumeRoute.Do.OpenAgain -> openAgain()
                     VolumeRoute.Do.FromServer -> fromServer()

@@ -10,21 +10,22 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import net.ssync.player.DeviceCaps
+import net.ssync.player.FilmSound
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayQuality
 import net.ssync.player.PlayableDecision
 import net.ssync.player.PlayerVolumes
 import net.ssync.player.VolumeFollower
-import net.ssync.player.VolumeRules
 
 /**
  * the volume of one video. sound this device decodes needs none of this: it's
  * turned up and down where it comes out (core/player VolumeSink). Dolby and DTS
- * go to a receiver as they are, so at another volume than 100 the server is
- * asked for them converted, the picture untouched, and at 100 it's the
- * original again.
+ * go to a receiver as they are, so at another volume than 100, or evened out, the
+ * server is asked for them converted, the picture untouched, and at 100 it's the
+ * original again. a converted film has its voices brought up there (FilmSound).
  *
  * kept out of VideoPlayerOverlay on purpose, like AutoPlayback.
  */
@@ -55,6 +56,14 @@ class VideoVolume(private val context: Context) {
         LaunchedEffect(this, player, serverHelps) {
             volume.serverHelps = serverHelps
             coroutineScope {
+                // a converted stream has its voices from the server: ask for it again. not when
+                // the follower below does that anyway, for a receiver
+                launch {
+                    val film = FilmSound.of(context)
+                    film.voices.drop(1).collect {
+                        if (film.converted && volume.encoded.value == null && !(heldBack && volume.asItIs)) open.value(null)
+                    }
+                }
                 VolumeFollower(
                     player, volume,
                     convertedForVolume = { heldBack && isConverted.value() },
@@ -88,15 +97,15 @@ class VideoVolume(private val context: Context) {
         asking?.cancel()
         asking = launch {
             val answer = (ask.value() as? MusicApiResult.Success)?.data
-            if (volume.made == VolumeRules.FULL) open.value(answer != null && !answer.needsTranscode)
+            if (volume.asItIs) open.value(answer != null && !answer.needsTranscode)
         }
     }
 
     companion object {
-        /** what this device plays as it is, at the volume it's at now */
+        /** what this device plays as it is, with its sound the way it's set now */
         fun caps(context: Context): DeviceCaps {
             val all = DeviceCaps.of(context)
-            return if (PlayerVolumes.video(context).made == VolumeRules.FULL) all else all.decodedOnly()
+            return if (PlayerVolumes.video(context).asItIs) all else all.decodedOnly()
         }
 
         private val SURROUND = listOf("AC3", "DOLBY", "DTS", "TRUEHD")

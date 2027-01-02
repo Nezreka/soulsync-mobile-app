@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -249,7 +250,9 @@ internal fun SkipSetting(desk: SettingsDesk) {
             Triple("Credits", now.skipCredits) { v: String -> now.copy(skipCredits = v) },
         ).forEach { (label, current, change) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, color = SoulSyncColors.TextSoft, fontSize = if (tv) 14.sp else 16.sp, modifier = Modifier.width(64.dp))
+                // as wide as the letters are big, or "Credits" breaks
+                val wide = with(LocalDensity.current) { 74.sp.toDp() }
+                Text(label, color = SoulSyncColors.TextSoft, fontSize = if (tv) 14.sp else 16.sp, maxLines = 1, modifier = Modifier.width(wide))
                 if (tv) ways.forEach { (key, word) -> MomentChoicePublic(word, current == key) { if (desk.loaded) desk.save(change(key)) } }
                 else SettingSides(ways, current, desk.loaded, Modifier.weight(1f)) { desk.save(change(it)) }
             }

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,6 +61,9 @@ import net.ssync.pairing.ui.dpadFocusable
 /** the print under things */
 internal val smallPrint: TextUnit @Composable get() = if (LocalIsTv.current) 12.sp else 14.sp
 internal val softInk: Color @Composable get() = if (LocalIsTv.current) SoulSyncColors.TextSecondary else SoulSyncColors.TextSoft
+
+/** a grey that's neither light nor dark to a focused row, which leaves it out: its white shows through */
+private val NEITHER = Color(0xFF424242)
 
 /** a setting's name, and what it does now */
 @Composable
@@ -153,10 +157,15 @@ internal fun SettingsDivider() {
 
 @Composable
 internal fun SettingsToggleRow(label: String, help: String, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
+    // on a tv a focused row is white with everything light drawn dark (TvFocus): on is
+    // then a dark track with a hole for the knob, off a dark line. its green came out grey
+    val tv = LocalIsTv.current
+    var held by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .choiceRow()
             .fillMaxWidth()
+            .onFocusChanged { held = tv && it.hasFocus }
             .dpadFocusable(RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -168,11 +177,11 @@ internal fun SettingsToggleRow(label: String, help: String, checked: Boolean, en
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = SoulSyncColors.Accent,
+                checkedThumbColor = if (held) NEITHER else Color.White,
+                checkedTrackColor = if (held) Color.White else SoulSyncColors.Accent,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.18f),
+                uncheckedBorderColor = Color.White.copy(alpha = if (held) 0.55f else 0.18f),
             ),
             modifier = Modifier.dpadFocusable(CircleShape),
         )

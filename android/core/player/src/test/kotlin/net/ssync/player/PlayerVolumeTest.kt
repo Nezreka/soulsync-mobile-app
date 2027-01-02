@@ -75,19 +75,31 @@ class PlayerVolumeTest {
 
     @Test fun `sound this device makes needs no other stream at any volume`() {
         for (made in listOf(5, 95, 100, 105, 150)) {
-            assertEquals(Do.Nothing, VolumeRoute.after(made, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = false))
+            assertEquals(Do.Nothing, VolumeRoute.after(made == 100, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = false))
         }
     }
 
     @Test fun `dolby for the receiver is decoded here, else converted, and at 100 it's the original`() {
-        assertEquals(Do.OpenAgain, VolumeRoute.after(80, encoded = true, decodesHere = true, serverHelps = true, convertedForVolume = false))
-        assertEquals(Do.FromServer, VolumeRoute.after(80, encoded = true, decodesHere = false, serverHelps = true, convertedForVolume = false))
+        assertEquals(Do.OpenAgain, VolumeRoute.after(asItIs = false, encoded = true, decodesHere = true, serverHelps = true, convertedForVolume = false))
+        assertEquals(Do.FromServer, VolumeRoute.after(asItIs = false, encoded = true, decodesHere = false, serverHelps = true, convertedForVolume = false))
         // a downloaded film: nobody could convert it
-        assertEquals(Do.Nothing, VolumeRoute.after(80, encoded = true, decodesHere = false, serverHelps = false, convertedForVolume = false))
-        assertEquals(Do.Nothing, VolumeRoute.after(100, encoded = true, decodesHere = false, serverHelps = true, convertedForVolume = false))
-        assertEquals(Do.Original, VolumeRoute.after(100, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = true))
+        assertEquals(Do.Nothing, VolumeRoute.after(asItIs = false, encoded = true, decodesHere = false, serverHelps = false, convertedForVolume = false))
+        assertEquals(Do.Nothing, VolumeRoute.after(asItIs = true, encoded = true, decodesHere = false, serverHelps = true, convertedForVolume = false))
+        assertEquals(Do.Original, VolumeRoute.after(asItIs = true, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = true))
         // from one volume to another the converted sound is turned here
-        assertEquals(Do.Nothing, VolumeRoute.after(60, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = true))
+        assertEquals(Do.Nothing, VolumeRoute.after(asItIs = false, encoded = false, decodesHere = false, serverHelps = true, convertedForVolume = true))
+    }
+
+    @Test fun `a receiver has its sound as it is only while nothing is done to it here`() {
+        val v = volume()
+        assertTrue(v.asItIs)
+        v.shaped(true)
+        assertFalse("evened out, at 100", v.asItIs)
+        v.shaped(false)
+        v.set(80)
+        assertFalse(v.asItIs)
+        v.toggleMute()
+        assertFalse("it comes back at 80", v.asItIs)
     }
 
     @Test fun `it says what a volume does, and when a receiver has the last word`() {

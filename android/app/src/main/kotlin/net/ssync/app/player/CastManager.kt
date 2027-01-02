@@ -104,6 +104,7 @@ import com.google.android.gms.common.images.WebImage
 import kotlinx.coroutines.launch
 import net.ssync.pairing.theme.SoulSyncColors
 import net.ssync.player.CastOrigin
+import net.ssync.player.FilmSound
 import net.ssync.player.MusicApiResult
 import net.ssync.player.PlayerApiClient
 
@@ -411,7 +412,7 @@ class SoulSyncCastController(private val appContext: Context) {
         item: ActivePlayable,
         positionMs: Long,
     ): PreparedCastMedia? {
-        val tokenRes = api.createCastToken(item.itemType, item.itemId)
+        val tokenRes = api.createCastToken(item.itemType, item.itemId, sound = if (item.isVideo) FilmSound.of(appContext).forCast() else null)
         val castInfo = (tokenRes as? MusicApiResult.Success)?.data ?: return null
         val trimmedBase = baseUrl.trimEnd('/')
         // a chromecast checks CA trust: the server's local certificate can't

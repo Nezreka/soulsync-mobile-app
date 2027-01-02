@@ -22,6 +22,13 @@ class ConverterHlsTest {
     }
 
     @Test
+    fun voicesAreAskedForOnceAndNeverRideAlong() {
+        val asked = ConverterHls.playlist(signed, "720p", 1, voices = true)
+        assertEquals("http://s:8008/api/player/token-transcode/movie/5/index.m3u8?q=720p&audio=1&voices=1&part=9&containers=mkv,mp4&codecs=h264,hevc&acodecs=aac&ct=a.b", asked)
+        assertEquals(ConverterHls.playlist(signed, "720p", 1), ConverterHls.playlist("$signed&voices=1", "720p", 1))
+    }
+
+    @Test
     fun onlyAServerThatAnswersAsHlsIsUsed() {
         val rel = "/api/player/token-transcode/movie/5?q=original&ct=a.b"
         assertEquals("http://s:8008$rel", ConverterHls.from(rel, true, "http://s:8008/"))

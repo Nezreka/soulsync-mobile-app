@@ -294,6 +294,13 @@ object SubtitleLanguages {
         }
     }
 
+    /** a track the player found in the file itself: "English", "Commentary · English", or [fallback] when it says nothing */
+    fun track(title: String?, code: String?, fallback: String): String {
+        val lang = normalize(code)?.takeUnless { it == "und" }?.let(::name)
+        val said = title?.trim().orEmpty()
+        return listOfNotNull(said, lang.takeUnless { it != null && said.contains(it, ignoreCase = true) }).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { fallback }
+    }
+
     /** looks the names up ahead of time, off the main thread */
     fun warm(codes: Iterable<String?>) {
         codes.forEach { name(it) }

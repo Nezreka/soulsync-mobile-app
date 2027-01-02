@@ -112,6 +112,10 @@ data class PlayableDecision(
     val converterUrl: String? = null,
     /** the tracks to start with (null: an older server, or the file's only language is yours) */
     val pick: TrackPick? = null,
+    /** how loud the film is (null: not measured yet) */
+    val loudness: FilmLoudness? = null,
+    /** the converter can bring voices up (?voices=1) */
+    val makesFilmSound: Boolean = false,
 )
 
 /**
@@ -127,12 +131,12 @@ object ConverterHls {
         return if (u.startsWith("/")) base.trimEnd('/') + u else u
     }
 
-    fun playlist(converterUrl: String, quality: String, audioIndex: Int, burn: Int? = null): String {
+    fun playlist(converterUrl: String, quality: String, audioIndex: Int, burn: Int? = null, voices: Boolean = false): String {
         val path = converterUrl.substringBefore('?').removeSuffix("/start")
         val kept = converterUrl.substringAfter('?', "").split('&')
-            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio", "burn") }
+            .filter { it.isNotEmpty() && it.substringBefore('=') !in setOf("q", "t", "audio", "burn", "voices") }
         val picks = listOf("q=$quality") + (if (audioIndex > 0) listOf("audio=$audioIndex") else emptyList()) +
-            listOfNotNull(burn?.let { "burn=$it" })
+            listOfNotNull(burn?.let { "burn=$it" }, if (voices) "voices=1" else null)
         return "$path/index.m3u8?" + (picks + kept).joinToString("&")
     }
 }
@@ -1941,6 +1945,10 @@ data class PlayerSettings(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("loudness_prevent_clipping") val loudnessPreventClipping: Boolean? = null,
+    /** films as loud as each other (FilmSound.kt); null: an older server without it */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("video_loudness") val videoLoudness: Boolean? = null,
     /**
      * the languages films and shows start in. null: an older server without them.
      * the server fills in the ones you never chose, so they're saved on their own
